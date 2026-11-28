@@ -10,10 +10,10 @@ import type { GSSystemEffectParameter } from "./gs_system_effect_parameter";
  */
 export interface GSReverbParameter extends GSSystemEffectParameter {
     /**
-     * `0-7`
+     * `0-8`
      *
      * This parameter selects the type of reverb. 0–5 are reverb effects, and 6 and 7 are delay
-     * effects.
+     * effects. 8 is a SpessaSynth extension, the pre v4.4.11 GS Reverb.
      *
      * > **Note**
      * >

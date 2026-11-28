@@ -80,6 +80,9 @@ site/
 *.opus
 test.ts
 out.*
+*.sf2
+*.sf3
+*.sf4
 *.patch
 /*.md
 /!README.md
