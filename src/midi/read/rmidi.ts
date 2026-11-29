@@ -90,7 +90,8 @@ export function parseRMIDIInternal(
                         );
                         continue;
                     }
-                    const infoData = infoChunk.data;
+                    // Copy since it is kept and the chunk is a view into the whole file
+                    const infoData = infoChunk.data.slice();
                     switch (headerTyped) {
                         default: {
                             SpessaLog.warn(

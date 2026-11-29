@@ -24,4 +24,16 @@ export class IndexedByteArray extends Uint8Array {
         a.currentIndex = 0;
         return a;
     }
+
+    /**
+     * Gets a new IndexedByteArray view of the ArrayBuffer store for this array, referencing the elements
+     * at begin, inclusive, up to end, exclusive.
+     * @param begin The index of the beginning of the array.
+     * @param end The index of the end of the array.
+     * @privateRemarks
+     * JSDoc copied from es5 type declarations
+     */
+    public subarray(begin?: number, end?: number) {
+        return super.subarray(begin, end) as IndexedByteArray;
+    }
 }

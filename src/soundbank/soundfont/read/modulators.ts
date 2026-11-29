@@ -96,7 +96,8 @@ export function readModulators(
     // One extended record for each flagged modulator, in order, then the terminal record.
     // A different count means the records can't be matched, so every flagged modulator is ignored.
     // The count includes modulators ignored for another reason, every reader must agree on it.
-    const flaggedCount = flags.filter(Boolean).length;
+    let flaggedCount = 0;
+    for (const flag of flags) if (flag) flaggedCount++;
     const ext =
         allowSFe &&
         extendedChunk &&
@@ -118,7 +119,9 @@ export function readModulators(
             : undefined;
     };
 
-    for (const [m, mod] of mods.entries()) {
+    // An index loop, as there can be a million modulators or even more!
+    for (let m = 0; m < mods.length; m++) {
+        const mod = mods[m];
         let sourceCurve = 0;
         let amountCurve = 0;
         // A reader that does not understand why a modulator has a record ignores it and still consumes the record

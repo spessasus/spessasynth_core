@@ -171,7 +171,7 @@ export class ModulatorSource {
         return new ModulatorSource(
             source.index,
             curve instanceof CustomCurve && Object.isFrozen(curve)
-                ? new CustomCurve(curve.points, curve.name)
+                ? CustomCurve.copyFrom(curve)
                 : curve,
             source.isCC,
             source.isBipolar,

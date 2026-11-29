@@ -2,10 +2,12 @@ import type {
     GSReverbParameter,
     GSReverbProcessor
 } from "../interface/gs_reverb_processor";
+import { DattorroReverb } from "./dsp/dattorro";
 import { DelayLine } from "./dsp/blocks/delay_line";
 import { FirstOrderFilter } from "./dsp/blocks/first_order_filter";
 import { LEVEL_UNITY, SendInput } from "./dsp/blocks/send_input";
 import { HARDWARE_RATE } from "./dsp/hardware";
+import { GS_SENDS_GAIN } from "../../../synth_constants";
 
 /**
  * The lines an output tap can read: the diffuser's four allpasses, then per tank its first allpass, first delay,
@@ -256,6 +258,16 @@ const CHARACTERS: ReverbCharacter[] = [
  */
 const CHARACTER_DELAY = 6;
 const CHARACTER_PANNING_DELAY = 7;
+/**
+ * The pre v4.4.11 GS Reverb.
+ */
+const CHARACTER_DATTORRO = 8;
+
+/**
+ * The pre v4.4.11 GS Reverb's output gain per LEVEL step.
+ * It is tuned without the gain of the GS sends, so we take it out.
+ */
+const DATTORRO_LEVEL_GAIN = 1 / (345 * GS_SENDS_GAIN);
 
 // The longest any character makes each line, in 32 kHz samples
 const MAX_DIFFUSER = [0, 1, 2, 3].map((stage) =>
@@ -397,6 +409,7 @@ class ReverbTank {
  * The characters differ in the delays, the taps and the damping.
  * The two delay characters are a single delay line with a feedback. The DLL's 1/4 input gain and four equal 1/4
  * taps cancel there, so neither appears.
+ * Character 8 is the pre v4.4.11 GS Reverb (a Dattorro reverb tuned as Hall 2).
  *
  * The delays are the 32 kHz sample counts of the Sound Canvas, rounded to whole samples at the host rate.
  *
@@ -427,6 +440,7 @@ export class DefaultGSReverb implements GSReverbProcessor {
      * @private
      */
     private readonly delayLine;
+    private readonly dattorro;
 
     private inputGain = 0;
     /**
@@ -478,6 +492,7 @@ export class DefaultGSReverb implements GSReverbProcessor {
         this.delayLine = new DelayLine(
             Math.ceil((DELAY_BASE + DELAY_STEP * 127) * step)
         );
+        this.dattorro = new DattorroReverb(sampleRate);
         this.reset();
         // For consistency across effects
         void maxBufferSize;
@@ -492,6 +507,7 @@ export class DefaultGSReverb implements GSReverbProcessor {
     public set level(value: number) {
         this._level = value;
         this.outputGain = value / LEVEL_UNITY;
+        this.dattorro.gain = value * DATTORRO_LEVEL_GAIN;
     }
 
     private _delayFeedback = 0;
@@ -551,6 +567,7 @@ export class DefaultGSReverb implements GSReverbProcessor {
         value = Math.max(0, Math.min(value, 127));
         this.timeGain =
             (FEEDBACK_LIMIT * Math.min(value, TIME_AT_LIMIT)) / TIME_AT_LIMIT;
+        this.dattorro.decay = 1.2 * (0.05 + (0.65 * value) / 127);
         this.delaySamples = toHostSamples(
             DELAY_BASE + DELAY_STEP * value,
             this.step
@@ -573,6 +590,7 @@ export class DefaultGSReverb implements GSReverbProcessor {
             (Math.max(0, Math.min(value, MAX_PRE_DELAY)) * this.sampleRate) /
                 1000
         );
+        this.dattorro.preDelay = this.preDelaySamples;
     }
 
     private _preLowpass = 0;
@@ -584,6 +602,10 @@ export class DefaultGSReverb implements GSReverbProcessor {
     public set preLowpass(value: number) {
         this._preLowpass = value;
         this.input.setPreLowPass(value);
+        this.dattorro.preLPF = Math.min(
+            1,
+            0.2 + (7 - Math.max(0, Math.min(value, 7))) / 14
+        );
     }
 
     /**
@@ -601,6 +623,18 @@ export class DefaultGSReverb implements GSReverbProcessor {
         startIndex: number,
         sampleCount: number
     ) {
+        if (this._character === CHARACTER_DATTORRO) {
+            // Pre v4.4.11 GS Reverb
+            // Process as is
+            this.dattorro.process(
+                input,
+                outputLeft,
+                outputRight,
+                startIndex,
+                sampleCount
+            );
+            return;
+        }
         if (this.delayCharacter) {
             this.processDelay(
                 input,
@@ -682,6 +716,7 @@ export class DefaultGSReverb implements GSReverbProcessor {
         this.left.clear();
         this.right.clear();
         this.delayLine.clear();
+        this.dattorro.clear();
     }
 
     /**

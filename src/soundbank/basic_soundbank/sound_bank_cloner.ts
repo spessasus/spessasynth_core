@@ -70,6 +70,16 @@ export class SoundBankCloner {
     >();
 
     /**
+     * The names in the bank and the ones this session gave out, by element kind, built on first use.
+     * A name changed or added in the bank from outside between two clone calls of one session is not seen,
+     * The worst case is a repeated name, which banks allow
+     */
+    private readonly takenNames = new Map<
+        "presets" | "instruments" | "samples",
+        Set<string>
+    >();
+
+    /**
      * Creates a new clone session.
      * @param bank The bank to clone elements into.
      * @param options The options for this session.
@@ -178,13 +188,13 @@ export class SoundBankCloner {
      * @returns The clone, or the existing preset with the same name if it is reused.
      */
     public clonePreset(preset: BasicPreset) {
-        const all = [...this.bank.presets, ...this.created.presets];
-        const existing = this.findReused(preset, all, this.ownReuse);
+        const lists = [this.bank.presets, this.created.presets];
+        const existing = this.findReused(preset, lists, this.ownReuse);
         if (existing) {
             return existing;
         }
         const newPreset = new BasicPreset(this.bank);
-        newPreset.name = this.getFreeName(preset.name, all);
+        newPreset.name = this.getFreeName(preset.name, "presets", lists);
         newPreset.bankMSB = preset.bankMSB;
         newPreset.bankLSB = preset.bankLSB;
         newPreset.isGMGSDrum = preset.isGMGSDrum;
@@ -213,13 +223,17 @@ export class SoundBankCloner {
         if (cloned) {
             return cloned;
         }
-        const all = [...this.bank.instruments, ...this.created.instruments];
-        const existing = this.findReused(instrument, all, reuse);
+        const lists = [this.bank.instruments, this.created.instruments];
+        const existing = this.findReused(instrument, lists, reuse);
         if (existing) {
             return existing;
         }
         const newInstrument = new BasicInstrument();
-        newInstrument.name = this.getFreeName(instrument.name, all);
+        newInstrument.name = this.getFreeName(
+            instrument.name,
+            "instruments",
+            lists
+        );
         newInstrument.globalZone.copyFrom(instrument.globalZone);
         this.cloneCurvesOf(newInstrument.globalZone.modulators);
         for (const zone of instrument.zones) {
@@ -242,13 +256,13 @@ export class SoundBankCloner {
         if (cloned) {
             return cloned;
         }
-        const all = [...this.bank.samples, ...this.created.samples];
-        const existing = this.findReused(sample, all, reuse);
+        const lists = [this.bank.samples, this.created.samples];
+        const existing = this.findReused(sample, lists, reuse);
         if (existing) {
             return existing;
         }
         const newSample = new BasicSample(
-            this.getFreeName(sample.name, all),
+            this.getFreeName(sample.name, "samples", lists),
             sample.sampleRate,
             sample.originalKey,
             sample.pitchCorrection,
@@ -290,31 +304,41 @@ export class SoundBankCloner {
         if (cloned) {
             return cloned;
         }
-        const all = [...this.bank.customCurves, ...this.created.customCurves];
-        // Curves are often unnamed, so reusing by name also needs the same points
-        const existing =
-            reuse === "name"
-                ? all.find((c) => c.name === curve.name && c.isIdentical(curve))
-                : this.findReused(curve, all, reuse);
+        // Banks can have over 100k+ curves, so the lists are searched without joining them
+        const lists = [this.bank.customCurves, this.created.customCurves];
+        let existing: CustomCurve | undefined;
+        if (reuse === "name") {
+            // Curves are often unnamed, so reusing by name also needs the same points
+            for (const list of lists) {
+                existing = list.find(
+                    (c) => c.name === curve.name && c.isIdentical(curve)
+                );
+                if (existing) break;
+            }
+        } else {
+            existing = this.findReused(curve, lists, reuse);
+        }
         if (existing) {
             return existing;
         }
         // Curve names don't have to be unique (they are often empty), so the name stays
-        const newCurve = new CustomCurve(curve.points, curve.name);
+        const newCurve = CustomCurve.copyFrom(curve);
         this.curveClones.set(curve, newCurve);
         this.created.customCurves.push(newCurve);
         if (this.options.addToBank) {
-            this.bank.addCustomCurves(newCurve);
+            // The curve is new, so there's no need to check if the bank already has it
+            this.bank.customCurves.push(newCurve);
         }
         return newCurve;
     }
 
     /**
      * Finds the element to use instead of a copy, if the options allow one.
+     * The lists are searched in order, without joining them, as this runs for every cloned element.
      */
     private findReused<T extends { name: string }>(
         element: T,
-        elements: T[],
+        lists: readonly (readonly T[])[],
         reuse: CloneReuse
     ) {
         switch (reuse) {
@@ -322,24 +346,41 @@ export class SoundBankCloner {
                 return undefined;
             }
             case "identity": {
-                return elements.includes(element) ? element : undefined;
+                return lists.some((list) => list.includes(element))
+                    ? element
+                    : undefined;
             }
             case "name": {
-                return elements.find((e) => e.name === element.name);
+                for (const list of lists) {
+                    const found = list.find((e) => e.name === element.name);
+                    if (found) return found;
+                }
+                return undefined;
             }
         }
     }
 
-    private getFreeName(name: string, elements: { name: string }[]) {
-        const taken = new Set(elements.map((e) => e.name));
-        if (!taken.has(name)) {
-            return name;
+    private getFreeName(
+        name: string,
+        kind: "presets" | "instruments" | "samples",
+        lists: readonly (readonly { name: string }[])[]
+    ) {
+        let taken = this.takenNames.get(kind);
+        if (!taken) {
+            taken = new Set<string>();
+            for (const list of lists) for (const e of list) taken.add(e.name);
+            this.takenNames.set(kind, taken);
         }
-        const base = name.slice(0, MAX_BASE_NAME_LENGTH);
-        let count = 1;
-        while (taken.has(`${base}-${count}`)) {
-            count++;
+        let free = name;
+        if (taken.has(name)) {
+            const base = name.slice(0, MAX_BASE_NAME_LENGTH);
+            let count = 1;
+            while (taken.has(`${base}-${count}`)) {
+                count++;
+            }
+            free = `${base}-${count}`;
         }
-        return `${base}-${count}`;
+        taken.add(free);
+        return free;
     }
 }

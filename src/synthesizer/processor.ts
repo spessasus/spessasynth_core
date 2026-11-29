@@ -2039,7 +2039,7 @@ export class SpessaSynthProcessor {
      */
     protected setReverbMacro(macro: number) {
         if (this.systemParameters.gsReverbLock) return;
-        if (macro > 7) {
+        if (macro > 8) {
             // Invalid macros are ignored
             // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
             SpessaLog.warn(`Invalid reverb macro: ${macro}`);
@@ -2058,16 +2058,23 @@ export class SpessaSynthProcessor {
              * Room1, Room2, Room3
              * These reverbs simulate the reverberation of a room. They provide a well-defined
              * spacious reverberation.
+             *
              * Hall1, Hall2
              * These reverbs simulate the reverberation of a concert hall. They provide a deeper
              * reverberation than the Room reverbs.
+             *
              * Plate
              * This simulates a plate reverb (a studio device using a metal plate).
+             *
              * Delay
              * This is a conventional delay that produces echo effects.
+             *
              * Panning Delay
              * This is a special delay in which the delayed sounds move left and right.
              * It is effective when you are listening in stereo.
+             *
+             * Spessa 1
+             * Not a Roland macro. Hall2 with the pre v4.4.11 GS Reverb.
              */
             case 0: {
                 // Room1
@@ -2139,6 +2146,16 @@ export class SpessaSynthProcessor {
                 rev.preLowpass = 0;
                 rev.time = 64;
                 rev.delayFeedback = 32;
+                break;
+            }
+
+            case 8: {
+                // Spessa 1
+                // Hall 2 but with the dattorro reverb
+                rev.character = 8;
+                rev.preLowpass = 0;
+                rev.time = 64;
+                rev.delayFeedback = 0;
                 break;
             }
         }
