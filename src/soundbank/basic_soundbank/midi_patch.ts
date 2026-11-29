@@ -353,7 +353,51 @@ export class MIDIPatchTools {
             returnReplacement(patches[0]);
             return patches[0];
         }
-        if (!isXG) {
+        if (isXG) {
+            // SF2 stores one bank number, read as the MSB, so an XG variation may sit there.
+            // A program with variations on MSB 0 stores them by the LSB, so its other MSBs are real banks.
+            // MSB 48, 64 and 126 are voice banks of their own (extra voices, SFX and SFX kits in MU2000EX).
+            // In a stack, such a program also hides the SF2 variations of other banks.
+            // We keep this because the presets don't say which bank they come from.
+            // For the same reason, trimming away its unused variations on MSB 0 turns the check back on.
+            // This only matters if a file also selects that SF2 preset by its MSB, so it stays.
+            const sf2Variation =
+                bankMSB === 0 &&
+                bankLSB !== 48 &&
+                bankLSB !== 64 &&
+                bankLSB !== 126 &&
+                !matchingPrograms.some(
+                    (p) => p.bankMSB === 0 && p.bankLSB !== 0
+                );
+            // A sound effect request stays in its bank if the program has LSB 0 there.
+            // Otherwise, XG devices play MSB 0 LSB 0 for a variation they do not have.
+            // The same LSB on another MSB is often an unrelated voice.
+            // GM2 has its base voices on its default MSB, so that one goes first.
+            // Testcase: th06_08.mid (the Kr.Palto47 MU2000EX one)
+            p =
+                (sf2Variation
+                    ? matchingPrograms.find(
+                          (p) => p.bankMSB === bankLSB && p.bankLSB === 0
+                      )
+                    : undefined) ??
+                (bankMSB === 64 || bankMSB === 126
+                    ? matchingPrograms.find(
+                          (p) => p.bankMSB === bankMSB && p.bankLSB === 0
+                      )
+                    : undefined) ??
+                matchingPrograms.find(
+                    (p) =>
+                        p.bankMSB === BankSelectHacks.getDefaultBank(system) &&
+                        p.bankLSB === 0
+                ) ??
+                matchingPrograms.find(
+                    (p) => p.bankMSB === 0 && p.bankLSB === 0
+                );
+            if (p) {
+                returnReplacement(p);
+                return p;
+            }
+        } else {
             // In GS (and GM, which follows it) the LSB selects the map and a missing variation stays in its map.
             // So we prefer capital rather than lsb with same msb + program
             p = matchingPrograms.find(
