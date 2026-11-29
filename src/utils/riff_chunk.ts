@@ -64,6 +64,7 @@ export class RIFFChunk {
 
     /**
      * Chunk's binary data. Note that this will have a length of 0 if "readData" was set to false.
+     * When read from a file, it is a view into the file's buffer.
      */
     public readonly data: IndexedByteArray;
 
@@ -111,8 +112,10 @@ export class RIFFChunk {
             // https://github.com/spessasus/spessasynth_core/issues/5
             size = 0;
         }
+        // A view, not a copy, since chunks and a sound bank can be gigabytes.
+        // Anything that keeps the data after reading has to copy it
         const chunkData = readData
-            ? dataArray.slice(
+            ? dataArray.subarray(
                   dataArray.currentIndex,
                   dataArray.currentIndex + size
               )

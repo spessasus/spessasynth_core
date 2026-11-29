@@ -673,7 +673,7 @@ export function copyWithOwnCurves(modulators: readonly Modulator[]) {
             return ModulatorSource.copyFrom(source);
         let own = curves.get(curve);
         if (!own) {
-            own = new CustomCurve(curve.points, curve.name);
+            own = CustomCurve.copyFrom(curve);
             curves.set(curve, own);
         }
         return new ModulatorSource(

@@ -66,11 +66,12 @@ export class DownloadableSoundsSample extends DLSVerifier {
         if (!dataChunk) {
             throw new Error("No data chunk in the WAVE chunk!");
         }
+        // The chunk is a view into the file, so the data is copied once here
         const sample = new DownloadableSoundsSample(
             wFormatTag,
             bytesPerSample,
             sampleRate,
-            dataChunk
+            new RIFFChunk("data", dataChunk.size, dataChunk.data.slice())
         );
 
         // Read sample name

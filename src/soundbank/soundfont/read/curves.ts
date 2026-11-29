@@ -1,9 +1,6 @@
 import { readLittleEndianIndexed } from "../../../utils/byte_functions/little_endian";
 import type { RIFFChunk } from "../../../utils/riff_chunk";
-import {
-    CustomCurve,
-    type CustomCurvePoint
-} from "../../basic_soundbank/custom_curve";
+import { CustomCurve } from "../../basic_soundbank/custom_curve";
 import { SpessaLog } from "../../../utils/loggin";
 import { readBinaryStringIndexed } from "../../../utils/byte_functions/string";
 
@@ -30,21 +27,18 @@ export function readCurves(curveChunk: RIFFChunk) {
         if (data.currentIndex + pointCount * 4 > data.length) {
             throw new Error(`The CURV chunk is truncated at curve ${c}.`);
         }
-        const points = new Array<CustomCurvePoint>(pointCount);
-        for (let i = 0; i < pointCount; i++) {
-            const x = readLittleEndianIndexed(data, 2);
-            const y = readLittleEndianIndexed(data, 2);
-            points[i] = { x, y };
-        }
-        // The constructor validates the points
+        const recordEnd = data.currentIndex + pointCount * 4;
+        // The points are read straight into the curve, which validates them
         try {
-            curves.push(new CustomCurve(points, name));
+            curves.push(CustomCurve.read(data, pointCount, name));
         } catch (error) {
             SpessaLog.warn(
                 `Custom curve ${c} "${name}" is invalid, ignoring: ${(error as Error).message}`
             );
             curves.push(undefined);
         }
+        // An invalid curve stops reading at its first bad point
+        data.currentIndex = recordEnd;
     }
     if (data.currentIndex !== data.length) {
         throw new Error(

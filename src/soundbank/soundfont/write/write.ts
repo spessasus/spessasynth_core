@@ -1,9 +1,6 @@
 import { IndexedByteArray } from "../../../utils/indexed_array";
 import { RIFFChunk } from "../../../utils/riff_chunk";
-import {
-    getStringBytes,
-    writeBinaryStringIndexed
-} from "../../../utils/byte_functions/string";
+import { getStringBytes } from "../../../utils/byte_functions/string";
 import { ConsoleColors } from "../../../utils/other";
 import { getSDTA } from "./sdta";
 import { getSHDR } from "./shdr";
@@ -135,14 +132,8 @@ export function writeSF(
     let curveIndex: ((curve: ModulatorCurve) => number) | undefined;
     if (isSFe) {
         const indexes = new Map<ModulatorCurve, number>();
-        for (const [i, curve] of curves.entries()) {
-            if (curve.points.length > 0xff_ff) {
-                throw new Error(
-                    `The custom curve "${curve.toString()}" has too many points: ${curve.points.length}, the maximum is 65535.`
-                );
-            }
-            indexes.set(curve, i);
-        }
+        // A curve never has more than 65535 points, its constructor checks that
+        for (const [i, curve] of curves.entries()) indexes.set(curve, i);
         curveIndex = (curve: ModulatorCurve) => {
             const index = indexes.get(curve);
             if (index === undefined) {
@@ -195,17 +186,10 @@ export function writeSF(
             ConsoleColors.info
         );
         const size =
-            4 + curves.reduce((sum, c) => sum + 42 + c.points.length * 4, 0);
+            4 + curves.reduce((sum, c) => sum + 42 + c.pointCount * 4, 0);
         const curvData = new IndexedByteArray(size);
         writeDword(curvData, curves.length);
-        for (const c of curves) {
-            writeBinaryStringIndexed(curvData, c.name, 40);
-            writeWord(curvData, c.points.length);
-            for (const p of c.points) {
-                writeWord(curvData, p.x);
-                writeWord(curvData, p.y);
-            }
-        }
+        for (const c of curves) c.write(curvData);
         infoArrays.push(...RIFFChunk.getParts("CURV", [curvData], rf64));
     }
 

@@ -88,7 +88,8 @@ export function parseRMIDIInternal(
                 while (currentChunk.data.currentIndex < currentChunk.size) {
                     const infoChunk = RIFFChunk.read(currentChunk.data);
                     const headerTyped = infoChunk.header as RMIDInfoFourCC;
-                    const infoData = infoChunk.data;
+                    // Copy since it is kept and the chunk is a view into the whole file
+                    const infoData = infoChunk.data.slice();
                     if (infoChunk.size === 0) {
                         // Empty chunks are illegal, drop them
                         SpessaLog.warn(

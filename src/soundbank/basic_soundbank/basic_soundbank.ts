@@ -340,11 +340,11 @@ export class BasicSoundBank {
      * and adds the custom curves they use. The curves that only the old list used are removed.
      */
     public resetDefaultModulators() {
-        const oldCurves = new Array<CustomCurve>();
+        const oldCurves = new Set<CustomCurve>();
         collectCurves(this.defaultModulators, oldCurves);
         this.defaultModulators = [];
         this.customCurves = this.customCurves.filter(
-            (c) => !oldCurves.includes(c) || c.useCount > 0
+            (c) => !oldCurves.has(c) || c.useCount > 0
         );
         const defaults = copyDefaultModulators();
         this.addCustomCurves(...defaults.curves);
@@ -381,7 +381,7 @@ export class BasicSoundBank {
         }
         this.addElements(this.samples, sampleList);
 
-        const curveList = new Array<CustomCurve>();
+        const curveList = new Set<CustomCurve>();
         for (const element of [...presets, ...instrumentList]) {
             collectCurves(element.globalZone.modulators, curveList);
             for (const zone of element.zones) {
@@ -396,8 +396,10 @@ export class BasicSoundBank {
      * @param curves The curves to add.
      */
     public addCustomCurves(...curves: CustomCurve[]) {
+        const present = new Set(this.customCurves);
         for (const curve of curves) {
-            if (!this.customCurves.includes(curve)) {
+            if (!present.has(curve)) {
+                present.add(curve);
                 this.customCurves.push(curve);
             }
         }
@@ -891,14 +893,13 @@ export class BasicSoundBank {
             return !deletable;
         });
         // Counted from the modulators, not from the links, so a curve in use is never removed
-        const used = new Array<CustomCurve>();
+        const used = new Set<CustomCurve>();
         collectCurves(this.defaultModulators, used);
         for (const element of [...this.presets, ...this.instruments]) {
             for (const zone of [element.globalZone, ...element.zones])
                 collectCurves(zone.modulators, used);
         }
-        const usedSet = new Set(used);
-        this.customCurves = this.customCurves.filter((c) => usedSet.has(c));
+        this.customCurves = this.customCurves.filter((c) => used.has(c));
     }
 
     /**
@@ -1033,11 +1034,14 @@ export class BasicSoundBank {
     }
 }
 
-function collectCurves(modulators: readonly Modulator[], list: CustomCurve[]) {
+function collectCurves(
+    modulators: readonly Modulator[],
+    set: Set<CustomCurve>
+) {
     for (const m of modulators) {
         for (const curve of [m.primarySource.curve, m.secondarySource.curve]) {
-            if (curve instanceof CustomCurve && !list.includes(curve)) {
-                list.push(curve);
+            if (curve instanceof CustomCurve) {
+                set.add(curve);
             }
         }
     }
