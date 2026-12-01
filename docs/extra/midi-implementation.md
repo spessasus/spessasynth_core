@@ -322,9 +322,9 @@ A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted
 
 These are global parameters, affecting the entire synthesizer.
 
-| Name                           | Description                                                                                                                                                                                                                                                                                               |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SYSTEM MODE SET (SC-88+ Reset) | Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `00` (`Single Module Mode`) and `01` (`Double Module Mode`) are accepted, any other value is ignored. Value `01` also makes the synthesizer ensure that it has at least 32 channels. |
+| Name                           | Description                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SYSTEM MODE SET (SC-88+ Reset) | Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `00` (`Single Module Mode`) and `01` (`Double Module Mode`) are accepted, any other value is ignored. Both modes have 32 parts and the mode set doesn't change the channel count, create the channels for block B with {@link SpessaSynthProcessor.createMIDIChannel}. |
 
 #### Patch Common Parameters
 

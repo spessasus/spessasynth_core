@@ -57,7 +57,7 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
     );
     // Find every used preset and every key:velocity for each.
     // Make sure to care about ports and drums.
-    const channelsAmount = 16 + Math.max(...mid.portChannelOffsetMap);
+    const channelsAmount = mid.midiChannelCount;
 
     const userDrumSets: UserDrumSetState[] = [
         {
@@ -139,8 +139,8 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
             continue;
         }
 
-        // A port without notes plays nothing, the sequencer drops its voice messages
-        // And its SysEx only applies global parameters (past the last channel here too)
+        // Above the song's channels nothing plays, the sequencer drops the voice messages
+        // And the SysEx only reaches the song's channels and the global parameters
         // Testcase: Cueshe - Bakit 1.mid
         const portOffset = ports.offset(trackNum);
         if (
@@ -300,10 +300,10 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
             case MIDIMessageTypes.systemExclusive: {
                 // Check for drum sysex
 
-                // Resolved from the track's port like the playback (-1 for a port without notes)
+                // Resolved from the track's device port like the playback
                 const syxs = MIDIUtils.analyzeSysEx(
                     e.data,
-                    portOffset === undefined ? -1 : portOffset / 16
+                    ports.devicePort(trackNum)
                 );
                 // GM only receives the mode messages of GS and XG (0x41 and 0x43), as the synthesizer does
                 const isGMIgnored =

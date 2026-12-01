@@ -40,9 +40,9 @@ export function loadNewSequenceInternal(
 
     // Copy over the port data
     this.ports = new PortTracker(this._midiData);
-    // Add channels for every port that plays notes
-    const channelCount = 16 + Math.max(...this._midiData.portChannelOffsetMap);
-    while (this.synth.midiChannels.length < channelCount) this.addNewMIDIPort();
+    // Add the channels the song needs, never remove any
+    while (this.synth.midiChannels.length < this._midiData.midiChannelCount)
+        this.addNewMIDIPort();
     this.firstNoteTime = this._midiData.midiTicksToSeconds(
         this._midiData.firstNoteOn
     );

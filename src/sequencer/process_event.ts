@@ -19,38 +19,49 @@ export function processEventInternal(
     event: MIDIMessage,
     trackIndex: number
 ) {
-    // Undefined for a port without notes: its voice messages are dropped.
-    // Its SysEx lands past the last channel, so only the global parameters (resets, master settings, etc.) apply.
+    // Undefined when the song has no channels on the track's device port: its voice messages are dropped.
+    // Its SysEx still reaches the synth from that port, so the global parameters (resets, master settings) apply.
     // A reset on any port resets the whole device. Verified on 88emu.
     // Testcase: 43551.KYC.mid (a GS reset for an unused port B resets port A's drum part too)
     const portOffset = this.ports!.offset(trackIndex);
+    const devicePort = this.ports!.devicePort(trackIndex);
 
     if (
         this.externalMIDIPlayback && // Do not send meta events
         event.statusByte >= 0x80
     ) {
-        // A port without notes has no channels to send to.
-        // Only fully global SysEx (resets, master settings) still goes out, like the internal playback applies it.
-        // Unrecognized SysEx is intentionally not sent from such a port, though the internal synth gets it.
-        if (portOffset === undefined) {
-            const analyzed =
-                event.statusByte === MIDIMessageTypes.systemExclusive
-                    ? MIDIUtils.analyzeSysEx(event.data)
-                    : [];
-            // Every part must be recognized and none may target a channel
+        let sendPort = devicePort;
+        // Only a SysEx above the song's channels or from a port without notes needs a decision
+        if (
+            event.statusByte === MIDIMessageTypes.systemExclusive &&
+            (portOffset === undefined || this.ports!.isSilent(trackIndex))
+        ) {
+            const analyzed = MIDIUtils.analyzeSysEx(event.data, devicePort);
+            const count = this._midiData!.midiChannelCount;
+            // Above the song's channels only a recognized SysEx goes out, when every entry is global
+            // Or reaches one of the song's channels (the decision uses the song's own channel count,
+            // Never the synth's, which an earlier song may have grown)
             if (
-                analyzed.length === 0 ||
-                analyzed.some(
-                    (r) => r.type === "Other With Data" || "channel" in r
-                )
+                portOffset === undefined &&
+                (analyzed.length === 0 ||
+                    analyzed.some(
+                        (r) =>
+                            r.type === "Other With Data" ||
+                            ("channel" in r &&
+                                (r.channel < 0 || r.channel >= count))
+                    ))
             )
                 return;
-        }
+            sendPort = this.ports!.sysExSendPort(trackIndex, analyzed);
+        } else if (
+            event.statusByte !== MIDIMessageTypes.systemExclusive &&
+            portOffset === undefined
+        )
+            return;
         this.sendMIDIMessage(
             // SysEx escape sends its bytes as-is, synth does not parse them
             Array.from(event.toBytes()),
-            // A global SysEx from a port without notes goes to the first port, it is device-wide anyway
-            (portOffset ?? 0) / 16
+            sendPort
         );
         return;
     }
@@ -142,10 +153,9 @@ export function processEventInternal(
         }
 
         case MIDIMessageTypes.systemExclusive: {
-            // A port without notes has no channels (-1)
-            this.synth.systemExclusive(event.data, {
-                port: portOffset === undefined ? -1 : portOffset / 16
-            });
+            // From the track's device port, also above the song's channels (the sequencer never passes port -1).
+            // The synth drops what reaches no existing part, channels left by an earlier song get no voice messages
+            this.synth.systemExclusive(event.data, { port: devicePort });
             break;
         }
 
@@ -159,7 +169,6 @@ export function processEventInternal(
         case MIDIMessageTypes.keySignature:
         case MIDIMessageTypes.sequenceNumber:
         case MIDIMessageTypes.systemExclusiveEscape:
-        case MIDIMessageTypes.sequenceSpecific:
         case MIDIMessageTypes.text:
         case MIDIMessageTypes.lyric:
         case MIDIMessageTypes.copyright:
@@ -171,6 +180,8 @@ export function processEventInternal(
             break;
         }
 
+        // Yamaha's port event is sequencer-specific, the tracker ignores the other ones
+        case MIDIMessageTypes.sequenceSpecific:
         case MIDIMessageTypes.midiPort: {
             // Tracks without notes switch too, MuseScore puts the channel setups there
             this.ports!.update(event, trackIndex);

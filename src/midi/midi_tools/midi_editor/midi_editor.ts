@@ -42,9 +42,9 @@ export class MIDIEditor {
             ConsoleColors.info
         );
 
-        // The channel offsets come from the file (BasicMIDI.portChannelOffsetMap), like in the sequencer.
+        // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer.
         // Always at least 16 channels, even if the file has no notes
-        const channelCount = 16 + Math.max(...midi.portChannelOffsetMap);
+        const channelCount = midi.midiChannelCount;
         const channelStatuses = Array.from({ length: channelCount }, (_, i) =>
             createChannelStatus(i, options.channelChanges.get(i))
         );

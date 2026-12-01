@@ -59,7 +59,6 @@ import { rolandSystemExclusive } from "./audio_engine/system_exclusive/roland";
 import { yamahaSystemExclusive } from "./audio_engine/system_exclusive/yamaha";
 import {
     gmIgnoresSysEx,
-    isGSDoubleModuleSet,
     sysExDeviceMatches,
     sysExResetSystem
 } from "../midi/midi_tools/state_tracker/system_rules";
@@ -836,7 +835,9 @@ export class SpessaSynthProcessor {
      * @param syx The system exclusive message as an array of bytes, without the starting `F0` byte.
      * @param options Additional options: the MIDI port the message arrives on (0 is port A).
      * The port decides which parts the part messages (GS, XG, universal per channel) reach.
-     * A port of -1 is a port without channels: its part messages reach no part, only the global parameters apply.
+     * A port of -1 means no channels: its part messages reach no part, only the global parameters apply.
+     * Part messages that reach a channel the synthesizer doesn't have are dropped.
+     * The GS mode set doesn't change the channel count, create the channels with {@link createMIDIChannel}.
      */
     public systemExclusive(
         this: SpessaSynthProcessor,
@@ -850,8 +851,7 @@ export class SpessaSynthProcessor {
         if (!Number.isSafeInteger(port) || port < -1) {
             throw new Error(`Invalid MIDI port: ${port}.`);
         }
-        // A port without channels (-1, a port no notes play on): its part messages land past the last channel,
-        // So only the global parameters apply
+        // No channels (-1): the part messages land past the last channel, so only the global parameters apply
         let channelOffset = port < 0 ? this.midiChannels.length : port * 16;
         channelOffset += this.portSelectChannelOffset;
         const manufacturer = syx[0];
@@ -865,15 +865,10 @@ export class SpessaSynthProcessor {
         if (this.midiParameters.system === "gm" && gmIgnoresSysEx(syx)) {
             return;
         }
+        // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
+        // Double module only means two sets of system effects (SC-88Pro manual p.115-116)
         const system = sysExResetSystem(syx);
         if (system !== undefined) {
-            if (isGSDoubleModuleSet(syx)) {
-                // Double module mode, ensure at least 32 channels
-                SpessaLog.gsInfo("Mode", "Double Module");
-                while (this.midiChannels.length < 32) {
-                    this.createMIDIChannel();
-                }
-            }
             SpessaLog.coolInfo("MIDI System", SYSTEM_NAMES[system]);
             this.reset(system);
             return;

@@ -4,6 +4,7 @@ import {
     BasicMIDI,
     MIDIBuilder,
     MIDIControllers,
+    MIDIMessage,
     MIDIMessageTypes,
     MIDIUtils,
     SpessaLog,
@@ -127,10 +128,11 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     m.flush();
     const { parsed, synths } = run(m);
     check(
-        "2. only the port with notes has channels",
+        "2. silent ports keep their position, port 12's empty group goes after group 0, only 16 channels",
         parsed.getPortOffset(0) === 0 &&
-            parsed.getPortOffset(1) === undefined &&
-            parsed.getPortOffset(12) === undefined,
+            parsed.getPortOffset(1) === 16 &&
+            parsed.getPortOffset(12) === 64 &&
+            parsed.midiChannelCount === 16,
         `${parsed.getPortOffset(0)} ${parsed.getPortOffset(1)} ${parsed.getPortOffset(12)}`
     );
     for (const [i, s] of synths.entries()) {
@@ -300,10 +302,11 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "7. the track without a port uses port 1, and port 0 gets no channels",
+        "7. the track without a port uses port 1, port 0 keeps its position",
         parsed.tracks[3].port === 1 &&
-            parsed.getPortOffset(1) !== undefined &&
-            parsed.getPortOffset(0) === undefined,
+            parsed.getPortOffset(0) === 0 &&
+            parsed.getPortOffset(1) === 16 &&
+            parsed.midiChannelCount === 48,
         `port ${parsed.tracks[3].port}, offsets ${parsed.getPortOffset(0)} ${parsed.getPortOffset(1)} ${parsed.getPortOffset(2)}`
     );
 }
@@ -319,7 +322,8 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const { parsed, synths } = run(m);
     check(
         "8. the stray port gets no channels, the file is not multi-port",
-        parsed.getPortOffset(1) === undefined &&
+        parsed.getPortOffset(1) === 16 &&
+            parsed.midiChannelCount === 16 &&
             !parsed.isMultiPort &&
             synths.every((s) => s.midiChannels.length === 16),
         `offset ${parsed.getPortOffset(1)}, multi-port ${parsed.isMultiPort}`
@@ -345,7 +349,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         used.size === 2 &&
             used.has(0) &&
             used.has(18) &&
-            parsed.getPortOffset(9) === undefined,
+            parsed.getPortOffset(9) === 80,
         `used ${[...used].join(",")}, port 9 offset ${parsed.getPortOffset(9)}`
     );
 
@@ -394,6 +398,63 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     );
 }
 
+// 11b. Port wraps the editor joins across ticks keep the track's start port: the conductor track's block A setup
+// Still reaches port A after block B program changes at two ticks are written as channel messages on port B
+{
+    const m = new MIDIBuilder({ name: "wraps", format: 1 });
+    const conductor = m.tracks[0];
+    conductor.deleteEvent(
+        conductor.events.findIndex(
+            (e) => e.statusByte === MIDIMessageTypes.midiPort
+        )
+    );
+    conductor.pushEvents(MIDIUtils.reset(0, "gs"));
+    m.addEvent(
+        5,
+        0,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x11, 0x00, [8, 5])
+    );
+    m.addEvent(
+        10,
+        0,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x50, 0x11, 0x00, [8, 3])
+    );
+    m.addEvent(
+        20,
+        0,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x50, 0x12, 0x00, [8, 4])
+    );
+    for (const p of [0, 1]) {
+        m.addTrack(`port ${p}`, p);
+        m.noteOn(480, p + 1, 0, 60, 100);
+        m.noteOn(480, p + 1, 1, 60, 100);
+        m.noteOff(720, p + 1, 0, 60);
+        m.noteOff(720, p + 1, 1, 60);
+    }
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const bankLock = {
+        controllers: new Map([[MIDIControllers.bankSelect, 8]])
+    };
+    parsed.modify({
+        channels: new Map([
+            [16, bankLock],
+            [17, bankLock]
+        ])
+    });
+    check(
+        "11b. joined port wraps keep the conductor track on port A",
+        parsed.tracks[0].port === 0,
+        `port ${parsed.tracks[0].port}, events ${parsed.tracks[0].events
+            .filter((e) => e.statusByte === MIDIMessageTypes.midiPort)
+            .map((e) => `${e.ticks}:${e.data[0]}`)
+            .join(" ")}`
+    );
+}
+
 // 12. A soft loop jump puts the tracks back on the ports they have at the loop start.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -433,6 +494,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
 }
 
 // 13. The used channels survive a metadata-only copy (spessasynth_lib's MIDIData has no timeline).
+// Port 1 is device port B, so channel 3 there is channel 18
 {
     class MetadataOnly extends BasicMIDI {
         public copyMetadata(mid: BasicMIDI) {
@@ -450,7 +512,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const used = copy.usedChannels;
     check(
         "13. the copy reports the used channel without a timeline",
-        copy.timeline.length === 0 && used.size === 1 && used.has(2),
+        copy.timeline.length === 0 && used.size === 1 && used.has(18),
         `timeline ${copy.timeline.length}, used ${[...used].join(",")}`
     );
 }
@@ -484,9 +546,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     }
 }
 
-// 15. Ports map from the set of note ports, never the track order. They keep their device position:
-// With port 0 among them ports 0 to 3 are A to D, otherwise ports 1 to 4 are (counted from 1),
-// Higher ports follow, and a set with no port up to 4 is packed from A
+// 15. Ports are device ports, whole empty groups of 4 are packed away
 {
     const offsets = (order: number[]) => {
         const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -515,18 +575,18 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         offsets([2, 0])
     );
     check(
-        "15. ports 1 and 2 (counted from 1) give A and B",
-        offsets([1, 2]) === "0,16",
+        "15. ports 1 and 2 stay B and C",
+        offsets([1, 2]) === "16,32",
         offsets([1, 2])
     );
     check(
-        "15. ports 0 and 15 give A and B",
-        offsets([0, 15]) === "0,16",
+        "15. port 15 keeps position D in the second group",
+        offsets([0, 15]) === "0,112",
         offsets([0, 15])
     );
     check(
-        "15. ports 9 and 7 give B and A",
-        offsets([9, 7]) === "16,0",
+        "15. group 1 (port 7) comes before group 2 (port 9), positions stay",
+        offsets([9, 7]) === "80,48",
         offsets([9, 7])
     );
     check(
@@ -535,23 +595,19 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         offsets([0, 3])
     );
     check(
-        "15. a port above D follows D, port 3 stays D",
+        "15. port 4 starts the second group",
         offsets([0, 3, 4]) === "0,48,64",
         offsets([0, 3, 4])
     );
     check(
-        "15. ports 1 and 3 (counted from 1) stay A and C",
-        offsets([1, 3]) === "0,32",
+        "15. ports 1 and 3 stay B and D",
+        offsets([1, 3]) === "16,48",
         offsets([1, 3])
     );
+    check("15. port 2 alone stays C", offsets([2]) === "32", offsets([2]));
     check(
-        "15. port 2 alone (counted from 1) is B",
-        offsets([2]) === "16",
-        offsets([2])
-    );
-    check(
-        "15. a port above port 4 follows the ones counted from 1",
-        offsets([1, 5]) === "0,16",
+        "15. port 5 is the second group's B",
+        offsets([1, 5]) === "16,80",
         offsets([1, 5])
     );
 }
@@ -1589,6 +1645,444 @@ for (const action of ["switch", "pause", "seek"] as const) {
         "23m. after an edit that shortens the playing song, playback ends without errors",
         error === "" && ended,
         `${error}, ended ${ended}`
+    );
+}
+
+// The used channels in order
+const sortedChannels = (midi: BasicMIDI) => {
+    const channels = [...midi.usedChannels];
+    channels.sort((a, b) => a - b);
+    return channels.join(",");
+};
+
+// 30. Port-less tracks follow port names when every one with messages has one, else the lowest note port.
+// A port event above 127 is ignored. Without a note on a named port everything shares channels 0-15.
+// A silent port gets channels when XG Rx makes one of its parts receive a played channel
+{
+    const parse = (m: MIDIBuilder) => {
+        m.flush();
+        return BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    };
+    const dropPort = (m: MIDIBuilder, track: number) => {
+        const t = m.tracks[track];
+        t.deleteEvent(
+            t.events.findIndex(
+                (e) => e.statusByte === MIDIMessageTypes.midiPort
+            )
+        );
+    };
+    const layout = (lastName: string) => {
+        const m = new MIDIBuilder({ name: "names", format: 1 });
+        m.addTrack("A01", 0);
+        m.noteOn(0, 1, 0, 60, 100);
+        m.noteOff(240, 1, 0, 60);
+        m.addTrack("A02", 0);
+        m.noteOn(0, 2, 1, 60, 100);
+        m.noteOff(240, 2, 1, 60);
+        m.addTrack("B01", 1);
+        m.noteOn(0, 3, 0, 60, 100);
+        m.noteOff(240, 3, 0, 60);
+        m.addTrack(lastName, 1);
+        m.noteOn(0, 4, 1, 60, 100);
+        m.noteOff(240, 4, 1, 60);
+        for (const t of [1, 2, 4]) dropPort(m, t);
+        return parse(m);
+    };
+    const named = layout("B02");
+    const unnamed = layout("Lead");
+    // An unnamed port-less track without notes doesn't stop the names (KR.Palto47 puts the XG setup there)
+    const withSetup = (() => {
+        const m = new MIDIBuilder({ name: "names and setup", format: 1 });
+        m.addTrack("XG SysEx", 0);
+        dropPort(m, 1);
+        m.addEvent(
+            0,
+            1,
+            MIDIMessageTypes.systemExclusive,
+            MIDIUtils.xg(0x08, 0, 0x07, [0x00])
+        );
+        m.addTrack("A01", 0);
+        dropPort(m, 2);
+        m.noteOn(0, 2, 0, 60, 100);
+        m.noteOff(240, 2, 0, 60);
+        m.addTrack("B01", 0);
+        dropPort(m, 3);
+        m.noteOn(0, 3, 0, 60, 100);
+        m.noteOff(240, 3, 0, 60);
+        return parse(m);
+    })();
+    check(
+        "30. port names place the port-less tracks",
+        sortedChannels(named) === "0,1,16,17",
+        [...named.usedChannels].join(",")
+    );
+    check(
+        "30. one unnamed port-less track: all of them use the lowest note port",
+        sortedChannels(unnamed) === "16,17",
+        [...unnamed.usedChannels].join(",")
+    );
+    check(
+        "30. an unnamed port-less track without notes doesn't stop the names",
+        sortedChannels(withSetup) === "0,16" && withSetup.tracks[1].port === 0,
+        [...withSetup.usedChannels].join(",")
+    );
+
+    // A format 0 file sends its setup, then port 1 and port 0 at the same tick: the setup reaches the notes.
+    // Testcase: poly1079.mid
+    // The format 0 builder makes track 0 with a port 0 event, which is dropped here
+    const startPort = new MIDIBuilder({ name: "start port", format: 0 });
+    dropPort(startPort, 0);
+    startPort.programChange(0, 0, 0, 40);
+    port(startPort, 0, 0, 1);
+    port(startPort, 0, 0, 0);
+    startPort.noteOn(0, 0, 0, 60, 100);
+    startPort.noteOff(240, 0, 0, 60);
+    startPort.flush();
+    const { parsed: startParsed, synths: startSynths } = run(startPort);
+    check(
+        "30. a track starts on the last port event at its first one's tick",
+        startParsed.tracks[0].port === 0
+    );
+    for (const [i, s] of startSynths.entries())
+        check(
+            `30. the setup before the port events reaches the notes (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels[0].patch.program === 40
+        );
+
+    const high = new MIDIBuilder({ name: "port 200", format: 1 });
+    high.addTrack("A", 0);
+    high.noteOn(0, 1, 0, 60, 100);
+    high.noteOff(240, 1, 0, 60);
+    high.addTrack("x", 0);
+    high.tracks[2].events.find(
+        (e) => e.statusByte === MIDIMessageTypes.midiPort
+    )!.data[0] = 200;
+    high.noteOn(0, 2, 3, 60, 100);
+    high.noteOff(240, 2, 3, 60);
+    const highParsed = parse(high);
+    check(
+        "30. a port event above 127 is ignored",
+        highParsed.midiChannelCount === 16 &&
+            highParsed.usedChannels.has(3) &&
+            highParsed.getPortOffset(200) === undefined
+    );
+
+    const collapse = new MIDIBuilder({ name: "collapse", format: 1 });
+    collapse.addTrack("notes", 0);
+    dropPort(collapse, 1);
+    collapse.noteOn(0, 1, 0, 60, 100);
+    collapse.noteOff(240, 1, 0, 60);
+    collapse.addTrack("setup", 1);
+    collapse.programChange(0, 2, 0, 30);
+    const collapsed = parse(collapse);
+    check(
+        "30. without a note on a named port every port shares channels 0-15",
+        collapsed.getPortOffset(1) === 0 && collapsed.midiChannelCount === 16
+    );
+
+    const rx = new MIDIBuilder({ name: "xg rx layer", format: 1 });
+    rx.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    rx.addTrack("A", 0);
+    // Part 16 (port B, silent) receives port A channel 1
+    rx.addEvent(
+        0,
+        1,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.xg(0x08, 16, 0x04, [0x00])
+    );
+    rx.programChange(10, 1, 0, 33);
+    rx.noteOn(20, 1, 0, 60, 100);
+    rx.noteOff(240, 1, 0, 60);
+    rx.flush();
+    const { parsed: rxParsed, synths } = run(rx);
+    check(
+        "30. XG Rx makes the silent port B need channels",
+        rxParsed.midiChannelCount === 32,
+        String(rxParsed.midiChannelCount)
+    );
+    for (const [i, s] of synths.entries())
+        check(
+            `30. the layered part plays the program (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 32 &&
+                s.midiChannels[16].midiParameters.rxChannel === 0 &&
+                s.midiChannels[16].patch.program === 33,
+            `channels ${s.midiChannels.length}`
+        );
+}
+// 32. Yamaha's port event (FF 7F 04 43 00 01 pp, written by XGworks) works like FF 21.
+// FF means no port. In a track the later port event wins, whichever kind it is.
+// Testcase: R-loveLM.mid (the MU2000 Light Mix demo, it has no FF 21 and no port names)
+{
+    const m = new MIDIBuilder({ name: "yamaha ports", format: 1 });
+    const yamahaPort = (track: number, port: number) =>
+        m.addEvent(0, track, MIDIMessageTypes.sequenceSpecific, [
+            0x43,
+            0x00,
+            0x01,
+            port
+        ]);
+    const dropPort = (track: number) => {
+        const t = m.tracks[track];
+        t.deleteEvent(
+            t.events.findIndex(
+                (e) => e.statusByte === MIDIMessageTypes.midiPort
+            )
+        );
+    };
+    for (const p of [0, 1, 2]) {
+        m.addTrack(`part ${p}`, 0);
+        dropPort(p + 1);
+        yamahaPort(p + 1, p);
+        m.noteOn(0, p + 1, 0, 60, 100);
+        m.noteOff(240, p + 1, 0, 60);
+    }
+    m.addTrack("unset", 0);
+    dropPort(4);
+    yamahaPort(4, 0xff);
+    m.noteOn(0, 4, 5, 60, 100);
+    m.noteOff(240, 4, 5, 60);
+    // FF 21 01 first, then Yamaha's port C
+    m.addTrack("switch", 1);
+    yamahaPort(5, 2);
+    m.programChange(0, 5, 7, 40);
+    m.noteOn(0, 5, 7, 60, 100);
+    m.noteOff(240, 5, 7, 60);
+    // A Yamaha event with 5 data bytes is not a port event, a mid-track value above 127 keeps the port
+    m.addTrack("not a port event", 1);
+    m.addEvent(
+        0,
+        6,
+        MIDIMessageTypes.sequenceSpecific,
+        [0x43, 0x00, 0x01, 0x02, 0x00]
+    );
+    m.noteOn(0, 6, 8, 60, 100);
+    port(m, 6, 120, 200);
+    m.noteOn(240, 6, 8, 62, 100);
+    m.noteOff(480, 6, 8, 60);
+    m.noteOff(480, 6, 8, 62);
+    m.flush();
+    const { parsed, synths } = run(m);
+    check(
+        "32. Yamaha port events place the tracks",
+        parsed.getPortOffset(1) === 16 &&
+            parsed.getPortOffset(2) === 32 &&
+            parsed.midiChannelCount === 48,
+        `${parsed.getPortOffset(1)} ${parsed.getPortOffset(2)} ${parsed.midiChannelCount}`
+    );
+    check(
+        "32. FF is no port and the later port event in a track wins",
+        parsed.usedChannels.has(5) &&
+            parsed.usedChannels.has(39) &&
+            !parsed.usedChannels.has(23),
+        [...parsed.usedChannels].join(",")
+    );
+    check(
+        "32. a 5-byte Yamaha event is no port event, a later value above 127 keeps the port",
+        parsed.tracks[6].port === 1 &&
+            parsed.usedChannels.has(24) &&
+            !parsed.usedChannels.has(40) &&
+            !parsed.usedChannels.has(8),
+        [...parsed.usedChannels].join(",")
+    );
+    for (const [i, s] of synths.entries())
+        check(
+            `32. the sequencer follows Yamaha's port event (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels[39].patch.program === 40 &&
+                s.midiChannels[23].patch.program === 0
+        );
+}
+// 31. External playback decides with the song's own channel count: after a two-port song, a one-port song
+// Doesn't send its silent port B part messages and voice messages
+{
+    const twoPorts = new MIDIBuilder({ name: "two ports", format: 1 });
+    for (const p of [0, 1]) {
+        twoPorts.addTrack(`port ${p}`, p);
+        twoPorts.noteOn(0, p + 1, 0, 60, 100);
+        twoPorts.noteOff(240, p + 1, 0, 60);
+    }
+    twoPorts.flush();
+    const onePort = new MIDIBuilder({ name: "one port", format: 1 });
+    onePort.addTrack("A", 0);
+    onePort.noteOn(0, 1, 0, 60, 100);
+    onePort.noteOff(480, 1, 0, 60);
+    onePort.addTrack("B setup", 1);
+    // A global message on the silent port goes out on the played port A (Testcase: 43551.KYC.mid)
+    onePort.tracks[2].pushEvents(MIDIUtils.reset(0, "gs"));
+    onePort.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x11, 0x19, [0])
+    );
+    onePort.programChange(0, 2, 0, 12);
+    onePort.flush();
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage")
+            sent.push({ message: e.data.message, port: e.data.port });
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([
+        BasicMIDI.fromArrayBuffer(twoPorts.writeMIDI()),
+        BasicMIDI.fromArrayBuffer(onePort.writeMIDI())
+    ]);
+    seq.play();
+    playFor(seq, synth, 400);
+    seq.songIndex = 1;
+    sent.length = 0;
+    seq.play();
+    playFor(seq, synth, 400);
+    // The song change's own all-off messages may use port 1, so only the file's two messages are checked
+    const fromB = sent.filter(
+        (s) =>
+            s.port === 1 &&
+            (s.message[0] === 0xc0 ||
+                (s.message[0] === 0xf0 && s.message[1] === 0x41))
+    );
+    const gsReset = (s: { message: number[] }) =>
+        s.message[0] === 0xf0 &&
+        s.message[5] === 0x40 &&
+        s.message[6] === 0x00 &&
+        s.message[7] === 0x7f;
+    check(
+        "31. song 2 doesn't send port B's part SysEx or program change, its GS reset goes out on port A",
+        fromB.length === 0 &&
+            sent.some((s) => s.message[0] === 0x90) &&
+            sent.some((s) => s.port === 0 && gsReset(s)),
+        fromB.map((s) => s.message.join(" ")).join(" | ")
+    );
+    // The external seek decides with the same count, not with the 32 channels the first song left
+    sent.length = 0;
+    seq.currentTime = 0.1;
+    const seekFromB = sent.filter(
+        (s) =>
+            s.port === 1 &&
+            (s.message[0] === 0xc0 ||
+                (s.message[0] === 0xb0 && s.message[1] === 7) ||
+                (s.message[0] === 0xf0 && s.message[1] === 0x41))
+    );
+    check(
+        "31. the external seek doesn't send port B's part values either",
+        seekFromB.length === 0,
+        seekFromB.map((s) => s.message.join(" ")).join(" | ")
+    );
+}
+
+// 31b. A silent port's SysEx whose meaning depends on the port keeps it: an unrecognized SysEx,
+// An XG part and an XG variation part
+{
+    const m = new MIDIBuilder({ name: "send ports", format: 1 });
+    for (const p of [0, 2]) {
+        m.addTrack(`port ${p}`, p);
+        m.noteOn(0, m.tracks.length - 1, 0, 60, 100);
+        m.noteOff(240, m.tracks.length - 1, 0, 60);
+    }
+    m.addTrack("B setup", 1);
+    m.addEvent(
+        0,
+        3,
+        MIDIMessageTypes.systemExclusive,
+        [0x7d, 0x01, 0x02, 0xf7]
+    );
+    // XG Multi Part program change for part 1
+    m.addEvent(
+        0,
+        3,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.xg(0x08, 0x00, 0x03, [0x05])
+    );
+    m.addTrack("E setup", 4);
+    m.addEvent(
+        0,
+        4,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.xg(0x02, 0x01, 0x5b, [0x00])
+    );
+    m.flush();
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage")
+            sent.push({ message: e.data.message, port: e.data.port });
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([BasicMIDI.fromArrayBuffer(m.writeMIDI())]);
+    seq.play();
+    playFor(seq, synth, 20);
+    const unknown = sent.find(
+        (s) => s.message[0] === 0xf0 && s.message[1] === 0x7d
+    );
+    const variation = sent.find(
+        (s) =>
+            s.message[0] === 0xf0 &&
+            s.message[1] === 0x43 &&
+            s.message[6] === 0x5b
+    );
+    const xgPart = sent.find(
+        (s) =>
+            s.message[0] === 0xf0 &&
+            s.message[1] === 0x43 &&
+            s.message[4] === 0x08 &&
+            s.message[6] === 0x03
+    );
+    check(
+        "31b. an unrecognized SysEx, an XG part and an XG variation part keep the silent port",
+        unknown?.port === 1 && xgPart?.port === 1 && variation?.port === 4,
+        `unknown on ${unknown?.port}, XG part on ${xgPart?.port}, variation on ${variation?.port}`
+    );
+}
+
+// 31c. Editing the loaded song in place: after notes are added on port B and the song is flushed,
+// The next seek sees port B playing, so its global SysEx stays on port B
+{
+    const m = new MIDIBuilder({ name: "edited ports", format: 1 });
+    m.addTrack("A", 0);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.addTrack("B", 1);
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x00, 0x04, [100])
+    );
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage")
+            sent.push({ message: e.data.message, port: e.data.port });
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    // Notes on port B, then the flush
+    parsed.tracks[2].pushEvents(
+        new MIDIMessage(0, 0x90, new Uint8Array([60, 100])),
+        new MIDIMessage(480, 0x80, new Uint8Array([60, 64]))
+    );
+    parsed.flush();
+    sent.length = 0;
+    seq.currentTime = 0;
+    seq.play();
+    playFor(seq, synth, 20);
+    const volume = sent.find(
+        (s) =>
+            s.message[0] === 0xf0 &&
+            s.message[6] === 0x00 &&
+            s.message[7] === 0x04
+    );
+    check(
+        "31c. after an in-place edit, port B's SysEx stays on the now played port B",
+        parsed.usedChannels.has(16) && volume?.port === 1,
+        `used ${[...parsed.usedChannels].join(",")}, volume on ${volume?.port}`
     );
 }
 

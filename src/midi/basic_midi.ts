@@ -19,6 +19,7 @@ import { ConsoleColors, formatTime } from "../utils/other";
 import { MIDIControllers, MIDIMessageTypes } from "./enums";
 import { MIDIMessage } from "./midi_message";
 import { PortTracker } from "./midi_tools/port_tracker";
+import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
 import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
@@ -41,6 +42,21 @@ import type {
 } from "./types";
 import { writeMIDIInternal } from "./write/midi";
 import { DEFAULT_RMIDI_WRITE_OPTIONS, writeRMIDIInternal } from "./write/rmidi";
+
+/**
+ * The port a track name gives: A<num> or PartA<num> is port 0, up to D<num> or PartD<num> for port 3.
+ * @param name The track name.
+ * @returns The port, or undefined if the name gives none.
+ */
+function portFromName(name: string) {
+    for (const [port, letter] of ["A", "B", "C", "D"].entries())
+        if (
+            name.includes(`Part${letter}`) ||
+            (name.startsWith(letter) && /^[A-D]\d/.test(name))
+        )
+            return port;
+    return undefined;
+}
 
 /**
  * BasicMIDI is the base of a complete MIDI file.
@@ -163,17 +179,30 @@ export class BasicMIDI {
 
     /**
      * An array of channel offsets for each MIDI port, using the [SpessaSynth method](../../docs/extra/about-multi-port.md#spessasynth-implementation).
-     * The index is the port number and the value is the channel offset.
+     * The index is the port number and the value is the channel offset of its device port (`devicePort * 16`).
      *
-     * Only the ports that play notes have channels, the other indexes are set to 0,
-     * and a port above the highest one with notes has no entry, so `portChannelOffsetMap[track.port]` can be `undefined`
-     * (a track can start on a port without notes). Use {@link usedChannels} for the channels that play.
+     * Every port the file names has an entry, the silent ones (without notes) included.
+     * The other indexes below the highest named port are set to 0, and a port above it has no entry (`undefined`).
+     * A silent port's offset can be at or above {@link midiChannelCount}, the song has no channels there.
+     * Use {@link usedChannels} for the channels that play.
      *
      * > **Note**
      * >
      * > This is computed when the file is parsed or flushed. Editing it does not add or remove ports!
      */
     public portChannelOffsetMap: number[] = [0];
+
+    /**
+     * The number of MIDI channels the file needs: 16 per device port, up to the highest one where a part can play.
+     * That is a port with notes, or a silent port with a part that a receive channel message (Rx) makes receive
+     * a channel with notes. It is an upper bound that ignores the order of the events:
+     * a part counts if any of its messages, whenever it comes, could make it receive such a channel.
+     *
+     * > **Note**
+     * >
+     * > This is computed when the file is parsed or flushed.
+     */
+    public midiChannelCount = 16;
 
     /**
      * The loop points (in ticks) of the sequence, including both start and end points.
@@ -285,9 +314,9 @@ export class BasicMIDI {
      */
     public usedChannels = new Set<number>();
     /**
-     * The MIDI ports that play notes. Only these have channels.
+     * The MIDI ports the file names (with a port event, a track name or as the port of a track without one).
      */
-    protected notePorts = new Set<number>([0]);
+    protected namedPorts = new Set<number>([0]);
     /**
      * The raw, encoded MIDI name, represented as a Uint8Array.
      * Useful when the MIDI file uses a different code page.
@@ -943,13 +972,13 @@ export class BasicMIDI {
     }
 
     /**
-     * The channel offset of a MIDI port, or undefined if nothing plays on that port.
-     * Messages for a port without notes are dropped.
+     * The channel offset of a MIDI port's device port.
      * @param port The MIDI port.
+     * @returns The offset of any port the file names, undefined only for a port the file never names.
      * @internal
      */
     public getPortOffset(port: number) {
-        return this.notePorts.has(port)
+        return this.namedPorts.has(port)
             ? (this.portChannelOffsetMap[port] ?? 0)
             : undefined;
     }
@@ -1041,7 +1070,8 @@ export class BasicMIDI {
                 )
         );
         this.portChannelOffsetMap = [...mid.portChannelOffsetMap];
-        this.notePorts = new Set(mid.notePorts);
+        this.namedPorts = new Set(mid.namedPorts);
+        this.midiChannelCount = mid.midiChannelCount;
         this.usedChannels = new Set(mid.usedChannels);
         this.binaryName = mid.binaryName?.slice();
 
@@ -1080,7 +1110,8 @@ export class BasicMIDI {
         this.keyRange = { max: 0, min: 127 };
         this.lastVoiceEventTick = 0;
         this.portChannelOffsetMap = [0];
-        this.notePorts = new Set([0]);
+        this.namedPorts = new Set([0]);
+        this.midiChannelCount = 16;
         this.usedChannels = new Set();
         this.loop = { start: 0, end: 0, type: "hard" };
         // Do not reset RMIDI info (parsed in MIDI loader)
@@ -1493,149 +1524,99 @@ export class BasicMIDI {
     }
 
     /**
-     * Finds each track's starting MIDI port, the channel offsets of the ports that play notes,
-     * and if the file is multi-port.
+     * Maps the MIDI ports to device ports: finds each track's starting port, the channel offset of every port the
+     * file names, the channels the file plays and needs, and if the file is multi-port.
+     * See [the multi-port page](../../docs/extra/about-multi-port.md) for the rules.
      */
     private determinePorts() {
-        // Determine ports
-        // Every track starts on its first MIDI Port event, tracks without notes too.
+        // Every track starts on the last port event at the tick of its first one, tracks without notes too.
         // Testcase: ABBA_-_The_Winner_Takes_It_All.mid (MuseScore writes the port event
         // After the channel setup it applies to, and puts setups for other ports on tracks without notes)
+        // Testcase: poly1079.mid (a format 0 file sends the setup, then port 1 eleven times and port 0, all at tick 0)
+        const namedPorts = new Set<number>();
         for (const track of this.tracks) {
-            track.port =
-                track.events.find((e) => PortTracker.isPortEvent(e))?.data[0] ??
-                -1;
+            track.port = -1;
+            let startTicks = -1;
+            for (const e of track.events) {
+                const port = PortTracker.portOf(e);
+                if (port === undefined) continue;
+                namedPorts.add(port);
+                if (startTicks === -1) startTicks = e.ticks;
+                if (e.ticks === startTicks) track.port = port;
+            }
         }
-        // Note:
-        // A track without notes that names a port where nothing plays (no note track uses it)
-        // Has its voice messages and part SysEx dropped, even when it holds a setup meant for another port.
-        //
-        // (Testcase: Cueshe - Bakit 1.mid sends device NRPNs on ports 12 and 13), and before, it corrupted port A.
-        // The one file that lost setup this way had it for an external guitar synth (Testcase: buildabridge.mid).
-        //
-        // When a note track has no port event: it goes to the lowest port that plays notes,
-        // Not to the port a setup-only track names (the old code did the same, it gave such tracks no port at all).
-        // Only ports that play notes get channels. A port a track switches to without playing a note there gets nothing
-        // (a stray port event at the end)
-        // The ports each track plays notes on
-        const playedPorts = this.tracks.map((track) => {
-            const played = new Set<number>();
+
+        // Tracks without a port event: the port names decide when every such track with notes has one.
+        // Testcase: Y4002_01.MID, MU100DEMO.mid.
+        // Unnamed tracks without notes don't count, KR.Palto47 puts the XG setup and the credits there
+        // (Testcase: (XG2000EX)MA09_Necrofantasia(KR.Palto47).mid)
+        const portLess = this.tracks.filter((t) => t.port === -1);
+        const portLessWithNotes = portLess.filter((t) =>
+            t.events.some((e) => isNoteOn(e))
+        );
+        // An edit that removes the notes of the only unnamed port-less track lets the names decide after the flush,
+        // So the named tracks move to their ports. We keep the rule anyway, such files are rare and the names
+        // Are then the only routing the file gives
+        if (
+            portLessWithNotes.length > 0 &&
+            portLessWithNotes.every((t) => portFromName(t.name) !== undefined)
+        ) {
+            for (const track of portLess) {
+                const port = portFromName(track.name);
+                if (port === undefined) continue;
+                track.port = port;
+                namedPorts.add(port);
+            }
+        }
+
+        // The ports where notes play, each track walked with its port changes
+        const playedPorts = new Set<number>();
+        for (const track of this.tracks) {
+            if (track.port === -1) continue;
             PortTracker.walkTrack(track, (e, port) => {
-                if (port !== -1 && isNoteOn(e)) played.add(port);
+                if (isNoteOn(e)) playedPorts.add(port);
                 return false;
             });
-            return played;
-        });
-        const playingPorts = new Set(playedPorts.flatMap((p) => [...p]));
-        // The ports map to the device's ports A, B, C... from the set of ports, never the track order,
-        // So reordering tracks doesn't renumber the channels (a track on a new port can).
-        // The ports keep their position on a 4 port device (A to D), where XG part numbers and GS block addresses
-        // Expect them: with port 0 among them, ports 0 to 3 are A to D (a file on A and C keeps C),
-        // Otherwise ports 1 to 4 are A to D (numbered from 1). Higher ports follow the highest of them in order,
-        // Part SysEx can't reach them, so packing them changes no addressing.
-        // A set with no port up to 4 (an output number like 9 or 15) is packed from A.
-        // Only notes on port 0 count as numbering from 0: a port 0 that only holds the setup or the tempo
-        // Also appears in files that play everything on port 1, which would leave block A empty.
-        // A file numbered from 0 that leaves port A silent can't be told apart from one numbered from 1
-        const sortedPorts = [...playingPorts];
-        sortedPorts.sort((a, b) => a - b);
-        const lowest = sortedPorts[0] ?? 0;
-        const firstPort = lowest === 0 ? 0 : lowest <= 4 ? 1 : -1;
+        }
+
         this.portChannelOffsetMap = [];
-        let nextPort = 0;
-        for (const port of sortedPorts) {
-            const devicePort =
-                firstPort !== -1 && port - firstPort <= 3
-                    ? port - firstPort
-                    : nextPort;
-            this.portChannelOffsetMap[port] = devicePort * 16;
-            nextPort = devicePort + 1;
+        if (playedPorts.size === 0) {
+            // No note on a port the file names: the port numbers say nothing about routing,
+            // So every port shares the first 16 channels (a setup track naming port 1 still reaches the notes)
+            for (const track of this.tracks)
+                if (track.port === -1) track.port = 0;
+            namedPorts.add(0);
+            for (const port of namedPorts) this.portChannelOffsetMap[port] = 0;
+        } else {
+            // The other tracks without a port use the lowest port that plays notes
+            const lowest = Math.min(...playedPorts);
+            for (const track of this.tracks)
+                if (track.port === -1) track.port = lowest;
+            // A port is a device port: position = port & 3 in its group of 4 (port >> 2), where XG part numbers
+            // And GS block addresses expect it. Whole empty groups are packed away: the groups with notes
+            // Become device groups 0, 1, 2... in order, the groups named only by silent ports follow
+            const groupsOf = (ports: Iterable<number>) => {
+                const groups = [...new Set([...ports].map((p) => p >> 2))];
+                groups.sort((a, b) => a - b);
+                return groups;
+            };
+            const playedGroups = groupsOf(playedPorts);
+            const silentGroups = groupsOf(namedPorts).filter(
+                (g) => !playedGroups.includes(g)
+            );
+            const deviceGroups = [...playedGroups, ...silentGroups];
+            for (const port of namedPorts)
+                this.portChannelOffsetMap[port] =
+                    (deviceGroups.indexOf(port >> 2) * 4 + (port & 3)) * 16;
         }
-
-        // Attempt to determine ports from track names:
-        // A<num> or PartA<num>
-        // B<num> or PartB<num>
-        // C<num> or PartC<num>
-        // D<num> or PartD<num>
-        // Testcase: Y4002_01.MID
-        if (playingPorts.size === 0) {
-            for (const track of this.tracks) {
-                const n = track.name;
-                let port: number;
-                if (n.includes("PartA") || /^A\d/.test(n)) port = 0;
-                else if (n.includes("PartB") || /^B\d/.test(n)) port = 1;
-                else if (n.includes("PartC") || /^C\d/.test(n)) port = 2;
-                else if (n.includes("PartD") || /^D\d/.test(n)) port = 3;
-                else continue;
-                track.port = port;
-                // Only tracks with notes give the port its channels
-                if (!track.events.some((e) => isNoteOn(e))) continue;
-                this.portChannelOffsetMap[port] = port * 16;
-                playingPorts.add(port);
-            }
-        }
-
-        // Fix empty port channel offsets (do a copy to turn empty slots into undefined so the map goes over them)
-        this.portChannelOffsetMap = [...this.portChannelOffsetMap].map(
+        // Turn the empty slots into 0
+        this.portChannelOffsetMap = Array.from(
+            this.portChannelOffsetMap,
             (o = 0) => o
         );
-
-        // Fix midi ports:
-        // MIDI tracks without ports will have a value of -1
-        // If all ports have a value of -1, set it to 0,
-        // Otherwise take the first midi port and replace all -1 with it,
-        // Why would we do this?
-        // Some midis (for some reason) specify all channels to port 1 or else,
-        // But leave the conductor track with no port pref.
-        // This makes spessasynth reserve the first 16 channels for the conductor track
-        // (which doesn't play anything!) and use the additional 16 for the actual ports.
-        //
-        // Only ports with notes count, a track without notes may name a port nothing plays on.
-        // Port numbers only route when a track with notes names a port
-        const notePortsDeclared = playingPorts.size > 0;
-        // Note:
-        // Tracks without notes and without a port event use this port too,
-        // So their controllers and program changes apply there.
-        // Checked on about 68,000 MIDI files: 9 multi-port files have such tracks, their setups only reach channels
-        // That do not play, while note-less setup tracks with a port event (MuseScore) need theirs applied.
-        // The lowest port that got channels (a starting port the track switched away from before its notes did not)
-        let defaultPort = Infinity;
-        for (const port of playingPorts) {
-            if (defaultPort > port) defaultPort = port;
-        }
-        if (defaultPort === Infinity) {
-            defaultPort = 0;
-        }
-        for (const track of this.tracks) {
-            if (track.port === -1 || track.port === undefined) {
-                track.port = defaultPort;
-            }
-        }
-
-        // The ports that play notes, the rest get no channels
-        this.notePorts = playingPorts;
-        // No track with notes names a port (or there are no notes): the port numbers say nothing about routing,
-        // So every port uses the first 16 channels like before (a setup track naming port 1 still reaches the notes)
-        if (!notePortsDeclared) {
-            for (const track of this.tracks) {
-                for (const e of track.events) {
-                    if (PortTracker.isPortEvent(e))
-                        this.notePorts.add(e.data[0]);
-                }
-                this.notePorts.add(track.port);
-            }
-        }
-
-        // Add fake port if empty
-        if (this.portChannelOffsetMap.length === 0) {
+        if (this.portChannelOffsetMap.length === 0)
             this.portChannelOffsetMap = [0];
-        }
-        // Only the ports that play notes count (the map has fillers for the unused ones),
-        // And ports sharing the first 16 channels are one port
-        const usedOffsets = new Set(
-            [...this.notePorts].map((p) => this.portChannelOffsetMap[p] ?? 0)
-        );
-        this.isMultiPort = usedOffsets.size >= 2;
+        this.namedPorts = namedPorts;
 
         // The channels that play notes, routed like the sequencer (stored, the timeline is not always copied)
         this.usedChannels.clear();
@@ -1643,10 +1624,27 @@ export class BasicMIDI {
         for (const { tr: track, ev } of this.timeline) {
             const e = this.tracks[track].events[ev];
             if (usedTracker.update(e, track) || !isNoteOn(e)) continue;
-            const offset = usedTracker.offset(track);
-            if (offset !== undefined)
-                this.usedChannels.add(offset + (e.statusByte & 0xf));
+            this.usedChannels.add(
+                usedTracker.devicePort(track) * 16 + (e.statusByte & 0xf)
+            );
         }
+        const playedDevicePorts = new Set(
+            [...this.usedChannels].map((c) => c >> 4)
+        );
+        this.isMultiPort = playedDevicePorts.size >= 2;
+
+        // The channels the file needs: up to the highest device port where a part can play,
+        // A silent port counts when a receive channel message makes one of its parts receive a channel with notes
+        let highest = Math.max(0, ...playedDevicePorts);
+        for (const [part, channels] of collectRxTargets(this)) {
+            if (part >> 4 <= highest) continue;
+            for (const c of channels)
+                if (this.usedChannels.has(c)) {
+                    highest = part >> 4;
+                    break;
+                }
+        }
+        this.midiChannelCount = (highest + 1) * 16;
         if (this.isMultiPort)
             SpessaLog.info(`%cMIDI Ports detected!`, ConsoleColors.recognized);
         else

@@ -29,7 +29,7 @@ console.timeEnd("Parsed MIDI file in");
 console.group("\n\n\n--- MIDI File Analysis ---");
 
 // Set up channel trackers
-const channelsAmount = 16 + Math.max(...mid.portChannelOffsetMap);
+const channelsAmount = mid.midiChannelCount;
 const channels = Array.from({ length: channelsAmount }, (_, i) => ({
     tracker: new ParameterTracker(i),
     firstNoteOn: false

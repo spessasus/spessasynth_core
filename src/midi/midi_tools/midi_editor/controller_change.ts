@@ -437,7 +437,8 @@ export function handleResetAllControllers(ctx: EditContext, channel: number) {
  * Testcase: midi_editor_nrpn_test.ts (Case: inserted RPN before a file's LSB-only NRPN)
  * @param channels The tracked state of every channel.
  * @param e The inserted event.
- * @param portOffset The channel offset of the port the event is on, undefined for a port without notes.
+ * @param portOffset The channel offset of the port the event is on, undefined above the file's channels.
+ * An offset at or past the channel count is ignored too.
  */
 export function trackInsertedSelection(
     channels: ChannelStatus[],

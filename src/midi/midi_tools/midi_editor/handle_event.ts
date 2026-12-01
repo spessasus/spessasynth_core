@@ -32,15 +32,15 @@ export function handleEvent(
         e.statusByte > MIDIMessageTypes.systemExclusive
     )
         return;
-    // A port without notes plays nothing, its voice messages are left alone (the sequencer drops them).
-    // Its SysEx lands past the last channel, so only the global parameters count, like in the sequencer
-    const notePortOffset = ctx.ports.offset(trackNum);
+    // Above the file's channels nothing plays, the voice messages are left alone (the sequencer drops them).
+    // The SysEx only reaches the file's channels and the global parameters, like in the sequencer
+    const songOffset = ctx.ports.offset(trackNum);
     if (
-        notePortOffset === undefined &&
+        songOffset === undefined &&
         e.statusByte !== MIDIMessageTypes.systemExclusive
     )
         return;
-    const portOffset = notePortOffset ?? ctx.channels.length;
+    const portOffset = songOffset ?? ctx.channels.length;
 
     const status = e.statusByte & 0xf0;
     const midiChannel = e.statusByte & 0xf;
@@ -164,7 +164,7 @@ export function handleEvent(
         }
 
         case MIDIMessageTypes.systemExclusive: {
-            handleSysEx(ctx, e, portOffset);
+            handleSysEx(ctx, e, ctx.ports.devicePort(trackNum) * 16);
             break;
         }
     }

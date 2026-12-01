@@ -37,19 +37,16 @@ const EFFECT_OPTIONS = {
  * Also handles resets and tracks the program, drum map and parameter state the message changes.
  * @param ctx The edit context.
  * @param e The event.
- * @param portOffset The first channel of the track's port, or the channel count for a port without notes.
+ * @param portOffset The first channel of the track's device port.
  */
 export function handleSysEx(
     ctx: EditContext,
     e: MIDIMessage,
     portOffset: number
 ) {
-    // The analyzer resolves the part channels from the port, like the synth.
-    // A port without notes has no channels: its part entries are kept as they are, analyzed from the first port
-    // So they can be written back unchanged
-    const noChannels = portOffset >= ctx.channels.length;
-    const trackOffset = noChannels ? 0 : portOffset;
-    const syxs = MIDIUtils.analyzeSysEx(e.data, trackOffset / 16);
+    // The analyzer resolves the part channels from the device port, like the synth.
+    // An entry outside the file's channels reaches nothing, it is kept as it is
+    const syxs = MIDIUtils.analyzeSysEx(e.data, portOffset / 16);
     // Drum map locks to write again, inserted after all the results (inserting moves the current index)
     const relock = new Array<MIDIMessage>();
     // The entries to keep, or the channel messages that replace one (like a corrected fine tune) with their channel,
@@ -63,20 +60,15 @@ export function handleSysEx(
         // Only a cleared reset deletes the message here, and a reset is always the only result
         if (ctx.cursor.deleted) return;
 
-        // Clear channel sysExes too.
-        // Not from a port without channels: its part entries reach no part, so no edit applies to them
-        if (
-            !noChannels &&
-            "channel" in syx &&
-            ctx.options.clearedChannels.has(syx.channel)
-        ) {
+        // Clear channel sysExes too
+        if ("channel" in syx && ctx.options.clearedChannels.has(syx.channel)) {
             // BEGONE, CHANNEL CHANGE!
             continue;
         }
         // Testcase: XG_[Th07] (MU2000EX Arrangements)/th07_19.mid
         if (
             "channel" in syx &&
-            (noChannels || syx.channel >= ctx.channels.length)
+            (syx.channel < 0 || syx.channel >= ctx.channels.length)
         ) {
             // Kept as it is, the file has no such channel to track
             kept.push(syx);
@@ -140,7 +132,7 @@ export function handleSysEx(
                         // The part message is written from this track, relative to its port
                         {
                             ticks: e.ticks,
-                            partChannel: syx.channel - trackOffset
+                            partChannel: syx.channel - portOffset
                         }
                     )
                 );
@@ -234,9 +226,13 @@ export function handleSysEx(
             continue;
         }
         // A channel message reaches only its channel's port, so one for another port (like GS block B) goes there.
-        // A SysEx reaches its part from this track like the file's message
-        // A port without channels writes its part entries back as SysEx on this track, as they were
-        if (!noChannels && "channel" in keep) {
+        // A SysEx reaches its part from this track like the file's message.
+        // An entry outside the file's channels is written back as SysEx on this track, as it was
+        if (
+            "channel" in keep &&
+            keep.channel >= 0 &&
+            keep.channel < ctx.channels.length
+        ) {
             const channelMessages = MIDIUtils.encodeChannelMessage(
                 { ...keep, channel: keep.channel % 16 },
                 e.ticks,
@@ -251,7 +247,7 @@ export function handleSysEx(
         ctx.cursor.insertBefore(
             ...MIDIUtils.fromAnalyzedMessage(
                 "channel" in keep
-                    ? { ...keep, channel: keep.channel - trackOffset }
+                    ? { ...keep, channel: keep.channel - portOffset }
                     : keep,
                 options
             )
@@ -277,7 +273,7 @@ function insertOnChannelPort(
     if (messages.length === 0) return;
     const track = ctx.cursor.track;
     const offset = channel - (channel % 16);
-    // A port without notes has the channel count as its offset
+    // A track above the file's channels has the channel count as its offset
     if ((ctx.ports.offset(track) ?? ctx.channels.length) === offset) {
         ctx.cursor.insertBefore(...messages);
         return;
@@ -285,14 +281,12 @@ function insertOnChannelPort(
     const port = ctx.ports.portWithOffset(offset);
     // The two drops below lose an entry the file applied, and the channel state was already updated as if
     // It stayed. We keep dropping instead of writing the entry back as a part SysEx because both cases are rare
-    // And the port model rework (one port map for the whole file) removes them
     if (port === undefined) {
-        // No port with notes has that channel. Usually the file's message reached nothing either,
-        // But a GS Double Module mode set gives a single port file 32 synth channels, so block B did play.
-        // A message from a port without notes played nothing at all, it needs no warning
+        // No port the file names reaches that channel (a part SysEx addressed a device port no track uses).
+        // A message from above the file's channels played nothing at all, it needs no warning
         if (ctx.ports.offset(track) === undefined) return;
         SpessaLog.warn(
-            `Dropping a message for channel ${channel}, no port with notes has that channel.`
+            `Dropping a message for channel ${channel}, no port of the file has that channel.`
         );
         return;
     }

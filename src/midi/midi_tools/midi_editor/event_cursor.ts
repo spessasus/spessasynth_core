@@ -133,6 +133,7 @@ export class EventCursor {
      * so the track's port stays the same for everything else.
      * A wrap right after the previous one for the same port joins it, as nothing sits between them.
      * A joined wrap can span several ticks, the track is on the other port in between.
+     * A wrap at the track's start tick is not joined across ticks, its restore must stay the last port event there.
      * That's fine because the cursor only inserts around the current event, never inside an earlier wrap.
      * The setup for a cleared system goes in after the walk, after the meta events at its tick,
      * so it can land inside a wrap there. That's fine too because it only has global parameters.
@@ -152,15 +153,20 @@ export class EventCursor {
         // Where insertBefore puts the events
         const index = this.index + (this.currentDeleted ? 1 : 0);
         const last = this.lastWrap;
+        // A track starts on the last MIDI Port event at the tick of its first one, the events before it included.
+        // A wrap's port events share one tick and its restore comes last there, so the track keeps its start.
+        // A join across ticks moves the restore to the new tick, so it never joins a wrap at the start tick
+        const firstPort = trackEvents.findIndex(
+            (e) => PortTracker.portOf(e) !== undefined
+        );
         const joins =
-            last?.port === port && trackEvents[index - 1] === last.restore;
-        // A track starts on its first MIDI Port event, the events before it included
-        const firstPort = joins
-            ? 0
-            : trackEvents.findIndex((e) => PortTracker.isPortEvent(e));
+            last?.port === port &&
+            trackEvents[index - 1] === last.restore &&
+            (last.restore.ticks === ticks ||
+                last.restore.ticks !== trackEvents[firstPort]?.ticks);
         // A track with notes and no port event at all gets its port from the file
         // (the lowest port with notes, or its track name). Its first port event would change how
-        // `BasicMIDI` assigns the port channels for the whole file, track-name routing switches off entirely
+        // `BasicMIDI` assigns the ports of the tracks without a port event, for the whole file
         if (firstPort === -1 && trackEvents.some((e) => isNoteOn(e)))
             return false;
         const restore = portEvent(ticks, trackPort);

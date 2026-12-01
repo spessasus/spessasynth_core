@@ -113,12 +113,3 @@ export function sysExResetSystem(syx: SysExAcceptedArray) {
     }
     return undefined;
 }
-
-/**
- * The GS double module mode (SYSTEM MODE SET 01), it needs at least 32 channels.
- * @param syx The message without the F0 byte.
- * @internal
- */
-export function isGSDoubleModuleSet(syx: SysExAcceptedArray) {
-    return isGSDataSet(syx) && isGSModeSet(syx) && syx[7] === 0x01;
-}

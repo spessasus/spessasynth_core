@@ -67,7 +67,7 @@ function correctBankOffsetInternal(
 
     // Tracks follow their MIDI ports like in the sequencer
     const ports = new PortTracker(mid);
-    const channelsAmount = 16 + Math.max(...mid.portChannelOffsetMap);
+    const channelsAmount = mid.midiChannelCount;
     const channels: ChannelStatus[] = [];
     for (let i = 0; i < channelsAmount; i++) {
         channels.push({
@@ -90,21 +90,21 @@ function correctBankOffsetInternal(
             status !== MIDIMessageTypes.systemExclusive
         )
             return;
-        // A port without notes plays nothing: its voice messages are skipped
-        // And its SysEx only counts for global parameters (past the last channel)
-        const notePortOffset = ports.offset(trackNum);
+        // Above the song's channels nothing plays: the voice messages are skipped
+        // And the SysEx only counts for the song's channels and the global parameters
+        const songOffset = ports.offset(trackNum);
         if (
-            notePortOffset === undefined &&
+            songOffset === undefined &&
             status !== MIDIMessageTypes.systemExclusive
         )
             return;
-        const portOffset = notePortOffset ?? channelsAmount;
+        const portOffset = songOffset ?? channelsAmount;
 
         if (status === MIDIMessageTypes.systemExclusive) {
-            // Resolved from the track's port like the playback (-1 for a port without notes)
+            // Resolved from the track's device port like the playback
             const syxs = MIDIUtils.analyzeSysEx(
                 e.data,
-                notePortOffset === undefined ? -1 : notePortOffset / 16
+                ports.devicePort(trackNum)
             );
             // There's only one event to replace, so we might need to add more at the end.
             let replaced = false;
@@ -141,9 +141,9 @@ function correctBankOffsetInternal(
 
                     case "Controller Change": {
                         // Replace the system exclusive with a regular controller change on this track.
-                        // Only a part of this track's port can be, a port without notes is left as is
-                        if (notePortOffset === undefined) break;
-                        const ccChannel = syx.channel - notePortOffset;
+                        // Only a part of this track's port can be, a port above the file's channels is left as is
+                        if (songOffset === undefined) break;
+                        const ccChannel = syx.channel - songOffset;
                         if (ccChannel < 0 || ccChannel >= 16) break;
                         const t = mid.tracks[trackNum];
                         const newEvent = MIDIMessage.controllerChange(
@@ -168,9 +168,9 @@ function correctBankOffsetInternal(
                     }
 
                     case "Program Change": {
-                        // Only a part of this track's port can be replaced, a port without notes is left as is
-                        if (notePortOffset === undefined) break;
-                        const pcChannel = syx.channel - notePortOffset;
+                        // Only a part of this track's port can be replaced, a port above the file's channels is left as is
+                        if (songOffset === undefined) break;
+                        const pcChannel = syx.channel - songOffset;
                         if (pcChannel < 0 || pcChannel >= 16) break;
                         // Replace the system exclusive with a regular program
                         const t = mid.tracks[trackNum];

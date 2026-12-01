@@ -66,7 +66,7 @@ export type ChannelMIDIParam = {
         value: ChannelMIDIParameter[P];
         /**
          * The MIDI channel number (it may be above 15 for multi-port MIDI setups).
-         * For a system exclusive it is resolved from the port it arrived on, -1 for a port without channels.
+         * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
          * The value of `rxChannel` is not resolved: it is the raw value of the message
          * (GS: a channel on the port the part listens to, XG: relative to the sender's port).
          */
@@ -501,7 +501,7 @@ export type ChannelDrumSetup = {
         type: "Channel Drum Setup";
         /**
          * The MIDI channel number (it may be above 15).
-         * For a system exclusive it is resolved from the port it arrived on, -1 for a port without channels.
+         * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
          */
         channel: number;
         /**
@@ -600,7 +600,7 @@ export interface ControllerChange {
     value: number;
     /**
      * The MIDI channel number (it may be above 15).
-     * For a system exclusive it is resolved from the port it arrived on, -1 for a port without channels.
+     * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
      */
     channel: number;
 }
@@ -672,7 +672,7 @@ export interface ProgramChange {
     type: "Program Change";
     /**
      * The MIDI channel number (it may be above 15).
-     * For a system exclusive it is resolved from the port it arrived on, -1 for a port without channels.
+     * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
      */
     channel: number;
     /**

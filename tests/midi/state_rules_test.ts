@@ -2,7 +2,6 @@
 // Usage: npx tsx tests/midi/state_rules_test.ts
 import {
     gmIgnoresSysEx,
-    isGSDoubleModuleSet,
     sysExDeviceMatches,
     sysExResetSystem
 } from "../../src/midi/midi_tools/state_tracker/system_rules";
@@ -103,19 +102,10 @@ check(
     ]) === undefined &&
         sysExResetSystem([0x41, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7]) ===
             undefined &&
-        !isGSDoubleModuleSet([
-            0x43, 0x10, 0x42, 0x12, 0x00, 0x00, 0x7f, 0x01, 0x00, 0xf7
-        ]) &&
         !gmIgnoresSysEx([
             0x7e, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19, 0x64, 0x32, 0xf7
         ]) &&
         !gmIgnoresSysEx([0x41, 0x10, 0x4c, 0x08, 0x00, 0x0b, 0x64, 0xf7])
-);
-check(
-    "double module",
-    isGSDoubleModuleSet(modeSet(1)) &&
-        !isGSDoubleModuleSet(modeSet(0)) &&
-        !isGSDoubleModuleSet(gsReset)
 );
 check(
     "GM ignores GS and XG",

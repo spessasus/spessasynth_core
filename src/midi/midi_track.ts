@@ -13,10 +13,10 @@ export class MIDITrack {
      */
     public name = "";
     /**
-     * The MIDI port number the track starts on (its first MIDI Port event).
+     * The MIDI port number the track starts on: the last MIDI Port event at the tick of its first one.
      * MIDI Port events later in the track switch it during playback.
-     * A track without any MIDI Port event uses the lowest port that plays notes (0 if there is none).
-     * This port may play no notes itself, so it can have no entry in {@link BasicMIDI.portChannelOffsetMap}.
+     * A track without any MIDI Port event takes the port its name gives (A01 or PartA is port 0, when every such track
+     * with notes has one), or the lowest port that plays notes (0 if there is none).
      */
     public port = 0;
     /**

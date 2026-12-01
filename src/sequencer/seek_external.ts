@@ -97,8 +97,10 @@ export function setTimeToExternal(
         param: new ParameterTracker(channel),
         portamentoNote: -1
     });
+    // The song's own channels, an earlier song may have left the synth with more
+    const channelCount = this._midiData.midiChannelCount;
     const channels: ChannelStatus[] = [];
-    for (let i = 0; i < this.synth.midiChannels.length; i++) {
+    for (let i = 0; i < channelCount; i++) {
         channels.push(createChannelStatus(i));
     }
 
@@ -152,16 +154,14 @@ export function setTimeToExternal(
 
         // Keep in mind midi ports to determine the channel!
         // Use the current port, like the playback does.
-        // A port without notes: its voice messages go nowhere (the playback drops them too),
-        // And its SysEx lands past the last channel, so only the global parameters apply
-        const notePortOffset: number | undefined =
-            this.ports!.offset(trackIndex);
+        // Above the song's channels: its voice messages go nowhere (the playback drops them too),
+        // And its SysEx only reaches the song's channels and the global parameters
+        const songOffset: number | undefined = this.ports!.offset(trackIndex);
         const dropped =
-            notePortOffset === undefined &&
+            songOffset === undefined &&
             event.statusByte >= 0x80 &&
             event.statusByte < 0xf0;
-        const portOffset: number =
-            notePortOffset ?? this.synth.midiChannels.length;
+        const portOffset: number = songOffset ?? channelCount;
         const channel = statusChannel + portOffset;
 
         // Ensure that the channel is always there (ports may be added during the seek)
@@ -190,10 +190,10 @@ export function setTimeToExternal(
             }
 
             case MIDIMessageTypes.systemExclusive: {
-                // Resolved from the track's port like the playback (-1 for a port without notes)
+                // Resolved from the track's device port like the playback
                 const analyzedMessages = MIDIUtils.analyzeSysEx(
                     event.data,
-                    notePortOffset === undefined ? -1 : notePortOffset / 16
+                    this.ports!.devicePort(trackIndex)
                 );
                 // The whole message is sent at most once, even if it has many results
                 let shouldProcess = false;
@@ -214,12 +214,8 @@ export function setTimeToExternal(
                         case "Controller Change": {
                             const { controller, value } = analyzed;
                             const channel = analyzed.channel;
-                            // A port without channels (-1) or a part above the existing channels
-                            if (
-                                channel < 0 ||
-                                channel >= this.synth.midiChannels.length
-                            )
-                                break;
+                            // A part outside the song's channels
+                            if (channel < 0 || channel >= channelCount) break;
                             channels[channel] ??= createChannelStatus(channel);
                             // No empty track check here. The playback always sends SysEx
                             // Testcase: (XG2000EX)MA09_Necrofantasia(KR.Palto47)
@@ -332,11 +328,8 @@ export function setTimeToExternal(
         }
     }
 
-    // For all synth channels (including the ones added during the seek)
-    const channelsToRestore = Math.min(
-        channels.length,
-        this.synth.midiChannels.length
-    );
+    // For all the song's channels
+    const channelsToRestore = Math.min(channels.length, channelCount);
     for (let channel = 0; channel < channelsToRestore; channel++) {
         const ch = channels[channel] ?? createChannelStatus(channel);
         // Restoring pitch wheels

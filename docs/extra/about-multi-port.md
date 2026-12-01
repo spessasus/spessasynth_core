@@ -29,12 +29,22 @@ This meta-event allows for distinguishing events on different ports, effectively
 >
 > Multiple Port events in a track are acceptable if the track needs to switch ports mid-way.
 
+## Yamaha's Port Event
+
+XGworks and the MU series song players write the port as a sequencer-specific meta event instead:
+
+**Meta Status:** `0x7F`  
+**Data:** `43 00 01 pp` (exactly these four bytes)
+
+`pp` is `0` to `3` for ports A to D, and `FF` means no port.
+SpessaSynth reads it exactly like the standard port event.
+In a track, the port events act in order, whichever kind they are.
+
 ## SpessaSynth Implementation
 
-The ports are detected when the MIDI file is parsed ({@link BasicMIDI.portChannelOffsetMap})
-and the {@link SpessaSynthSequencer} adds the synthesizer channels for them when the file is loaded.
-
-Consider reviewing the code responsible for them for details.
+The ports are mapped when the MIDI file is parsed ({@link BasicMIDI.portChannelOffsetMap},
+{@link BasicMIDI.midiChannelCount}) and the {@link SpessaSynthSequencer} adds the synthesizer channels the file needs
+when it is loaded. It never removes channels.
 
 Here is how SpessaSynth handles multi-port MIDI files.
 It seems to work with various multi-port files and might be helpful for others implementing this functionality as well.
@@ -43,36 +53,44 @@ It seems to work with various multi-port files and might be helpful for others i
 >
 > This is specific to SpessaSynth’s implementation and may differ in other MIDI tools.
 
-1. During MIDI file parsing, assign each track the port of its first Port Prefix meta-message.
-   Tracks without notes get their port too, they often hold the channel setup (MuseScore writes it that way).
-2. If no track with notes has a port event, attempt to detect the ports from the track names:
-   `A<num>` or `PartA` is port `0`, `B<num>` or `PartB` is port `1`, and so on up to `D`.
+1. A port event counts only with a port up to `127`. A larger value (Yamaha's `FF` included) is ignored like a missing
+   event, also in the middle of a track.
+2. Each track starts on the last port event at the tick of its first one, and its events before it use this port too.
+   Tracks without notes get their port too, they often hold the channel setup (MuseScore writes the port event after it).
+   A format 0 file that sends its setup, then several port events at the same tick, starts on the last one.
+3. Tracks without a port event: when every such track with notes has a port name and there is at least one,
+   the names give the ports. `A<num>` or `PartA` is port `0`, `B<num>` or `PartB` is port `1`, and so on up to `D`.
    **This is a different method of achieving multiple ports and MIDI files that use it do not use the meta message.**
-3. Tracks without a port use the lowest port that plays notes. If no ports are found at all, default to port `0`.
-   If no track with notes has a port, the port numbers say nothing about routing and every port uses the first 16 channels.
-4. Map the ports that play notes to the device's ports A, B, C and so on, from the set of ports (never the track order),
-   and give each the channel offset `16 * device port`:
-    - If the ports include port `0`, ports `0-3` are those device ports (`0` is A, `2` is C).
-      So a file for a four-port device that plays on ports `0` and `2` keeps port `2` on channels `32-47`,
-      where XG part numbers and GS block addresses expect it.
-    - Otherwise ports `1-4` are the device ports counted from 1 (`1` is A, `3` is C).
-    - Any higher port follows the highest of those in order (ports `0` and `15` get offsets `0` and `16`),
-      and a file with no port up to `4` (like ports `7` and `9`) is packed from A.
+   The other tracks without a port use the lowest port that plays notes.
+4. The played ports are the ones where a note plays. When no note plays on a port that a port event or a name gives,
+   the port numbers say nothing about routing and every port uses the first 16 channels.
+5. A port number is a device port: its group of 4 is `port >> 2` and its position in it is `port & 3`,
+   where XG part numbers and GS block addresses expect it. Whole empty groups are packed away:
+   the groups with a played port become device groups `0, 1, 2...` in order, the groups named only by silent ports
+   follow, and every port keeps its position. The channel offset of a port is `16 * (4 * device group + position)`.
+    - A file on ports `0` and `2` keeps port `2` on channels `32-47` (C).
+    - A file numbered from 1 on ports `1` and `2` plays on B and C (channels `16-47`).
+    - Ports `0` and `15` give A and the second group's D (channels `112-127`).
     - Ports detected from track names keep their letter (`C01` is always C).
-5. When loading the file, add synthesizer channels up to the highest port's offset plus 16
-   (a gap between device ports, like B for ports `0` and `2`, gets channels too).
-6. On encountering a Port Prefix meta-message, switch the track to the specified port.
-7. For voice and system exclusive messages, add the port offset to the channel number to determine the final channel used.
-8. A port without any notes gets no channels: its voice messages and part-specific system exclusive messages are dropped.
-   Global system exclusive messages (resets, master settings) still apply,
-   where a reset received on any port resets the whole device.
+6. The file needs the channels up to the highest device port where a part can play: a port with notes, or a silent
+   port with a part that a receive channel message (Rx) makes receive a channel with notes.
+   The order of the messages doesn't matter for this.
+7. On encountering a port event, switch the track to the specified port.
+8. For voice and system exclusive messages, the port's device port decides the channel (part) the message reaches.
+9. Voice messages from a port above the file's channels are dropped. System exclusive messages still arrive there,
+   so the global ones (resets, master settings) apply, and a reset received on any port resets the whole device.
+10. External MIDI playback sends a silent port's global system exclusive messages (resets, master settings,
+    system effects) on the lowest played port of the sender's group (else of the song), so a one-port song still
+    reaches a single connected device. Part messages (GS, XG, the XG effect part numbers) and unrecognized messages
+    keep their port, since their meaning depends on it.
 
-> **Important**
->
-> If the MIDI track has MIDI port events, the track starts on its first declared port from its very first event,
-> even if the port event is not the first one, then switches when the next port events are encountered.
->
-> This is a behavior that fixes MuseScore's MIDI files, which write the port event after the channel setup it applies to.
+### Known limits
+
+- Files that use the port event for something else address the wrong parts with XG part numbers, XG Rx or RX PORT
+  (they would on hardware too): one port per track (with values above `127` those tracks share channels),
+  an output number, a channel prefix, or ports numbered from 1 with XG part numbers.
+- Two units are one synthesizer here: they share the resets, the system parameters and the effects.
+- A file numbered from 1 leaves the first group's A empty.
 
 ### Example
 

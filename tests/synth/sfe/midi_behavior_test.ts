@@ -1572,4 +1572,19 @@ console.info(
     );
 }
 
+// GS Mode Set 01 (double module) is a GS reset, it creates no channels
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    synth.systemExclusive(MIDIUtils.gs(0x00, 0x00, 0x7f, [0x01]));
+    check(
+        synth.midiChannels.length === 16 &&
+            synth.midiParameters.system === "gs",
+        `Mode Set 01 is a reset without new channels (${synth.midiChannels.length})`
+    );
+}
+
 finish("midi_behavior_test");
