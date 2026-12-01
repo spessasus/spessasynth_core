@@ -1,0 +1,275 @@
+import type { MIDISystem } from "../../../soundbank/types";
+import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
+import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
+import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import {
+    DEFAULT_GS_DRUM_MAP,
+    DEFAULT_XG_DRUM_MAP,
+    MELODIC_MAP
+} from "../sysex_data";
+
+/**
+ * {@link applySetDrums}: the part refuses (a protected XG drum part).
+ * @internal
+ */
+export const SET_DRUMS_REFUSED = -1;
+/**
+ * {@link applySetDrums}: nothing changed.
+ * @internal
+ */
+export const SET_DRUMS_UNCHANGED = 0;
+/**
+ * {@link applySetDrums}: a program change must follow to commit the change.
+ * @internal
+ */
+export const SET_DRUMS_COMMIT = 1;
+/**
+ * {@link xgPartModeAction}: the part refuses (a protected XG drum part), the drum map stays.
+ * @internal
+ */
+export const PART_MODE_REFUSED = -1;
+/**
+ * {@link xgPartModeAction}: switch the drums only.
+ * @internal
+ */
+export const PART_MODE_SET_DRUMS = 0;
+/**
+ * {@link xgPartModeAction}: switch the drums, then select program 0.
+ * @internal
+ */
+export const PART_MODE_SET_DRUMS_PROGRAM_0 = 1;
+
+/**
+ * Every 16th channel 10 is a drum part by default.
+ * @param channel The absolute channel number.
+ * @internal
+ */
+export function isDefaultDrumPart(channel: number) {
+    return channel % 16 === MIDI_DRUM_CHANNEL;
+}
+
+/**
+ * This emulates the XG "DRUM PART PROTECT MODE", which is not implemented yet,
+ * so it is always on: part 10 only receives the drum banks and can never be melodic.
+ * GM2 has no such rule, its channel 10 turns melodic with bank 121.
+ * @param system The MIDI system.
+ * @param channel The absolute channel number.
+ * @internal
+ */
+export function isProtectedDrumPart(system: MIDISystem, channel: number) {
+    return system === "xg" && isDefaultDrumPart(channel);
+}
+
+/**
+ * Decides if a bank select MSB (CC 0) is received.
+ * GM ignores bank selects. A protected XG drum part only receives the drum banks 120, 126 and 127
+ * (120 is the GM2 drum bank, SFe 4.0, section 11.2.2 accepts it too).
+ * Testcase: Dave-Rodgers-D-j-Vu-Anonymous-20200419154845-nonstop2k.com.mid
+ * @param system The MIDI system.
+ * @param channel The absolute channel number.
+ * @param value The bank number.
+ * @internal
+ */
+export function acceptsBankMSB(
+    system: MIDISystem,
+    channel: number,
+    value: number
+) {
+    return (
+        system !== "gm" &&
+        (!isProtectedDrumPart(system, channel) ||
+            BankSelectHacks.selectsXGDrumKit(value))
+    );
+}
+
+/**
+ * Decides if a bank select LSB (CC 32) is received. GM ignores bank selects.
+ * @param system The MIDI system.
+ * @internal
+ */
+export function acceptsBankLSB(system: MIDISystem) {
+    return system !== "gm";
+}
+
+/**
+ * Applies a program change to the patch.
+ * XG and GM2 choose drums by the bank alone, a set drum flag becomes the drum bank.
+ * XG: a part in normal mode switched to a drum kit uses Drum Setup 2, a melodic voice brings it back to normal.
+ * Part 10 keeps Drum Setup 1, a part in the plain drum mode (no setup) is left alone.
+ * It switches with the bank alone, so it does not depend on the sound bank having the kit. Verified on syxg50.
+ * @param patch The patch, changed in place.
+ * @param system The MIDI system.
+ * @param channel The absolute channel number.
+ * @param drumMap The part's drum map (part mode).
+ * @param program The program number.
+ * @returns The part's drum map after the program change.
+ * @internal
+ */
+export function applyProgramChange(
+    patch: MIDIPatch,
+    system: MIDISystem,
+    channel: number,
+    drumMap: number,
+    program: number
+) {
+    if (patch.isGMGSDrum && BankSelectHacks.isSystemXG(system)) {
+        patch.isGMGSDrum = false;
+        patch.bankLSB = 0;
+        patch.bankMSB = BankSelectHacks.getDrumBank(system);
+    }
+    let map = drumMap;
+    if (system === "xg" && !isDefaultDrumPart(channel)) {
+        const isDrumKit = BankSelectHacks.selectsXGDrumKit(patch.bankMSB);
+        const drumSetup2 = DEFAULT_XG_DRUM_MAP + 1;
+        if (drumMap === MELODIC_MAP && isDrumKit) map = drumSetup2;
+        else if (drumMap === drumSetup2 && !isDrumKit) map = MELODIC_MAP;
+    }
+    patch.program = program;
+    return map;
+}
+
+/**
+ * Decides if a GS drum selection picks a user drum set instead of the sound bank's preset.
+ * The GS user drum sets exist in every map except the SC-55 map (bank LSB 1),
+ * and drum parts ignore the bank MSB (measured on the SC-88 and SC-88Pro).
+ * A kit of the sound banks at the same program hides them.
+ * @param patch The requested patch.
+ * @param system The MIDI system.
+ * @param bankPreset The preset the sound banks select for the patch.
+ * @internal
+ */
+export function selectsUserDrumSet(
+    patch: MIDIPatch,
+    system: MIDISystem,
+    bankPreset: MIDIPatch | undefined
+) {
+    return !(
+        BankSelectHacks.isSystemXG(system) ||
+        !patch.isGMGSDrum ||
+        patch.bankLSB === 1 ||
+        (bankPreset?.isGMGSDrum && bankPreset.program === patch.program)
+    );
+}
+
+/**
+ * Switches the part between drums and melodic, keeping the program number.
+ * XG and GM2 choose drums by the bank alone, a leftover drum flag would force drums on whatever bank comes next,
+ * so the flag is cleared first.
+ * @param patch The patch, changed in place.
+ * @param system The MIDI system.
+ * @param channel The absolute channel number.
+ * @param isDrum If the part should play drums.
+ * @returns One of the SET_DRUMS constants.
+ * @internal
+ */
+export function applySetDrums(
+    patch: MIDIPatch,
+    system: MIDISystem,
+    channel: number,
+    isDrum: boolean
+) {
+    if (BankSelectHacks.isSystemXG(system)) {
+        patch.isGMGSDrum = false;
+        if (isDrum) {
+            if (BankSelectHacks.isXGDrum(patch.bankMSB))
+                return SET_DRUMS_UNCHANGED;
+            patch.bankMSB = BankSelectHacks.getDrumBank(system);
+        } else {
+            if (isProtectedDrumPart(system, channel)) return SET_DRUMS_REFUSED;
+            patch.bankMSB = BankSelectHacks.getDefaultBank(system);
+        }
+        return SET_DRUMS_COMMIT;
+    }
+    if (isDrum === patch.isGMGSDrum) return SET_DRUMS_UNCHANGED;
+    patch.isGMGSDrum = isDrum;
+    return SET_DRUMS_COMMIT;
+}
+
+/**
+ * Decides what an XG or GM2 part mode message does.
+ * Set drums switches the bank and keeps the program, but a part mode switch to drums re-initializes the kit
+ * to program 0, unless the part already plays drums. Verified with s-yxg50.
+ * Testcases: xg part_mode_drum, 15. U.N. Owen was her (yoimutu).mid
+ * @param system The MIDI system.
+ * @param channel The absolute channel number.
+ * @param value The part mode, 0 is melodic.
+ * @param wasDrumPart If the part plays drums before the message.
+ * @returns One of the PART_MODE constants.
+ * @internal
+ */
+export function xgPartModeAction(
+    system: MIDISystem,
+    channel: number,
+    value: number,
+    wasDrumPart: boolean
+) {
+    const isDrum = value !== MELODIC_MAP;
+    if (!isDrum && isProtectedDrumPart(system, channel))
+        return PART_MODE_REFUSED;
+    return isDrum && !wasDrumPart
+        ? PART_MODE_SET_DRUMS_PROGRAM_0
+        : PART_MODE_SET_DRUMS;
+}
+
+/**
+ * Applies a GS part mode (USE FOR RHYTHM PART) to the patch.
+ * GS resets to the default kit not only when toggling drums, but on any map change too.
+ * Testcase: gs_drum_change_test
+ * @param patch The patch, changed in place.
+ * @param previousMap The drum map before the message.
+ * @param value The new drum map, 0 is melodic.
+ * @returns True if program 0 must follow.
+ * @internal
+ */
+export function applyGSPartMode(
+    patch: MIDIPatch,
+    previousMap: number,
+    value: number
+) {
+    const isDrum = value !== MELODIC_MAP;
+    if (isDrum === patch.isGMGSDrum && value === previousMap) return false;
+    patch.bankMSB = 0;
+    patch.bankLSB = 0;
+    patch.isGMGSDrum = isDrum;
+    return true;
+}
+
+/**
+ * Without a selected preset (none in the sound banks), the drum request decides if the part plays drums.
+ * That holds for GS and GM, where the drum flag selects drums. XG and GM2 choose by the bank alone.
+ * @param system The MIDI system.
+ * @internal
+ */
+export function drumFlagFollowsRequest(system: MIDISystem) {
+    return !BankSelectHacks.isSystemXG(system);
+}
+
+/**
+ * The drum map a part starts with: drum part 10 uses the default drum map of its system.
+ * @param system The MIDI system.
+ * @param channel The absolute channel number.
+ * @internal
+ */
+export function defaultDrumMap(system: MIDISystem, channel: number) {
+    if (!isDefaultDrumPart(channel)) return MELODIC_MAP;
+    return system === "xg" ? DEFAULT_XG_DRUM_MAP : DEFAULT_GS_DRUM_MAP;
+}
+
+/**
+ * The portamento start note after a reset.
+ * For XG, control is set to 60. For others, it's set to nothing (no portamento on first note-on).
+ * @param system The MIDI system.
+ * @internal
+ */
+export function defaultPortamentoNote(system: MIDISystem) {
+    return system === "xg" ? 60 : -1;
+}
+
+/**
+ * The receive channel a part starts with: its own channel.
+ * @param channel The absolute channel number.
+ * @internal
+ */
+export function defaultRxChannel(channel: number) {
+    return channel;
+}

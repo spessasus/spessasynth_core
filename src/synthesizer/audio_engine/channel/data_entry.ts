@@ -9,6 +9,7 @@ import {
 } from "../../../midi/enums";
 import { SpessaLog } from "../../../utils/loggin";
 import { handleAWE32NRPN } from "./awe32_nrpn";
+import { selectedParameter } from "../../../midi/midi_tools/state_tracker/controller_rules";
 
 /**
  * Executes a data entry change for the current channel.
@@ -19,10 +20,7 @@ export function dataEntry(this: MIDIChannel) {
 
     // RPN Handling
     if (this.lastParameterIsRegistered) {
-        const rpnValue =
-            this._midiControllers[MIDIControllers.registeredParameterMSB] |
-            (this._midiControllers[MIDIControllers.registeredParameterLSB] >>
-                7);
+        const rpnValue = selectedParameter(this._midiControllers, true);
         switch (rpnValue) {
             default: {
                 SpessaLog.info(
@@ -94,10 +92,9 @@ export function dataEntry(this: MIDIChannel) {
     }
 
     // NRPN Handling
-    const parameterCoarse =
-        this._midiControllers[MIDIControllers.nonRegisteredParameterMSB] >> 7;
-    const parameterFine =
-        this._midiControllers[MIDIControllers.nonRegisteredParameterLSB] >> 7;
+    const nrpn = selectedParameter(this._midiControllers, false);
+    const parameterCoarse = nrpn >> 7;
+    const parameterFine = nrpn & 0x7f;
     if (parameterCoarse === 0x7f && parameterFine === 0x7f) {
         // Hardcoded NRPN NULL to avoid AWE32 errors
         return;

@@ -9,9 +9,21 @@ import { programChange } from "./program_change";
 import {
     CONTROLLER_TABLE_SIZE,
     GENERATOR_OVERRIDE_NO_CHANGE_VALUE,
-    MIDI_DRUM_CHANNEL,
     SPESSASYNTH_GAIN_FACTOR
 } from "../synth_constants";
+import {
+    applyGSPartMode,
+    applySetDrums,
+    defaultDrumMap,
+    defaultRxChannel,
+    drumFlagFollowsRequest,
+    isDefaultDrumPart,
+    PART_MODE_REFUSED,
+    PART_MODE_SET_DRUMS_PROGRAM_0,
+    SET_DRUMS_REFUSED,
+    SET_DRUMS_UNCHANGED,
+    xgPartModeAction
+} from "../../../midi/midi_tools/state_tracker/part_rules";
 import { ControllerMatrix } from "./controller_matrix";
 import type { MatrixDestination, MatrixSource } from "./enums";
 import {
@@ -54,11 +66,7 @@ import type { DrumParameter } from "../../../midi/types";
 import type { CustomChannelVibrato } from "./types";
 import type { Voice } from "../voice/voice";
 import { SpessaLog } from "../../../utils/loggin";
-import {
-    DEFAULT_GS_DRUM_MAP,
-    DEFAULT_XG_DRUM_MAP,
-    MELODIC_MAP
-} from "../../../midi/midi_tools/sysex_data";
+import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
 
 /**
  * This class represents a single MIDI channel within a {@link SpessaSynthProcessor}.
@@ -417,7 +425,7 @@ export class MIDIChannel {
         this.resetDrumParams();
         this.resetVibratoParams();
         // Drum preset
-        if (this.channel % 16 !== MIDI_DRUM_CHANNEL) {
+        if (!isDefaultDrumPart(this.channel)) {
             return;
         }
 
@@ -684,34 +692,22 @@ export class MIDIChannel {
      */
     public setDrums(isDrum: boolean) {
         if (this._systemParameters.presetLock) return;
-
-        if (BankSelectHacks.isSystemXG(this.channelSystem)) {
-            // XG and GM2 choose drums by the bank alone.
-            // A leftover flag would force drums on whatever bank comes next
-            this.setIsGMGSDrum(false);
-            if (isDrum) {
-                if (BankSelectHacks.isXGDrum(this.patch.bankMSB)) return;
-                this.setBankMSB(
-                    BankSelectHacks.getDrumBank(this.channelSystem)
-                );
-            } else {
-                if (this.refusesMelodicPart()) return;
-                this.setBankMSB(
-                    BankSelectHacks.getDefaultBank(this.channelSystem)
-                );
-            }
-
-            // Commit the changes and return
-            this.programChange(this.patch.program);
+        const action = applySetDrums(
+            this.patch,
+            this.channelSystem,
+            this.channel,
+            isDrum
+        );
+        if (action === SET_DRUMS_REFUSED) {
+            this.warnProtectedDrumPart();
             return;
         }
-        if (isDrum === this.patch.isGMGSDrum) return;
-        // Flip the drums for GS
-        this.setIsGMGSDrum(isDrum);
+        if (action === SET_DRUMS_UNCHANGED) return;
+        // Commit the change
         this.programChange(this.patch.program);
-        // The selected preset decides if this is a drum channel.
-        // Without any preset there is nothing to follow, so take the request
-        if (!this.preset) this.setDrumFlag(isDrum);
+        // The selected preset decides if this is a drum channel, without one the request may decide
+        if (!this.preset && drumFlagFollowsRequest(this.channelSystem))
+            this.setDrumFlag(isDrum);
     }
 
     /**
@@ -735,37 +731,29 @@ export class MIDIChannel {
     public setPartMode(value: number) {
         const isDrum = value !== MELODIC_MAP;
         if (BankSelectHacks.isSystemXG(this.channelSystem)) {
-            if (!isDrum && this.refusesMelodicPart()) return;
-            this.setMIDIParameter("drumMap", value);
-            // Testcase: xg part_mode_drum
-            // Verified with s-yxg50
-            // SetDrums switches the bank and keeps the program,
-            // But switching *to* drums re-initializes the kit
-            // To program 0 instead!
-            // But not if it's already drum
-            // Testcase: 15. U.N. Owen was her (yoimutu).mid
-            const drumsBefore = this._drumChannel;
-            this.setDrums(isDrum);
-            if (isDrum && !drumsBefore) {
-                this.programChange(0);
+            const action = xgPartModeAction(
+                this.channelSystem,
+                this.channel,
+                value,
+                this._drumChannel
+            );
+            if (action === PART_MODE_REFUSED) {
+                this.warnProtectedDrumPart();
+                return;
             }
+            this.setMIDIParameter("drumMap", value);
+            this.setDrums(isDrum);
+            if (action === PART_MODE_SET_DRUMS_PROGRAM_0) this.programChange(0);
             return;
         }
         const previous = this._midiParameters.drumMap;
         this.setMIDIParameter("drumMap", value);
-        // Testcase: gs_drum_change_test
-        // GS resets to the default kit not only when toggling drums,
-        // But on any map change too.
         if (
             this._systemParameters.presetLock ||
-            (isDrum === this.patch.isGMGSDrum && value === previous)
+            !applyGSPartMode(this.patch, previous, value)
         ) {
             return;
         }
-
-        this.patch.bankMSB = 0;
-        this.patch.bankLSB = 0;
-        this.patch.isGMGSDrum = isDrum;
         this.programChange(0);
         // Without any preset the drum channel state takes the request, like setDrums
         if (!this.preset) this.setDrumFlag(isDrum);
@@ -1071,20 +1059,13 @@ export class MIDIChannel {
     }
 
     /**
-     * Only XG protects its drum part, GM2 lets channel 10 be melodic.
-     * @returns True if this channel must stay a drum channel.
+     * Logs a refused switch of the protected XG drum part to melodic.
      * @internal
      */
-    protected refusesMelodicPart() {
-        if (
-            this.channel % 16 !== MIDI_DRUM_CHANNEL ||
-            this.channelSystem !== "xg"
-        )
-            return false;
+    protected warnProtectedDrumPart() {
         SpessaLog.warn(
             `Cannot disable drums on channel ${this.channel} for XG.`
         );
-        return true;
     }
 
     /**
@@ -1102,21 +1083,17 @@ export class MIDIChannel {
             }
 
             case "rxChannel": {
-                this.setMIDIParameter("rxChannel", this.channel);
+                this.setMIDIParameter(
+                    "rxChannel",
+                    defaultRxChannel(this.channel)
+                );
                 break;
             }
 
             case "drumMap": {
-                // Set the correct default map
-                const defaultMap =
-                    this.channelSystem === "xg"
-                        ? DEFAULT_XG_DRUM_MAP
-                        : DEFAULT_GS_DRUM_MAP;
                 this.setMIDIParameter(
                     "drumMap",
-                    this.channel % 16 === MIDI_DRUM_CHANNEL
-                        ? defaultMap
-                        : MELODIC_MAP
+                    defaultDrumMap(this.channelSystem, this.channel)
                 );
                 break;
             }

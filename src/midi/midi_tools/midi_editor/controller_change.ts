@@ -9,7 +9,7 @@ import {
     MIDIMessageTypes
 } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
-import { RP_15_RESET_CC_NUMS } from "../../../synthesizer/audio_engine/channel/reset";
+import { RP_15_RESET_CC_NUMS } from "../state_tracker/controller_rules";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { MELODIC_MAP } from "../sysex_data";
 import type { ChannelStatus, EditContext } from "./types";

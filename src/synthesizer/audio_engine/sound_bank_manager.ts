@@ -10,6 +10,7 @@ import * as BankSelectHacks from "../../utils/bank_select_hacks";
 import type { SoundBankManagerListEntry, SynthesizerPatch } from "../types";
 import { UserDrumSet } from "./user_drum_set";
 import { GS_USER_DRUM_1, GS_USER_DRUM_2 } from "./synth_constants";
+import { selectsUserDrumSet } from "../../midi/midi_tools/state_tracker/part_rules";
 
 /**
  * A modified version of basic preset that seamlessly integrates bank offset.
@@ -217,16 +218,10 @@ export class SoundBankManager {
             system,
             channel10
         );
-        // The GS user drum sets exist in every map except the SC-55 map (bank LSB 1),
-        // And drum parts ignore the bank MSB (measured on the SC-88 and SC-88Pro).
-        // A kit of the sound banks at the same program hides them
-        return BankSelectHacks.isSystemXG(system) ||
-            !patch.isGMGSDrum ||
-            patch.bankLSB === 1 ||
-            (preset?.isGMGSDrum && preset.program === patch.program)
-            ? preset
-            : (this.userDrumSets.find((d) => d.program === patch.program) ??
-                  preset);
+        return selectsUserDrumSet(patch, system, preset)
+            ? (this.userDrumSets.find((d) => d.program === patch.program) ??
+                  preset)
+            : preset;
     }
 
     /**

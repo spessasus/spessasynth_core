@@ -4,7 +4,14 @@ import {
     MIDIControllers,
     NonRegisteredParameterTypesMSB
 } from "../../../midi/enums";
-import { MIDI_DRUM_CHANNEL } from "../synth_constants";
+import {
+    parameterSelectChange,
+    writeControllerTable
+} from "../../../midi/midi_tools/state_tracker/controller_rules";
+import {
+    acceptsBankLSB,
+    acceptsBankMSB
+} from "../../../midi/midi_tools/state_tracker/part_rules";
 import { GeneratorTypes } from "../../../soundbank/basic_soundbank/generator_types";
 
 /**
@@ -28,24 +35,14 @@ export function controllerChange(
         throw new Error("Invalid MIDI Controller.");
 
     // The data entry LSB is the lower 7 bits of the data entry (CC 6).
-    // The other LSB controllers (CC 33 to 63) are independent 7-bit controllers (SFe 4.0, section 11.3),
-    // Bank select (CC 0 and 32) is handled separately
-    if (controller === MIDIControllers.dataEntryLSB) {
-        // A lock on either controller of the pair keeps the 14-bit value
-        if (
-            this.lockedControllers[MIDIControllers.dataEntryMSB] ||
-            this.lockedControllers[controller]
-        )
-            return;
-        this._midiControllers[MIDIControllers.dataEntryMSB] =
-            (this._midiControllers[MIDIControllers.dataEntryMSB] & 0x3f_80) |
-            (value & 0x7f);
-    }
+    // A lock on the data entry or on its LSB keeps the 14-bit value
+    if (
+        controller === MIDIControllers.dataEntryLSB &&
+        this.lockedControllers[MIDIControllers.dataEntryMSB]
+    )
+        return;
     if (this.lockedControllers[controller]) return;
-
-    // Apply the cc to the table as the top 7 bits. Only the data entry has lower bits, which it keeps
-    this._midiControllers[controller] =
-        (value << 7) | (this._midiControllers[controller] & 0x7f);
+    writeControllerTable(this._midiControllers, controller, value);
 
     // Interpret special CCs
     {
@@ -100,31 +97,13 @@ export function controllerChange(
 
             // Special case: bank select
             case MIDIControllers.bankSelect: {
-                // GM ignores bank selects
-                if (this.channelSystem === "gm") break;
-                // This emulates the XG "DRUM PART PROTECT MODE", which is not implemented yet,
-                // So it is always on: part 10 only receives the drum banks 120, 126 and 127 and can never be melodic!
-                // 120 is the GM2 drum bank, SFe 4.0, section 11.2.2 accepts it too
-                // GM2 has no such rule, its channel 10 turns melodic with bank 121.
-                // Testcase
-                // Dave-Rodgers-D-j-Vu-Anonymous-20200419154845-nonstop2k.com.mid
-                if (
-                    this.channel % 16 === MIDI_DRUM_CHANNEL &&
-                    this.channelSystem === "xg" &&
-                    value !== 120 &&
-                    value !== 126 &&
-                    value !== 127
-                ) {
-                    break;
-                }
-                this.setBankMSB(value);
+                if (acceptsBankMSB(this.channelSystem, this.channel, value))
+                    this.setBankMSB(value);
                 break;
             }
 
             case MIDIControllers.bankSelectLSB: {
-                // GM ignores bank selects
-                if (this.channelSystem === "gm") break;
-                this.setBankLSB(value);
+                if (acceptsBankLSB(this.channelSystem)) this.setBankLSB(value);
                 break;
             }
 
@@ -145,25 +124,22 @@ export function controllerChange(
 
             case MIDIControllers.registeredParameterLSB:
             case MIDIControllers.registeredParameterMSB: {
-                // Clear and set state.
-                // This is technically not a MIDI behavior,
-                // But some MIDI files only send MSB data:
-                // https://github.com/spessasus/spessasynth_core/pull/78#discussion_r3233413622
-                this._midiControllers[MIDIControllers.dataEntryMSB] = 0;
-                this.lastParameterIsRegistered = true;
+                this.lastParameterIsRegistered = parameterSelectChange(
+                    this._midiControllers,
+                    controller,
+                    this.lastParameterIsRegistered
+                );
                 break;
             }
 
             case MIDIControllers.nonRegisteredParameterMSB: {
                 // Sf spec section 9.6.2
                 this.sf2NRPNGeneratorLSB = 0;
-
-                // Clear and set state.
-                // This is technically not a MIDI behavior,
-                // But some MIDI files only send MSB data:
-                // https://github.com/spessasus/spessasynth_core/pull/78#discussion_r3233413622
-                this._midiControllers[MIDIControllers.dataEntryMSB] = 0;
-                this.lastParameterIsRegistered = false;
+                this.lastParameterIsRegistered = parameterSelectChange(
+                    this._midiControllers,
+                    controller,
+                    this.lastParameterIsRegistered
+                );
                 break;
             }
 
@@ -201,12 +177,11 @@ export function controllerChange(
                     }
                 }
 
-                // Clear and set state.
-                // This is technically not a MIDI behavior,
-                // But some MIDI files only send MSB data:
-                // https://github.com/spessasus/spessasynth_core/pull/78#discussion_r3233413622
-                this._midiControllers[MIDIControllers.dataEntryMSB] = 0;
-                this.lastParameterIsRegistered = false;
+                this.lastParameterIsRegistered = parameterSelectChange(
+                    this._midiControllers,
+                    controller,
+                    this.lastParameterIsRegistered
+                );
                 break;
             }
 

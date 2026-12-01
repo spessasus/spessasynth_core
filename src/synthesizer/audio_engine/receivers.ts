@@ -1,5 +1,6 @@
 import type { SpessaSynthProcessor } from "../processor";
 import type { MIDIChannel } from "./channel/midi_channel";
+import { buildReceiveTable } from "../../midi/midi_tools/state_tracker/receive_rules";
 
 /**
  * The receive list of a channel number no channel listens to.
@@ -17,15 +18,12 @@ export function receiversOfInternal(
 ) {
     if (this.receiversDirty) {
         this.receiversDirty = false;
-        // New lists instead of refilling the old ones: an event listener may change the routing
-        // While a message is still going through a list. Rebuilds only happen on Rx changes and resets
-        this.receivers.length = 0;
-        for (const ch of this.midiChannels) {
-            const rx = ch.midiParameters.rxChannel;
-            // -1 is OFF
-            if (rx < 0) continue;
-            (this.receivers[rx] ??= new Array<MIDIChannel>()).push(ch);
-        }
+        // Rebuilds only happen on Rx changes and resets
+        buildReceiveTable(
+            this.midiChannels,
+            (ch) => ch.midiParameters.rxChannel,
+            this.receivers
+        );
     }
     return (
         this.receivers[channel + this.portSelectChannelOffset] ?? NO_RECEIVERS

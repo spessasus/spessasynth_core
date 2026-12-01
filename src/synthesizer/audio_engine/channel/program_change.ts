@@ -1,18 +1,13 @@
 import type { MIDIChannel } from "./midi_channel";
-import {
-    GS_USER_DRUM_1,
-    GS_USER_DRUM_2,
-    MIDI_DRUM_CHANNEL
-} from "../synth_constants";
+import { GS_USER_DRUM_1, GS_USER_DRUM_2 } from "../synth_constants";
 import { UserDrumSet } from "../user_drum_set";
 import { SpessaLog } from "../../../utils/loggin";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import { ConsoleColors } from "../../../utils/other";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import {
-    DEFAULT_XG_DRUM_MAP,
-    MELODIC_MAP
-} from "../../../midi/midi_tools/sysex_data";
+    applyProgramChange,
+    isDefaultDrumPart
+} from "../../../midi/midi_tools/state_tracker/part_rules";
 
 /**
  * Changes the program (preset) of the channel.
@@ -23,41 +18,20 @@ export function programChange(this: MIDIChannel, program: number) {
         return;
     }
 
-    // XG and GM2 choose drums by the bank alone, a set drum flag becomes the drum bank
-    if (
-        this.patch.isGMGSDrum &&
-        BankSelectHacks.isSystemXG(this.channelSystem)
-    ) {
-        this.setIsGMGSDrum(false);
-        this.setBankLSB(0);
-        this.setBankMSB(BankSelectHacks.getDrumBank(this.channelSystem));
-    }
+    const drumMap = applyProgramChange(
+        this.patch,
+        this.channelSystem,
+        this.channel,
+        this._midiParameters.drumMap,
+        program
+    );
+    if (drumMap !== this._midiParameters.drumMap)
+        this.setMIDIParameter("drumMap", drumMap);
 
-    // XG: a part in normal mode switched to a drum kit uses Drum Setup 2.
-    // A melodic voice brings it back to normal.
-    // Part 10 keeps Drum Setup 1, a part in the plain drum mode (no setup) is left alone.
-    // Verified on syxg50
-    if (
-        this.channelSystem === "xg" &&
-        this.channel % 16 !== MIDI_DRUM_CHANNEL
-    ) {
-        // Switch with the bank alone,
-        // So it does not depend on the sound bank having the kit
-        const isDrumKit = BankSelectHacks.selectsXGDrumKit(this.patch.bankMSB);
-        const drumSetup2 = DEFAULT_XG_DRUM_MAP + 1;
-        const map = this._midiParameters.drumMap;
-        if (map === MELODIC_MAP && isDrumKit) {
-            this.setMIDIParameter("drumMap", drumSetup2);
-        } else if (map === drumSetup2 && !isDrumKit) {
-            this.setMIDIParameter("drumMap", MELODIC_MAP);
-        }
-    }
-
-    this.patch.program = program;
     let preset = this.synthCore.soundBankManager.getPreset(
         this.patch,
         this.channelSystem,
-        this.channel % 16 === MIDI_DRUM_CHANNEL
+        isDefaultDrumPart(this.channel)
     );
     if (!preset) {
         preset = this.synthCore.onMissingPreset(this.patch, this.channelSystem);

@@ -56,4 +56,7 @@ The `midi_tools/` directory.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.
 - `used_programs_and_keys.ts` - determines the presets and keys used by a MIDI file (`BasicMIDI.getUsedProgramsAndKeys`).
 - `state_tracker/` - the shared state rules of the synth. `system_rules.ts` decides the system resets and which
-  System Exclusives the synth accepts.
+  System Exclusives the synth accepts. `part_rules.ts` decides the bank selects, program changes, drum parts and
+  part modes. `controller_rules.ts` holds the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list), the
+  channel reset actions, the 14-bit controller table and the parameter selection. `receive_rules.ts` builds the
+  receive table (which parts receive each channel).

@@ -34,7 +34,5 @@ export type { ChannelSystemParameter } from "./audio_engine/channel/parameters/s
 export type { ChannelMIDIParameter } from "./audio_engine/channel/parameters/midi";
 export type { SynthesizerSnapshot } from "./audio_engine/synthesizer_snapshot";
 export type { ControllerMatrixSnapshot } from "./audio_engine/channel/controller_matrix";
-export {
-    DEFAULT_DRUM_REVERB,
-    DEFAULT_MIDI_CONTROLLERS
-} from "./audio_engine/channel/reset";
+export { DEFAULT_DRUM_REVERB } from "./audio_engine/channel/reset";
+export { DEFAULT_MIDI_CONTROLLERS } from "../midi/midi_tools/state_tracker/controller_rules";

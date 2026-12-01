@@ -1,4 +1,4 @@
-// Assertion tests for the shared synth rules (the system rules: resets, what GM mode ignores and the device ID).
+// Assertion tests for the shared synth rules (system, part, controller and receive rules).
 // Usage: npx tsx tests/midi/state_rules_test.ts
 import {
     gmIgnoresSysEx,
@@ -6,6 +6,35 @@ import {
     sysExDeviceMatches,
     sysExResetSystem
 } from "../../src/midi/midi_tools/state_tracker/system_rules";
+import {
+    acceptsBankLSB,
+    acceptsBankMSB,
+    applyGSPartMode,
+    applyProgramChange,
+    applySetDrums,
+    defaultDrumMap,
+    defaultPortamentoNote,
+    defaultRxChannel,
+    drumFlagFollowsRequest,
+    isDefaultDrumPart,
+    isProtectedDrumPart,
+    selectsUserDrumSet,
+    xgPartModeAction
+} from "../../src/midi/midi_tools/state_tracker/part_rules";
+import {
+    CONTROLLER_RESET_REPLAY,
+    CONTROLLER_RESET_SKIP,
+    CONTROLLER_RESET_WRITE,
+    DEFAULT_MIDI_CONTROLLERS,
+    RP_15_RESET_CC_NUMS,
+    channelResetAction,
+    parameterSelectChange,
+    resetParameterSelection,
+    selectedParameter,
+    writeControllerTable
+} from "../../src/midi/midi_tools/state_tracker/controller_rules";
+import { buildReceiveTable } from "../../src/midi/midi_tools/state_tracker/receive_rules";
+import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 
 let failed = 0;
 function check(name: string, condition: boolean) {
@@ -108,6 +137,198 @@ check(
         sysExDeviceMatches(gsVolume, 0x10) &&
         !sysExDeviceMatches(gsVolume, 0x11) &&
         sysExDeviceMatches([0x7e, 0x7f, 0x09, 0x01, 0xf7], 0x11)
+);
+
+const patch = (
+    bankMSB: number,
+    bankLSB: number,
+    program: number,
+    isGMGSDrum: boolean
+) => ({ bankMSB, bankLSB, program, isGMGSDrum });
+check(
+    "bank select",
+    !acceptsBankMSB("gm", 0, 8) &&
+        acceptsBankMSB("gs", 0, 8) &&
+        !acceptsBankMSB("xg", 9, 0) &&
+        acceptsBankMSB("xg", 9, 127) &&
+        acceptsBankMSB("xg", 9, 120) &&
+        acceptsBankMSB("xg", 9, 126) &&
+        !acceptsBankMSB("xg", 25, 0) &&
+        acceptsBankMSB("xg", 3, 0) &&
+        acceptsBankMSB("gm2", 9, 121) &&
+        !acceptsBankLSB("gm") &&
+        acceptsBankLSB("gs")
+);
+check(
+    "drum parts",
+    isDefaultDrumPart(9) &&
+        isDefaultDrumPart(25) &&
+        !isDefaultDrumPart(10) &&
+        isProtectedDrumPart("xg", 41) &&
+        !isProtectedDrumPart("gm2", 9) &&
+        !isProtectedDrumPart("xg", 3)
+);
+const p1 = patch(0, 5, 0, true);
+const p3 = patch(0, 0, 0, true);
+const g = patch(0, 0, 0, true);
+check(
+    "program change",
+    applyProgramChange(p1, "xg", 3, 0, 10) === 3 &&
+        !p1.isGMGSDrum &&
+        p1.bankLSB === 0 &&
+        p1.bankMSB === 127 &&
+        p1.program === 10 &&
+        applyProgramChange(patch(0, 0, 0, false), "xg", 3, 3, 4) === 0 &&
+        applyProgramChange(patch(127, 0, 0, false), "xg", 9, 2, 1) === 2 &&
+        applyProgramChange(patch(127, 0, 0, false), "xg", 3, 2, 1) === 2 &&
+        applyProgramChange(p3, "gs", 3, 0, 7) === 0 &&
+        p3.isGMGSDrum &&
+        p3.bankMSB === 0 &&
+        p3.program === 7 &&
+        applyProgramChange(patch(0, 0, 0, true), "gs", 3, 1, 7) === 1 &&
+        applyProgramChange(g, "gm2", 3, 0, 0) === 0 &&
+        g.bankMSB === 120
+);
+check(
+    "user drum sets",
+    selectsUserDrumSet(patch(0, 0, 64, true), "gs", undefined) &&
+        selectsUserDrumSet(patch(0, 0, 64, true), "gm", undefined) &&
+        !selectsUserDrumSet(patch(0, 1, 64, true), "gs", undefined) &&
+        !selectsUserDrumSet(patch(0, 0, 64, true), "xg", undefined) &&
+        !selectsUserDrumSet(patch(0, 0, 64, true), "gm2", undefined) &&
+        !selectsUserDrumSet(patch(0, 0, 64, false), "gs", undefined) &&
+        !selectsUserDrumSet(
+            patch(0, 0, 64, true),
+            "gs",
+            patch(0, 0, 64, true)
+        ) &&
+        selectsUserDrumSet(patch(0, 0, 64, true), "gs", patch(0, 0, 0, true))
+);
+const d1 = patch(0, 0, 5, true);
+const d2 = patch(127, 0, 5, false);
+const d3 = patch(120, 0, 0, false);
+const d4 = patch(0, 0, 0, false);
+const d5 = patch(127, 0, 5, true);
+const d6 = patch(127, 0, 5, true);
+check(
+    "set drums",
+    applySetDrums(d1, "xg", 3, true) === 1 &&
+        d1.bankMSB === 127 &&
+        !d1.isGMGSDrum &&
+        applySetDrums(d2, "xg", 3, true) === 0 &&
+        d2.bankMSB === 127 &&
+        applySetDrums(d5, "xg", 3, true) === 0 &&
+        !d5.isGMGSDrum &&
+        applySetDrums(d6, "xg", 9, false) === -1 &&
+        !d6.isGMGSDrum &&
+        d6.bankMSB === 127 &&
+        applySetDrums(d3, "gm2", 9, false) === 1 &&
+        d3.bankMSB === 121 &&
+        applySetDrums(d4, "gs", 3, true) === 1 &&
+        d4.isGMGSDrum &&
+        applySetDrums(d4, "gs", 3, true) === 0
+);
+check(
+    "XG part mode",
+    xgPartModeAction("xg", 9, 0, true) === -1 &&
+        xgPartModeAction("xg", 3, 2, false) === 1 &&
+        xgPartModeAction("xg", 3, 2, true) === 0 &&
+        xgPartModeAction("xg", 3, 0, true) === 0 &&
+        xgPartModeAction("gm2", 9, 0, true) === 0
+);
+const m1 = patch(8, 3, 20, false);
+check(
+    "GS part mode",
+    applyGSPartMode(m1, 0, 1) &&
+        m1.bankMSB === 0 &&
+        m1.bankLSB === 0 &&
+        m1.isGMGSDrum &&
+        !applyGSPartMode(patch(0, 0, 0, true), 1, 1) &&
+        applyGSPartMode(patch(0, 0, 0, true), 1, 2)
+);
+check(
+    "channel defaults",
+    defaultDrumMap("gs", 9) === 1 &&
+        defaultDrumMap("xg", 25) === 2 &&
+        defaultDrumMap("gs", 3) === 0 &&
+        defaultDrumMap("gm2", 9) === 1 &&
+        defaultPortamentoNote("xg") === 60 &&
+        defaultPortamentoNote("gs") === -1 &&
+        defaultRxChannel(20) === 20
+);
+const c = new Int16Array(CONTROLLER_TABLE_SIZE);
+writeControllerTable(c, 6, 12);
+const a = c[6] === 12 << 7;
+writeControllerTable(c, 38, 34);
+const b = c[6] === ((12 << 7) | 34) && c[38] === 34 << 7;
+writeControllerTable(c, 6, 13);
+const d = c[6] === ((13 << 7) | 34);
+check("14-bit table", a && b && d);
+const kept = c[6];
+const keepsDataEntry = !parameterSelectChange(c, 7, false) && c[6] === kept;
+check(
+    "parameter select",
+    keepsDataEntry &&
+        parameterSelectChange(c, 101, false) &&
+        c[6] === 0 &&
+        parameterSelectChange(c, 100, false) &&
+        !parameterSelectChange(c, 99, true) &&
+        !parameterSelectChange(c, 98, true) &&
+        parameterSelectChange(c, 7, true)
+);
+const table = new Array<number[]>();
+const rx = [0, 0, -1, 5, 17];
+buildReceiveTable([0, 1, 2, 3, 4], (p) => rx[p], table);
+const oldList = table[0];
+check(
+    "receive table",
+    table[0].join(",") === "0,1" &&
+        table[5].join(",") === "3" &&
+        table[17].join(",") === "4" &&
+        Object.values(table).every((l) => !l.includes(2))
+);
+buildReceiveTable([0, 1], (p) => rx[p], table);
+check(
+    "receive table rebuild",
+    table[0] !== oldList && oldList.join(",") === "0,1" && table.length === 1
+);
+writeControllerTable(c, 101, 0);
+writeControllerTable(c, 100, 5);
+writeControllerTable(c, 99, 0x7f);
+writeControllerTable(c, 98, 0x7f);
+check(
+    "selected parameter",
+    selectedParameter(c, true) === 5 && selectedParameter(c, false) === 0x3f_ff
+);
+const t = new Int16Array(CONTROLLER_TABLE_SIZE).fill(5 << 7);
+check(
+    "channel reset",
+    channelResetAction(84) === CONTROLLER_RESET_SKIP &&
+        channelResetAction(6) === CONTROLLER_RESET_SKIP &&
+        channelResetAction(99) === CONTROLLER_RESET_SKIP &&
+        channelResetAction(38) === CONTROLLER_RESET_REPLAY &&
+        channelResetAction(7) === CONTROLLER_RESET_REPLAY &&
+        channelResetAction(119) === CONTROLLER_RESET_REPLAY &&
+        channelResetAction(120) === CONTROLLER_RESET_WRITE &&
+        channelResetAction(127) === CONTROLLER_RESET_WRITE &&
+        resetParameterSelection(t) &&
+        t[101] === 127 << 7 &&
+        t[98] === 127 << 7 &&
+        t[6] === 0 &&
+        t[38] === 0 &&
+        t[7] === 5 << 7 &&
+        RP_15_RESET_CC_NUMS.length === 12 &&
+        RP_15_RESET_CC_NUMS.includes(64) &&
+        !RP_15_RESET_CC_NUMS.includes(7) &&
+        DEFAULT_MIDI_CONTROLLERS[11] === 127 << 7
+);
+
+check(
+    "drum flag without a preset",
+    drumFlagFollowsRequest("gs") &&
+        drumFlagFollowsRequest("gm") &&
+        !drumFlagFollowsRequest("xg") &&
+        !drumFlagFollowsRequest("gm2")
 );
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
