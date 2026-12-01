@@ -14,6 +14,7 @@ import {
     MIDIControllers,
     Modulator,
     ModulatorControllerSources,
+    MIDIUtils,
     ModulatorSource,
     SoundBankLoader,
     SpessaLog,
@@ -1533,6 +1534,41 @@ console.info(
     check(
         synth.voices.some((v) => v.isActive && v.midiNote === 40),
         "a note replayed during a seek keeps the releasing tail from before it"
+    );
+}
+
+// Each part listens to its own port, GS Rx is a channel on that port, resets and snapshots keep it.
+// A locked Rx channel keeps the port through a reset
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    for (let i = 0; i < 16; i++) synth.createMIDIChannel();
+    const ch = synth.midiChannels[20];
+    const defaults = ch.rxPort === 1 && synth.midiChannels[3].rxPort === 0;
+    ch.rxPort = 0;
+    // Part 5 of group B (channel 20), Rx 5, sent on port B
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x15, 0x02, [0x05]), { port: 1 });
+    const rx = ch.midiParameters.rxChannel;
+    const snapshot = synth.getSnapshot();
+    synth.reset();
+    const afterReset = ch.rxPort === 1 && ch.midiParameters.rxChannel === 20;
+    synth.applySnapshot(snapshot);
+    const restored = ch.rxPort === 0 && ch.midiParameters.rxChannel === 5;
+    ch.lockMIDIParameter("rxChannel", true);
+    synth.reset();
+    const locked = ch.rxPort === 0 && ch.midiParameters.rxChannel === 5;
+    ch.lockMIDIParameter("rxChannel", false);
+    check(
+        defaults &&
+            rx === 5 &&
+            snapshot.midiChannels[20].rxPort === 0 &&
+            afterReset &&
+            restored &&
+            locked,
+        `rxPort defaults, GS Rx on the listen port, reset, snapshot and lock (rx ${rx}, ${[afterReset, restored, locked].join(", ")})`
     );
 }
 

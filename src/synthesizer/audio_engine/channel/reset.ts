@@ -11,6 +11,7 @@ import {
 } from "../../../midi/midi_tools/state_tracker/controller_rules";
 import {
     defaultPortamentoNote,
+    defaultRxPort,
     isDefaultDrumPart
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
@@ -75,6 +76,9 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
     this.resetMIDIParameter("pitchWheel");
     this.resetMIDIParameter("pitchWheelRange");
     this.resetMIDIParameter("modulationDepth");
+    // A locked Rx channel also keeps the port it listens to
+    if (!this.lockedMIDIParameters.rxChannel)
+        this.rxPort = defaultRxPort(this.channel);
     this.resetMIDIParameter("rxChannel");
     this.resetMIDIParameter("efxAssign");
     this.resetMIDIParameter("eqEnabled");

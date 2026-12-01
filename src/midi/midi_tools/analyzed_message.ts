@@ -67,8 +67,8 @@ export type ChannelMIDIParam = {
         /**
          * The MIDI channel number (it may be above 15 for multi-port MIDI setups).
          * For a system exclusive it is resolved from the port it arrived on, -1 for a port without channels.
-         * The value of `rxChannel` is not resolved: it is the raw value of the message (GS: a channel of the part's block,
-         * XG: relative to the sender's port).
+         * The value of `rxChannel` is not resolved: it is the raw value of the message
+         * (GS: a channel on the port the part listens to, XG: relative to the sender's port).
          */
         channel: number;
     };

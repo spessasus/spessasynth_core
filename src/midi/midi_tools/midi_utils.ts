@@ -1137,20 +1137,13 @@ export function gsPartAddress(
 }
 
 /**
- * The channel a GS part receives on (Rx. channel), seen from the sender's port, -1 for OFF.
- * @param block The address byte: 0x40 (block A) or 0x50 (block B).
+ * The channel a GS part receives on (Rx. channel): a channel on the port the part listens to, -1 for OFF.
  * @param value The Rx. channel value. 0x10 and anything above it is OFF (verified on hardware).
- * @param senderOffset The channel offset of the port the message came from.
+ * @param rxPort The port the part listens to.
  * @internal
  */
-export function gsRxAddress(
-    block: number,
-    value: number,
-    senderOffset: number
-) {
-    return value >= 0x10
-        ? -1
-        : value + (block === 0x50 ? 16 : 0) + senderOffset;
+export function gsRxAddress(value: number, rxPort: number) {
+    return value >= 0x10 ? -1 : rxPort * 16 + value;
 }
 
 /**
@@ -3248,8 +3241,8 @@ function analyzeGS(
                             type: "Channel MIDI Param",
                             channel,
                             parameter: "rxChannel",
-                            // The raw value, without the block offset (seen from block A)
-                            value: gsRxAddress(0x40, value, 0)
+                            // The raw value, without the port of the part
+                            value: gsRxAddress(value, 0)
                         }
                     ];
                 }

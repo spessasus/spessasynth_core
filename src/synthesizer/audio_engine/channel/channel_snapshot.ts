@@ -67,6 +67,10 @@ export interface ChannelSnapshot {
      */
     lockedMIDIParameters: Record<keyof ChannelMIDIParameter, boolean>;
     /**
+     * The MIDI port the channel listens to (GS RX PORT).
+     */
+    rxPort: number;
+    /**
      * The Channel System Parameters of this channel.
      * These are only editable via the API.
      */
@@ -136,6 +140,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
         lockedMIDIParameters: {
             ...this.lockedMIDIParameters
         },
+        rxPort: this.rxPort,
         systemParameters: { ...this._systemParameters },
         octaveTuning: this.octaveTuning.slice(),
         perNotePitch: this.perNotePitch,
@@ -196,6 +201,9 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
         K,
         ChannelMIDIParameter[K]
     ];
+
+    // The Rx channel below is absolute, the port decides where later GS Rx messages pick their channel
+    this.rxPort = snapshot.rxPort;
 
     // Unlock them first
     for (const parameter of Object.keys(

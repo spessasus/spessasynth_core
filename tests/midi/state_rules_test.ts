@@ -15,6 +15,7 @@ import {
     defaultDrumMap,
     defaultPortamentoNote,
     defaultRxChannel,
+    defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     isProtectedDrumPart,
@@ -34,6 +35,7 @@ import {
     writeControllerTable
 } from "../../src/midi/midi_tools/state_tracker/controller_rules";
 import { buildReceiveTable } from "../../src/midi/midi_tools/state_tracker/receive_rules";
+import { gsRxAddress } from "../../src/midi/midi_tools/midi_utils";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 
 let failed = 0;
@@ -329,6 +331,15 @@ check(
         drumFlagFollowsRequest("gm") &&
         !drumFlagFollowsRequest("xg") &&
         !drumFlagFollowsRequest("gm2")
+);
+
+check(
+    "rx port defaults",
+    defaultRxPort(20) === 1 &&
+        defaultRxPort(3) === 0 &&
+        gsRxAddress(5, 1) === 21 &&
+        gsRxAddress(0x10, 1) === -1 &&
+        gsRxAddress(0x7f, 0) === -1
 );
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

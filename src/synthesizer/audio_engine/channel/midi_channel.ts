@@ -16,6 +16,7 @@ import {
     applySetDrums,
     defaultDrumMap,
     defaultRxChannel,
+    defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     PART_MODE_REFUSED,
@@ -140,6 +141,11 @@ export class MIDIChannel {
      * The channel's number (0-based index).
      */
     public readonly channel: number;
+    /**
+     * The MIDI port the channel listens to (GS RX PORT). GS Rx picks a channel on this port.
+     * @internal
+     */
+    public rxPort: number;
 
     /**
      * The vibrato settings for the channel.
@@ -419,6 +425,7 @@ export class MIDIChannel {
 
         // @ts-expect-error Rx Channel init here!
         this._midiParameters.rxChannel = channelNumber;
+        this.rxPort = defaultRxPort(channelNumber);
         // Init
         this.resetGeneratorOverrides();
         this.resetGeneratorOffsets();

@@ -757,11 +757,11 @@ export function rolandSystemExclusive(
                             }
 
                             case 0x02: {
-                                // Rx. channel. 0x10 is OFF, and so is anything above it (verified on hardware)
+                                // Rx. channel, on the port the part listens to.
+                                // 0x10 is OFF, and so is anything above it (verified on hardware)
                                 const rxChannel = MIDIUtils.gsRxAddress(
-                                    a1,
                                     data,
-                                    channelOffset
+                                    ch.rxPort
                                 );
                                 ch.setMIDIParameter("rxChannel", rxChannel);
                                 SpessaLog.gsInfo(

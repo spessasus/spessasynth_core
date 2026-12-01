@@ -266,6 +266,16 @@ export function defaultPortamentoNote(system: MIDISystem) {
 }
 
 /**
+ * The port a part listens to after a reset: the port of its own channel.
+ * GS Rx picks a channel on this port.
+ * @param channel The absolute channel number.
+ * @internal
+ */
+export function defaultRxPort(channel: number) {
+    return channel >> 4;
+}
+
+/**
  * The receive channel a part starts with: its own channel.
  * @param channel The absolute channel number.
  * @internal
