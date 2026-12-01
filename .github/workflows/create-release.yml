@@ -1,10 +1,8 @@
 name: Create GitHub Release
 
 on:
-    push:
-        tags:
-            - "v*"
-
+    # Called by the release pipeline once the npm package is published
+    workflow_call:
     workflow_dispatch:
 
 concurrency:
