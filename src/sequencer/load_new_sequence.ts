@@ -12,8 +12,10 @@ export function loadNewSequenceInternal(
     this: SpessaSynthSequencer,
     parsedMIDI: BasicMIDI
 ) {
-    this.oneTickToSeconds = 60 / (120 * parsedMIDI.timeDivision);
     this._midiData = parsedMIDI;
+    this.timing.load(parsedMIDI);
+    this.index = 0;
+    this.positionChanges++;
     this.isFinished = false;
 
     // Clear old embedded bank if exists

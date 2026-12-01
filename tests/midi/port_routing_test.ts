@@ -759,5 +759,838 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     );
 }
 
+// Plays a sequencer with rendering until the song ends or the quanta run out
+const playFor = (
+    seq: SpessaSynthSequencer,
+    synth: SpessaSynthProcessor,
+    quanta: number
+) => {
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    for (let i = 0; i < quanta && !seq.isFinished; i++) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+};
+
+// 23. Playing to the end and seeking to the end (time or ticks) play every event of the last tick and nothing after it.
+// The stop's sustain off comes last. 23b. The same when a loop end marker after the last note sets the end
+for (const loopEnd of [false, true]) {
+    const name = loopEnd ? "23b" : "23";
+    const m = new MIDIBuilder({ name: "seek end", format: 1 });
+    m.addTrack("notes", 0);
+    m.controllerChange(0, 1, 0, MIDIControllers.sustainPedal, 127);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(900, 1, 0, 60);
+    m.controllerChange(960, 1, 1, MIDIControllers.mainVolume, 50);
+    m.controllerChange(960, 1, 2, MIDIControllers.mainVolume, 60);
+    if (loopEnd) {
+        m.addEvent(
+            1100,
+            1,
+            MIDIMessageTypes.systemExclusive,
+            MIDIUtils.gs(0x40, 0x00, 0x04, [64])
+        );
+        m.addEvent(
+            1200,
+            1,
+            MIDIMessageTypes.marker,
+            Array.from("loopEnd", (c) => c.charCodeAt(0))
+        );
+    }
+    m.addEvent(
+        1300,
+        1,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x00, 0x04, [20])
+    );
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const states = new Array<string>();
+    let restarts = false;
+    for (const how of ["play", "seek", "ticks"] as const) {
+        const synth = new SpessaSynthProcessor(44_100);
+        const seq = new SpessaSynthSequencer(synth);
+        seq.skipToFirstNoteOn = how !== "play";
+        seq.loadNewSongList([parsed]);
+        seq.loopCount = 0;
+        if (how === "play") {
+            seq.play();
+            playFor(seq, synth, 2000);
+        } else if (how === "seek") seq.currentTime = parsed.duration;
+        else
+            (seq as unknown as { setTimeTicks(t: number): void }).setTimeTicks(
+                parsed.lastVoiceEventTick
+            );
+        const cc = (c: number, n: number) =>
+            synth.midiChannels[c].midiControllers[n] >> 7;
+        states.push(
+            `${cc(1, 7)} ${cc(2, 7)} ${cc(0, 64)} ${Math.round(synth.midiParameters.volume * 127)}`
+        );
+        if (how !== "seek") continue;
+        // Paused at the end, play starts over
+        seq.play();
+        restarts = seq.currentTime < parsed.duration / 2;
+    }
+    const expected = loopEnd ? "50 60 0 64" : "50 60 0 127";
+    check(
+        `${name}. playing and seeking to the end (time and ticks) play the whole last tick, play restarts`,
+        states.every((s) => s === expected) && restarts,
+        `${states.join(" | ")}, restarts ${restarts}`
+    );
+    const ext = new SpessaSynthSequencer(new SpessaSynthProcessor(44_100));
+    ext.externalMIDIPlayback = true;
+    const sent = new Array<number[]>();
+    ext.onEventCall = (e) => {
+        if (e.type === "midiMessage") sent.push(e.data.message);
+    };
+    ext.loadNewSongList([parsed]);
+    ext.loopCount = 0;
+    sent.length = 0;
+    ext.currentTime = parsed.duration;
+    const has = (p: number[]) =>
+        sent.some((s) => p.every((b, j) => s[j] === b));
+    const sustains = sent.filter((s) => s[0] === 0xb0 && s[1] === 64);
+    const lastSustain = sustains[sustains.length - 1];
+    check(
+        `${name}. external seek to the end: whole last tick sent, nothing after the end, sustain off last`,
+        lastSustain?.[2] === 0 &&
+            has([0xb1, 7, 50]) &&
+            has([0xb2, 7, 60]) &&
+            !has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 20]),
+        `last sustain ${lastSustain?.join(" ")}`
+    );
+}
+
+// 23c. With looping on, the tick after a seek to the end loops like playback, with looping off it ends the song once.
+// The tempo change makes the summed seek time come out one float rounding step short of the duration
+{
+    const m = new MIDIBuilder({
+        name: "seek end loop",
+        format: 1,
+        initialTempo: 113
+    });
+    m.addTrack("notes", 0);
+    for (let i = 0; i < 11; i++) {
+        m.noteOn(10 + i * 77, 1, 0, 60, 100);
+        m.noteOff(40 + i * 77, 1, 0, 60);
+    }
+    m.addEvent(500, 0, MIDIMessageTypes.setTempo, [0x07, 0x1a, 0x13]);
+    m.noteOn(900, 1, 0, 61, 100);
+    m.noteOff(1333, 1, 0, 61);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    for (const loopCount of [Infinity, 0])
+        for (const external of [false, true]) {
+            const synth = new SpessaSynthProcessor(44_100);
+            const seq = new SpessaSynthSequencer(synth);
+            seq.externalMIDIPlayback = external;
+            const events = new Array<string>();
+            seq.onEventCall = (e) => {
+                events.push(
+                    e.type === "midiMessage"
+                        ? e.data.message.slice(0, 3).join(" ")
+                        : e.type
+                );
+            };
+            synth.onEventCall = (e) => {
+                if (e.type === "noteOff") events.push(`off ${e.data.midiNote}`);
+            };
+            seq.loadNewSongList([parsed]);
+            seq.play();
+            seq.loopCount = loopCount;
+            seq.currentTime = parsed.duration;
+            events.length = 0;
+            playFor(seq, synth, 10);
+            const ended = events.filter((e) => e === "songEnded").length;
+            // The default loop ends at the song end, so its last tick (the note off of 61) plays live before the loop
+            const jump = events.indexOf("timeChange");
+            const lastTick = events.indexOf(external ? "128 61 64" : "off 61");
+            check(
+                `23c. loop count ${loopCount}, ${external ? "external" : "internal"}: the next tick ${loopCount ? "plays the last tick and loops" : "ends the song"}`,
+                loopCount
+                    ? ended === 0 &&
+                          lastTick !== -1 &&
+                          lastTick < jump &&
+                          seq.currentTime < parsed.duration / 2
+                    : ended === 1,
+                `${events.join(", ")}, time ${seq.currentTime}`
+            );
+        }
+}
+
+// 23d. The loop end is exclusive: nothing at its tick plays before the jump (that tick repeats the loop start).
+// The jump's all-off ends the held note on channel 3
+{
+    const m = new MIDIBuilder({ name: "loop end tick", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOn(20, 1, 3, 64, 100);
+    m.noteOff(900, 1, 0, 60);
+    m.addEvent(
+        960,
+        1,
+        MIDIMessageTypes.marker,
+        Array.from("loopEnd", (c) => c.charCodeAt(0))
+    );
+    m.controllerChange(960, 1, 1, MIDIControllers.mainVolume, 50);
+    m.noteOff(960, 1, 3, 64);
+    m.noteOn(960, 1, 2, 67, 100);
+    m.noteOn(1000, 1, 0, 62, 100);
+    m.noteOff(1100, 1, 0, 62);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const log = new Array<string>();
+    seq.onEventCall = (e) => {
+        log.push(
+            e.type === "midiMessage"
+                ? e.data.message.slice(0, 3).join(" ")
+                : e.type
+        );
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = 1;
+    seq.play();
+    playFor(seq, synth, 400);
+    const jump = log.indexOf("loopCountChange");
+    const before = log.slice(0, jump);
+    check(
+        "23d. nothing at the loop end tick plays before the jump, the all-off ends the held note",
+        jump > 0 &&
+            before.includes("147 64 100") &&
+            !before.includes("177 7 50") &&
+            !before.includes("131 64 64") &&
+            !before.includes("146 67 100") &&
+            !before.includes("144 62 100") &&
+            log.slice(jump).includes("179 123 0"),
+        before.slice(-4).join(", ")
+    );
+}
+
+// 23e. A loop end set past the last event loops once its time comes, a loop that starts at or after its end doesn't loop
+for (const valid of [true, false]) {
+    const m = new MIDIBuilder({ name: "loop past end", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.loop = valid
+        ? { start: 10, end: 960, type: "hard" }
+        : { start: 480, end: 100, type: "hard" };
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    const events = new Array<string>();
+    seq.onEventCall = (e) => {
+        events.push(e.type);
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = 1;
+    seq.play();
+    playFor(seq, synth, 2000);
+    check(
+        `23e. ${valid ? "a loop end past the last event loops" : "a loop starting after its end plays to the end"}`,
+        valid
+            ? events.includes("loopCountChange")
+            : !events.includes("loopCountChange") &&
+                  events.includes("songEnded"),
+        events.filter((e) => e !== "timeChange").join(", ")
+    );
+}
+// 23f. A seek to the end (or anywhere after the loop end) with an active loop stops before the loop end's tick.
+// A fade after the loop end doesn't carry into the loop
+for (const target of [
+    "end",
+    "after the fade",
+    "ticks after the fade"
+] as const) {
+    const m = new MIDIBuilder({ name: "loop before the end", format: 1 });
+    m.addTrack("a", 0);
+    m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.controllerChange(720, 1, 0, MIDIControllers.mainVolume, 0);
+    m.noteOn(960, 1, 0, 62, 100);
+    m.noteOff(1200, 1, 0, 62);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.loop = { start: 0, end: 480, type: "soft" };
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = Infinity;
+    seq.play();
+    if (target === "ticks after the fade")
+        (seq as unknown as { setTimeTicks(t: number): void }).setTimeTicks(800);
+    else
+        seq.currentTime =
+            target === "end" ? parsed.duration : parsed.midiTicksToSeconds(800);
+    const volume =
+        synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
+    check(
+        `23f. the seek to ${target} stops at the loop end, the later fade doesn't apply`,
+        volume === 100,
+        String(volume)
+    );
+}
+
+// 23g. Paused with looping on, a seek to the end then play gives the same result on both sides of the duration.
+// The summed time lands below it with the tempo change and above it in the other shape.
+// A loop that ends at the song end restarts the song like a finished one, a loop end marker before the last event loops
+for (const [tempo, step, tempoChange, marker] of [
+    [113, 77, true, false],
+    [60, 63, false, false],
+    [60, 63, false, true]
+] as const) {
+    const m = new MIDIBuilder({
+        name: "paused seek end loop",
+        format: 1,
+        initialTempo: tempo
+    });
+    m.addTrack("notes", 0);
+    for (let i = 0; i < 11; i++) {
+        m.noteOn(10 + i * step, 1, 0, 60, 100);
+        m.noteOff(40 + i * step, 1, 0, 60);
+    }
+    if (tempoChange) {
+        m.addEvent(500, 0, MIDIMessageTypes.setTempo, [0x07, 0x1a, 0x13]);
+        m.noteOn(900, 1, 0, 61, 100);
+        m.noteOff(1333, 1, 0, 61);
+    }
+    if (marker)
+        m.addEvent(
+            10 + 8 * step,
+            1,
+            MIDIMessageTypes.marker,
+            Array.from("loopEnd", (c) => c.charCodeAt(0))
+        );
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    const counts = new Array<number>();
+    seq.onEventCall = (e) => {
+        if (e.type === "loopCountChange") counts.push(e.data.newCount);
+    };
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = 2;
+    seq.currentTime = parsed.duration;
+    seq.play();
+    playFor(seq, synth, 10);
+    check(
+        `23g. tempo ${tempo}${marker ? " with a loop end marker" : ""}, play after a paused seek to the end ${marker ? "loops" : "restarts"}`,
+        counts.join(",") === (marker ? "1" : "") &&
+            seq.currentTime < parsed.duration / 2,
+        `loop counts ${counts.join(",")}, time ${seq.currentTime}`
+    );
+}
+
+// 23g2. A song that finished with looping off restarts from the beginning when looping is turned on before play
+{
+    const m = new MIDIBuilder({ name: "finished then loop", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.addEvent(
+        480,
+        1,
+        MIDIMessageTypes.marker,
+        Array.from("loopStart", (c) => c.charCodeAt(0))
+    );
+    m.noteOn(480, 1, 0, 62, 100);
+    m.noteOff(960, 1, 0, 62);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    const counts = new Array<number>();
+    seq.onEventCall = (e) => {
+        if (e.type === "loopCountChange") counts.push(e.data.newCount);
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.play();
+    playFor(seq, synth, 2000);
+    const ended = seq.isFinished;
+    seq.loopCount = 1;
+    seq.play();
+    playFor(seq, synth, 2);
+    check(
+        "23g2. a finished song restarts from the beginning after looping is turned on",
+        ended &&
+            counts.length === 0 &&
+            seq.currentTime < parsed.midiTicksToSeconds(480),
+        `ended ${ended}, loop counts ${counts.join(",")}, time ${seq.currentTime}`
+    );
+}
+
+// 23h. A callback that switches songs, or pauses, in the middle of a tick: nothing more of the old song plays in that tick.
+// The new song keeps its own timing
+for (const action of ["switch", "pause", "seek"] as const) {
+    const song = (name: string, volume: number, marker: boolean) => {
+        const m = new MIDIBuilder({ name, format: 1 });
+        m.addTrack("notes", 0);
+        m.noteOn(0, 1, 0, 60, 100);
+        if (marker)
+            m.addEvent(
+                100,
+                1,
+                MIDIMessageTypes.marker,
+                Array.from(action, (c) => c.charCodeAt(0))
+            );
+        m.controllerChange(
+            action === "seek" ? 960 : 101,
+            1,
+            0,
+            MIDIControllers.mainVolume,
+            volume
+        );
+        m.noteOff(4000, 1, 0, 60);
+        m.flush();
+        return BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    };
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
+    seq.preload = false;
+    let seeked = false;
+    seq.onEventCall = (e) => {
+        if (e.type !== "metaEvent" || e.data.event.statusByte !== 0x06) return;
+        if (action === "switch") seq.songIndex = 1;
+        else if (action === "pause") seq.pause();
+        else if (!seeked) {
+            // Lands on the same event index (the volume at 960 is next either way)
+            seeked = true;
+            seq.currentTime = seq.midiData!.midiTicksToSeconds(200);
+        }
+    };
+    seq.loadNewSongList([song("a", 20, true), song("b", 90, false)]);
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    const volume = () =>
+        synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
+    if (action === "seek") {
+        // The volume at tick 960 (1 s) must come at its own time after the seek to tick 200
+        const before = new Array<number>();
+        for (let i = 0; i < 1000 && volume() === 100; i++) {
+            seq.processTick();
+            synth.process(l, r, 0, 128);
+            before.push(seq.currentTime);
+        }
+        const at = before[before.length - 1];
+        check(
+            "23h. a seek in a callback that lands on the same event keeps the timing",
+            volume() === 20 && Math.abs(at - 1) < 0.01,
+            `volume ${volume()} at ${at}`
+        );
+        continue;
+    }
+    // One long tick: the marker and the volume after it are both due
+    for (let i = 0; i < 100; i++) synth.process(l, r, 0, 128);
+    seq.processTick();
+    const afterTick = volume();
+    if (action === "pause") {
+        check(
+            "23h. a pause in a callback stops the rest of the tick",
+            afterTick === 100,
+            String(afterTick)
+        );
+        continue;
+    }
+    // Song b's volume comes at tick 101 (0.105 s)
+    playFor(seq, synth, 20);
+    const early = volume();
+    playFor(seq, synth, 40);
+    const late = volume();
+    check(
+        "23h. a song switch in a callback stops the old song's tick, the new song keeps its timing",
+        afterTick === 100 && early === 100 && late === 90,
+        `after the tick ${afterTick}, at 0.06 s ${early}, at 0.17 s ${late}`
+    );
+}
+
+// 23i. Turning the loop off while waiting at a loop end with no event on its tick keeps the later events on time.
+// A seek past an active loop end reports the loop end's time
+{
+    const m = new MIDIBuilder({ name: "loop off", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.controllerChange(960, 1, 0, MIDIControllers.mainVolume, 10);
+    m.noteOn(1440, 1, 0, 60, 100);
+    m.noteOff(1920, 1, 0, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.loop = { start: 0, end: 500, type: "soft" };
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = Infinity;
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    // Past tick 480 (0.5 s), before the loop end (0.52 s)
+    while (seq.currentTime < 0.505) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    seq.loopCount = 0;
+    const volume = () =>
+        synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
+    let at = 0;
+    while (volume() === 100 && seq.currentTime < 2) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+        at = seq.currentTime;
+    }
+    check(
+        "23i. the volume at tick 960 comes at 1 s after the loop is turned off",
+        Math.abs(at - 1) < 0.01,
+        `at ${at}`
+    );
+    const times = new Array<number>();
+    const seek = new SpessaSynthSequencer(new SpessaSynthProcessor(44_100));
+    seek.onEventCall = (e) => {
+        if (e.type === "timeChange") times.push(e.data.newTime);
+    };
+    seek.loadNewSongList([parsed]);
+    seek.loopCount = Infinity;
+    times.length = 0;
+    (seek as unknown as { setTimeTicks(t: number): void }).setTimeTicks(800);
+    const tickTime = times[0];
+    times.length = 0;
+    seek.currentTime = parsed.midiTicksToSeconds(800);
+    const loopEnd = parsed.midiTicksToSeconds(500);
+    check(
+        "23i. a seek past an active loop end reports the loop end's time",
+        tickTime === loopEnd &&
+            times[0] === loopEnd &&
+            seek.currentTime === loopEnd,
+        `ticks seek ${tickTime}, time seek ${times[0]}, current ${seek.currentTime}, loop end ${loopEnd}`
+    );
+}
+
+// 23h2. A callback that seeks back to the start: the rest of that tick doesn't replay the song at once
+{
+    const m = new MIDIBuilder({ name: "seek back", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.controllerChange(50, 1, 0, MIDIControllers.mainVolume, 40);
+    m.addEvent(
+        100,
+        1,
+        MIDIMessageTypes.marker,
+        Array.from("back", (c) => c.charCodeAt(0))
+    );
+    m.noteOff(4000, 1, 0, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
+    let seeked = false;
+    seq.onEventCall = (e) => {
+        if (
+            seeked ||
+            e.type !== "metaEvent" ||
+            e.data.event.statusByte !== 0x06
+        )
+            return;
+        seeked = true;
+        seq.currentTime = 0;
+    };
+    seq.loadNewSongList([parsed]);
+    seq.play();
+    // One long tick: the volume and the marker are both due
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    for (let i = 0; i < 100; i++) synth.process(l, r, 0, 128);
+    seq.processTick();
+    // The seek reset the volume, the volume at tick 50 comes again only at its own time
+    const volume =
+        synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
+    check(
+        "23h2. a seek back from a callback waits for the next tick",
+        seeked && volume === 100,
+        `seeked ${seeked}, volume ${volume}`
+    );
+}
+
+// 23j. A pause from an event callback, then play: the next event still comes at its own time
+{
+    const m = new MIDIBuilder({ name: "pause in callback", format: 1 });
+    m.addTrack("notes", 0);
+    m.addEvent(
+        0,
+        1,
+        MIDIMessageTypes.marker,
+        Array.from("pause", (c) => c.charCodeAt(0))
+    );
+    m.noteOn(0, 1, 0, 60, 100);
+    m.controllerChange(480, 1, 0, MIDIControllers.mainVolume, 30);
+    m.noteOff(960, 1, 0, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
+    let paused = false;
+    seq.onEventCall = (e) => {
+        if (
+            paused ||
+            e.type !== "metaEvent" ||
+            e.data.event.statusByte !== 0x06
+        )
+            return;
+        paused = true;
+        seq.pause();
+    };
+    seq.loadNewSongList([parsed]);
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    for (let i = 0; i < 20; i++) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    seq.play();
+    const volume = () =>
+        synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
+    let at = 0;
+    while (volume() !== 30 && seq.currentTime < 2) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+        at = seq.currentTime;
+    }
+    check(
+        "23j. after a pause from a callback, the volume at tick 480 comes at 0.5 s",
+        paused && Math.abs(at - 0.5) < 0.01,
+        `paused ${paused}, at ${at}`
+    );
+}
+
+// 23k. With looping on, a seek to the end never applies the loop end tick.
+// That also holds when the summed event times come out a tiny bit short of the loop end's time (the shape of 23c)
+{
+    const m = new MIDIBuilder({
+        name: "seek short of the loop end",
+        format: 1,
+        initialTempo: 113
+    });
+    m.addTrack("notes", 0);
+    for (let i = 0; i < 11; i++) {
+        m.noteOn(10 + i * 77, 1, 0, 60, 100);
+        m.noteOff(40 + i * 77, 1, 0, 60);
+    }
+    m.addEvent(500, 0, MIDIMessageTypes.setTempo, [0x07, 0x1a, 0x13]);
+    m.noteOn(900, 1, 0, 61, 100);
+    m.controllerChange(1333, 1, 1, MIDIControllers.mainVolume, 7);
+    m.noteOff(1333, 1, 0, 61);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = Infinity;
+    seq.play();
+    seq.currentTime = parsed.duration;
+    const volume =
+        synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >> 7;
+    check(
+        "23k. the seek stops before the loop end tick",
+        volume === 100,
+        String(volume)
+    );
+}
+
+// 23l. A soft loop whose start has no event: the loop's events keep their times after the jump
+{
+    const m = new MIDIBuilder({ name: "soft loop gap", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.controllerChange(300, 1, 0, MIDIControllers.mainVolume, 90);
+    m.controllerChange(720, 1, 0, MIDIControllers.mainVolume, 30);
+    m.noteOff(1200, 1, 0, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.loop = { start: 240, end: 960, type: "soft" };
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
+    let jumped = false;
+    seq.onEventCall = (e) => {
+        if (e.type === "loopCountChange") jumped = true;
+    };
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = 1;
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    const volume = () =>
+        synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
+    while (!jumped && seq.currentTime < 2) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    // The jump lands at tick 240 (0.25 s), the volume at tick 300 comes at 0.3125 s
+    let at = 0;
+    while (volume() !== 90 && seq.currentTime < 2) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+        at = seq.currentTime;
+    }
+    check(
+        "23l. after a soft loop jump to a tick with no event, the next event comes at its own time",
+        jumped && Math.abs(at - 0.3125) < 0.01,
+        `jumped ${jumped}, at ${at}`
+    );
+}
+
+// 23e2. A loop end past the last event: pausing after the last event and playing continues to the loop.
+// A seek past the last event stays there
+{
+    const m = new MIDIBuilder({ name: "late loop end", format: 1 });
+    m.addTrack("notes", 0);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.loop = { start: 10, end: 960, type: "hard" };
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    const counts = new Array<number>();
+    seq.onEventCall = (e) => {
+        if (e.type === "loopCountChange") counts.push(e.data.newCount);
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = 2;
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    while (seq.currentTime < 0.7) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    seq.pause();
+    seq.play();
+    const resumed = seq.currentTime;
+    playFor(seq, synth, 200);
+    const afterLast = parsed.midiTicksToSeconds(720);
+    seq.currentTime = afterLast;
+    check(
+        "23e2. pausing after the last event resumes there and loops, a seek past the last event stays",
+        resumed >= 0.7 &&
+            counts[0] === 1 &&
+            Math.abs(seq.currentTime - afterLast) < 0.01,
+        `resumed at ${resumed}, loop counts ${counts.join(",")}, after the seek ${seq.currentTime}`
+    );
+}
+
+// 23l2. After a soft loop jump, the notes whose note offs sit on the skipped loop end tick aren't held.
+// Pause and play don't strike them again
+{
+    const m = new MIDIBuilder({ name: "soft loop held", format: 1 });
+    m.addTrack("notes", 0);
+    m.addEvent(
+        0,
+        1,
+        MIDIMessageTypes.marker,
+        Array.from("loopStart", (c) => c.charCodeAt(0))
+    );
+    m.noteOn(0, 1, 0, 64, 100);
+    m.addEvent(
+        960,
+        1,
+        MIDIMessageTypes.marker,
+        Array.from("loopEnd", (c) => c.charCodeAt(0))
+    );
+    m.noteOff(960, 1, 0, 64);
+    m.noteOn(1000, 1, 0, 62, 100);
+    m.noteOff(1100, 1, 0, 62);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.loop.type = "soft";
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    let jumped = false;
+    seq.onEventCall = (e) => {
+        if (e.type === "loopCountChange") jumped = true;
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.loopCount = 2;
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    while (!jumped && seq.currentTime < 3) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    // Play strikes the notes the sequencer holds as playing (no sound bank here, so it is checked directly)
+    const held = (
+        seq as unknown as { playingNotes: Map<number, number>[] }
+    ).playingNotes.reduce((n, notes) => n + notes.size, 0);
+    check(
+        "23l2. after a soft loop jump no stale notes are held for play to strike",
+        jumped && held === 0,
+        `jumped ${jumped}, held ${held}`
+    );
+}
+
+// 23m. Editing the playing song: playback follows the new timeline and doesn't read past its end
+{
+    const m = new MIDIBuilder({ name: "edited", format: 1 });
+    m.addTrack("notes", 0);
+    for (let i = 0; i < 8; i++) {
+        m.noteOn(i * 480, 1, 0, 60, 100);
+        m.noteOff(i * 480 + 240, 1, 0, 60);
+    }
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    let ended = false;
+    seq.onEventCall = (e) => {
+        if (e.type === "songEnded") ended = true;
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    while (seq.currentTime < 1.2) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    // Keep only the first two notes (up to tick 720) and the end of track
+    const track = parsed.tracks[1];
+    while (
+        track.events.length > 1 &&
+        track.events[track.events.length - 2].ticks > 720
+    )
+        track.deleteEvent(track.events.length - 2);
+    parsed.flush();
+    let error = "";
+    try {
+        playFor(seq, synth, 2000);
+    } catch (error_) {
+        error = String(error_);
+    }
+    check(
+        "23m. after an edit that shortens the playing song, playback ends without errors",
+        error === "" && ended,
+        `${error}, ended ${ended}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

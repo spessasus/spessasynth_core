@@ -10,7 +10,6 @@ import {
     MIDIMessageTypes
 } from "../midi/enums";
 import type { SpessaSynthSequencer } from "./sequencer";
-import { readBigEndian } from "../utils/byte_functions/big_endian";
 import * as MIDIUtils from "../midi/midi_tools/midi_utils";
 import { ParameterTracker } from "../midi/midi_tools/parameter_tracker";
 import { CONTROLLER_TABLE_SIZE } from "../synthesizer/audio_engine/synth_constants";
@@ -72,8 +71,9 @@ function storeController(
  * Known limits: a part SysEx controller is sent as a controller on the part's channel number,
  * controllers are sent after the SysEx that came after them (Rx changes, resets) and a reset doesn't
  * clear the kept values.
- * @param time in seconds.
- * @param ticks optional MIDI ticks, when given is used instead of time.
+ * The end follows the same boundary rule as the internal seek.
+ * @param time in seconds, the clock is set to it after the seek.
+ * @param ticks optional MIDI ticks, when given they decide where the seek stops instead of time.
  * @returns true if the MIDI file is not finished.
  */
 export function setTimeToExternal(
@@ -84,11 +84,8 @@ export function setTimeToExternal(
     if (!this._midiData) {
         return false;
     }
-    this.oneTickToSeconds = 60 / (120 * this._midiData.timeDivision);
     // Reset everything
-
     this.sendMIDIReset();
-    this.playedTime = 0;
     this.index = 0;
 
     // We save the pitch wheels, programs and controllers here
@@ -133,22 +130,14 @@ export function setTimeToExternal(
     };
 
     const { timeline, tracks } = this._midiData;
+    // The boundary rule of the playback
+    const stopIndex = this.seekStopIndex(time, ticks);
     // Start with the same ports as a fresh playback, MIDI port events update them
     this.ports!.reset();
 
-    while (true) {
-        // Find the next event
-        const e = timeline[this.index];
-        if (e === undefined) {
-            this.stop();
-            return false;
-        }
-        const trackIndex = e.tr;
-        const track = tracks[trackIndex];
-        const event = track.events[e.ev];
-        if (ticks === undefined) {
-            if (this.playedTime >= time) break;
-        } else if (event.ticks >= ticks) break;
+    for (; this.index < stopIndex; this.index++) {
+        const { tr: trackIndex, ev } = timeline[this.index];
+        const event = tracks[trackIndex].events[ev];
 
         // Skip note ons
         let status: MIDIMessageType;
@@ -325,9 +314,6 @@ export function setTimeToExternal(
             }
 
             case MIDIMessageTypes.setTempo: {
-                const tempoBPM = 60_000_000 / readBigEndian(event.data, 3);
-                this.oneTickToSeconds =
-                    60 / (tempoBPM * this._midiData.timeDivision);
                 savedTempo = event;
                 savedTempoTrack = trackIndex;
                 break;
@@ -344,16 +330,6 @@ export function setTimeToExternal(
                 break;
             }
         }
-
-        // Find the next event
-        const nE = timeline[++this.index];
-        if (nE === undefined) {
-            this.stop();
-            return false;
-        }
-        const nextEvent = tracks[nE.tr].events[nE.ev];
-        this.playedTime +=
-            this.oneTickToSeconds * (nextEvent.ticks - event.ticks);
     }
 
     // For all synth channels (including the ones added during the seek)
@@ -397,10 +373,5 @@ export function setTimeToExternal(
         });
     }
 
-    // Restoring paused time
-    if (this.paused) {
-        this.pausedTime = this.playedTime;
-    }
-
-    return true;
+    return this.completeSeek(stopIndex, time);
 }

@@ -3,6 +3,8 @@ import { processTick } from "./process_tick";
 import { loadNewSequenceInternal } from "./load_new_sequence";
 import type { PortTracker } from "../midi/midi_tools/port_tracker";
 import { setTimeToInternal } from "./set_time_to";
+import { completeSeek, seekStopIndex } from "./seek_end";
+import { SongTiming } from "./song_timing";
 import { BasicMIDI } from "../midi/basic_midi";
 import type { SpessaSynthProcessor } from "../synthesizer/processor";
 import {
@@ -91,11 +93,6 @@ export class SpessaSynthSequencer {
      */
     protected firstNoteTime = 0;
     /**
-     * How long a single MIDI tick currently lasts in seconds.
-     * @internal
-     */
-    protected oneTickToSeconds = 0;
-    /**
      * The current event index in the sorted event list.
      * This is used to track which event is currently being processed.
      * @protected
@@ -103,10 +100,10 @@ export class SpessaSynthSequencer {
      */
     protected index = 0;
     /**
-     * The time that has already been played in the current song.
+     * The event times and stop indexes of the current song.
      * @internal
      */
-    protected playedTime = 0;
+    protected readonly timing = new SongTiming();
     /**
      * The paused time of the sequencer.
      * If the sequencer is not paused, this is undefined.
@@ -119,6 +116,11 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected absoluteStartTime = 0;
+    /**
+     * Counts the seeks and jumps, so the playback notices one made by an event callback.
+     * @internal
+     */
+    protected positionChanges = 0;
     /**
      * Currently playing notes, for pressing them after pausing.
      * Map per channel, key: velocity.
@@ -144,6 +146,14 @@ export class SpessaSynthSequencer {
      */
     protected setTimeTo: typeof setTimeToInternal =
         setTimeToInternal.bind(this);
+    /**
+     * @internal
+     */
+    protected seekStopIndex = seekStopIndex.bind(this);
+    /**
+     * @internal
+     */
+    protected completeSeek = completeSeek.bind(this);
 
     /**
      * Initializes a new sequencer without any songs loaded.
@@ -286,6 +296,10 @@ export class SpessaSynthSequencer {
      * This is the time in seconds since the sequencer started playing.
      *
      * This field can be set to trigger a change.
+     *
+     * > **Tip**
+     * >
+     * > While the song loops, a time after the loop end stops at the loop end, playback never gets past it.
      * @param time the time to set in seconds.
      */
     public set currentTime(time) {
@@ -295,7 +309,7 @@ export class SpessaSynthSequencer {
         if (this.paused) {
             this.pausedTime = time;
         }
-        if (time > this._midiData.duration || time < 0) {
+        if (time > this.endTime || time < 0) {
             // Time is 0
             this.setTimeTicks(
                 this.skipToFirstNoteOn ? this._midiData.firstNoteOn - 1 : 0
@@ -304,10 +318,14 @@ export class SpessaSynthSequencer {
             this.setTimeTicks(this._midiData.firstNoteOn - 1);
             return;
         } else {
+            // Playback never passes an active loop's end, a seek past it stops there
+            this.timing.update();
+            const target = this.loopActive
+                ? Math.min(time, this.timing.loopEndTime)
+                : time;
             for (const ch of this.playingNotes) ch.clear();
-            this.callEvent("timeChange", { newTime: time });
-            this.setTimeTo(time);
-            this.recalculateStartTime(time);
+            this.callEvent("timeChange", { newTime: target });
+            this.setTimeTo(target);
         }
     }
 
@@ -316,6 +334,30 @@ export class SpessaSynthSequencer {
      */
     public get paused() {
         return this.pausedTime !== undefined;
+    }
+
+    /**
+     * Where the song ends in seconds: the duration, or an active loop's end set past it.
+     * @internal
+     */
+    protected get endTime() {
+        if (!this._midiData) return 0;
+        const { duration } = this._midiData;
+        if (!this.loopActive) return duration;
+        this.timing.update();
+        return Math.max(duration, this.timing.loopEndTime);
+    }
+
+    /**
+     * If the song loops at its loop end. A loop that starts at or after its end counts as no loop.
+     * Playback and both seeks take their end from it.
+     * @internal
+     */
+    protected get loopActive() {
+        const loop = this._midiData?.loop;
+        return (
+            this.loopCount > 0 && loop !== undefined && loop.start < loop.end
+        );
     }
 
     /**
@@ -351,7 +393,7 @@ export class SpessaSynthSequencer {
         }
 
         // Reset the time
-        if (this.currentTime >= this._midiData.duration) {
+        if (this.currentTime >= this.endTime) {
             this.currentTime = 0;
         }
 
@@ -570,10 +612,17 @@ export class SpessaSynthSequencer {
             return;
         }
         for (const ch of this.playingNotes) ch.clear();
-        const seconds = this._midiData.midiTicksToSeconds(ticks);
+        // Playback never passes an active loop's end, a seek past it stops there
+        const target = this.loopActive
+            ? Math.min(ticks, this._midiData.loop.end)
+            : ticks;
+        // A tick past the end reports the end, where the seek leaves the clock
+        const seconds = Math.min(
+            this._midiData.midiTicksToSeconds(target),
+            this.endTime
+        );
         this.callEvent("timeChange", { newTime: seconds });
-        this.setTimeTo(0, ticks);
-        this.recalculateStartTime(this.playedTime);
+        this.setTimeTo(seconds, target);
     }
 
     /**
@@ -587,28 +636,23 @@ export class SpessaSynthSequencer {
     }
 
     /**
-     * Jumps to a MIDI tick without any further processing.
-     * @param targetTicks The MIDI tick to jump to.
-     * @protected
+     * Jumps to the loop start without any further processing (the soft loop).
      * @internal
      */
-    protected jumpToTick(targetTicks: number) {
+    protected jumpToLoopStart() {
         if (!this._midiData) {
             return;
         }
+        this.positionChanges++;
         this.sendMIDIAllOff();
+        // The note offs on the skipped loop end tick never come, the all-off ended those notes
+        for (const ch of this.playingNotes) ch.clear();
         const m = this._midiData;
-        const seconds = m.midiTicksToSeconds(targetTicks);
-        this.callEvent("timeChange", { newTime: seconds });
-
-        // Recalculate time and reset indexes
-        this.recalculateStartTime(seconds);
-        this.playedTime = seconds;
-        const idx = m.timeline.findIndex(
-            (e) => m.tracks[e.tr].events[e.ev].ticks >= targetTicks
-        );
-        // Not length - 1 since we want to mark the track as finished
-        this.index = idx === -1 ? m.timeline.length : idx;
+        const timing = this.timing;
+        timing.update();
+        this.callEvent("timeChange", { newTime: timing.loopStartTime });
+        this.recalculateStartTime(timing.loopStartTime);
+        this.index = timing.loopStartIndex;
 
         // Put the tracks on the ports they have at the loop start, the soft loop skips the seek
         this.ports!.reset();
@@ -616,11 +660,6 @@ export class SpessaSynthSequencer {
             const { tr, ev } = m.timeline[i];
             this.ports!.update(m.tracks[tr].events[ev], tr);
         }
-
-        // Correct tempo
-        // Some softy-looped files (example: th06_06.mid) have slightly mismatched tempos
-        const targetTempo = m.tempoChanges.find((t) => t.ticks <= targetTicks)!;
-        this.oneTickToSeconds = 60 / (targetTempo.tempo * m.timeDivision);
     }
 
     /*

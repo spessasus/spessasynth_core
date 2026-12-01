@@ -1,7 +1,6 @@
 import { MIDIMessage } from "../midi/midi_message";
 import { ConsoleColors } from "../utils/other";
 import { SpessaLog } from "../utils/loggin";
-import { readBigEndian } from "../utils/byte_functions/big_endian";
 import * as MIDIUtils from "../midi/midi_tools/midi_utils";
 import type { SpessaSynthSequencer } from "./sequencer";
 import {
@@ -150,19 +149,8 @@ export function processEventInternal(
             break;
         }
 
-        case MIDIMessageTypes.setTempo: {
-            const tempoBPM = 60_000_000 / readBigEndian(event.data, 3);
-            this.oneTickToSeconds =
-                60 / (tempoBPM * this._midiData!.timeDivision);
-            if (this.oneTickToSeconds === 0) {
-                this.oneTickToSeconds =
-                    60 / (120 * this._midiData!.timeDivision);
-                SpessaLog.info("invalid tempo! falling back to 120 BPM");
-            }
-            break;
-        }
-
-        // Recognized but ignored
+        // Recognized but ignored (the tempo is already in the song's event times)
+        case MIDIMessageTypes.setTempo:
         case MIDIMessageTypes.timeSignature:
         case MIDIMessageTypes.endOfTrack:
         case MIDIMessageTypes.midiChannelPrefix:

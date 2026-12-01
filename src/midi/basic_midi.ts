@@ -72,6 +72,11 @@ export class BasicMIDI {
      * > consider using {@link BasicMIDI.iterate} instead.
      */
     public readonly timeline: readonly Readonly<TimelineEvent>[] = [];
+    /**
+     * Counts the timeline rebuilds, so a sequencer playing this song notices an edit.
+     * @internal
+     */
+    public timelineVersion = 0;
 
     /**
      * The time division of the MIDI file. The amount of MIDI ticks per beat, usually 480 ticks.
@@ -388,6 +393,7 @@ export class BasicMIDI {
 
         // @ts-expect-error special case, otherwise readonly
         this.timeline = mid.timeline.map((t) => ({ ...t }));
+        this.timelineVersion++;
     }
 
     /**
@@ -1459,6 +1465,7 @@ export class BasicMIDI {
         this.duration = this.midiTicksToSeconds(this.lastVoiceEventTick);
 
         // Get sorted events
+        this.timelineVersion++;
         (this.timeline as TimelineEvent[]).length = 0;
         this.iterate((_, tr, eventIndexes) => {
             // Hack to write into the readonly array (we can write to it)
