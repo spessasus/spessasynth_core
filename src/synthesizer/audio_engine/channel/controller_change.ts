@@ -109,11 +109,11 @@ export function controllerChange(
                 // Testcase
                 // Dave-Rodgers-D-j-Vu-Anonymous-20200419154845-nonstop2k.com.mid
                 if (
+                    this.channel % 16 === MIDI_DRUM_CHANNEL &&
+                    this.channelSystem === "xg" &&
                     value !== 120 &&
                     value !== 126 &&
-                    value !== 127 &&
-                    this.channel % 16 === MIDI_DRUM_CHANNEL &&
-                    this.channelSystem === "xg"
+                    value !== 127
                 ) {
                     break;
                 }

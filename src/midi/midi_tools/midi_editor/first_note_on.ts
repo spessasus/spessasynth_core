@@ -53,9 +53,9 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
 
         // The output event order is: drums -> msb -> lsb -> program change
         if (
-            midiChannel !== MIDI_DRUM_CHANNEL &&
             patch.isGMGSDrum &&
-            !BankSelectHacks.isSystemXG(ctx.system)
+            !BankSelectHacks.isSystemXG(ctx.system) &&
+            midiChannel !== MIDI_DRUM_CHANNEL
         ) {
             // Add gs drum change first
             SpessaLog.info(

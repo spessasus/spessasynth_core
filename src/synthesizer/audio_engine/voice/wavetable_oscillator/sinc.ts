@@ -298,7 +298,7 @@ export class SincOscillator extends WavetableOscillator {
             let index = first;
             if (index >= loopEnd) {
                 index = loopStart + ((index - loopStart) % loopLength);
-            } else if (hasLooped && index < loopStart) {
+            } else if (index < loopStart && hasLooped) {
                 // After looping, the points before the loop start are the end of the loop
                 index = loopEnd - 1 - ((loopStart - 1 - index) % loopLength);
             }

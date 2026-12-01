@@ -224,7 +224,7 @@ export class DownloadableSoundsRegion extends DLSVerifier {
 
         this.waveSample.toSFZone(zone, sample);
         const articulation =
-            !instrumentArticulation || this.articulation.length > 0
+            this.articulation.length > 0 || !instrumentArticulation
                 ? this.articulation
                 : instrumentArticulation;
         articulation.toSFZone(zone);

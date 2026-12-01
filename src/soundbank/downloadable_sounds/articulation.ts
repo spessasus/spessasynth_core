@@ -12,6 +12,12 @@ import { ConnectionBlock } from "./connection_block";
 import { type DLSDestination, DLSDestinations, DLSSources } from "./enums";
 import { SpessaLog } from "../../utils/loggin";
 
+type KeyToEnv =
+    | typeof GeneratorTypes.keyNumToModEnvDecay
+    | typeof GeneratorTypes.keyNumToModEnvHold
+    | typeof GeneratorTypes.keyNumToVolEnvDecay
+    | typeof GeneratorTypes.keyNumToVolEnvHold;
+
 export class DownloadableSoundsArticulation extends DLSVerifier {
     public readonly connectionBlocks = new Array<ConnectionBlock>();
     public mode: "dls1" | "dls2" = "dls2";
@@ -168,12 +174,6 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
      * @param zone The zone to write to.
      */
     public toSFZone(zone: BasicZone) {
-        type KeyToEnv =
-            | typeof GeneratorTypes.keyNumToModEnvDecay
-            | typeof GeneratorTypes.keyNumToModEnvHold
-            | typeof GeneratorTypes.keyNumToVolEnvDecay
-            | typeof GeneratorTypes.keyNumToVolEnvHold;
-
         const applyKeyToCorrection = (
             value: number,
             keyToGen: KeyToEnv,

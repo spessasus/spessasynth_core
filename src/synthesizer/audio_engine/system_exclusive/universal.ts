@@ -303,7 +303,7 @@ export function universalSystemExclusive(
                 // Single note change bank
                 case 0x02:
                 case 0x07: {
-                    if (!isRealtime && syx[3] === 0x02) {
+                    if (syx[3] === 0x02 && !isRealtime) {
                         // Non-realtime 02 is a bulk dump request
                         SpessaLog.gmFail("MIDI Tuning Standard", syx);
                         break;

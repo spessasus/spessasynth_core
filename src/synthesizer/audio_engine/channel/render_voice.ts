@@ -565,9 +565,9 @@ export function renderVoice(
         // Only the lowpass is neutral when open, the other types must always run
         if (
             filterType === 0 &&
-            modulatedResonance === 0 &&
+            f.currentInitialFc > 13_499 &&
             targetCutoff > 13_499 &&
-            f.currentInitialFc > 13_499
+            modulatedResonance === 0
         ) {
             // We allow above 13500 at this point in time
             // Filter is open, apply gain

@@ -2631,7 +2631,7 @@ function analyzeGS(
     // Decoded as "master key shift" even though it means "SC-88 output assign"
     // Testcase: FADED88.mid
     // Both 00 00 7F and 40 00 7F are accepted
-    if (a2 === 0x00 && a3 === 0x7f && (a1 === 0x00 || a1 === 0x40)) {
+    if ((a1 === 0x00 || a1 === 0x40) && a2 === 0x00 && a3 === 0x7f) {
         switch (value) {
             // GS Reset/Mode-1 (Single Module Mode)
             case 0x00:

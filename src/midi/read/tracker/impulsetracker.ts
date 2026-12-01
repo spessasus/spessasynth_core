@@ -191,15 +191,6 @@ const RETRIGGER_OFFSETS = [
 ];
 
 /**
- * The vibrato effects that the volume column vibrato depth applies on top of.
- */
-const VIBRATO_EFFECTS = new Set<number>([
-    ImpulseTrackerEffects.vibrato,
-    ImpulseTrackerEffects.vibratoVolumeSlide,
-    ImpulseTrackerEffects.fineVibrato
-]);
-
-/**
  * The Amiga period of a 8363 Hz middle C, used by the Amiga frequency slides.
  */
 const AMIGA_CONSTANT = 1712 * 8363;
@@ -1097,7 +1088,9 @@ export class ImpulseTrackerModule extends TrackerModule {
         const [volumeCommand, volumeParam] = decodeVolume(ch.rowVolume);
         if (
             volumeCommand === VolumeCommands.vibratoDepth &&
-            VIBRATO_EFFECTS.has(ch.rowEffect)
+            (ch.rowEffect === ImpulseTrackerEffects.vibrato ||
+                ch.rowEffect === ImpulseTrackerEffects.vibratoVolumeSlide ||
+                ch.rowEffect === ImpulseTrackerEffects.fineVibrato)
         ) {
             this.setVibrato(ch, volumeParam, 4);
             frequency = this.applyVibrato(ch, frequency, firstTick);
@@ -1968,7 +1961,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         }
 
         let triggerNote = rowTick === startTick;
-        if (tickCount === startTick && startTick > 0) {
+        if (startTick > 0 && tickCount === startTick) {
             // Delayed notes are triggered again by a row delay
             triggerNote = true;
         }
@@ -1991,8 +1984,8 @@ export class ImpulseTrackerModule extends TrackerModule {
                 note === NOTE_NONE && instrumentNumber !== 0;
             // Instrument numbers reset the envelopes depending on Old Effects and Compatible Gxx
             if (
-                instrumentNumber &&
                 this.instrumentMode &&
+                instrumentNumber &&
                 !isNote(note) &&
                 ((porta && this.compatibleGxx) || (!porta && this.oldEffects))
             ) {
@@ -2005,15 +1998,15 @@ export class ImpulseTrackerModule extends TrackerModule {
                 const ended = !ch.active;
                 if (this.instrumentMode) {
                     if (
-                        ended ||
                         ch.instrument !==
-                            this.itInstruments[instrumentNumber - 1]
+                            this.itInstruments[instrumentNumber - 1] ||
+                        ended
                     ) {
                         note = ch.note;
                     }
                 } else if (
-                    ended ||
-                    ch.sample !== this.getSample(instrumentNumber - 1)
+                    ch.sample !== this.getSample(instrumentNumber - 1) ||
+                    ended
                 ) {
                     note = ch.note;
                 }
@@ -2047,7 +2040,7 @@ export class ImpulseTrackerModule extends TrackerModule {
                 this.instrumentChange(ch, instrumentNumber, porta, true, true);
                 if (isNote(note)) {
                     ch.newInstrument = 0;
-                    if (porta && oldSample !== ch.sample && ch.playing) {
+                    if (oldSample !== ch.sample && porta && ch.playing) {
                         // A sample swap during a portamento restarts the new sample
                         this.retrigger(ch, 0);
                     }
@@ -2877,7 +2870,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         if (!ch.playing) {
             return;
         }
-        if (keyWasOn && ch.sustainLoop && ch.sample) {
+        if (ch.sustainLoop && ch.sample && keyWasOn) {
             // The sample continues with its regular loop
             ch.sustainLoop = false;
             if (ch.sample.loopType !== TrackerLoopTypes.pingPong) {
@@ -3054,9 +3047,9 @@ export class ImpulseTrackerModule extends TrackerModule {
             }
         }
         if (
+            this.instrumentMode &&
             !instrumentChanged &&
             sampleChanged &&
-            this.instrumentMode &&
             ch.sample &&
             !isNote(ch.rowNote)
         ) {
@@ -3159,7 +3152,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         } else {
             ch.keyOff = false;
             ch.noteFade = false;
-            if (instrumentChanged || sample !== ch.sample) {
+            if (sample !== ch.sample || instrumentChanged) {
                 ch.reverse = false;
             }
             if (instrument) {
@@ -3178,7 +3171,7 @@ export class ImpulseTrackerModule extends TrackerModule {
             }
         }
 
-        if (sampleChanged && ch.rowNote === NOTE_OFF && this.oldEffects) {
+        if (ch.rowNote === NOTE_OFF && this.oldEffects && sampleChanged) {
             // A note off with an instrument number keeps the previous sample playing
             ch.instrumentVolume = oldInstrumentVolume;
             ch.volume = sample.volume;
@@ -3433,7 +3426,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         if (!isNote(note)) {
             return;
         }
-        if (forceCut || !this.instrumentMode) {
+        if (!this.instrumentMode || forceCut) {
             if (ch.playing) {
                 this.stopSample(ch);
             }
@@ -3574,7 +3567,7 @@ export class ImpulseTrackerModule extends TrackerModule {
             ch.retriggerCount = param & 0x0f;
             doRetrigger = true;
         }
-        if (!doRetrigger || (!ch.playing && !this.retriggerStoppedSamples)) {
+        if ((!ch.playing && !this.retriggerStoppedSamples) || !doRetrigger) {
             return;
         }
         const change = param >> 4;
@@ -3596,7 +3589,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         if (this.instrumentMode) {
             // The retriggered note counts as a note on this row
             ch.rowNote = note;
-        } else if (oldPeriod && ch.rowNote === NOTE_NONE) {
+        } else if (ch.rowNote === NOTE_NONE && oldPeriod) {
             ch.period = oldPeriod;
         }
         this.retrigger(ch, 0);
@@ -3862,7 +3855,7 @@ export class ImpulseTrackerModule extends TrackerModule {
                 const atStart =
                     (ch.trigger ? ch.sampleOffset : ch.samplePosition) === 0;
                 ch.reverse = true;
-                if (atStart && (!looped || isNote(ch.rowNote))) {
+                if (atStart && (isNote(ch.rowNote) || !looped)) {
                     ch.preset = this.sampleBank.getPreset(
                         ch.sampleIndex,
                         TrackerSampleVariants.reverse
@@ -4033,8 +4026,8 @@ export class ImpulseTrackerModule extends TrackerModule {
         const effect = ch.rowEffect;
         const smooth = effect === ImpulseTrackerEffects.smoothMidiMacro;
         if (!(
-            smooth ||
-            (effect === ImpulseTrackerEffects.midiMacro && this.tick === 0)
+            (effect === ImpulseTrackerEffects.midiMacro && this.tick === 0) ||
+            smooth
         )) {
             return;
         }
@@ -4077,7 +4070,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         }
         for (let i = 0; i < bytes.length; i++) {
             const byte = bytes[i];
-            if ([0xfa, 0xfc, 0xff].includes(byte)) {
+            if (byte === 0xfa || byte === 0xfc || byte === 0xff) {
                 // Song start, song stop and reset the filters
                 for (const channel of this
                     .channels as ImpulseTrackerChannel[]) {

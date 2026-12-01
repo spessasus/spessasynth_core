@@ -101,7 +101,25 @@ export default defineConfig(
 
             // Not in ES2022
             "unicorn/prefer-iterator-helpers": "off",
-            "unicorn/prefer-iterator-to-array": "off"
+            "unicorn/prefer-iterator-to-array": "off",
+
+            // Reorders conditions making them harder to read
+            "unicorn/prefer-simple-condition-first": "off",
+
+            // Loses narrowing and allocates
+            "unicorn/prefer-includes-over-repeated-comparisons": "off",
+
+            // A lot of MIDI websites are very old
+            "unicorn/prefer-https": "off",
+
+            // Makes the code harder to read
+            "unicorn/no-top-level-assignment-in-function": "off",
+
+            // Types are erased, so their scope doesn't matter
+            "unicorn/prefer-smaller-scope": [
+                "error",
+                { checkTypeAliases: false }
+            ]
         }
     },
     {
@@ -128,9 +146,7 @@ export default defineConfig(
             }
         },
         rules: {
-            "unicorn/no-process-exit": "off",
-            // Test scripts use these
-            "unicorn/no-top-level-assignment-in-function": "off"
+            "unicorn/no-process-exit": "off"
         }
     }
 );

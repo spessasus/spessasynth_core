@@ -35,8 +35,10 @@ const FADE_STEP = 1 / 32;
 
 /**
  * The extra gain of the boosted low shelf.
+ * The original uses 1.4142 as a float32, not the exact square root of 2.
  */
-const BOOST = 1.414199948310852; // Math.fround(1.4142)
+// eslint-disable-next-line unicorn/prefer-math-constants
+const BOOST = Math.fround(1.4142);
 
 /**
  * The first-order filter shapes of the XG DSP filter designer.
@@ -116,11 +118,6 @@ const chopBits = new Int32Array(
     chopFloat.byteOffset,
     chopFloat.length
 );
-
-// Address slots the original never stores
-const SKIPPED_ADDRESSES = new Set([0x0a, 0x0f, 0x14, 0x1a]);
-// The only 0x24-0x3e address slots that category 0 stores
-const CATEGORY_0_ADDRESSES = new Set([0x28, 0x2d, 0x33, 0x38, 0x3a, 0x3b]);
 
 /**
  * Rounds toward zero to float32.
@@ -469,11 +466,16 @@ export abstract class XGDSPProgram implements DefaultXGEffectProcessor {
         for (let i = offset; i < offset + count; i++) {
             const k = list[i];
             // The original only stores some address slots, depending on the variation category
-            if (SKIPPED_ADDRESSES.has(k)) continue;
+            if (k === 0x0a || k === 0x0f || k === 0x14 || k === 0x1a) continue;
             if (k >= 0x24 && k <= 0x3e) {
                 const written =
                     this.category === 0
-                        ? CATEGORY_0_ADDRESSES.has(k)
+                        ? k === 0x28 ||
+                          k === 0x2d ||
+                          k === 0x33 ||
+                          k === 0x38 ||
+                          k === 0x3a ||
+                          k === 0x3b
                         : this.category >= 2;
                 if (!written) continue;
             }

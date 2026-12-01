@@ -48,13 +48,9 @@ for (const t of timeline) {
     if (ports.update(e, trackNum)) continue;
     const status = e.statusByte & 0xf0;
     if (
-        !(
-            [
-                MIDIMessageTypes.noteOn,
-                MIDIMessageTypes.controllerChange,
-                MIDIMessageTypes.systemExclusive
-            ] as number[]
-        ).includes(status)
+        status !== MIDIMessageTypes.noteOn &&
+        status !== MIDIMessageTypes.controllerChange &&
+        status !== MIDIMessageTypes.systemExclusive
     ) {
         continue;
     }

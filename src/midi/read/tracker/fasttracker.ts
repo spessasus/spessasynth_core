@@ -101,7 +101,7 @@ function advanceEnvelope(
             tick = points[envelope.loopStart].tick;
         }
     }
-    if (keyOn && envelope.sustainPoint >= 0) {
+    if (envelope.sustainPoint >= 0 && keyOn) {
         if (tick === points[envelope.sustainPoint].tick + 1) {
             tick = points[envelope.sustainPoint].tick;
         }
@@ -384,7 +384,7 @@ export class FastTrackerModule extends ProTrackerModule {
                     // Unnamed samples inherit the instrument name, numbered if the instrument has more samples
                     name:
                         readBinaryString(binary, 22, offset + 18).trim() ||
-                        (instrumentName && sampleCount > 1
+                        (sampleCount > 1 && instrumentName
                             ? `${instrumentName} ${s + 1}`
                             : instrumentName),
                     data: new Float32Array(0),
@@ -732,7 +732,7 @@ export class FastTrackerModule extends ProTrackerModule {
         }
 
         // An instrument number resets the volume, panning and envelopes
-        if (note !== NOTE_OFF && instrumentNumber && channel.sample) {
+        if (instrumentNumber && channel.sample && note !== NOTE_OFF) {
             channel.volume = channel.sample.volume;
             if (channel.sample.panning >= 0) {
                 channel.panning = channel.sample.panning;

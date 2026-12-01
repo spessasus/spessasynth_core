@@ -21,8 +21,8 @@ export function snippetsPlugin(parser: MarkdownIt) {
                 snippetPath
             );
             if (
-                pathFromExamples === ".." ||
                 path.isAbsolute(pathFromExamples) ||
+                pathFromExamples === ".." ||
                 pathFromExamples.startsWith(`..${path.sep}`)
             ) {
                 throw new Error(`Invalid snippet path: ${requestedPath}`);

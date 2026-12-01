@@ -1336,8 +1336,8 @@ export class BasicMIDI {
             // Add it to copyright
             // Don't add the first track's name as it's not metadata, it's the name!
             if (
-                !trackHasVoiceMessages &&
                 trackIndex > 0 &&
+                !trackHasVoiceMessages &&
                 !track.name.toLowerCase().includes("setup")
             ) {
                 this.extraMetadata.push(trackName);

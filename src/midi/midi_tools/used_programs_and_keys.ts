@@ -23,14 +23,6 @@ import type { MIDIPatchFull } from "../../soundbank/basic_soundbank/midi_patch";
 import type { CallableSoundBank, UserDrumSetParameter } from "../types";
 import * as DrumParameterUtils from "../drum_parameter_utils";
 
-// Message types that can change the used programs and keys
-const RELEVANT_STATUSES = new Set<number>([
-    MIDIMessageTypes.noteOn,
-    MIDIMessageTypes.controllerChange,
-    MIDIMessageTypes.programChange,
-    MIDIMessageTypes.systemExclusive
-]);
-
 interface InternalChannelType<T extends MIDIPatchFull> {
     preset?: T;
     bankMSB: number;
@@ -138,7 +130,12 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
 
         if (ports.update(e, trackNum)) continue;
         const status = e.statusByte < 0xf0 ? e.statusByte & 0xf0 : e.statusByte;
-        if (!RELEVANT_STATUSES.has(status)) {
+        if (
+            status !== MIDIMessageTypes.noteOn &&
+            status !== MIDIMessageTypes.controllerChange &&
+            status !== MIDIMessageTypes.programChange &&
+            status !== MIDIMessageTypes.systemExclusive
+        ) {
             continue;
         }
 

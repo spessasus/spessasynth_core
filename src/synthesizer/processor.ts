@@ -1671,7 +1671,7 @@ export class SpessaSynthProcessor {
             }
 
             // Straight into the insertion EFX, but only if it is active
-            if (fx && midiParameters.efxAssign && this.gsInsertionActive) {
+            if (midiParameters.efxAssign && fx && this.gsInsertionActive) {
                 const insertionL = this.insertionInputL;
                 const insertionR = this.insertionInputR;
                 // Index is 0-based here as it's internal

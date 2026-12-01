@@ -53,7 +53,7 @@ export function getVorbisLength(data: Uint8Array): number | undefined {
         if (low !== 0xff_ff_ff_ff || high !== 0xff_ff_ff_ff) {
             const granule = high * 0x1_00_00_00_00 + low;
             // Header pages have a granule of 0
-            if (firstAudioEnd === -1 && granule > 0) {
+            if (granule > 0 && firstAudioEnd === -1) {
                 firstAudioEnd = i + size;
                 firstGranule = granule;
                 pageCount = 0;
@@ -320,7 +320,7 @@ export class BasicSample {
      * @return either s16le or vorbis data.
      */
     public getRawData(allowVorbis: boolean): Uint8Array {
-        if (allowVorbis && this.compressedData && !this.dataOverridden) {
+        if (this.compressedData && allowVorbis && !this.dataOverridden) {
             return this.compressedData;
         }
         if (this.s16leData && !this.dataOverridden) {

@@ -74,15 +74,6 @@ const SHARED_MEMORY_EFFECTS = new Set<number>([
 ]);
 
 /**
- * The effects that keep the vibrato offset after the row.
- */
-const VIBRATO_EFFECTS = new Set<number>([
-    ScreamTrackerEffects.vibrato,
-    ScreamTrackerEffects.fineVibrato,
-    ScreamTrackerEffects.vibratoVolumeSlide
-]);
-
-/**
  * The middle C rates set by the fine-tuning (S2x) effect.
  */
 const FINETUNE_RATES = [
@@ -483,7 +474,12 @@ export class ScreamTrackerModule extends TrackerModule {
             }
         }
 
-        if (!VIBRATO_EFFECTS.has(effect)) {
+        // Only the vibrato effects keep the vibrato offset after the row
+        if (
+            effect !== ScreamTrackerEffects.vibrato &&
+            effect !== ScreamTrackerEffects.fineVibrato &&
+            effect !== ScreamTrackerEffects.vibratoVolumeSlide
+        ) {
             channel.vibratoDelta = 0;
         }
     }

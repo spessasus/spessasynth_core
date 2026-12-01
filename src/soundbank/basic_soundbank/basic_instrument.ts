@@ -189,7 +189,7 @@ export class BasicInstrument {
     public deleteZone(index: number, force = false): boolean {
         const zone = this.zones[index];
         zone.useCount -= 1;
-        if (force || zone.useCount < 1) {
+        if (zone.useCount < 1 || force) {
             zone.unlinkChild();
             zone.unlinkCurves();
             this.zones.splice(index, 1);

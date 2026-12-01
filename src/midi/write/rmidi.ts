@@ -23,13 +23,6 @@ import type { MIDISystem } from "../../soundbank/types";
 
 const DEFAULT_COPYRIGHT = "Created using SpessaSynth";
 
-// Message types that can select a bank, a program or a drum channel
-const RELEVANT_STATUSES = new Set<number>([
-    MIDIMessageTypes.controllerChange,
-    MIDIMessageTypes.programChange,
-    MIDIMessageTypes.systemExclusive
-]);
-
 interface ChannelStatus {
     program: number;
     isDrum: boolean;
@@ -91,7 +84,12 @@ function correctBankOffsetInternal(
     mid.iterate((e, trackNum, eventIndexes) => {
         if (ports.update(e, trackNum)) return;
         let status = e.statusByte < 0xf0 ? e.statusByte & 0xf0 : e.statusByte;
-        if (!RELEVANT_STATUSES.has(status)) return;
+        if (
+            status !== MIDIMessageTypes.controllerChange &&
+            status !== MIDIMessageTypes.programChange &&
+            status !== MIDIMessageTypes.systemExclusive
+        )
+            return;
         // A port without notes plays nothing: its voice messages are skipped
         // And its SysEx only counts for global parameters (past the last channel)
         const notePortOffset = ports.offset(trackNum);
@@ -271,7 +269,7 @@ function correctBankOffsetInternal(
         // Controller change
         // We only care about bank-selects
         const isLSB = e.data[0] === MIDIControllers.bankSelectLSB;
-        if (!isLSB && e.data[0] !== MIDIControllers.bankSelect) return;
+        if (e.data[0] !== MIDIControllers.bankSelect && !isLSB) return;
 
         // Bank select
         ch.hasBankSelect = true;

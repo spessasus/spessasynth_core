@@ -252,7 +252,7 @@ export function selectPatch<T extends MIDIPatchFull>(
         // XG MU2000 and similar have regular drums on program 56, while GS has the SFX kit.
         // So avoid selecting it and pick any XG drums.
         // GM2 numbers its kits like GS, so there any program is fine (SFe 4.0, section 11.2.3 rule 3.2.2)
-        if (p && (system === "gm2" || p.program < 49)) {
+        if (p && (p.program < 49 || system === "gm2")) {
             returnReplacement(p);
             return p;
         }

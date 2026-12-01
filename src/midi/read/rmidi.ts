@@ -51,7 +51,12 @@ export function parseRMIDIInternal(
                 4
             ).toLowerCase();
             // An SFe bank in a RIFF form is "sfen" (the tracker modules embed one)
-            if (["sfbk", "sfpk", "sfen", "dls "].includes(type)) {
+            if (
+                type === "sfbk" ||
+                type === "sfpk" ||
+                type === "sfen" ||
+                type === "dls "
+            ) {
                 SpessaLog.info(
                     "%cFound embedded soundbank!",
                     ConsoleColors.recognized
@@ -222,7 +227,7 @@ export function parseRMIDIInternal(
     parseSMFInternal(outputMIDI, smfFileBinary, fileName);
 
     // The DBNK chunk overrides the bank offset detected by the SMF parser
-    if (dbnk !== undefined && outputMIDI.embeddedSoundBank !== undefined) {
+    if (outputMIDI.embeddedSoundBank !== undefined && dbnk !== undefined) {
         outputMIDI.bankOffset = dbnk;
     }
 }

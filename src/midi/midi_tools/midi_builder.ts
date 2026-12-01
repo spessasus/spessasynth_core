@@ -160,11 +160,11 @@ export class MIDIBuilder extends BasicMIDI {
             );
         }
         if (
-            track === 0 &&
-            this.format === 1 &&
             // Voice event
             statusByte >= MIDIMessageTypes.noteOff &&
-            statusByte < MIDIMessageTypes.systemExclusive
+            statusByte < MIDIMessageTypes.systemExclusive &&
+            this.format === 1 &&
+            track === 0
         ) {
             throw new Error(
                 "Can't add voice messages to the conductor track (0) in format 1. Consider using format 0 using a different track."

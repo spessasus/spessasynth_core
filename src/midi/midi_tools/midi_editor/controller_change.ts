@@ -447,7 +447,6 @@ export function trackInsertedSelection(
     if ((e.statusByte & 0xf0) !== MIDIMessageTypes.controllerChange) return;
     const cc = e.data[0];
     if (
-        // eslint-disable-next-line unicorn/prefer-includes-over-repeated-comparisons -- the comparisons narrow cc to ParameterCC
         cc !== MIDIControllers.registeredParameterMSB &&
         cc !== MIDIControllers.registeredParameterLSB &&
         cc !== MIDIControllers.nonRegisteredParameterMSB &&

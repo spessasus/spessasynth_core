@@ -758,7 +758,7 @@ export class MIDIChannel {
         // But on any map change too.
         if (
             this._systemParameters.presetLock ||
-            (value === previous && isDrum === this.patch.isGMGSDrum)
+            (isDrum === this.patch.isGMGSDrum && value === previous)
         ) {
             return;
         }

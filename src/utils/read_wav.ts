@@ -120,7 +120,9 @@ export function wavToAudio(buffer: ArrayBuffer) {
                     const subSize = readLittleEndian(bytes, 4, at + 4);
                     if (
                         subSize >= 4 &&
-                        ["labl", "note", "ltxt"].includes(subId)
+                        (subId === "labl" ||
+                            subId === "note" ||
+                            subId === "ltxt")
                     ) {
                         namedCues.add(readLittleEndian(bytes, 4, at + 8));
                     }
@@ -140,7 +142,7 @@ export function wavToAudio(buffer: ArrayBuffer) {
     if (
         (format !== 1 && format !== 3) ||
         (isFloat
-            ? ![4, 8].includes(bytesPerSample)
+            ? bytesPerSample !== 4 && bytesPerSample !== 8
             : bytesPerSample < 1 || bytesPerSample > 4)
     ) {
         throw new Error(

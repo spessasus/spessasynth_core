@@ -23,7 +23,11 @@ for (const entry of entries) {
     if (
         !stat.isFile() ||
         stat.size >= 2_147_483_648 ||
-        ![".sf2", ".sf3", ".dls", ".sfogg", ".dlp"].includes(ext)
+        (ext !== ".sf2" &&
+            ext !== ".sf3" &&
+            ext !== ".dls" &&
+            ext !== ".sfogg" &&
+            ext !== ".dlp")
     ) {
         continue;
     }

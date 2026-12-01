@@ -168,7 +168,7 @@ export class WaveSample extends DLSVerifier {
         const loopingMode = zone.getGenerator(GeneratorTypes.sampleModes, 0);
         // Don't add loops unless needed: 1 and 3 loop, 2 (start on release) and unknown values do not.
         // DLS has no alternating loop (SFe sampleModes 4), so it becomes a forward loop like in SF2 (SFe 4.0, section 9.1)
-        if ([1, 3, 4].includes(loopingMode)) {
+        if (loopingMode === 1 || loopingMode === 3 || loopingMode === 4) {
             // Make sure to get offsets
             const loopStart =
                 zone.sample.loopStart +

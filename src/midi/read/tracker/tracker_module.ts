@@ -971,7 +971,7 @@ export abstract class TrackerModule {
             this.advancePosition(channel, sample, semitones);
             return;
         }
-        if (!sample || output.activeKey === -1) {
+        if (output.activeKey === -1 || !sample) {
             return;
         }
         const semitones = this.getSemitones(channel, sample);

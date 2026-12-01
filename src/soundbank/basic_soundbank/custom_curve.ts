@@ -22,7 +22,7 @@ const START_SIZE = 33;
 
 // The packed points of a curve that read or copyFrom is making. The constructor takes them over,
 // So it never treats a caller's argument as packed data
-const PACKED_FOR_CONSTRUCTOR: { data?: Uint16Array } = {};
+let packedForConstructor: Uint16Array | undefined;
 
 // The frozen points, made only when asked for. A WeakMap keeps working when a curve is frozen
 const POINTS_CACHE = new WeakMap<
@@ -97,9 +97,9 @@ export class CustomCurve extends ModulatorCurve {
     public constructor(points: readonly CustomCurvePoint[], name = "") {
         super(ModulatorCurveTypes.custom);
         this.name = name;
-        if (PACKED_FOR_CONSTRUCTOR.data) {
-            this.data = PACKED_FOR_CONSTRUCTOR.data;
-            PACKED_FOR_CONSTRUCTOR.data = undefined;
+        if (packedForConstructor) {
+            this.data = packedForConstructor;
+            packedForConstructor = undefined;
         } else {
             this.data = CustomCurve.pack(points);
         }
@@ -183,7 +183,7 @@ export class CustomCurve extends ModulatorCurve {
 
     // Makes a curve from packed points that are already checked
     private static fromPacked(data: Uint16Array, name: string) {
-        PACKED_FOR_CONSTRUCTOR.data = data;
+        packedForConstructor = data;
         return new CustomCurve([], name);
     }
 

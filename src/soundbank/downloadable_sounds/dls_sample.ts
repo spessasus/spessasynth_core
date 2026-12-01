@@ -127,7 +127,7 @@ export class DLSSample extends BasicSample {
         this.dataOverridden = false;
         this.wFormatTag = wFormatTag;
         this.bytesPerSample = bytesPerSample;
-        if (bytesPerSample === 2 && wFormatTag === W_FORMAT_TAG.PCM) {
+        if (wFormatTag === W_FORMAT_TAG.PCM && bytesPerSample === 2) {
             // Most common, copied back unchanged when writing
             this.s16leData = dataChunk.data;
         } else {

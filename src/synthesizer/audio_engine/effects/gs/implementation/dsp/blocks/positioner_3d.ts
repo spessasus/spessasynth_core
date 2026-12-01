@@ -84,7 +84,7 @@ export class Positioner3D {
     public setAzimuth(degrees: number, jump = false) {
         // The front is -1 (the wrap's end), the right side positive
         const target = (degrees > 0 ? 1 : -1) * (1 - Math.abs(degrees) / 180);
-        if (!jump && target === this.target) return;
+        if (target === this.target && !jump) return;
         this.target = target;
         if (jump) {
             this.position = target;

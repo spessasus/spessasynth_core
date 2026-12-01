@@ -505,7 +505,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
     // The reverb record of DMOD: source 0x00DB, destination 16, amount 200 (0x00C8)
     const record = [0xdb, 0x00, 0x10, 0x00, 0xc8, 0x00];
     let found = false;
-    for (let i = 0; !found && i < file.length - record.length; i++)
+    for (let i = 0; i < file.length - record.length && !found; i++)
         found = record.every((v, k) => file[i + k] === v);
     check(found, "DMOD stores a full reverb send as 200");
     check(
