@@ -235,8 +235,8 @@ export class BasicSoundBank {
 
         const b = new BasicSoundBank(mainSf.type, false);
         // The first bank's curves, except the ones only its default modulators use
-        b.addCustomCurves(
-            ...mainSf.customCurves.filter(
+        b.addCustomCurveList(
+            mainSf.customCurves.filter(
                 (c) =>
                     c.useCount === 0 ||
                     c.linkedTo.some((user) => user !== mainSf)
@@ -247,7 +247,7 @@ export class BasicSoundBank {
         // The defaults come from the first bank, with copies of their curves:
         // The merged bank links its own default modulators, which must not count as uses in the first bank
         const defaults = copyWithOwnCurves(mainSf.defaultModulators);
-        b.addCustomCurves(...defaults.curves);
+        b.addCustomCurveList(defaults.curves);
         b.defaultModulators = defaults.modulators;
         b.flush();
         return b;
@@ -345,7 +345,7 @@ export class BasicSoundBank {
             (c) => !oldCurves.has(c) || c.useCount > 0
         );
         const defaults = copyDefaultModulators();
-        this.addCustomCurves(...defaults.curves);
+        this.addCustomCurveList(defaults.curves);
         this.defaultModulators = defaults.modulators;
     }
 
@@ -386,14 +386,36 @@ export class BasicSoundBank {
                 collectCurves(zone.modulators, curveList);
             }
         }
-        this.addCustomCurves(...curveList);
+        this.addCustomCurveList([...curveList]);
     }
 
     /**
      * Adds {@link CustomCurve}s to this sound bank. Curves already in the bank are skipped.
+     *
+     * > **Tip**
+     * >
+     * > Use {@link addCustomCurveList} for long lists. Spreading hundreds of thousands of curves
+     * > into this call exceeds the call stack and crashes!
+     *
      * @param curves The curves to add.
      */
     public addCustomCurves(...curves: CustomCurve[]) {
+        this.addCustomCurveList(curves);
+    }
+
+    /**
+     * Adds a list of {@link CustomCurve}s to this sound bank. Curves already in the bank are skipped.
+     * @param curves The curves to add.
+     */
+    public addCustomCurveList(curves: readonly CustomCurve[]) {
+        if (curves.length < 64) {
+            for (const curve of curves) {
+                if (!this.customCurves.includes(curve)) {
+                    this.customCurves.push(curve);
+                }
+            }
+            return;
+        }
         const present = new Set(this.customCurves);
         for (const curve of curves) {
             if (present.has(curve)) continue;
@@ -604,25 +626,67 @@ export class BasicSoundBank {
 
     /**
      * Adds {@link BasicPreset}s to this sound bank.
+     *
+     * > **Tip**
+     * >
+     * > Use {@link addPresetList} for long lists. Spreading hundreds of thousands of presets
+     * > into this call exceeds the call stack and crashes!
+     *
      * @param presets The presets to add.
      */
     public addPresets(...presets: BasicPreset[]) {
+        this.addPresetList(presets);
+    }
+
+    /**
+     * Adds a list of {@link BasicPreset}s to this sound bank.
+     * @param presets The presets to add.
+     */
+    public addPresetList(presets: readonly BasicPreset[]) {
         this.addElements(this.presets, presets);
     }
 
     /**
      * Adds {@link BasicInstrument}s to this sound bank.
+     *
+     * > **Tip**
+     * >
+     * > Use {@link addInstrumentList} for long lists. Spreading hundreds of thousands of instruments
+     * > into this call exceeds the call stack and crashes!
+     *
      * @param instruments The instruments to add.
      */
     public addInstruments(...instruments: BasicInstrument[]) {
+        this.addInstrumentList(instruments);
+    }
+
+    /**
+     * Adds a list of {@link BasicInstrument}s to this sound bank.
+     * @param instruments The instruments to add.
+     */
+    public addInstrumentList(instruments: readonly BasicInstrument[]) {
         this.addElements(this.instruments, instruments);
     }
 
     /**
      * Adds {@link BasicSample}s to this sound bank.
+     *
+     * > **Tip**
+     * >
+     * > Use {@link addSampleList} for long lists. Spreading hundreds of thousands of samples
+     * > into this call exceeds the call stack and crashes!
+     *
      * @param samples The samples to add.
      */
     public addSamples(...samples: BasicSample[]) {
+        this.addSampleList(samples);
+    }
+
+    /**
+     * Adds a list of {@link BasicSample}s to this sound bank.
+     * @param samples The samples to add.
+     */
+    public addSampleList(samples: readonly BasicSample[]) {
         this.addElements(this.samples, samples);
     }
 
