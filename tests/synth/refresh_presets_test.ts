@@ -60,7 +60,7 @@ const added = new BasicPreset(bank);
 added.name = "Added Saw";
 added.program = 5;
 added.createZone(inst);
-bank.addPresets(added);
+bank.addPresets([added]);
 bank.flush();
 check(
     "the new preset is not selectable before the refresh",
@@ -73,7 +73,7 @@ bank.deletePreset(oldPreset);
 const replaced = new BasicPreset(bank);
 replaced.name = "Replaced Saw";
 replaced.createZone(inst);
-bank.addPresets(replaced);
+bank.addPresets([replaced]);
 bank.flush();
 
 let presetListEvents = 0;
@@ -118,7 +118,7 @@ const again = new BasicPreset(bank);
 again.name = "Third Saw";
 again.createZone(inst);
 bank.deletePreset(replaced);
-bank.addPresets(again);
+bank.addPresets([again]);
 bank.flush();
 proc.refreshPresets();
 check(

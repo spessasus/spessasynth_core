@@ -356,7 +356,7 @@ export function fromSF2DefaultModulators(
 ) {
     fromSF2Modulators(read);
     const restored = restoredDefaults(read);
-    bank.addCustomCurveList(restored.curves);
+    bank.addCustomCurves(restored.curves);
     return [...read, ...restored.modulators];
 }
 

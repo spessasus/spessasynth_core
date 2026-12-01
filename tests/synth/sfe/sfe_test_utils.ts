@@ -100,7 +100,7 @@ export function makeBank(
     configure?: (zone: BasicInstrumentZone, bank: BasicSoundBank) => void
 ) {
     const bank = new BasicSoundBank();
-    bank.addSamples(sample);
+    bank.addSamples([sample]);
     const inst = new BasicInstrument();
     inst.name = "test";
     const zone = inst.createZone(sample);
@@ -109,11 +109,11 @@ export function makeBank(
     for (const [type, value] of Object.entries(generators))
         zone.setGenerator(Number(type) as GeneratorType, value);
     configure?.(zone, bank);
-    bank.addInstruments(inst);
+    bank.addInstruments([inst]);
     const preset = new BasicPreset(bank);
     preset.name = "test";
     preset.createZone(inst);
-    bank.addPresets(preset);
+    bank.addPresets([preset]);
     bank.flush();
     return bank;
 }

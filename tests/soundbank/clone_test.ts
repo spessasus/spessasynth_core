@@ -53,9 +53,9 @@ const p2 = new BasicPreset(source);
 p2.name = "Pad 2";
 p2.program = 1;
 p2.createZone(inst);
-source.addSamples(left, right, mono);
-source.addInstruments(inst);
-source.addPresets(p1, p2);
+source.addSamples([left, right, mono]);
+source.addInstruments([inst]);
+source.addPresets([p1, p2]);
 
 // Default: reuse by name
 {
@@ -138,11 +138,11 @@ source.addPresets(p1, p2);
     const twin = new BasicInstrument();
     twin.name = inst.name;
     twin.createZone(mono);
-    source.addInstruments(twin);
+    source.addInstruments([twin]);
     const p3 = new BasicPreset(source);
     p3.name = "Twin user";
     p3.createZone(twin);
-    source.addPresets(p3);
+    source.addPresets([p3]);
 
     const cloner = new SoundBankCloner(source, {
         reuseByName: false,

@@ -136,7 +136,7 @@ check(
 // Round trip through the writer
 const bank = makeBank(sineSample(), {}, (zone, b) => {
     zone.addModulators(...modulators.map((m) => Modulator.copyFrom(m)));
-    b.addCustomCurves(curveA, curveB);
+    b.addCustomCurves([curveA, curveB]);
 });
 const sfe = sfeRoundTrip(bank);
 const zoneMods = sfe.instruments[0].zones[0].modulators;

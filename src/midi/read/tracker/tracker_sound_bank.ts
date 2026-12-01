@@ -410,7 +410,7 @@ export class TrackerSampleBank {
                 );
                 sample.loopStart = layout.playLoopStart;
                 sample.loopEnd = layout.playLoopEnd;
-                bank.addSamples(sample);
+                bank.addSamples([sample]);
                 const zone = instrument.createZone(sample);
                 if (channels.length > 1) {
                     // Stereo samples play both channels panned hard left and right.
@@ -424,14 +424,14 @@ export class TrackerSampleBank {
                     );
                 }
             }
-            bank.addInstruments(instrument);
+            bank.addInstruments([instrument]);
 
             const bankPreset = new BasicPreset(bank);
             bankPreset.name = name;
             bankPreset.program = preset & 0x7f;
             bankPreset.bankMSB = preset >> 7;
             bankPreset.createZone(instrument);
-            bank.addPresets(bankPreset);
+            bank.addPresets([bankPreset]);
         }
         bank.flush();
         return bank.writeSFe();

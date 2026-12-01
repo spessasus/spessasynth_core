@@ -30,7 +30,7 @@ check(
     "zone use counts drop",
     inst.zones.every((z) => z.useCount === 0)
 );
-bank.addPresets(preset);
+bank.addPresets([preset]);
 preset.restore();
 check(
     "restore relinks the same preset",
@@ -45,9 +45,9 @@ check(
 bank.deletePreset(preset);
 bank.deleteInstrument(inst);
 check("deleting the instrument unlinks the sample", sample.useCount === 0);
-bank.addInstruments(inst);
+bank.addInstruments([inst]);
 inst.restore();
-bank.addPresets(preset);
+bank.addPresets([preset]);
 preset.restore();
 check(
     "restore relinks the sample to the same instrument",

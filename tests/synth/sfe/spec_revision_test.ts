@@ -1249,7 +1249,7 @@ for (const [label, sourceEnum] of [
         s.setAudioData(new Float32Array(1), SAMPLE_RATE);
         samples.push(s);
     }
-    for (const s of samples) bank.addSamples(s);
+    for (const s of samples) bank.addSamples([s]);
     samples[0].linkedSample = samples[0x1_00_00];
     samples[0].sampleType = SampleTypes.leftSample;
     let refused = false;
@@ -1268,7 +1268,7 @@ for (const [label, sourceEnum] of [
     inst.createZone(samples[0x1_00_00]);
     // A sample in the upper half of the 16-bit range, which a signed read would break
     inst.createZone(samples[40_000]);
-    bank.addInstruments(inst);
+    bank.addInstruments([inst]);
     let sf2Refused = false;
     try {
         bank.writeSF2();

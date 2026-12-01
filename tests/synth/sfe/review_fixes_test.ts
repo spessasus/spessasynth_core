@@ -156,7 +156,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
 {
     const c = curve(16_384);
     const bank = makeBank(sineSample(), {}, (zone, b) => {
-        b.addCustomCurves(c);
+        b.addCustomCurves([c]);
         zone.addModulators(customModulator(c));
     });
     const zone = bank.instruments[0].zones[0];
@@ -203,7 +203,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
     const c1 = curve(16_384);
     const c2 = curve(8192);
     const source = makeBank(sineSample(), {}, (zone, b) => {
-        b.addCustomCurves(c1, c2);
+        b.addCustomCurves([c1, c2]);
         zone.addModulators(customModulator(c1), customModulator(c2, 21));
     });
     const target = new BasicSoundBank();
@@ -407,7 +407,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
         sineSample(),
         { [GeneratorTypes.sampleModes]: 4, [GeneratorTypes.gain]: 30 },
         (zone, b) => {
-            b.addCustomCurves(c);
+            b.addCustomCurves([c]);
             // A real CC 20 (the helper's source is the reserved general controller 20, which is ignored and no loss)
             zone.addModulators(
                 new Modulator(
@@ -630,7 +630,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
     // An unused curve does not survive SF2
     const unused = makeBank(sineSample(), {}, (zone, b) => {
         void zone;
-        b.addCustomCurves(curve(16_384));
+        b.addCustomCurves([curve(16_384)]);
     });
     check(
         unused.getSF2Losses().customCurves === 1 &&
@@ -751,7 +751,7 @@ console.info("Second review:");
         (attack.primarySource.curve as CustomCurve).useCount === 0,
         "the standard curve is not linked to the bank"
     );
-    bank.addCustomCurves(ownCurve);
+    bank.addCustomCurves([ownCurve]);
     const back = SoundBankLoader.fromArrayBuffer(bank.writeSFe());
     check(
         back.instruments[0].zones[0].modulators.some(

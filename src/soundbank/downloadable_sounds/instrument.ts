@@ -265,8 +265,8 @@ export class DownloadableSoundsInstrument
                 (g) => g.value !== GeneratorLimits[g.type].def
             );
 
-        soundBank.addPresets(preset);
-        soundBank.addInstruments(instrument);
+        soundBank.addPresets([preset]);
+        soundBank.addInstruments([instrument]);
     }
 
     private writeHeader() {

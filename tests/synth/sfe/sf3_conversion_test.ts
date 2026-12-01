@@ -104,7 +104,7 @@ const buildBank = () => {
     const bank = new BasicSoundBank();
     const sine = sineSample();
     const noise = noiseSample();
-    bank.addSamples(sine, noise);
+    bank.addSamples([sine, noise]);
     const inst = new BasicInstrument();
     inst.name = "test";
     const zone = inst.createZone(sine);
@@ -137,12 +137,12 @@ const buildBank = () => {
         )
     );
     inst.createZone(noise);
-    bank.addInstruments(inst);
+    bank.addInstruments([inst]);
     const preset = new BasicPreset(bank);
     preset.name = "test";
     const presetZone = preset.createZone(inst);
     presetZone.setGenerator(GeneratorTypes.initialAttenuation, 60);
-    bank.addPresets(preset);
+    bank.addPresets([preset]);
     bank.flush();
     return bank;
 };

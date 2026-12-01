@@ -79,7 +79,7 @@ for (const [msb, lsb] of [
     preset.bankMSB = msb;
     preset.bankLSB = lsb;
     preset.isGMGSDrum = true;
-    bank.addPresets(preset);
+    bank.addPresets([preset]);
 }
 const synth = new SpessaSynthProcessor(44_100);
 synth.soundBankManager.addSoundBank(bank, "test");

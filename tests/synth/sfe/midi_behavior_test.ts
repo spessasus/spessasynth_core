@@ -895,11 +895,11 @@ console.info(
     // A bank with programs 0 and 1 melodic and, when asked, GM/GS and XG drum presets
     const bankWith = (drums: boolean, ownKit64 = false) => {
         const bank = new BasicSoundBank();
-        bank.addSamples(sample);
+        bank.addSamples([sample]);
         const instrument = new BasicInstrument();
         instrument.name = "i";
         instrument.createZone(sample);
-        bank.addInstruments(instrument);
+        bank.addInstruments([instrument]);
         const add = (
             name: string,
             program: number,
@@ -912,7 +912,7 @@ console.info(
             preset.bankMSB = bankMSB;
             preset.isGMGSDrum = isGMGSDrum;
             preset.createZone(instrument);
-            bank.addPresets(preset);
+            bank.addPresets([preset]);
         };
         add("M0", 0, 0, false);
         add("M1", 1, 0, false);
@@ -1073,7 +1073,7 @@ console.info(
             preset.bankMSB = bankMSB;
             preset.isGMGSDrum = false;
             preset.createZone(bank.instruments[0]);
-            bank.addPresets(preset);
+            bank.addPresets([preset]);
         }
         bank.flush();
         const synth = await create(bank);
@@ -1155,7 +1155,7 @@ console.info(
         preset.program = 56;
         preset.isGMGSDrum = true;
         preset.createZone(bank.instruments[0]);
-        bank.addPresets(preset);
+        bank.addPresets([preset]);
         bank.flush();
         const synth = await create(bank);
         const ten = synth.midiChannels[9];

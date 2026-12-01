@@ -38,7 +38,7 @@ for (const preset of bank.presets) {
     flatPreset.program = preset.program;
     flatPreset.isGMGSDrum = preset.isGMGSDrum;
     flatPreset.zones.push(new BasicPresetZone(flatPreset, inst));
-    flattened.addPresets(flatPreset);
+    flattened.addPresets([flatPreset]);
 }
 flattened.flush();
 

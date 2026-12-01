@@ -213,7 +213,7 @@ export class SoundBankCloner {
         }
         this.created.presets.push(newPreset);
         if (this.options.addToBank) {
-            this.bank.addPresets(newPreset);
+            this.bank.addPresets([newPreset]);
         }
         return newPreset;
     }
@@ -246,7 +246,7 @@ export class SoundBankCloner {
         this.instrumentClones.set(instrument, newInstrument);
         this.created.instruments.push(newInstrument);
         if (this.options.addToBank) {
-            this.bank.addInstruments(newInstrument);
+            this.bank.addInstruments([newInstrument]);
         }
         return newInstrument;
     }
@@ -282,7 +282,7 @@ export class SoundBankCloner {
         this.sampleClones.set(sample, newSample);
         this.created.samples.push(newSample);
         if (this.options.addToBank) {
-            this.bank.addSamples(newSample);
+            this.bank.addSamples([newSample]);
         }
 
         const linked = sample.linkedSample;

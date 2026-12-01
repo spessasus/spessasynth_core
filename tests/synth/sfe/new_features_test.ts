@@ -590,7 +590,7 @@ console.info("Item 3: the extended flag");
             plain(22),
             curved(23, curveB)
         );
-        b.addCustomCurves(curveA, curveB);
+        b.addCustomCurves([curveA, curveB]);
     });
     const sfeFile = new Uint8Array(bank.writeSFe());
     const imod = chunksOf(sfeFile, "imod");
@@ -615,7 +615,7 @@ console.info("Item 3: the extended flag");
         Modulator.copyFrom(plain(25))
     ];
     xmodBank.addCustomCurves(
-        ...xmodBank.defaultModulators.flatMap((m) =>
+        xmodBank.defaultModulators.flatMap((m) =>
             m.primarySource.curve instanceof CustomCurve
                 ? [m.primarySource.curve]
                 : []
@@ -642,7 +642,7 @@ console.info("Item 3: the extended flag");
             plain(22),
             curved(23, curveB)
         );
-        b.addCustomCurves(curveA, curveB);
+        b.addCustomCurves([curveA, curveB]);
     });
     const sf2File = new Uint8Array(sf2Bank.writeSF2());
     const sf2Records = chunksOf(sf2File, "imod").flatMap((p) =>
@@ -689,7 +689,7 @@ console.info("Item 3: the extended flag");
     );
     const absBank = makeBank(sineSample(), {}, (zone, b) => {
         zone.addModulators(abs);
-        b.addCustomCurves(curveA);
+        b.addCustomCurves([curveA]);
     });
     const absRead = sfeRoundTrip(absBank).instruments[0].zones[0].modulators[0];
     check(
@@ -894,7 +894,7 @@ console.info("Item 5: CURV with a DWORD count and x up to 16384");
     // Through the writer
     const bank = makeBank(sineSample(), {}, (zone, b) => {
         zone.addModulators(curved(21, full));
-        b.addCustomCurves(full);
+        b.addCustomCurves([full]);
     });
     const file = new Uint8Array(bank.writeSFe());
     const curv = chunksOf(file, "CURV")[0];

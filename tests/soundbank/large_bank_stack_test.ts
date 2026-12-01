@@ -76,10 +76,10 @@ try {
         added.customCurves.length === before + PRESET_COUNT
     );
     const listed = new BasicSoundBank("sfe", false);
-    listed.addPresetList(curvePresets);
-    listed.addCustomCurveList(presetCurves);
+    listed.addPresets(curvePresets);
+    listed.addCustomCurves(presetCurves);
     check(
-        "the list methods take them all",
+        "the add methods take long arrays",
         listed.presets.length === PRESET_COUNT &&
             listed.customCurves.length === PRESET_COUNT
     );
@@ -105,9 +105,9 @@ for (const batchSize of [63, 64]) {
             ])
     );
     const present = fresh.slice(0, 10);
-    target.addCustomCurves(...present);
+    target.addCustomCurves(present);
     const batch = [...fresh.slice(5), fresh[20], fresh[0]];
-    target.addCustomCurves(...batch);
+    target.addCustomCurves(batch);
     const expected = [...present, ...fresh.slice(10)];
     check(
         `a batch of ${batch.length} curves skips the ones already added`,

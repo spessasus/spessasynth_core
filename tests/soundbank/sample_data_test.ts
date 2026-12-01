@@ -230,7 +230,7 @@ for (const path of process.argv.slice(2)) {
         100
     );
     normal.setAudioData(new Float32Array(400).fill(0.25), 44_100);
-    bank.addSamples(low, normal);
+    bank.addSamples([low, normal]);
     const changed = await bank.setSampleFormat({
         format: "compressed",
         compressionFunction: () => Promise.resolve(new Uint8Array(4))

@@ -64,7 +64,7 @@ const defaultMod = new Modulator(
 const bank = makeBank(sineSample(), {}, (zone, b) => {
     zone.addModulators(stepMod);
     b.defaultModulators = [...b.defaultModulators, defaultMod];
-    b.addCustomCurves(step, halfRamp);
+    b.addCustomCurves([step, halfRamp]);
 });
 
 console.info("Storage:");
@@ -134,7 +134,7 @@ const listBank = makeBank(sineSample(), {}, (zone, b) => {
             0
         )
     );
-    b.addCustomCurves(unused, named);
+    b.addCustomCurves([unused, named]);
 });
 // A new bank starts with its two envelope time curves, the added ones follow in order
 const listRead = sfeRoundTrip(listBank);

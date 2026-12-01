@@ -152,7 +152,7 @@ export class DownloadableSoundsSample extends DLSVerifier {
             this.wFormatTag,
             this.bytesPerSample
         );
-        soundBank.addSamples(sample);
+        soundBank.addSamples([sample]);
     }
 
     public write() {
