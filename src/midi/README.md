@@ -55,3 +55,5 @@ The `midi_tools/` directory.
 - `apply_snapshot.ts` - applies the locked presets and controllers of a synthesizer snapshot to a MIDI file.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.
 - `used_programs_and_keys.ts` - determines the presets and keys used by a MIDI file (`BasicMIDI.getUsedProgramsAndKeys`).
+- `state_tracker/` - the shared state rules of the synth. `system_rules.ts` decides the system resets and which
+  System Exclusives the synth accepts.

@@ -57,6 +57,12 @@ import type { UserDrumSetChangeEvent } from "./events";
 import { universalSystemExclusive } from "./audio_engine/system_exclusive/universal";
 import { rolandSystemExclusive } from "./audio_engine/system_exclusive/roland";
 import { yamahaSystemExclusive } from "./audio_engine/system_exclusive/yamaha";
+import {
+    gmIgnoresSysEx,
+    isGSDoubleModuleSet,
+    sysExDeviceMatches,
+    sysExResetSystem
+} from "../midi/midi_tools/state_tracker/system_rules";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_OPTIONS } from "./audio_engine/synth_processor_options";
@@ -96,6 +102,15 @@ const GAIN_SMOOTHING_FACTOR = 0.01;
  * Pan smoothing for rapid pan changes
  */
 const PAN_SMOOTHING_FACTOR = 0.05;
+/**
+ * The names of the systems in the reset log.
+ */
+const SYSTEM_NAMES: Record<MIDISystem, string> = {
+    gm: "General MIDI 1",
+    gm2: "General MIDI 2",
+    gs: "Roland GS",
+    xg: "Yamaha XG"
+};
 /**
  * A list of voices for a given key:velocity.
  */
@@ -843,12 +858,24 @@ export class SpessaSynthProcessor {
         // Ensure that the device ID matches (F5 has the port number there instead)
         if (
             manufacturer !== 0xf5 &&
-            // The device ID can be set to "all" which it is by default
-            this.systemParameters.deviceID !== -1 &&
-            syx[1] !== 0x7f && // 0x7f means broadcast, i.e. all MIDI devices
-            this.systemParameters.deviceID !== syx[1]
+            !sysExDeviceMatches(syx, this.systemParameters.deviceID)
         ) {
-            // Not our device ID
+            return;
+        }
+        if (this.midiParameters.system === "gm" && gmIgnoresSysEx(syx)) {
+            return;
+        }
+        const system = sysExResetSystem(syx);
+        if (system !== undefined) {
+            if (isGSDoubleModuleSet(syx)) {
+                // Double module mode, ensure at least 32 channels
+                SpessaLog.gsInfo("Mode", "Double Module");
+                while (this.midiChannels.length < 32) {
+                    this.createMIDIChannel();
+                }
+            }
+            SpessaLog.coolInfo("MIDI System", SYSTEM_NAMES[system]);
+            this.reset(system);
             return;
         }
 

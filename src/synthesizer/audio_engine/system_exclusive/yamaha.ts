@@ -41,13 +41,6 @@ export function yamahaSystemExclusive(
         const a1 = syx[3]; // Address 1
         const a2 = syx[4]; // Address 2
         const a3 = syx[5]; // Address 3
-        // GM only receives the mode messages (XG system on and all parameter reset)
-        if (
-            this.midiParameters.system === "gm" &&
-            !(a1 === 0x00 && a2 === 0x00 && (a3 === 0x7e || a3 === 0x7f))
-        ) {
-            return;
-        }
         // Data = syx[6]
         const data = syx[6];
         // XG system parameter
@@ -88,15 +81,6 @@ export function yamahaSystemExclusive(
                     const transpose = data - 64;
                     this.setMIDIParameter("keyShift", transpose);
                     SpessaLog.xgInfo("Master Transpose", data);
-                    break;
-                }
-
-                // XG Reset
-                // XG on
-                case 0x7f:
-                case 0x7e: {
-                    SpessaLog.coolInfo("MIDI System", "Yamaha XG");
-                    this.reset("xg");
                     break;
                 }
             }

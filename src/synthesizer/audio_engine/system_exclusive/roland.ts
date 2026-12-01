@@ -153,33 +153,8 @@ export function rolandSystemExclusive(
 
                 // Sanity check
                 const data = Math.min(syx[7], 127);
-                // SYSTEM MODE SET
-                if (
-                    a1 === 0 &&
-                    a2 === 0 &&
-                    a3 === 0x7f &&
-                    (data === 0x00 || data === 0x01)
-                ) {
-                    if (data === 0x01) {
-                        // Double module mode, ensure at least 32 channels
-                        SpessaLog.gsInfo("Mode", "Double Module");
-                        while (this.midiChannels.length < 32) {
-                            this.createMIDIChannel();
-                        }
-                    }
-                    // This is a GS reset
-                    SpessaLog.coolInfo("MIDI System", "Roland GS");
-                    this.reset("gs");
-                    return;
-                }
 
-                // GM only receives the mode messages (GS reset and GS exit)
-                if (
-                    this.midiParameters.system === "gm" &&
-                    !(a1 === 0x40 && a2 === 0x00 && a3 === 0x7f)
-                ) {
-                    return;
-                }
+                // The mode sets (00 00 7F and 40/50 00 7F) and what GM mode ignores are decided in system_rules
 
                 // Patch Parameter
                 if (a1 === 0x40 || a1 === 0x50) {
@@ -231,23 +206,7 @@ export function rolandSystemExclusive(
                             }
 
                             case 0x7f: {
-                                // Roland mode set
-                                // GS mode set
-                                if (data === 0x00) {
-                                    // This is a GS reset
-                                    SpessaLog.coolInfo(
-                                        "MIDI System",
-                                        "Roland GS"
-                                    );
-                                    this.reset("gs");
-                                } else if (data === 0x7f) {
-                                    // GS mode off
-                                    SpessaLog.coolInfo(
-                                        "MIDI System",
-                                        "General MIDI 1"
-                                    );
-                                    this.reset("gm");
-                                }
+                                // Mode set: 00 and 7F are resets (shared system rules), other values do nothing
                                 break;
                             }
 

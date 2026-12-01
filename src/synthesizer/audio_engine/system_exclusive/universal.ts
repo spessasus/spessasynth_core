@@ -229,31 +229,8 @@ export function universalSystemExclusive(
                 SpessaLog.gmFail("Universal System Exclusive", syx);
                 break;
             }
-            switch (syx[3]) {
-                default: {
-                    SpessaLog.gmFail("System Exclusive", syx);
-                    break;
-                }
-
-                case 0x01: {
-                    SpessaLog.coolInfo("MIDI System", "General MIDI 1");
-                    this.reset("gm");
-                    break;
-                }
-
-                case 0x02: {
-                    // GM System Off
-                    SpessaLog.coolInfo("MIDI System", "Roland GS");
-                    this.reset("gs");
-                    break;
-                }
-
-                case 0x03: {
-                    SpessaLog.coolInfo("MIDI System", "General MIDI 2");
-                    this.reset("gm2");
-                    break;
-                }
-            }
+            // GM system on/off and GM2 system on are resets (shared system rules), nothing else is supported
+            SpessaLog.gmFail("System Exclusive", syx);
             break;
         }
 
