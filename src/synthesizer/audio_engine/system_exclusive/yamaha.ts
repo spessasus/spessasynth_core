@@ -1,3 +1,4 @@
+import { drumSetupReaches } from "../../../midi/midi_tools/state_tracker/part_rules";
 import {
     type MatrixDestination,
     MatrixDestinations,
@@ -901,7 +902,13 @@ export function yamahaSystemExclusive(
                     // Drum pitch coarse
                     const pitch = data - 64;
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].pitchCoarse = pitch;
                     }
                     SpessaLog.xgInfo(
@@ -916,7 +923,13 @@ export function yamahaSystemExclusive(
                     // Drum pitch fine
                     const pitch = data - 64;
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].pitchFine = pitch;
                     }
                     SpessaLog.xgInfo(
@@ -930,7 +943,13 @@ export function yamahaSystemExclusive(
                 case 0x02: {
                     // Drum Level
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].level = data;
                     }
                     SpessaLog.xgInfo(`Drum Level for key ${drumKey}`, data);
@@ -940,7 +959,13 @@ export function yamahaSystemExclusive(
                 case 0x03: {
                     // Drum Alternate Group (exclusive class)
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].assignGroup = data;
                     }
                     SpessaLog.xgInfo(
@@ -953,7 +978,13 @@ export function yamahaSystemExclusive(
                 case 0x04: {
                     // Drum Pan
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].pan = data;
                     }
                     SpessaLog.xgInfo(`Drum Pan for key ${drumKey}`, data);
@@ -963,7 +994,13 @@ export function yamahaSystemExclusive(
                 case 0x05: {
                     // Drum Reverb
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].reverbSend = data;
                     }
                     SpessaLog.xgInfo(`Drum Reverb for key ${drumKey}`, data);
@@ -973,7 +1010,13 @@ export function yamahaSystemExclusive(
                 case 0x06: {
                     // Drum Chorus
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].chorusSend = data;
                     }
                     SpessaLog.xgInfo(`Drum Chorus for key ${drumKey}`, data);
@@ -983,7 +1026,13 @@ export function yamahaSystemExclusive(
                 case 0x07: {
                     // Drum Variation
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].variationSend = data;
                     }
                     SpessaLog.xgInfo(`Drum Variation for key ${drumKey}`, data);
@@ -993,7 +1042,13 @@ export function yamahaSystemExclusive(
                 case 0x09: {
                     // Receive note off
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].rxNoteOff = data === 1;
                     }
                     SpessaLog.xgInfo(
@@ -1006,7 +1061,13 @@ export function yamahaSystemExclusive(
                 case 0x0a: {
                     // Receive note on
                     for (const ch of this.midiChannels) {
-                        if (ch.midiParameters.drumMap !== setupNumber) continue;
+                        if (
+                            !drumSetupReaches(
+                                ch.midiParameters.drumMap,
+                                setupNumber
+                            )
+                        )
+                            continue;
                         ch.drumParams[drumKey].rxNoteOn = data === 1;
                     }
                     SpessaLog.xgInfo(

@@ -10,7 +10,7 @@ import {
 import {
     acceptsBankLSB,
     acceptsBankMSB,
-    acceptsNRPN,
+    acceptsNRPNDataEntry,
     acceptsRxPort,
     applyGSPartMode,
     applyProgramChange,
@@ -21,6 +21,7 @@ import {
     defaultRxPort,
     drumFlagAfterPreset,
     drumFlagFollowsRequest,
+    hasEquivalentChannelForm,
     isDefaultDrumPart,
     isMonoPart,
     isProtectedDrumPart,
@@ -56,7 +57,7 @@ import {
     xgPartAddress,
     xgRxAddress
 } from "../../src/midi/midi_tools/midi_utils";
-import { MIDIUtils } from "../../src";
+import { type MIDIController, MIDIControllers, MIDIUtils } from "../../src";
 import * as BankSelectHacks from "../../src/utils/bank_select_hacks";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 
@@ -538,10 +539,12 @@ check(
 );
 check(
     "NRPN reception",
-    !acceptsNRPN("gm") &&
-        acceptsNRPN("gs") &&
-        acceptsNRPN("xg") &&
-        acceptsNRPN("gm2")
+    !acceptsNRPNDataEntry("gm", 0x01_08) &&
+        acceptsNRPNDataEntry("gs", 0x01_08) &&
+        acceptsNRPNDataEntry("xg", 0x01_08) &&
+        acceptsNRPNDataEntry("gm2", 0x01_08) &&
+        // The NRPN NULL never applies
+        !acceptsNRPNDataEntry("gs", 0x3f_ff)
 );
 check(
     "RX PORT value",
@@ -634,6 +637,101 @@ check(
             xgPoly.type === "Channel MIDI Param" &&
             xgPoly.parameter === "polyMode" &&
             xgPoly.value
+    );
+}
+
+// A part SysEx entry has an equivalent channel message only for controller and program changes
+{
+    const [xgBank] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x00, 0x01, [8])
+    );
+    const [xgProgram] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x00, 0x03, [5])
+    );
+    const [xgVolume] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x00, 0x0b, [90])
+    );
+    const toneNumber = MIDIUtils.analyzeSysEx(
+        MIDIUtils.gs(0x40, 0x11, 0x00, [8, 16])
+    );
+    const [gsMono] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.gs(0x40, 0x11, 0x13, [0])
+    );
+    const [xgMono] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x00, 0x05, [0])
+    );
+    const [xgBendRange] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x00, 0x23, [66])
+    );
+    const [gsKeyShift] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.gs(0x40, 0x11, 0x16, [70])
+    );
+    const [gsFineTune] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.gs(0x40, 0x11, 0x2a, [0x40, 0x10])
+    );
+    const [xgModDepth] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x00, 0x20, [10])
+    );
+    const [gsRandomPan] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.gs(0x40, 0x11, 0x1c, [0])
+    );
+    const [gsRx] = MIDIUtils.analyzeSysEx(MIDIUtils.gs(0x40, 0x11, 0x02, [1]));
+    check(
+        "equivalent channel form: bank select, program change, volume and both tone number entries",
+        hasEquivalentChannelForm(xgBank) &&
+            hasEquivalentChannelForm(xgProgram) &&
+            hasEquivalentChannelForm(xgVolume) &&
+            toneNumber.length === 2 &&
+            toneNumber.every((e) => hasEquivalentChannelForm(e))
+    );
+    check(
+        "equivalent channel form: not poly/mono, the RPN forms, random pan or Rx",
+        !hasEquivalentChannelForm(gsMono) &&
+            !hasEquivalentChannelForm(xgMono) &&
+            !hasEquivalentChannelForm(xgBendRange) &&
+            !hasEquivalentChannelForm(gsKeyShift) &&
+            !hasEquivalentChannelForm(gsFineTune) &&
+            !hasEquivalentChannelForm(xgModDepth) &&
+            !hasEquivalentChannelForm(gsRandomPan) &&
+            !hasEquivalentChannelForm(gsRx)
+    );
+    // Data entry, the parameter selection and the channel mode messages act on more than a value
+    const special = [
+        6, 38, 96, 97, 98, 99, 100, 101, 120, 121, 122, 123, 124, 125, 126, 127
+    ];
+    check(
+        "equivalent channel form: not data entry, parameter selection or channel mode controllers",
+        special.every(
+            (controller) =>
+                !hasEquivalentChannelForm({
+                    type: "Controller Change",
+                    channel: 0,
+                    controller: controller as MIDIController,
+                    value: 0
+                })
+        ) &&
+            [0, 5, 7, 37, 39, 95, 102, 119].every((controller) =>
+                hasEquivalentChannelForm({
+                    type: "Controller Change",
+                    channel: 0,
+                    controller: controller as MIDIController,
+                    value: 0
+                })
+            )
+    );
+    check(
+        "equivalent channel form: not a value a data byte can't hold",
+        !hasEquivalentChannelForm({
+            type: "Controller Change",
+            channel: 0,
+            controller: MIDIControllers.mainVolume,
+            value: 200
+        }) &&
+            !hasEquivalentChannelForm({
+                type: "Program Change",
+                channel: 0,
+                value: 128
+            })
     );
 }
 

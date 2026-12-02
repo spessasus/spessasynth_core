@@ -40,7 +40,9 @@ To add a new tracker format, extend `TrackerModule` (or an existing format) and 
 The `write/` directory.
 
 - `midi.ts` - Standard MIDI File (SMF).
-- `rmidi.ts` - RIFF MIDI (RMIDI) with an embedded sound bank.
+- `rmidi.ts` - RIFF MIDI (RMIDI) with an embedded sound bank. The bank offset correction runs one `MIDIStateTracker`
+  over the source with the embedded bank's preset lookup and one over the written stream, and makes every part select
+  the picked preset at the new offset where the synth selects a preset (program changes, resets, part modes).
 
 ### MIDI tools
 
@@ -60,9 +62,10 @@ The `midi_tools/` directory.
 - `state_tracker/` - the shared state rules of the synth and the MIDI state tracker. `system_rules.ts` decides the
   system resets and which System Exclusives the synth accepts (`sysExAction`, in the synth's order). `part_rules.ts`
   decides the bank selects, program changes, drum parts, part modes, the receive port, the values a part reset
-  restores, the key shift of played notes and mono mode. `controller_rules.ts` holds the controller defaults
-  (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values), the channel reset actions, the 14-bit controller table and
-  the parameter selection. `receive_rules.ts` builds the receive table (which parts receive each channel).
+  restores, the key shift of played notes, mono mode, which parts a drum setup reaches and which part SysEx entries have
+  an equivalent channel message.
+  `controller_rules.ts` holds the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values),
+  the channel reset actions, the 14-bit controller table and the parameter selection. `receive_rules.ts` builds the receive table (which parts receive each channel).
   `rx_targets.ts` collects the channels each part could receive through XG Rcv CHANNEL, which decide
   `BasicMIDI.midiChannelCount`.
     - `midi_state_tracker.ts` - `MIDIStateTracker` (internal), follows a `BasicMIDI` event by event like the synth

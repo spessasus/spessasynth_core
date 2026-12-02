@@ -257,6 +257,70 @@ function rxPortLayerFile() {
     );
 }
 
+// Part mode messages report the parts they made select a preset again: a GS map change does,
+// The same map again doesn't, an XG part mode refused on the protected drum part doesn't
+{
+    const m = new MIDIBuilder({ name: "part mode parts", format: 1 });
+    m.addTrack("A", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x1a, 0x15, [1]));
+    m.systemExclusive(6, 1, MIDIUtils.gs(0x40, 0x1a, 0x15, [1]));
+    m.systemExclusive(7, 1, [...MIDIUtils.reset(0, "xg").data]);
+    m.systemExclusive(8, 1, MIDIUtils.xg(0x08, 0x09, 0x07, [0]));
+    m.systemExclusive(9, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [2]));
+    // Drums to melodic keeps the program
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [0]));
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    const reported = new Array<string>();
+    for (const { tr, ev } of midi.timeline) {
+        const e = midi.tracks[tr].events[ev];
+        const r = tracker.process(e, tr);
+        if (e.statusByte === MIDIMessageTypes.systemExclusive)
+            reported.push(r.partModeParts.join(" "));
+    }
+    check(
+        "part mode parts",
+        reported.join(",") === ",10,,,,3,3",
+        reported.join(",")
+    );
+}
+
+// A drum setup message reaches the parts that use its map: the GS map 1 is drum part 10 (and part 11 after it
+// Turns into a drum part on map 1), the XG drum setup 1 of parts 10 and 11 after the part mode
+{
+    const m = new MIDIBuilder({ name: "drum setup parts", format: 1 });
+    m.addTrack("A", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.systemExclusive(5, 1, MIDIUtils.gs(0x41, 0x04, 36, [100]));
+    m.systemExclusive(6, 1, MIDIUtils.gs(0x40, 0x1b, 0x15, [1]));
+    m.systemExclusive(7, 1, MIDIUtils.gs(0x41, 0x04, 36, [90]));
+    m.systemExclusive(8, 1, [...MIDIUtils.reset(0, "xg").data]);
+    m.systemExclusive(9, 1, MIDIUtils.xg(0x08, 0x0b, 0x07, [0x02]));
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x30, 36, 0x04, [90]));
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    const reported = new Array<string>();
+    for (const { tr, ev } of midi.timeline) {
+        const e = midi.tracks[tr].events[ev];
+        const r = tracker.process(e, tr);
+        if (
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            r.analyzed.some((a) => a.type === "Map Drum Setup")
+        )
+            reported.push(r.parts.join(" "));
+    }
+    check(
+        "drum setup parts",
+        reported.join(",") === "9,9 11,9 11",
+        reported.join(",")
+    );
+}
+
 // Replace system
 {
     const m = new MIDIBuilder({ name: "replace", format: 1 });

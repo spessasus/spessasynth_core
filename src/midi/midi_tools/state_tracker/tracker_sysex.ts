@@ -4,6 +4,7 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import { analyzeSysEx, gsRxAddress } from "../midi_utils";
 import { sysExAction } from "./system_rules";
 import { channelParameterId } from "./part_parameters";
+import { drumSetupReaches } from "./part_rules";
 
 /**
  * Decides a System Exclusive like the synthesizer (systemExclusive in processor.ts) and applies the analyzer's
@@ -65,6 +66,17 @@ export function systemExclusive(
                 break;
             }
 
+            // A drum setup reaches every part that uses its map
+            case "Map Drum Setup": {
+                for (const part of this.parts)
+                    if (
+                        drumSetupReaches(part.drumMap, entry.drumMap) &&
+                        !reached.includes(part.channel)
+                    )
+                        reached.push(part.channel);
+                break;
+            }
+
             case "Controller Change": {
                 const part = this.partAt(entry.channel);
                 if (!part) break;
@@ -115,7 +127,8 @@ export function systemExclusive(
                     }
 
                     case "drumMap": {
-                        this.setPartMode(part, entry.value);
+                        if (this.setPartMode(part, entry.value))
+                            this.partModeParts.push(part.channel);
                         break;
                     }
 

@@ -1,5 +1,6 @@
 import {
     acceptsRxPort,
+    drumSetupReaches,
     rxPortFromSender
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { SpessaLog } from "../../../utils/loggin";
@@ -1232,7 +1233,13 @@ export function rolandSystemExclusive(
 
                             const pitch = data - 60;
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 // Apply same thing: SC-55 uses 100 cents, SC-88 and above is 50
                                 ch.drumParams[drumKey].pitchCoarse =
                                     pitch * (ch.patch.bankLSB === 1 ? 1 : 0.5);
@@ -1247,7 +1254,13 @@ export function rolandSystemExclusive(
                         case 0x2: {
                             // Drum Level
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].level = data;
                             }
                             SpessaLog.gsInfo(
@@ -1260,7 +1273,13 @@ export function rolandSystemExclusive(
                         case 0x3: {
                             // Drum Assign Group (exclusive class)
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].assignGroup = data;
                             }
                             SpessaLog.gsInfo(
@@ -1273,7 +1292,13 @@ export function rolandSystemExclusive(
                         case 0x4: {
                             // Pan
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].pan = data;
                             }
                             SpessaLog.gsInfo(
@@ -1286,7 +1311,13 @@ export function rolandSystemExclusive(
                         case 0x5: {
                             // Reverb
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].reverbSend = data;
                             }
                             SpessaLog.gsInfo(
@@ -1299,7 +1330,13 @@ export function rolandSystemExclusive(
                         case 0x6: {
                             // Chorus
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].chorusSend = data;
                             }
                             SpessaLog.gsInfo(
@@ -1312,7 +1349,13 @@ export function rolandSystemExclusive(
                         case 0x7: {
                             // Receive Note Off
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].rxNoteOff = data === 1;
                             }
                             SpessaLog.gsInfo(
@@ -1325,7 +1368,13 @@ export function rolandSystemExclusive(
                         case 0x8: {
                             // Receive Note On
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].rxNoteOn = data === 1;
                             }
                             SpessaLog.gsInfo(
@@ -1338,7 +1387,13 @@ export function rolandSystemExclusive(
                         case 0x9: {
                             // Delay
                             for (const ch of this.midiChannels) {
-                                if (ch.midiParameters.drumMap !== map) continue;
+                                if (
+                                    !drumSetupReaches(
+                                        ch.midiParameters.drumMap,
+                                        map
+                                    )
+                                )
+                                    continue;
                                 ch.drumParams[drumKey].variationSend = data;
                             }
                             SpessaLog.gsInfo(

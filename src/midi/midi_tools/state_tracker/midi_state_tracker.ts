@@ -107,9 +107,14 @@ export interface TrackerResult {
      */
     receivers: readonly number[];
     /**
-     * A System Exclusive: the parts its applied entries reached.
+     * A System Exclusive: the parts its applied entries reached, a drum setup reaches every part that uses its map.
      */
     parts: readonly number[];
+    /**
+     * A System Exclusive: the parts a part mode (drum map) entry made select a preset again,
+     * through the program change of the part mode sequence.
+     */
+    partModeParts: readonly number[];
     /**
      * A System Exclusive: what the synthesizer does with it (before the system replacement).
      * A system reset event gives the system it resets to as well. Undefined for everything else.
@@ -196,6 +201,7 @@ export class MIDIStateTracker {
         channel: -1,
         receivers: NO_PARTS,
         parts: NO_PARTS,
+        partModeParts: NO_PARTS,
         sysExAction: undefined,
         analyzed: NO_ENTRIES,
         written: NO_PARTS,
@@ -206,6 +212,11 @@ export class MIDIStateTracker {
      * @internal
      */
     protected readonly reachedParts = new Array<number>();
+    /**
+     * The parts a part mode entry of the current System Exclusive made select a preset again.
+     * @internal
+     */
+    protected readonly partModeParts = new Array<number>();
     /**
      * The part parameters the current event wrote, see {@link TrackerResult.written}.
      * @internal
@@ -340,6 +351,7 @@ export class MIDIStateTracker {
         result.channel = -1;
         result.receivers = NO_PARTS;
         result.parts = NO_PARTS;
+        result.partModeParts = NO_PARTS;
         result.sysExAction = undefined;
         result.analyzed = NO_ENTRIES;
         result.routingChanged = false;
@@ -356,6 +368,8 @@ export class MIDIStateTracker {
             result.kind = "sysex";
             this.reachedParts.length = 0;
             result.parts = this.reachedParts;
+            this.partModeParts.length = 0;
+            result.partModeParts = this.partModeParts;
             this.systemExclusive(event.data, track, analyzed);
             return result;
         }

@@ -2,408 +2,1236 @@ import { PortTracker } from "../midi_tools/port_tracker";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import { getStringBytes } from "../../utils/byte_functions/string";
-import { MIDIMessage } from "../midi_message";
+import { isNoteOn, MIDIMessage } from "../midi_message";
 import { ConsoleColors } from "../../utils/other";
 import { writeLittleEndianIndexed } from "../../utils/byte_functions/little_endian";
-import {
-    GS_USER_DRUM_1,
-    GS_USER_DRUM_2,
-    MIDI_DRUM_CHANNEL
-} from "../../synthesizer/audio_engine/synth_constants";
 import * as BankSelectHacks from "../../utils/bank_select_hacks";
 import { MIDIControllers, MIDIMessageTypes } from "../enums";
 import type { BasicSoundBank } from "../../soundbank/basic_soundbank/basic_soundbank";
 import type { RMIDInfoData, RMIDInfoFourCC, RMIDIWriteOptions } from "../types";
 import type { BasicMIDI } from "../basic_midi";
+import type { MIDISystem } from "../../soundbank/types";
 import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
 import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tools";
+import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
+import {
+    MIDIStateTracker,
+    type TrackerResult
+} from "../midi_tools/state_tracker/midi_state_tracker";
+import * as PartRules from "../midi_tools/state_tracker/part_rules";
+import { sysExAction } from "../midi_tools/state_tracker/system_rules";
+import { selectedParameter } from "../midi_tools/state_tracker/controller_rules";
 import { SpessaLog } from "../../utils/loggin";
-import type { MIDISystem } from "../../soundbank/types";
 
 const DEFAULT_COPYRIGHT = "Created using SpessaSynth";
 
-interface ChannelStatus {
+/**
+ * A bank select in the written file: a channel bank select or the bank byte of a part System Exclusive.
+ * Every part it reached shares it, so an edit reaches them all.
+ */
+interface BankSource {
+    readonly event: MIDIMessage;
+    /**
+     * The index of the bank byte in the event's data.
+     */
+    readonly index: number;
+    /**
+     * A program change used it. It is never edited again, as that program change would change too.
+     */
+    used: boolean;
+}
+
+interface Selection {
+    msb: number;
+    lsb: number;
     program: number;
-    isDrum: boolean;
-    lastBank?: MIDIMessage;
-    lastBankLSB?: MIDIMessage;
-    hasBankSelect: boolean;
-    /**
-     * In rare cases (example: shop3.mid)
-     * program change on a track, while the notes are on a separate track.
-     * The "usedChannels" tracking only treats track as using the channel if there are note messages.
-     * Since the editor sees that the track has
-     * "no program change" (because there are no program changes in "used" tracks)
-     * it adds a default program change which might mess with the separated one.
-     * Ensure that we track these and the loop that runs after the tracking doesn't miss them.
-     */
-    programChangeTrack?: number;
-    /**
-     * The first program change event of this channel, kept as the event itself
-     * because inserting events in the track moves the indexes.
-     */
-    programChangeEvent?: MIDIMessage;
 }
 
 /**
- * Add the offset to the bank.
+ * Inserts a bank select right before a program change.
+ */
+type BankInserter = (
+    controller:
+        | typeof MIDIControllers.bankSelect
+        | typeof MIDIControllers.bankSelectLSB,
+    value: number
+) => void;
+
+// A selection every byte of which a MIDI message can hold
+const isSelectionByte = (s: Selection) =>
+    PartRules.isDataByte(s.msb) &&
+    PartRules.isDataByte(s.lsb) &&
+    PartRules.isDataByte(s.program);
+
+const sameSelection = (a: Selection, b: Selection) =>
+    Object.is(a.msb, b.msb) &&
+    Object.is(a.lsb, b.lsb) &&
+    Object.is(a.program, b.program);
+
+/**
+ * The data byte of a part System Exclusive that holds a bank select or a program:
+ * the XG MULTI PART bank select MSB, LSB and program (08 nn 01, 02 and 03),
+ * the GS TONE NUMBER (40 1x 00, the bank MSB then the program) and the GS TONE MAP NUMBER (40 4x 00, the bank LSB).
+ * @param data The message data, without the F0 byte.
+ * @param kind The controller number of the bank select, or -1 for the program.
+ * @returns The index of the byte, or undefined if the message has none.
+ */
+function partSysExByte(data: Uint8Array, kind: number) {
+    if (
+        data[0] === 0x43 &&
+        (data[1] & 0xf0) === 0x10 &&
+        data[2] === 0x4c &&
+        data[3] === 0x08
+    ) {
+        const address =
+            kind === MIDIControllers.bankSelect
+                ? 0x01
+                : kind === MIDIControllers.bankSelectLSB
+                  ? 0x02
+                  : 0x03;
+        return data[5] === address ? 6 : undefined;
+    }
+    if (
+        data[0] === 0x41 &&
+        data[2] === 0x42 &&
+        data[3] === 0x12 &&
+        (data[4] === 0x40 || data[4] === 0x50) &&
+        data[6] === 0x00
+    ) {
+        const block = data[5] & 0xf0;
+        if (block === 0x40)
+            return kind === MIDIControllers.bankSelectLSB ? 7 : undefined;
+        if (block !== 0x10) return undefined;
+        if (kind === MIDIControllers.bankSelect) return 7;
+        // The program is there when the message has two data bytes (the analyzer counts the F7 too)
+        if (kind === -1 && data.length >= 11) return 8;
+    }
+    return undefined;
+}
+
+/**
+ * Writes a bank or program byte. A Roland message gets its checksum updated.
+ * @param event The event.
+ * @param index The index of the byte in the data.
+ * @param value The new value.
+ */
+function writeByte(event: MIDIMessage, index: number, value: number) {
+    const data = event.data;
+    data[index] = value;
+    if (
+        event.statusByte !== MIDIMessageTypes.systemExclusive ||
+        data[0] !== 0x41
+    )
+        return;
+    // The checksum is the byte before F7, it covers the address and the data
+    const end = data.at(-1) === 0xf7 ? data.length - 1 : data.length;
+    let sum = 0;
+    for (let i = 4; i < end - 1; i++) sum += data[i];
+    data[end - 1] = (128 - (sum % 128)) & 0x7f;
+}
+
+/**
+ * The part System Exclusives that select a patch on one part, addressed from a device port like the file's own:
+ * the XG bank select MSB, LSB and program (XG and GM2), or the GS tone map number (the bank LSB)
+ * and tone number (the bank MSB and program).
+ * @param system The MIDI system.
+ * @param part The part.
+ * @param port The device port the messages are sent on.
+ * @param ticks The tick time.
+ * @param target The selection.
+ * @param withLSB If the bank LSB has to be set too.
+ * @param deviceID The device ID of the messages, the one the file uses for that system.
+ * @returns The messages, or undefined if the part can't be addressed from the port.
+ */
+function partSelectionSysEx(
+    system: MIDISystem,
+    part: number,
+    port: number,
+    ticks: number,
+    target: Selection,
+    withLSB: boolean,
+    deviceID: number
+) {
+    const events = new Array<MIDIMessage>();
+    if (BankSelectHacks.isSystemXG(system)) {
+        const number = part - PartRules.xgGroupBase(port);
+        if (port < 0 || number < 0 || number > 0x3f) return undefined;
+        const message = (address: number, value: number) => {
+            const event = MIDIUtils.xgMessage(
+                ticks,
+                0x08,
+                number,
+                address,
+                [value],
+                deviceID
+            );
+            events.push(event);
+        };
+        message(0x01, target.msb);
+        if (withLSB) message(0x02, target.lsb);
+        message(0x03, target.program);
+        return events;
+    }
+    const block = MIDIUtils.gsBlockFor(part, port);
+    if (block === -1) return undefined;
+    const gsPart = MIDIUtils.channelToGSPart(part);
+    if (withLSB) {
+        const event = MIDIUtils.gsMessage(
+            ticks,
+            block,
+            0x40 | gsPart,
+            0x00,
+            [target.lsb],
+            deviceID
+        );
+        events.push(event);
+    }
+    const event = MIDIUtils.gsMessage(
+        ticks,
+        block,
+        0x10 | gsPart,
+        0x00,
+        [target.msb, target.program],
+        deviceID
+    );
+    events.push(event);
+    return events;
+}
+
+/**
+ * The parts an event makes select a preset, and if it is a reset (every part) or a part mode change.
+ * A program change is corrected in place, the others are selection points: the synthesizer selects
+ * the preset there, so the corrected selection can follow right after.
+ * @param e The event.
+ * @param result What the tracker found out about it.
+ */
+function selectionOf(e: MIDIMessage, result: TrackerResult) {
+    if (
+        result.kind === "reset" ||
+        (result.kind === "sysex" &&
+            result.sysExAction !== "apply" &&
+            result.sysExAction !== "ignore")
+    )
+        return "reset";
+    if (result.partModeParts.length > 0) return "partMode";
+    if (
+        (result.kind === "voice" &&
+            (e.statusByte & 0xf0) === MIDIMessageTypes.programChange) ||
+        result.analyzed.some((entry) => entry.type === "Program Change")
+    )
+        return "program";
+    return undefined;
+}
+
+/**
+ * Corrects the bank selects and programs for the embedded sound bank at the bank offset.
  * See https://github.com/spessasus/sf2-rmidi-specification#readme
- * Also fix presets that don't exist
- * Since midi player6 doesn't seem to default to 0 when non-existent...
+ * Also fixes presets that don't exist, since MIDI Player 6 doesn't seem to fall back to bank 0.
+ *
+ * Two trackers follow the file (see {@link MIDIStateTracker}): one over the source as it was written, which decides
+ * the preset every part plays, and one over the written stream in output order, which tells what the written file
+ * selects. The source tracker processes each event before it is edited, the output tracker gets each event
+ * after it is edited, inserted events included.
+ *
+ * A part's selection is corrected where the synthesizer selects a preset: a program change of the file is corrected
+ * in place, and after a reset or a part mode change the corrected selection goes right after it.
+ * When no channel reaches the part alone there, it goes right before the first later event that reaches the part.
+ * Anything in between would be undone by the program change (drum parameters, the XG drum setup).
+ *
+ * GM ignores bank selects, so the embedded bank can't be reached in GM. With a bank offset above 0 every
+ * GM System On becomes a GS reset (at offset 0 only in a file that ends in GM). The source tracker still follows
+ * the file in GM there, and every part gets the preset GM picked, selected with a bank in the written file.
+ * The bank selects GM ignored are read in the written file, so they are corrected like any other.
+ * The other events GM ignores and GS applies are removed, the written file would read them too.
+ *
+ * Limits, where the right preset and the rest of the part's state can't both be kept:
+ * - A GS drum part on the SC-55 map (bank LSB 1) gets the sound bank's kit, usually on LSB 0, so its drum pitch
+ *   edits move in half semitones instead of semitones.
+ * - An XG melodic part on a drum kit bank (like the SFX kit bank 126) keeps that bank when the sound bank
+ *   has no such kit, so it stays in its drum setup. A player's main bank will most likely play its own preset there.
+ * @param mid The file, changed in place.
+ * @param bankOffset The bank offset of the embedded sound bank.
+ * @param soundBank The embedded sound bank.
  */
 function correctBankOffsetInternal(
     mid: BasicMIDI,
     bankOffset: number,
     soundBank: BasicSoundBank
 ) {
-    // Start with GM, that way we add GS if there's either GS on or no reset
-    // Cast is necessary here as TSC thinks we don't change it ever
-    let system = "gm" as MIDISystem;
-    /**
-     * The unwanted system messages such as gm on
-     */
-    const unwantedSystems: { tNum: number; e: MIDIMessage }[] = [];
+    if (mid.tracks.length === 0) return;
+    // GM ignores the bank selects, so the embedded bank can't be reached there. In a file that ends in GM
+    // (a GM System On after the last GS, XG or GM2 reset, or no reset at all), and in every file with a bank offset,
+    // Each GM System On becomes a GS reset. A file that ends in GM without a GM System On gets a GS reset at the start
+    // Too, for the players that start in GM, and so does a file with voice messages before its first reset when it
+    // Ends in GM (at any offset) or has a bank offset
+    const scan = new MIDIStateTracker(mid);
+    let endsInGM = true;
+    let hasGMOn = false;
+    let hasReset = false;
+    let voiceBeforeReset = false;
+    // The device IDs of the part messages that go in: the first ones the file uses, 0x10 otherwise
+    let gsDeviceID: number | undefined;
+    let xgDeviceID: number | undefined;
+    mid.iterate((e, track) => {
+        if (e.statusByte === MIDIMessageTypes.systemExclusive) {
+            const data = e.data;
+            if (data[0] === 0x41 && data[2] === 0x42) gsDeviceID ??= data[1];
+            else if (
+                data[0] === 0x43 &&
+                data[2] === 0x4c &&
+                (data[1] & 0xf0) === 0x10
+            )
+                xgDeviceID ??= data[1];
+        }
+        const { kind, sysExAction: action } = scan.process(e, track);
+        if (kind === "voice" && !hasReset) voiceBeforeReset = true;
+        if (kind === "reset") {
+            endsInGM = false;
+            hasReset = true;
+        } else if (
+            action !== undefined &&
+            action !== "apply" &&
+            action !== "ignore"
+        ) {
+            endsInGM = action === "gm";
+            hasGMOn ||= endsInGM;
+            hasReset = true;
+        }
+    });
+    if (
+        (endsInGM && !hasGMOn) ||
+        (voiceBeforeReset && (endsInGM || bankOffset > 0))
+    ) {
+        // The first event is the track name for detection, don't break that. A name after tick 0 can't stay first
+        const first = mid.tracks[0].events[0] as MIDIMessage | undefined;
+        mid.tracks[0].addEvents(
+            first?.statusByte === MIDIMessageTypes.trackName &&
+                first.ticks === 0
+                ? 1
+                : 0,
+            MIDIUtils.reset(0, "gs")
+        );
+    }
+    const replaceGM = bankOffset > 0 || endsInGM;
+    const partCount = mid.midiChannelCount;
 
-    // Tracks follow their MIDI ports like in the sequencer
-    const ports = new PortTracker(mid);
-    const channelsAmount = mid.midiChannelCount;
-    const channels: ChannelStatus[] = [];
-    for (let i = 0; i < channelsAmount; i++) {
-        channels.push({
-            program: 0,
-            isDrum: i % 16 === MIDI_DRUM_CHANNEL, // Drums appear on 9 every 16 channels,
-            lastBank: undefined,
-            lastBankLSB: undefined,
-            hasBankSelect: false,
-            programChangeTrack: undefined,
-            programChangeEvent: undefined
+    // The file's own bank offset is taken off first. The XG drum banks (120 and 127) never move,
+    // Like in the sound bank manager
+    const getPreset = (
+        patch: Readonly<MIDIPatch>,
+        system: MIDISystem,
+        channel10: boolean
+    ) =>
+        soundBank.getPreset(
+            {
+                ...patch,
+                bankMSB: BankSelectHacks.subtractBankOffset(
+                    patch.bankMSB,
+                    mid.bankOffset,
+                    true
+                )
+            },
+            system,
+            channel10
+        );
+
+    // The parts a program change event selects for
+    const programPartsOf = (result: TrackerResult) => {
+        if (result.kind === "voice") return result.receivers;
+        const parts = new Array<number>();
+        for (const entry of result.analyzed)
+            if (
+                entry.type === "Program Change" &&
+                entry.channel >= 0 &&
+                entry.channel < partCount
+            )
+                parts.push(entry.channel);
+        return parts;
+    };
+
+    // Which selections a note plays: every selection raises the part's selection count, a note on records it.
+    // Only a selection a note plays gets corrected
+    const heard = new Set<number>();
+    {
+        const selectionCounts = new Int32Array(partCount);
+        // The same preset lookup as the main walk: the XG part mode depends on the drum flag the preset sets
+        const notes = new MIDIStateTracker(mid, { getPreset });
+        mid.iterate((e, track) => {
+            const result = notes.process(e, track);
+            const selection = selectionOf(e, result);
+            switch (selection) {
+                case "reset": {
+                    for (let p = 0; p < partCount; p++) selectionCounts[p]++;
+                    break;
+                }
+                case "partMode": {
+                    for (const p of result.partModeParts) selectionCounts[p]++;
+                    break;
+                }
+                case "program": {
+                    for (const p of programPartsOf(result))
+                        selectionCounts[p]++;
+                    break;
+                }
+                // No default
+            }
+            if (result.kind === "voice" && isNoteOn(e))
+                for (const p of result.receivers)
+                    heard.add(selectionCounts[p] * partCount + p);
         });
     }
+    // The main walk raises the selection counts the same way
+    const selectionCounts = new Int32Array(partCount);
 
-    mid.iterate((e, trackNum, eventIndexes) => {
-        if (ports.update(e, trackNum)) return;
-        let status = e.statusByte < 0xf0 ? e.statusByte & 0xf0 : e.statusByte;
-        if (
-            status !== MIDIMessageTypes.controllerChange &&
-            status !== MIDIMessageTypes.programChange &&
-            status !== MIDIMessageTypes.systemExclusive
-        )
+    const ports = new PortTracker(mid);
+    // The source as written
+    const tracker = new MIDIStateTracker(mid, { ports, getPreset });
+    // The written stream, every event in output order. It selects nothing itself, the sources are its bank bytes
+    const output = new MIDIStateTracker(mid);
+    // The events that set each part's bank MSB and LSB in the written stream, undefined when the rules set them
+    const msbSources = new Array<BankSource | undefined>(partCount);
+    const lsbSources = new Array<BankSource | undefined>(partCount);
+    // The corrected selection of a part, waiting for a place
+    const pending = new Array<Selection | undefined>(partCount);
+
+    // The system the written file is in
+    const outputSystem = () =>
+        replaceGM && tracker.system === "gm" ? "gs" : tracker.system;
+
+    // Each preset (or part) is warned about once per kind of warning
+    const warned = new Map<unknown, Set<string>>();
+    const warnOnce = (key: unknown, kind: string, message: string) => {
+        let kinds = warned.get(key);
+        if (!kinds) {
+            kinds = new Set<string>();
+            warned.set(key, kinds);
+        }
+        if (kinds.has(kind)) return;
+        kinds.add(kind);
+        SpessaLog.warn(message);
+    };
+
+    /**
+     * Feeds an event of the written stream to the output tracker and follows its bank selects.
+     * @param event The event as written.
+     * @param track Its track.
+     */
+    const feed = (event: MIDIMessage, track: number) => {
+        const result = output.process(event, track);
+        if (selectionOf(event, result) === "reset") {
+            msbSources.fill(undefined);
+            lsbSources.fill(undefined);
             return;
-        // Above the song's channels nothing plays: the voice messages are skipped
-        // And the SysEx only counts for the song's channels and the global parameters
-        const songOffset = ports.offset(trackNum);
+        }
+        const system = output.system;
+        // A part mode sets the bank by the rules, the XG part mode keeps the LSB
+        for (const p of result.partModeParts) {
+            msbSources[p] = undefined;
+            if (!BankSelectHacks.isSystemXG(system)) lsbSources[p] = undefined;
+        }
         if (
-            songOffset === undefined &&
-            status !== MIDIMessageTypes.systemExclusive
-        )
-            return;
-        const portOffset = songOffset ?? channelsAmount;
-
-        if (status === MIDIMessageTypes.systemExclusive) {
-            // Resolved from the track's device port like the playback
-            const syxs = MIDIUtils.analyzeSysEx(
-                e.data,
-                ports.devicePort(trackNum)
-            );
-            // There's only one event to replace, so we might need to add more at the end.
-            let replaced = false;
-            for (const syx of syxs) {
-                switch (syx.type) {
-                    default: {
-                        break;
-                    }
-
-                    case "Channel MIDI Param": {
-                        if (syx.parameter === "drumMap") {
-                            // Check for drum sysex
-                            const sysexChannel = syx.channel;
-                            // Ensure check as syx.channel may be above 15
-                            if (channels[sysexChannel] === undefined) break;
-                            channels[sysexChannel].isDrum = syx.value > 0;
-                        }
-                        break;
-                    }
-
-                    case "Global MIDI Param": {
-                        if (syx.parameter === "system") {
-                            system = syx.value;
-                            if (syx.value === "gm") {
-                                // We do not want gm1
-                                unwantedSystems.push({
-                                    tNum: trackNum,
-                                    e: e
-                                });
-                            }
-                        }
-                        break;
-                    }
-
-                    case "Controller Change": {
-                        // Replace the system exclusive with a regular controller change on this track.
-                        // Only a part of this track's port can be, a port above the file's channels is left as is
-                        if (songOffset === undefined) break;
-                        const ccChannel = syx.channel - songOffset;
-                        if (ccChannel < 0 || ccChannel >= 16) break;
-                        const t = mid.tracks[trackNum];
-                        const newEvent = MIDIMessage.controllerChange(
-                            e.ticks,
-                            ccChannel,
-                            syx.controller,
-                            syx.value
-                        );
-                        if (replaced) {
-                            t.addEvents(eventIndexes[trackNum] + 1, newEvent);
-                        } else {
-                            t.events[eventIndexes[trackNum]] = newEvent;
-                            replaced = true;
-                        }
-                        e = newEvent;
-                        SpessaLog.info(
-                            "%cReplaced a system exclusive with controller change!",
-                            ConsoleColors.info
-                        );
-
-                        break; // Do not return, keep parsing
-                    }
-
-                    case "Program Change": {
-                        // Only a part of this track's port can be replaced, a port above the file's channels is left as is
-                        if (songOffset === undefined) break;
-                        const pcChannel = syx.channel - songOffset;
-                        if (pcChannel < 0 || pcChannel >= 16) break;
-                        // Replace the system exclusive with a regular program
-                        const t = mid.tracks[trackNum];
-                        const newEvent = MIDIMessage.programChange(
-                            e.ticks,
-                            pcChannel,
-                            syx.value
-                        );
-                        if (replaced) {
-                            t.addEvents(eventIndexes[trackNum] + 1, newEvent);
-                        } else {
-                            t.events[eventIndexes[trackNum]] = newEvent;
-                            replaced = true;
-                        }
-                        e = newEvent;
-                        SpessaLog.info(
-                            "%cReplaced a system exclusive with program change!",
-                            ConsoleColors.info
-                        );
-
-                        break; // Do not return, keep parsing
-                    }
+            result.kind === "voice" &&
+            (event.statusByte & 0xf0) === MIDIMessageTypes.controllerChange
+        ) {
+            const [controller, value] = event.data;
+            let source: BankSource | undefined;
+            for (const p of result.receivers) {
+                // A bank select the part refuses changes nothing
+                if (
+                    controller === MIDIControllers.bankSelect &&
+                    PartRules.acceptsBankMSB(system, p, value)
+                ) {
+                    source ??= { event, index: 1, used: false };
+                    msbSources[p] = source;
+                } else if (
+                    controller === MIDIControllers.bankSelectLSB &&
+                    PartRules.acceptsBankLSB(system)
+                ) {
+                    source ??= { event, index: 1, used: false };
+                    lsbSources[p] = source;
                 }
             }
-            // A SysEx that was not replaced is not a program or bank change
-            if (!replaced) return;
+            return;
         }
-
-        // Event might have been replaced in sysex analysis
-        status = e.statusByte < 0xf0 ? e.statusByte & 0xf0 : e.statusByte;
-
-        // Program change
-        const chNum = (e.statusByte & 0xf) + portOffset;
-        const ch = channels[chNum];
-        if (status === MIDIMessageTypes.programChange) {
-            const sentProgram = e.data[0];
-            const patch: MIDIPatch = {
-                program: sentProgram,
-                bankLSB: ch.lastBankLSB?.data?.[1] ?? 0,
-                // Make sure to take bank offset into account
-                bankMSB: BankSelectHacks.subtractBankOffset(
-                    ch.lastBank?.data?.[1] ?? 0,
-                    mid.bankOffset,
-                    system === "xg"
-                ),
-                isGMGSDrum: ch.isDrum
-            };
-
+        if (result.kind !== "sysex" || result.sysExAction !== "apply") return;
+        for (const entry of result.analyzed) {
             if (
-                patch.isGMGSDrum &&
-                (patch.program === GS_USER_DRUM_1 ||
-                    patch.program === GS_USER_DRUM_2)
-            ) {
-                SpessaLog.info(
-                    `%cGS User Drum Set detected on ${chNum}. Leaving as is!`,
-                    ConsoleColors.info
+                entry.type !== "Controller Change" ||
+                entry.channel < 0 ||
+                entry.channel >= partCount
+            )
+                continue;
+            const p = entry.channel;
+            const isMSB = entry.controller === MIDIControllers.bankSelect;
+            if (
+                isMSB
+                    ? !PartRules.acceptsBankMSB(system, p, entry.value)
+                    : entry.controller !== MIDIControllers.bankSelectLSB ||
+                      !PartRules.acceptsBankLSB(system)
+            )
+                continue;
+            const sources = isMSB ? msbSources : lsbSources;
+            const byte = partSysExByte(event.data, entry.controller);
+            // The same byte keeps its handle (a program change of the same message may have used it)
+            const current = sources[p];
+            sources[p] =
+                byte === undefined
+                    ? undefined
+                    : current?.event === event && current.index === byte
+                      ? current
+                      : { event, index: byte, used: false };
+        }
+    };
+
+    // The bank select the written file holds for a part
+    const registerOf = (p: number, key: "msb" | "lsb") =>
+        key === "msb"
+            ? output.parts[p].patch.bankMSB
+            : output.parts[p].patch.bankLSB;
+
+    /**
+     * What the written file should select on a part: the preset the source tracker picked, at the bank offset.
+     * The presets are shifted like the sound bank manager does it, XG drum banks (120 and 127) stay.
+     * In a GM span that becomes GS it is the preset GM picked, which the GS file then selects with a bank.
+     * @param part The part.
+     * @param keepMSB The bank MSB to keep when the bank stays.
+     * @param keepLSB The bank LSB to keep when the bank stays.
+     * @returns The selection, or undefined when the file's selection stays.
+     */
+    const targetOf = (part: number, keepMSB: number, keepLSB: number) => {
+        const { preset, userDrumSet, patch } = tracker.parts[part];
+        const system = outputSystem();
+        // A GM span that stays GM ignores bank selects, a user drum set is not in the sound bank,
+        // And without a preset nothing plays
+        if (system === "gm" || !preset || userDrumSet >= 0) return undefined;
+        // XG drums that fell back to a GM/GS kit: the drum bank stays, so the part still asks for drums
+        if (preset.isGMGSDrum && BankSelectHacks.isSystemXG(system)) {
+            warnOnce(
+                preset,
+                "drum fallback",
+                `An XG or GM2 drum request falls back to the GM/GS kit ${MIDIPatchTools.toMIDIString(preset)}. ` +
+                    "The request stays, so the player's main bank kit will most likely play instead of the embedded one."
+            );
+            const target = {
+                msb: keepMSB,
+                lsb: keepLSB,
+                program: preset.program
+            };
+            return isSelectionByte(target) ? target : undefined;
+        }
+        const msb = BankSelectHacks.addBankOffset(
+            preset.bankMSB,
+            bankOffset,
+            true
+        );
+        // The protected XG drum part refuses a melodic bank, the file's selection stays
+        if (!PartRules.acceptsBankMSB(system, part, msb)) return undefined;
+        // XG chooses the drum setup by the bank alone: a bank of another kind would move the part
+        // Into or out of its drum setup
+        if (
+            BankSelectHacks.isSystemXG(system) &&
+            BankSelectHacks.selectsXGDrumKit(msb) !==
+                BankSelectHacks.selectsXGDrumKit(patch.bankMSB)
+        ) {
+            warnOnce(
+                preset,
+                "drum setup",
+                `The preset ${MIDIPatchTools.toMIDIString(preset)} needs bank ${msb} at offset ${bankOffset}, ` +
+                    `which changes the XG drum setup of bank ${patch.bankMSB}. The file's bank stays, it may not play.`
+            );
+            return undefined;
+        }
+        // The sound bank manager leaves such a preset out, or a player reads the bank as a drum bank
+        if (
+            !preset.isGMGSDrum &&
+            bankOffset > 0 &&
+            !BankSelectHacks.isXGDrum(preset.bankMSB) &&
+            (preset.bankMSB + bankOffset > 127 ||
+                msb === 120 ||
+                msb === 126 ||
+                msb === 127)
+        )
+            warnOnce(
+                preset,
+                "drum bank",
+                `The melodic preset ${MIDIPatchTools.toMIDIString(preset)} lands on bank ${msb} at offset ${bankOffset}` +
+                    `${preset.bankMSB + bankOffset > 127 ? " (clamped)" : ", a drum bank"}, it may not play.`
+            );
+        const target = { msb, lsb: preset.bankLSB, program: preset.program };
+        if (!isSelectionByte(target)) {
+            warnOnce(
+                preset,
+                "data byte",
+                `The preset ${MIDIPatchTools.toMIDIString(preset)} can't be selected with MIDI messages, it stays as the file has it.`
+            );
+            return undefined;
+        }
+        return target;
+    };
+
+    /**
+     * The messages that select a patch on the parts a channel reaches:
+     * a bank select MSB and LSB where the parts need them, then a program change.
+     * @param parts The parts the channel reaches.
+     * @param target The selection.
+     * @param channel The channel (0-15).
+     * @param ticks The tick time.
+     */
+    const channelSelection = (
+        parts: readonly number[],
+        target: Selection,
+        channel: number,
+        ticks: number
+    ) => {
+        const events = new Array<MIDIMessage>();
+        if (parts.some((p) => registerOf(p, "msb") !== target.msb))
+            events.push(
+                MIDIMessage.controllerChange(
+                    ticks,
+                    channel,
+                    MIDIControllers.bankSelect,
+                    target.msb
+                )
+            );
+        if (parts.some((p) => registerOf(p, "lsb") !== target.lsb))
+            events.push(
+                MIDIMessage.controllerChange(
+                    ticks,
+                    channel,
+                    MIDIControllers.bankSelectLSB,
+                    target.lsb
+                )
+            );
+        events.push(MIDIMessage.programChange(ticks, channel, target.program));
+        SpessaLog.info(
+            `%cAdded a program change for parts ${parts.join(", ")}: ${target.msb}:${target.lsb}:${target.program}`,
+            ConsoleColors.info
+        );
+        return events;
+    };
+
+    /**
+     * The part System Exclusives that select a patch on a part (see {@link partSelectionSysEx}).
+     * @param part The part.
+     * @param target The selection.
+     * @param ticks The tick time.
+     * @param port The device port of the track the messages go on.
+     * @returns The messages, or undefined if the part can't be addressed from the port.
+     */
+    const sysExSelection = (
+        part: number,
+        target: Selection,
+        ticks: number,
+        port: number
+    ) => {
+        const isXG = BankSelectHacks.isSystemXG(outputSystem());
+        return partSelectionSysEx(
+            outputSystem(),
+            part,
+            port,
+            ticks,
+            target,
+            registerOf(part, "lsb") !== target.lsb,
+            isXG ? (xgDeviceID ?? 0x10) : (gsDeviceID ?? 0x10)
+        );
+    };
+
+    /**
+     * Corrects a program change for the parts it reaches, after the source tracker processed it
+     * and before the output tracker gets it.
+     * When the parts need different selections, the file's bank and program stay and each part that then plays
+     * the wrong preset gets part System Exclusives right after the program change.
+     * @param parts The parts.
+     * @param fileProgram The program the file selects.
+     * @param program The program byte, undefined if it can't change.
+     * @param registers The bank selects of the parts when the program change applies them.
+     * @param insertBank Puts a bank select right before the program change.
+     * @param after Puts part System Exclusives right after the program change and the device port they are sent on,
+     * undefined for the program change of a System Exclusive.
+     */
+    const programChange = (
+        parts: readonly number[],
+        fileProgram: number,
+        program: { event: MIDIMessage; index: number } | undefined,
+        registers: (p: number, key: "msb" | "lsb") => number,
+        insertBank: BankInserter,
+        after?: {
+            port: number;
+            ticks: number;
+            put: (events: MIDIMessage[]) => void;
+        }
+    ) => {
+        const targets = new Array<Selection>();
+        let agree = true;
+        for (const p of parts) {
+            const msb = registers(p, "msb");
+            const lsb = registers(p, "lsb");
+            const t = targetOf(p, msb, lsb) ?? {
+                msb,
+                lsb,
+                program: fileProgram
+            };
+            if (targets.length > 0 && !sameSelection(targets[0], t))
+                agree = false;
+            targets.push(t);
+        }
+        const target = targets.at(0);
+        if (!target) return;
+        if (agree && !program && target.program !== fileProgram) agree = false;
+        if (agree && !isSelectionByte(target)) agree = false;
+        if (agree) {
+            if (program)
+                writeByte(program.event, program.index, target.program);
+            for (const key of ["msb", "lsb"] as const) {
+                const value = target[key];
+                if (parts.every((p) => registers(p, key) === value)) continue;
+                const sources = parts.map((p) =>
+                    key === "msb" ? msbSources[p] : lsbSources[p]
                 );
-                return;
+                const first = sources[0];
+                // The bank select can take the value when no program change used it yet
+                // And it is the bank select of every one of these parts
+                if (first && !first.used && sources.every((s) => s === first)) {
+                    // The output tracker got it with the old value, which no program change used yet,
+                    // So only the bank registers of the parts that have it change
+                    writeByte(first.event, first.index, value);
+                    for (let p = 0; p < partCount; p++) {
+                        if (
+                            (key === "msb" ? msbSources : lsbSources)[p] !==
+                            first
+                        )
+                            continue;
+                        if (key === "msb")
+                            output.parts[p].patch.bankMSB = value;
+                        else output.parts[p].patch.bankLSB = value;
+                    }
+                    continue;
+                }
+                insertBank(
+                    key === "msb"
+                        ? MIDIControllers.bankSelect
+                        : MIDIControllers.bankSelectLSB,
+                    value
+                );
             }
-            const targetPreset = soundBank.getPreset(patch, system);
-            SpessaLog.info(
-                `%cInput patch: %c${MIDIPatchTools.toMIDIString(patch)}%c. Channel %c${chNum}%c. Changing patch to ${targetPreset.toString()}.`,
-                ConsoleColors.info,
-                ConsoleColors.unrecognized,
-                ConsoleColors.info,
-                ConsoleColors.recognized,
-                ConsoleColors.info
+        }
+        // The program change uses the bank selects, they are never edited again
+        useSources(parts);
+        if (agree) return;
+        if (!after) {
+            SpessaLog.warn(
+                `The program change of parts ${parts.join(", ")} can't be corrected, it stays as it is.`
             );
-            // Set the program number
-            e.data[0] = targetPreset.program;
-            // Track the change
-            ch.program = targetPreset.program;
-            // Track the trackNum for optionally adding a bank select
-            // Nullish assignment so we track the first change only
-            ch.programChangeTrack ??= trackNum;
-            ch.programChangeEvent ??= e;
+            return;
+        }
+        SpessaLog.info(
+            `%cThe parts ${parts.join(", ")} need different banks for one program change, they get part System Exclusives.`,
+            ConsoleColors.info
+        );
+        for (const [i, p] of parts.entries()) {
+            const t = targets[i];
+            const plays = {
+                msb: registers(p, "msb"),
+                lsb: registers(p, "lsb"),
+                program: fileProgram
+            };
+            if (sameSelection(t, plays) || !isSelectionByte(t)) continue;
+            const events = sysExSelection(p, t, after.ticks, after.port);
+            if (events) after.put(events);
+            else
+                SpessaLog.warn(
+                    `Part ${p} can't be addressed from port ${after.port}, its preset may be wrong.`
+                );
+        }
+    };
 
-            if (targetPreset.isGMGSDrum && BankSelectHacks.isSystemXG(system))
-                // GM/GS drums returned, leave as is
-                // (drums are already set since we got GMGS, just the sound bank doesn't have any XG.)
-                return;
-
-            if (ch.lastBank === undefined) return;
-
-            ch.lastBank.data[1] = BankSelectHacks.addBankOffset(
-                targetPreset.bankMSB,
-                bankOffset,
-                system === "xg"
+    /**
+     * If the GM rules ignore an event the GS rules apply, after the source tracker processed it in GM.
+     * A GM span that becomes GS reads such an event in the written file.
+     * Decided by the shared rules: the SysEx acceptance rule, and the NRPN data entry rule for every part the data entry
+     * reaches. Bank selects are corrected instead (see the main walk).
+     * @param e The event.
+     * @param track Its track.
+     * @param receivers The parts a voice message reaches.
+     */
+    const ignoredInGMOnly = (
+        e: MIDIMessage,
+        track: number,
+        receivers: readonly number[]
+    ) => {
+        if (e.statusByte === MIDIMessageTypes.systemExclusive) {
+            const port = tracker.devicePort(track);
+            return (
+                sysExAction(e.data, port, -1, "gm") === "ignore" &&
+                sysExAction(e.data, port, -1, "gs") !== "ignore"
             );
-            if (ch.lastBankLSB === undefined) return;
+        }
+        const controller = e.data[0];
+        if (
+            (e.statusByte & 0xf0) !== MIDIMessageTypes.controllerChange ||
+            receivers.length === 0 ||
+            (controller !== MIDIControllers.dataEntryMSB &&
+                controller !== MIDIControllers.dataEntryLSB)
+        )
+            return false;
+        return receivers.every((p) => {
+            const { isRegistered, controllers } = tracker.parts[p];
+            if (isRegistered) return false;
+            const nrpn = selectedParameter(controllers, false);
+            return (
+                !PartRules.acceptsNRPNDataEntry("gm", nrpn) &&
+                PartRules.acceptsNRPNDataEntry("gs", nrpn)
+            );
+        });
+    };
 
-            ch.lastBankLSB.data[1] = targetPreset.bankLSB;
+    // The selections that went in on another track, by the part they select, for the walk to skip
+    const insertedFor = new Map<MIDIMessage, number>();
+
+    /**
+     * Puts a part's selection at a selection point on another track, at the same tick: by channel on a track
+     * whose port has the part's own channel, otherwise as part System Exclusives from a port that addresses it.
+     * The walk meets the events later and only feeds them to the output tracker.
+     * @param part The part.
+     * @param target The selection.
+     * @param ticks The tick of the selection point.
+     * @param current The track of the selection point.
+     * @param eventIndexes The walk's next event of each track.
+     * @returns False if no track can carry the selection.
+     */
+    const selectOnOtherTrack = (
+        part: number,
+        target: Selection,
+        ticks: number,
+        current: number,
+        eventIndexes: number[]
+    ) => {
+        const sole = tracker.soleChannelOf(part);
+        for (let t = 0; t < mid.tracks.length; t++) {
+            if (t === current) continue;
+            const offset = ports.offset(t);
+            const events =
+                sole !== undefined &&
+                offset !== undefined &&
+                sole >= offset &&
+                sole < offset + 16
+                    ? channelSelection([part], target, sole - offset, ticks)
+                    : sysExSelection(
+                          part,
+                          target,
+                          ticks,
+                          tracker.devicePort(t)
+                      );
+            if (!events) continue;
+            // The track's next events come at this tick or later, so the order holds
+            mid.tracks[t].addEvents(eventIndexes[t], ...events);
+            for (const event of events) insertedFor.set(event, part);
+            return true;
+        }
+        return false;
+    };
+
+    // Marks the bank selects the parts' program changes rely on as used
+    const useSources = (parts: readonly number[]) => {
+        for (const p of parts) {
+            const msb = msbSources[p];
+            const lsb = lsbSources[p];
+            if (msb) msb.used = true;
+            if (lsb) lsb.used = true;
+        }
+    };
+
+    mid.iterate((e, trackNum, eventIndexes) => {
+        const track = mid.tracks[trackNum];
+        const devicePort = tracker.devicePort(trackNum);
+        // Puts events right before the current one in the written stream, which then stays the current one
+        const insertBefore = (events: MIDIMessage[]) => {
+            track.addEvents(eventIndexes[trackNum], ...events);
+            eventIndexes[trackNum] += events.length;
+            for (const event of events) feed(event, trackNum);
+        };
+        // Events that go right after the current one, put in after it went to the output tracker
+        const after = new Array<MIDIMessage>();
+
+        // A selection that went in on this track for a part of its port: only the written stream has it
+        const insertedPart = insertedFor.get(e);
+        if (insertedPart !== undefined) {
+            feed(e, trackNum);
+            useSources([insertedPart]);
             return;
         }
 
-        // Controller change
-        // We only care about bank-selects
-        const isLSB = e.data[0] === MIDIControllers.bankSelectLSB;
-        if (e.data[0] !== MIDIControllers.bankSelect && !isLSB) return;
-
-        // Bank select
-        ch.hasBankSelect = true;
-        // Interpret
-        if (isLSB) ch.lastBankLSB = e;
-        else ch.lastBank = e;
-    });
-
-    // Add missing bank selects
-    // Add all bank selects that are missing for this track
-    for (let chNum = 0; chNum < channels.length; chNum++) {
-        const ch = channels[chNum];
-        if (ch.hasBankSelect) continue;
-
-        // Find the first program change (for the given channel)
-        const midiChannel = chNum % 16;
-        const portOffset = Math.floor(chNum / 16) * 16;
-        // The first voice message of this channel, in the first track that plays it on this channel's port.
-        // A channel can be split across different tracks.
-        // Testcase: shop3.mid,
-        // And a track can use the same channel number on another port first
-        let firstTrack: (typeof mid.tracks)[number] | undefined;
-        let firstIndex = -1;
-        for (const track of mid.tracks) {
-            if (!track.channels.has(midiChannel)) continue;
-            firstIndex = PortTracker.walkTrack(
-                track,
-                (e, port) =>
-                    e.statusByte >= 0x80 &&
-                    e.statusByte < 0xf0 &&
-                    (e.statusByte & 0xf) === midiChannel &&
-                    mid.getPortOffset(port) === portOffset
+        const result = tracker.process(e, trackNum);
+        // In a GM span that becomes GS the written file reads what GM ignored. The bank selects are corrected
+        // Below, everything else goes, so the written file plays what the source played
+        if (
+            replaceGM &&
+            tracker.system === "gm" &&
+            ignoredInGMOnly(e, trackNum, result.receivers)
+        ) {
+            track.deleteEvent(eventIndexes[trackNum]);
+            eventIndexes[trackNum]--;
+            SpessaLog.info(
+                "%cRemoved an event GM ignores from a GM span that becomes GS.",
+                ConsoleColors.info
             );
-            if (firstIndex !== -1) {
-                firstTrack = track;
-                break;
+            return;
+        }
+
+        const selection = selectionOf(e, result);
+        // The parts this event selects for, a pending selection of theirs is replaced
+        const reselected =
+            selection === "reset"
+                ? undefined
+                : selection === "partMode"
+                  ? result.partModeParts
+                  : selection === "program"
+                    ? programPartsOf(result)
+                    : [];
+        if (selection === "reset") pending.fill(undefined);
+        const cleared = reselected ?? [];
+        for (const p of cleared) pending[p] = undefined;
+
+        // A pending selection goes right before the first event that reaches its part:
+        // By channel when the event's channel reaches only pending parts that need the same selection,
+        // Otherwise as part System Exclusives
+        const reached =
+            result.kind === "voice" ? result.receivers : result.parts;
+        const waiting = reached.filter((p) => pending[p] !== undefined);
+        if (waiting.length > 0) {
+            const first = pending[waiting[0]]!;
+            if (
+                result.kind === "voice" &&
+                waiting.length === reached.length &&
+                waiting.every((p) => sameSelection(pending[p]!, first))
+            ) {
+                insertBefore(
+                    channelSelection(
+                        waiting,
+                        first,
+                        e.statusByte & 0x0f,
+                        e.ticks
+                    )
+                );
+                useSources(waiting);
+                for (const p of waiting) pending[p] = undefined;
+            } else {
+                for (const p of waiting) {
+                    const events = sysExSelection(
+                        p,
+                        pending[p]!,
+                        e.ticks,
+                        devicePort
+                    );
+                    // A part this port can't address keeps waiting for an event that can reach it,
+                    // A note on is the last chance
+                    if (events) {
+                        insertBefore(events);
+                        useSources([p]);
+                    } else {
+                        if (!isNoteOn(e)) {
+                            warnOnce(
+                                p,
+                                "late selection",
+                                `Part ${p} can't get its selection before an event from port ${devicePort} that reaches it, ` +
+                                    "the selection later may undo that event."
+                            );
+                            continue;
+                        }
+                        SpessaLog.warn(
+                            `Part ${p} can't be addressed from port ${devicePort}, its preset may be wrong.`
+                        );
+                    }
+                    pending[p] = undefined;
+                }
             }
         }
-        if (!firstTrack)
-            // This channel is not used at all
-            continue;
 
-        // Check if we tracked a program change
-        let foundTrack =
-            ch.programChangeTrack === undefined
-                ? undefined
-                : mid.tracks[ch.programChangeTrack];
-        let indexToAdd =
-            foundTrack && ch.programChangeEvent
-                ? foundTrack.events.indexOf(ch.programChangeEvent)
-                : -1;
-        if (!foundTrack || indexToAdd === -1) {
-            // No program change...
-            // Add programs if they are missing from the track
-            // (need them to activate bank 1 for the embedded soundfont)
-            // Add it before the channel's first voice message
-            const programChangeTrack = firstTrack;
-            const programIndex = firstIndex;
-            const programTicks = programChangeTrack.events[programIndex].ticks;
-            const targetProgram = soundBank.getPreset(
-                {
-                    bankMSB: 0,
-                    bankLSB: 0,
-                    program: 0,
-                    isGMGSDrum: false
+        if (result.kind === "voice" && selection === "program") {
+            const channel = e.statusByte & 0x0f;
+            programChange(
+                result.receivers,
+                e.data[0],
+                { event: e, index: 0 },
+                registerOf,
+                (controller, value) => {
+                    const event = MIDIMessage.controllerChange(
+                        e.ticks,
+                        channel,
+                        controller,
+                        value
+                    );
+                    insertBefore([event]);
                 },
-                system
-            ).program;
+                {
+                    port: devicePort,
+                    ticks: e.ticks,
+                    put: (events) => {
+                        after.push(...events);
+                    }
+                }
+            );
+        } else if (
+            result.kind === "sysex" &&
+            result.sysExAction === "gm" &&
+            replaceGM
+        ) {
+            track.events[eventIndexes[trackNum]] = MIDIUtils.reset(
+                e.ticks,
+                "gs"
+            );
             SpessaLog.info(
-                `%cAdding default program change for %c${chNum}`,
-                ConsoleColors.info,
-                ConsoleColors.recognized
+                "%cReplaced a GM System On with a GS reset.",
+                ConsoleColors.info
             );
-            programChangeTrack.addEvents(
-                programIndex,
-                MIDIMessage.programChange(
-                    programTicks,
-                    midiChannel,
-                    targetProgram
+        } else if (
+            result.kind === "sysex" &&
+            result.sysExAction === "apply" &&
+            sysExEntries(e, trackNum, eventIndexes, result.analyzed)
+        ) {
+            if (selection === "program")
+                for (const p of programPartsOf(result)) selectionCounts[p]++;
+            return;
+        }
+
+        feed(track.events[eventIndexes[trackNum]], trackNum);
+        // The program change of the selection point already ran, so a corrected selection right after it
+        // Changes nothing but the preset
+        if (selection === "reset" || selection === "partMode") {
+            const parts =
+                selection === "reset"
+                    ? tracker.parts.map((_, p) => p)
+                    : result.partModeParts;
+            if (selection === "reset")
+                for (let p = 0; p < partCount; p++) selectionCounts[p]++;
+            const offset = ports.offset(trackNum);
+            for (const p of parts) {
+                if (selection === "partMode") selectionCounts[p]++;
+                if (!heard.has(selectionCounts[p] * partCount + p)) continue;
+                // What the written file plays on the part, right after it selected a preset
+                const { bankMSB, bankLSB, program } = output.parts[p].patch;
+                const selected = { msb: bankMSB, lsb: bankLSB, program };
+                const target = targetOf(p, selected.msb, selected.lsb);
+                if (!target || sameSelection(target, selected)) continue;
+                const sole = tracker.soleChannelOf(p);
+                if (
+                    sole !== undefined &&
+                    offset !== undefined &&
+                    sole >= offset &&
+                    sole < offset + 16
+                ) {
+                    after.push(
+                        ...channelSelection([p], target, sole - offset, e.ticks)
+                    );
+                    continue;
+                }
+                // Part System Exclusives from this port, then a track of a port that reaches the part,
+                // At the same tick. Otherwise the selection waits for the first event that reaches the part
+                const events = sysExSelection(p, target, e.ticks, devicePort);
+                if (events) after.push(...events);
+                else if (
+                    !selectOnOtherTrack(
+                        p,
+                        target,
+                        e.ticks,
+                        trackNum,
+                        eventIndexes
+                    )
                 )
+                    pending[p] = target;
+            }
+        } else if (selection === "program") {
+            for (const p of programPartsOf(result)) selectionCounts[p]++;
+        }
+        if (after.length > 0) {
+            track.addEvents(eventIndexes[trackNum] + 1, ...after);
+            eventIndexes[trackNum] += after.length;
+            for (const event of after) feed(event, trackNum);
+        }
+        // The selections that went in after the event are used by their program changes:
+        // The part System Exclusives after a layered program change, and the selections after a selection point
+        if (selection === "program") useSources(programPartsOf(result));
+        else if (selection === "reset" || selection === "partMode")
+            useSources(
+                selection === "reset"
+                    ? tracker.parts.map((_, p) => p)
+                    : result.partModeParts
             );
-            indexToAdd = programIndex;
-            foundTrack = programChangeTrack;
-        }
+    });
 
-        const ticks = foundTrack.events[indexToAdd].ticks;
-        const targetPreset = soundBank.getPreset(
-            {
-                bankLSB: 0,
-                bankMSB: 0,
-                program: ch.program,
-                isGMGSDrum: ch.isDrum
-            },
-            system
-        );
-
-        SpessaLog.info(
-            `%cAdding bank select for %c${chNum}%c Targeting preset: %c${targetPreset.toString()}`,
-            ConsoleColors.info,
-            ConsoleColors.recognized,
-            ConsoleColors.info,
-            ConsoleColors.recognized
-        );
-        const targetBank = BankSelectHacks.addBankOffset(
-            targetPreset.bankMSB,
-            bankOffset,
-            system === "xg"
-        );
-        foundTrack.addEvents(
-            indexToAdd,
-            MIDIMessage.controllerChange(
-                ticks,
-                midiChannel,
-                MIDIControllers.bankSelect,
-                targetBank
-            )
-        );
-    }
-
-    // Make sure to put gs if gm
-    if (system === "gm" && !BankSelectHacks.isSystemXG(system)) {
-        for (const m of unwantedSystems) {
-            const track = mid.tracks[m.tNum];
-            const index = track.events.indexOf(m.e);
-            if (index !== -1) track.deleteEvent(index);
-        }
-        let index = 0;
-        // First event is track name for detection, don't break that
-        if (mid.tracks[0].events[0].statusByte === MIDIMessageTypes.trackName)
-            index++;
-
-        mid.tracks[0].addEvents(index, MIDIUtils.reset(0, "gs"));
-    }
     mid.flush();
+
+    /**
+     * Handles an applied System Exclusive: replaced by channel messages, or kept with its bank and program bytes
+     * corrected.
+     * @returns True if it was replaced (and the walk goes on after the channel messages).
+     */
+    function sysExEntries(
+        e: MIDIMessage,
+        trackNum: number,
+        eventIndexes: number[],
+        analyzed: readonly AnalyzedMessage.SysEx[]
+    ) {
+        const track = mid.tracks[trackNum];
+        // The message becomes channel messages when every entry has an equivalent one on a channel of this track's
+        // Port that reaches only the entry's part. Otherwise it stays, its bank and program bytes corrected.
+        // The analyzer gives several part entries only for the GS TONE NUMBER, which has both on one part
+        const offset = ports.offset(trackNum);
+        const replaced = new Array<
+            AnalyzedMessage.ControllerChange | AnalyzedMessage.ProgramChange
+        >();
+        const channels = new Array<number>();
+        for (const entry of analyzed) {
+            if (
+                offset === undefined ||
+                !PartRules.hasEquivalentChannelForm(entry)
+            )
+                break;
+            const sole = tracker.soleChannelOf(entry.channel);
+            if (sole === undefined || sole < offset || sole >= offset + 16)
+                break;
+            replaced.push(entry);
+            channels.push(sole - offset);
+        }
+
+        if (analyzed.length > 0 && replaced.length === analyzed.length) {
+            let at = eventIndexes[trackNum];
+            const put = (event: MIDIMessage, first: boolean) => {
+                if (first) track.events[at] = event;
+                else track.addEvents(++at, event);
+                feed(event, trackNum);
+            };
+            let first = true;
+            for (const [i, entry] of replaced.entries()) {
+                const channel = channels[i];
+                if (entry.type === "Program Change") {
+                    const event = MIDIMessage.programChange(
+                        e.ticks,
+                        channel,
+                        entry.value
+                    );
+                    programChange(
+                        [entry.channel],
+                        entry.value,
+                        { event, index: 0 },
+                        registerOf,
+                        (controller, value) => {
+                            put(
+                                MIDIMessage.controllerChange(
+                                    e.ticks,
+                                    channel,
+                                    controller,
+                                    value
+                                ),
+                                first
+                            );
+                            first = false;
+                        }
+                    );
+                    put(event, first);
+                    first = false;
+                    continue;
+                }
+                put(
+                    MIDIMessage.controllerChange(
+                        e.ticks,
+                        channel,
+                        entry.controller,
+                        entry.value
+                    ),
+                    first
+                );
+                first = false;
+            }
+            eventIndexes[trackNum] = at;
+            SpessaLog.info(
+                "%cReplaced a System Exclusive with channel messages.",
+                ConsoleColors.info
+            );
+            return true;
+        }
+
+        // Kept: the bank and program bytes are corrected in place.
+        // The entries before a program entry set the bank it applies (the GS tone number)
+        const local = new Map<number, { msb?: number; lsb?: number }>();
+        const registers = (p: number, key: "msb" | "lsb") =>
+            local.get(p)?.[key] ?? registerOf(p, key);
+        for (const entry of analyzed) {
+            if (
+                !("channel" in entry) ||
+                entry.channel < 0 ||
+                entry.channel >= partCount
+            )
+                continue;
+            const part = entry.channel;
+            if (entry.type === "Controller Change") {
+                const controller = entry.controller;
+                const isMSB = controller === MIDIControllers.bankSelect;
+                const system = outputSystem();
+                if (
+                    isMSB
+                        ? !PartRules.acceptsBankMSB(system, part, entry.value)
+                        : controller !== MIDIControllers.bankSelectLSB ||
+                          !PartRules.acceptsBankLSB(system)
+                )
+                    continue;
+                const byte = partSysExByte(e.data, controller);
+                const sources = isMSB ? msbSources : lsbSources;
+                sources[part] =
+                    byte === undefined
+                        ? undefined
+                        : { event: e, index: byte, used: false };
+                local.set(part, {
+                    ...local.get(part),
+                    [isMSB ? "msb" : "lsb"]: entry.value
+                });
+                continue;
+            }
+            if (entry.type !== "Program Change") continue;
+            const byte = partSysExByte(e.data, -1);
+            programChange(
+                [part],
+                entry.value,
+                byte === undefined ? undefined : { event: e, index: byte },
+                (p, key) => {
+                    // An edited byte of this message counts with its new value
+                    const source =
+                        key === "msb" ? msbSources[p] : lsbSources[p];
+                    return source?.event === e
+                        ? source.event.data[source.index]
+                        : registers(p, key);
+                },
+                (controller, value) => {
+                    // The same part message with the bank select's address: the XG bank select MSB or LSB,
+                    // The GS tone number with one data byte (the bank MSB) or the tone map number (the LSB)
+                    const data = e.data;
+                    const isMSB = controller === MIDIControllers.bankSelect;
+                    const bank =
+                        data[0] === 0x43
+                            ? MIDIUtils.xg(
+                                  0x08,
+                                  data[4],
+                                  isMSB ? 0x01 : 0x02,
+                                  [value],
+                                  data[1]
+                              )
+                            : MIDIUtils.gs(
+                                  data[4],
+                                  (isMSB ? 0x10 : 0x40) | (data[5] & 0x0f),
+                                  0x00,
+                                  [value],
+                                  data[1]
+                              );
+                    const event = MIDIMessage.systemExclusive(e.ticks, bank);
+                    track.addEvents(eventIndexes[trackNum], event);
+                    eventIndexes[trackNum]++;
+                    feed(event, trackNum);
+                }
+            );
+        }
+        return false;
+    }
 }
 
 export const DEFAULT_RMIDI_WRITE_OPTIONS: RMIDIWriteOptions = {
@@ -443,6 +1271,8 @@ export function writeRMIDIInternal(
                 options.bankOffset,
                 options.soundBank
             );
+            // The file now selects the embedded bank at this offset, a later write starts from it
+            mid.bankOffset = options.bankOffset;
         } else {
             SpessaLog.warn(
                 "No sound bank provided, skipping the bank offset correction."

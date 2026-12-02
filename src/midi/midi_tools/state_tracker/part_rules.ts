@@ -3,6 +3,8 @@ import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import type * as AnalyzedMessage from "../analyzed_message";
+import { MIDIControllers } from "../../enums";
 import {
     DEFAULT_GS_DRUM_MAP,
     DEFAULT_XG_DRUM_MAP,
@@ -326,12 +328,76 @@ export function drumFlagAfterPreset(current: boolean, presetIsDrum = current) {
 }
 
 /**
- * Decides if NRPN messages are received. GM ignores them.
- * @param system The MIDI system.
+ * Decides if a part entry of a System Exclusive does exactly what a channel message does on a channel
+ * that reaches only its part, so the one can replace the other.
+ * A controller change and a program change can: the synthesizer runs both through the same part handlers
+ * as the channel messages, and their channel messages carry the same 7-bit values.
+ * The data entry (6, 38, 96 and 97), parameter selection (98-101) and channel mode (120-127) controllers can't,
+ * a channel message there acts on the selected parameter or the playing keys.
+ * The pan entry relies on the controller handler turning random pan off on CC 10, as the SysEx path does,
+ * so the two must stay in sync.
+ * Everything else can't either, even with a channel form: poly/mono mode (CC 126 and 127 also release the keys),
+ * the RPN forms of the tuning, pitch wheel range and modulation depth (they change the parameter selection)
+ * and random pan (its channel form, a centered pan, also moves the pan).
+ * @param entry The analyzed entry.
  * @internal
  */
-export function acceptsNRPN(system: MIDISystem) {
-    return system !== "gm";
+export function hasEquivalentChannelForm(
+    entry: AnalyzedMessage.SysEx
+): entry is AnalyzedMessage.ControllerChange | AnalyzedMessage.ProgramChange {
+    switch (entry.type) {
+        case "Controller Change": {
+            const controller = entry.controller;
+            return (
+                isDataByte(controller) &&
+                isDataByte(entry.value) &&
+                controller !== MIDIControllers.dataEntryMSB &&
+                controller !== MIDIControllers.dataEntryLSB &&
+                (controller < MIDIControllers.dataIncrement ||
+                    controller > MIDIControllers.registeredParameterMSB) &&
+                controller < MIDIControllers.allSoundOff
+            );
+        }
+
+        case "Program Change": {
+            return isDataByte(entry.value);
+        }
+
+        default: {
+            return false;
+        }
+    }
+}
+
+/**
+ * A value a MIDI message can hold in a data byte (0-127).
+ * @param value The value.
+ * @internal
+ */
+export function isDataByte(value: number) {
+    return Number.isSafeInteger(value) && value >= 0 && value <= 127;
+}
+
+/**
+ * Decides if a drum setup message for a drum map (GS map or XG drum setup) reaches a part:
+ * every part that uses the map, on any port.
+ * @param partDrumMap The part's drum map.
+ * @param setupMap The drum map of the message.
+ * @internal
+ */
+export function drumSetupReaches(partDrumMap: number, setupMap: number) {
+    return partDrumMap === setupMap;
+}
+
+/**
+ * Decides if a data entry applies the selected NRPN. GM ignores NRPNs, and the NRPN NULL (7F 7F)
+ * never applies, so it doesn't reach the AWE32 NRPN handling.
+ * @param system The MIDI system.
+ * @param nrpn The selected 14-bit NRPN number.
+ * @internal
+ */
+export function acceptsNRPNDataEntry(system: MIDISystem, nrpn: number) {
+    return system !== "gm" && nrpn !== 0x3f_ff;
 }
 
 /**

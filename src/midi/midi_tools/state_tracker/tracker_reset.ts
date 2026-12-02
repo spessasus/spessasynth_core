@@ -149,6 +149,7 @@ export function resetRP15(this: MIDIStateTracker, part: TrackedPart) {
  * Mirrors MIDIChannel.setDrums (midi_channel.ts): switches drums and commits with a program change.
  * @param part The part.
  * @param isDrum If the part should play drums.
+ * @returns If the program change ran.
  */
 export function setDrums(
     this: MIDIStateTracker,
@@ -157,16 +158,18 @@ export function setDrums(
 ) {
     const action = applySetDrums(part.patch, this.system, part.channel, isDrum);
     // Refused and unchanged do nothing
-    if (action !== SET_DRUMS_COMMIT) return;
+    if (action !== SET_DRUMS_COMMIT) return false;
     this.programChange(part, part.patch.program);
     if (!part.hasPreset && drumFlagFollowsRequest(this.system))
         part.setDrumFlag(isDrum);
+    return true;
 }
 
 /**
  * Mirrors MIDIChannel.setPartMode (midi_channel.ts): the GS USE FOR RHYTHM PART and the XG PART MODE.
  * @param part The part.
  * @param value The part mode, 0 is melodic.
+ * @returns If a program change ran (the part selected a preset again).
  */
 export function setPartMode(
     this: MIDIStateTracker,
@@ -181,19 +184,20 @@ export function setPartMode(
             value,
             part.drumFlag
         );
-        if (action === PART_MODE_REFUSED) return;
+        if (action === PART_MODE_REFUSED) return false;
         part.drumMap = value;
-        this.setDrums(part, isDrum);
-        if (action === PART_MODE_SET_DRUMS_PROGRAM_0)
-            this.programChange(part, 0);
-        return;
+        const committed = this.setDrums(part, isDrum);
+        if (action !== PART_MODE_SET_DRUMS_PROGRAM_0) return committed;
+        this.programChange(part, 0);
+        return true;
     }
     const previous = part.drumMap;
     part.drumMap = value;
-    if (!applyGSPartMode(part.patch, previous, value)) return;
+    if (!applyGSPartMode(part.patch, previous, value)) return false;
     this.programChange(part, 0);
     // Without any preset the drum flag takes the request, like setDrums
     if (!part.hasPreset) part.setDrumFlag(isDrum);
+    return true;
 }
 
 /**

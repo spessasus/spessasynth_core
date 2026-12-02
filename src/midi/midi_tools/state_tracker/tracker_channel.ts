@@ -15,7 +15,7 @@ import {
 import {
     acceptsBankLSB,
     acceptsBankMSB,
-    acceptsNRPN,
+    acceptsNRPNDataEntry,
     applyProgramChange,
     drumFlagAfterPreset,
     isDefaultDrumPart,
@@ -236,12 +236,9 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
         if (rpn.parameter === "keyShift") part.keyShift = rpn.value;
         return;
     }
-    if (!acceptsNRPN(this.system)) return;
-    const nrpn = analyzeNRPN(
-        part.channel,
-        selectedParameter(controllers, false),
-        value
-    );
+    const selected = selectedParameter(controllers, false);
+    if (!acceptsNRPNDataEntry(this.system, selected)) return;
+    const nrpn = analyzeNRPN(part.channel, selected, value);
     // The part parameters write their controllers (the custom vibrato and nrpnParamLock are host settings)
     if (nrpn.type === "Controller Change")
         this.controllerChange(part, nrpn.controller, nrpn.value);
