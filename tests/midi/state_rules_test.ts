@@ -22,8 +22,11 @@ import {
     drumFlagAfterPreset,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
+    isMonoPart,
     isProtectedDrumPart,
+    monoRestoreNote,
     PART_RESET_PARAMETERS,
+    partMIDIKeyShift,
     resetBankMSB,
     rxChannelAfterRxPort,
     rxPortFromSender,
@@ -35,6 +38,8 @@ import {
     CONTROLLER_RESET_SKIP,
     CONTROLLER_RESET_WRITE,
     DEFAULT_MIDI_CONTROLLERS,
+    RP_15_PITCH_WHEEL,
+    RP_15_PRESSURE,
     RP_15_RESET_CC_NUMS,
     channelResetAction,
     parameterSelectChange,
@@ -52,6 +57,7 @@ import {
     xgRxAddress
 } from "../../src/midi/midi_tools/midi_utils";
 import { MIDIUtils } from "../../src";
+import * as BankSelectHacks from "../../src/utils/bank_select_hacks";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 
 let failed = 0;
@@ -552,6 +558,84 @@ check(
         PART_RESET_PARAMETERS.includes("keyShift") &&
         PART_RESET_PARAMETERS.includes("drumMap")
 );
+check(
+    "part MIDI key shift",
+    partMIDIKeyShift(false, 2, 3) === 5 &&
+        partMIDIKeyShift(true, 2, 3) === 0 &&
+        partMIDIKeyShift(false, -12, 0) === -12
+);
+check("RP-15 values", RP_15_PITCH_WHEEL === 8192 && RP_15_PRESSURE === 0);
+{
+    const held = new Array<boolean>(128).fill(false);
+    held[50] = true;
+    held[70] = true;
+    check(
+        "mono rules",
+        isMonoPart(false, false) &&
+            !isMonoPart(true, false) &&
+            !isMonoPart(false, true) &&
+            monoRestoreNote(held, 60, 60) === 70 &&
+            monoRestoreNote(held, 70, 60) === -1 &&
+            monoRestoreNote(new Array<boolean>(128).fill(false), 60, 60) === -1
+    );
+}
+check(
+    "drum request",
+    BankSelectHacks.requestsDrums(
+        { bankMSB: 0, bankLSB: 0, program: 0, isGMGSDrum: true },
+        "gs",
+        false
+    ) &&
+        !BankSelectHacks.requestsDrums(
+            { bankMSB: 127, bankLSB: 0, program: 0, isGMGSDrum: false },
+            "gs",
+            false
+        ) &&
+        BankSelectHacks.requestsDrums(
+            { bankMSB: 127, bankLSB: 0, program: 0, isGMGSDrum: false },
+            "xg",
+            false
+        ) &&
+        BankSelectHacks.requestsDrums(
+            { bankMSB: 120, bankLSB: 0, program: 0, isGMGSDrum: false },
+            "gm2",
+            false
+        ) &&
+        !BankSelectHacks.requestsDrums(
+            { bankMSB: 126, bankLSB: 0, program: 0, isGMGSDrum: false },
+            "xg",
+            false
+        ) &&
+        BankSelectHacks.requestsDrums(
+            { bankMSB: 126, bankLSB: 0, program: 0, isGMGSDrum: false },
+            "xg",
+            true
+        ) &&
+        !BankSelectHacks.requestsDrums(
+            { bankMSB: 126, bankLSB: 0, program: 0, isGMGSDrum: false },
+            "gm2",
+            true
+        )
+);
+// The XG poly/mono part parameter is the mode only (the synth does not release keys or write CC 126/127), like GS
+{
+    const [xgMono] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x03, 0x05, [0])
+    );
+    const [xgPoly] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.xg(0x08, 0x03, 0x05, [1])
+    );
+    check(
+        "XG poly/mono analysis",
+        xgMono.type === "Channel MIDI Param" &&
+            xgMono.parameter === "polyMode" &&
+            !xgMono.value &&
+            xgMono.channel === 3 &&
+            xgPoly.type === "Channel MIDI Param" &&
+            xgPoly.parameter === "polyMode" &&
+            xgPoly.value
+    );
+}
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

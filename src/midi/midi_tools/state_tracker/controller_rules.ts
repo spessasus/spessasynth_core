@@ -65,6 +65,18 @@ export const RP_15_RESET_CC_NUMS: MIDIController[] = [
 ];
 
 /**
+ * The pitch wheel after Reset All Controllers (RP-15): the center.
+ * @internal
+ */
+export const RP_15_PITCH_WHEEL = 8192;
+
+/**
+ * The channel pressure after Reset All Controllers (RP-15).
+ * @internal
+ */
+export const RP_15_PRESSURE = 0;
+
+/**
  * A channel reset doesn't replay the controller (CC 6, 84, 98-101). The parameter selection reset writes
  * CC 6 and 98-101, CC 84 keeps its value and only the portamento state resets.
  * @internal

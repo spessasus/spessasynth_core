@@ -2248,16 +2248,13 @@ function analyzeXG(
             }
 
             case 0x05: {
-                // Poly/mono
+                // Poly/mono, the mode only, like the GS one. A mode message (CC 126 and 127) also releases the keys
                 return [
                     {
-                        type: "Controller Change",
+                        type: "Channel MIDI Param",
                         channel,
-                        controller:
-                            value === 1
-                                ? MIDIControllers.polyModeOn
-                                : MIDIControllers.monoModeOn,
-                        value: 0
+                        parameter: "polyMode",
+                        value: value === 1
                     }
                 ];
             }

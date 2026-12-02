@@ -19,6 +19,7 @@ import {
     defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
+    partMIDIKeyShift,
     rxChannelAfterRxPort,
     PART_MODE_REFUSED,
     PART_MODE_SET_DRUMS_PROGRAM_0,
@@ -926,14 +927,19 @@ export class MIDIChannel {
         // Only Channel System is processed for drum channels.
         // Drum channels ignore key shift
         // Testcase: th07_19_user_gm.mid
-        const currentKeyShift = this._drumChannel
-            ? channelSystem.keyShift
-            : // Global System
-              globalSystem.keyShift +
-              // Global MIDI + Channel MIDI (unless pitch based)
-              (pitchBased ? 0 : midiKeyShift) +
-              // Channel System
-              channelSystem.keyShift;
+        const currentKeyShift =
+            // Global System
+            (this._drumChannel ? 0 : globalSystem.keyShift) +
+            // Global MIDI + Channel MIDI (unless pitch based)
+            (pitchBased
+                ? 0
+                : partMIDIKeyShift(
+                      this._drumChannel,
+                      globalMIDI.keyShift,
+                      channelMIDI.keyShift
+                  )) +
+            // Channel System
+            channelSystem.keyShift;
         // Ensure integer
         this.currentKeyShift = Math.trunc(currentKeyShift);
 

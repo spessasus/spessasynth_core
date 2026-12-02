@@ -1,0 +1,417 @@
+import type { BasicMIDI } from "../../basic_midi";
+import type { MIDIMessage } from "../../midi_message";
+import type { MIDISystem } from "../../../soundbank/types";
+import type {
+    MIDIPatch,
+    MIDIPatchFull
+} from "../../../soundbank/basic_soundbank/midi_patch";
+import type * as AnalyzedMessage from "../analyzed_message";
+import { MIDIMessageTypes } from "../../enums";
+import { PortTracker } from "../port_tracker";
+import { fillWithDefaults } from "../../../utils/fill_with_defaults";
+import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
+import { buildReceiveTable } from "./receive_rules";
+import type { SysExAction } from "./system_rules";
+import { TrackedPart } from "./tracked_part";
+import {
+    controllerChange,
+    dataEntry,
+    noteOff,
+    noteOn,
+    programChange,
+    voiceMessage
+} from "./tracker_channel";
+import { systemExclusive } from "./tracker_sysex";
+import {
+    resetPart,
+    resetRP15,
+    resetSystem,
+    setDrums,
+    setPartMode,
+    setRxPort
+} from "./tracker_reset";
+
+/**
+ * The options of {@link MIDIStateTracker}.
+ * @internal
+ */
+export interface MIDIStateTrackerOptions {
+    /**
+     * The system the song starts in, the synthesizer's default is GS.
+     */
+    system: MIDISystem;
+    /**
+     * The device ID of the synthesizer, -1 accepts every ID.
+     */
+    deviceID: number;
+    /**
+     * Maps the system a reset selects, and the starting system, to the system the tracker switches to.
+     */
+    replaceSystem?: (system: MIDISystem) => MIDISystem;
+    /**
+     * Picks the sound bank's preset for a patch (never a user drum set), or undefined when there is none.
+     * Without it every patch has a preset and the drum flag is decided from the patch alone,
+     * see {@link MIDIStateTracker}.
+     */
+    getPreset?: (
+        patch: Readonly<MIDIPatch>,
+        system: MIDISystem,
+        channel10: boolean
+    ) => Readonly<MIDIPatchFull> | undefined;
+}
+
+/**
+ * The default options of {@link MIDIStateTracker}.
+ * @internal
+ */
+export const DEFAULT_MIDI_STATE_TRACKER_OPTIONS: MIDIStateTrackerOptions = {
+    system: DEFAULT_SYNTH_MODE,
+    deviceID: -1,
+    replaceSystem: undefined,
+    getPreset: undefined
+};
+
+/**
+ * What kind of event the tracker processed: a voice message, a System Exclusive, a MIDI Port event,
+ * a system reset event (FF) or anything else.
+ * @internal
+ */
+export type TrackerEventKind = "voice" | "sysex" | "port" | "reset" | "other";
+
+/**
+ * What {@link MIDIStateTracker.process} found out about an event. The tracker reuses the object for every event.
+ * @internal
+ */
+export interface TrackerResult {
+    /**
+     * The kind of the event.
+     */
+    kind: TrackerEventKind;
+    /**
+     * A voice message: its absolute channel (the device port's offset plus the channel),
+     * -1 when it is dropped (a port at or above the song's channels). -1 for everything else.
+     */
+    channel: number;
+    /**
+     * A voice message: the parts that receive it, empty when it is dropped or no part listens to its channel.
+     */
+    receivers: readonly number[];
+    /**
+     * A System Exclusive: the parts its applied entries reached.
+     */
+    parts: readonly number[];
+    /**
+     * A System Exclusive: what the synthesizer does with it (before the system replacement).
+     * A system reset event gives the system it resets to as well. Undefined for everything else.
+     */
+    sysExAction: SysExAction | undefined;
+    /**
+     * A System Exclusive: the analyzer's entries, empty when it is ignored.
+     */
+    analyzed: readonly AnalyzedMessage.SysEx[];
+    /**
+     * If a System Exclusive changed the routing: Rx, RX PORT, a part mode (drum map) message, the EFX assign,
+     * the GS insertion type and control sources, or the XG insertion and variation part numbers and connection.
+     * A drum flag a program change or bank select switches is not counted, those keep their place in any replay.
+     */
+    routingChanged: boolean;
+}
+
+const NO_PARTS: readonly number[] = [];
+const NO_ENTRIES: readonly AnalyzedMessage.SysEx[] = [];
+
+/**
+ * Follows a MIDI file event by event the way the synthesizer does, without the synthesizer.
+ * It keeps a light state per part (below the song's channel count) and a few global values.
+ * Every value it sets comes from the shared state rules and the SysEx analyzer, the reset and part mode
+ * sequences mirror the order of the synthesizer's calls.
+ * The caller walks the file and passes every event to {@link process}, events it inserts included.
+ * The parts are fixed when the tracker is created: after a flush that changes the song's channel count
+ * (or its port map), create a new tracker.
+ *
+ * Limits (the tracker follows the synthesizer's defaults with a fixed sound bank):
+ * - Host settings and locks are not known: muted channels, the black MIDI voice filter, presetLock and the
+ *   other locks, nrpnParamLock, the custom vibrato and the system key shift parameters.
+ * - Drum setups are not tracked, so a drum key with rxNoteOn off still sets the portamento note.
+ * - MIDI Tuning Standard tunings are not tracked, a tuned note sets the portamento note by its own key.
+ * - A sound bank loaded in the middle of a song is not known, the preset lookup is fixed.
+ * - Without a preset lookup every patch has a preset, and the drum flag is decided from the patch alone
+ *   (requestsDrums, the requests the preset lookup falls back to drums for).
+ *   A GS drum patch on program 64 or 65 selects a user drum set unless bank LSB is 1.
+ * @internal
+ */
+export class MIDIStateTracker {
+    /**
+     * The parts, as many as the song's channel count.
+     */
+    public readonly parts;
+    /**
+     * The current MIDI system.
+     */
+    public system: MIDISystem = DEFAULT_SYNTH_MODE;
+    /**
+     * The master key shift in semitones.
+     */
+    public masterKeyShift = 0;
+    /**
+     * @internal
+     */
+    protected readonly options: MIDIStateTrackerOptions;
+    /**
+     * @internal
+     */
+    protected readonly ports;
+    /**
+     * The receive table: which parts receive each absolute channel.
+     * @internal
+     */
+    protected readonly receiveTable = new Array<number[]>();
+    /**
+     * If the receive table must be rebuilt before it is read (after a receive channel changed).
+     * @internal
+     */
+    protected receiversDirty = true;
+    /**
+     * The result of the last event.
+     * @internal
+     */
+    protected readonly result: TrackerResult = {
+        kind: "other",
+        channel: -1,
+        receivers: NO_PARTS,
+        parts: NO_PARTS,
+        sysExAction: undefined,
+        analyzed: NO_ENTRIES,
+        routingChanged: false
+    };
+    /**
+     * The parts the current System Exclusive reached.
+     * @internal
+     */
+    protected readonly reachedParts = new Array<number>();
+    /**
+     * Mirrors MIDIChannel.controllerChange.
+     * @internal
+     */
+    protected readonly controllerChange = controllerChange.bind(this);
+    /**
+     * Mirrors dataEntry of the synthesizer channel.
+     * @internal
+     */
+    protected readonly dataEntry = dataEntry.bind(this);
+    /**
+     * Mirrors MIDIChannel.programChange.
+     * @internal
+     */
+    protected readonly programChange = programChange.bind(this);
+    /**
+     * Mirrors the bookkeeping of MIDIChannel.noteOn.
+     * @internal
+     */
+    protected readonly noteOn = noteOn.bind(this);
+    /**
+     * Mirrors the mono mode bookkeeping of MIDIChannel.noteOff.
+     * @internal
+     */
+    protected readonly noteOff = noteOff.bind(this);
+    /**
+     * Routes a voice message to its receiving parts.
+     * @internal
+     */
+    protected readonly voiceMessage = voiceMessage.bind(this);
+    /**
+     * Decides and applies a System Exclusive.
+     * @internal
+     */
+    protected readonly systemExclusive = systemExclusive.bind(this);
+    /**
+     * Mirrors SpessaSynthProcessor.reset.
+     * @internal
+     */
+    protected readonly resetSystem = resetSystem.bind(this);
+    /**
+     * Mirrors the channel reset (resetChannelInternal).
+     * @internal
+     */
+    protected readonly resetPart = resetPart.bind(this);
+    /**
+     * Mirrors resetRP15.
+     * @internal
+     */
+    protected readonly resetRP15 = resetRP15.bind(this);
+    /**
+     * Mirrors MIDIChannel.setDrums.
+     * @internal
+     */
+    protected readonly setDrums = setDrums.bind(this);
+    /**
+     * Mirrors MIDIChannel.setPartMode.
+     * @internal
+     */
+    protected readonly setPartMode = setPartMode.bind(this);
+    /**
+     * Mirrors MIDIChannel.setRxPort.
+     * @internal
+     */
+    protected readonly setRxPort = setRxPort.bind(this);
+    /**
+     * Every part index, the list the receive table is built from.
+     */
+    private readonly partIndexes;
+    private readonly rxChannelOf = (part: number) => this.parts[part].rxChannel;
+
+    /**
+     * Creates a tracker at the start of the song.
+     * @param midi The file to follow. Its port map and channel count must be up to date.
+     * @param options The options.
+     */
+    public constructor(
+        midi: BasicMIDI,
+        options: Partial<MIDIStateTrackerOptions> = {}
+    ) {
+        this.options = fillWithDefaults(
+            options,
+            DEFAULT_MIDI_STATE_TRACKER_OPTIONS
+        );
+        this.ports = new PortTracker(midi);
+        const count = midi.midiChannelCount;
+        this.parts = Array.from(
+            { length: count },
+            (_, i) => new TrackedPart(i)
+        );
+        this.partIndexes = Array.from({ length: count }, (_, i) => i);
+        this.reset();
+    }
+
+    /**
+     * Goes back to the start of the song: the starting system (replaced), every part reset like a fresh synthesizer,
+     * every track on its starting port.
+     */
+    public reset() {
+        this.ports.reset();
+        for (const part of this.parts) part.initialize();
+        // The parts start over on their own channels, whatever the table held before
+        this.receiversDirty = true;
+        this.resetSystem(this.replace(this.options.system));
+    }
+
+    /**
+     * Processes the next event in output order.
+     * @param event The event.
+     * @param track The index of its track.
+     * @returns What the event did. The object is reused for the next event.
+     */
+    public process(event: MIDIMessage, track: number) {
+        const result = this.result;
+        result.channel = -1;
+        result.receivers = NO_PARTS;
+        result.parts = NO_PARTS;
+        result.sysExAction = undefined;
+        result.analyzed = NO_ENTRIES;
+        result.routingChanged = false;
+        const status = event.statusByte;
+        if (status >= 0x80 && status < MIDIMessageTypes.systemExclusive) {
+            result.kind = "voice";
+            this.voiceMessage(event, track);
+            return result;
+        }
+        if (status === MIDIMessageTypes.systemExclusive) {
+            result.kind = "sysex";
+            this.reachedParts.length = 0;
+            result.parts = this.reachedParts;
+            this.systemExclusive(event.data, track);
+            return result;
+        }
+        if (this.ports.update(event, track)) {
+            result.kind = "port";
+            return result;
+        }
+        // The sequencer resets the synthesizer to its default system on a system reset event
+        if (status === MIDIMessageTypes.reset) {
+            result.kind = "reset";
+            result.sysExAction = DEFAULT_SYNTH_MODE;
+            this.resetSystem(this.replace(DEFAULT_SYNTH_MODE));
+            return result;
+        }
+        result.kind = "other";
+        return result;
+    }
+
+    /**
+     * The parts that receive a voice message.
+     * @param devicePort The device port of the message.
+     * @param channel The channel of the message (0-15).
+     * @returns The receiving parts, empty when the song has no channels on the port.
+     */
+    public receivers(devicePort: number, channel: number) {
+        const offset = devicePort * 16;
+        return offset >= 0 && offset < this.parts.length
+            ? this.receiversOf(offset + channel)
+            : NO_PARTS;
+    }
+
+    /**
+     * The absolute channel that reaches exactly one part, the given one.
+     * The channel must be on a device port a port of the file addresses, so the file can send it.
+     * @param part The part index.
+     * @returns The channel, or undefined if no channel the song can send reaches the part alone.
+     */
+    public soleChannelOf(part: number) {
+        const rx = this.parts[part]?.rxChannel;
+        if (
+            rx === undefined ||
+            rx < 0 ||
+            rx >= this.parts.length ||
+            // The song's channels can cover a device port that only Rx or RX PORT reaches
+            this.ports.portWithOffset(rx & ~0x0f) === undefined
+        )
+            return undefined;
+        const receivers = this.receiversOf(rx);
+        return receivers.length === 1 && receivers[0] === part ? rx : undefined;
+    }
+
+    /**
+     * The device port of a track's current port.
+     * @param track The track index.
+     */
+    public devicePort(track: number) {
+        return this.ports.devicePort(track);
+    }
+
+    /**
+     * The parts that receive an absolute channel, from the receive table.
+     * @param channel The absolute channel.
+     * @internal
+     */
+    protected receiversOf(channel: number) {
+        if (this.receiversDirty) {
+            this.receiversDirty = false;
+            buildReceiveTable(
+                this.partIndexes,
+                this.rxChannelOf,
+                this.receiveTable
+            );
+        }
+        return this.receiveTable[channel] ?? NO_PARTS;
+    }
+
+    /**
+     * The part at an absolute channel, if the song has it.
+     * @param channel The absolute channel, -1 is none.
+     * @internal
+     */
+    protected partAt(channel: number) {
+        return channel >= 0 && channel < this.parts.length
+            ? this.parts[channel]
+            : undefined;
+    }
+
+    /**
+     * The system the tracker switches to for a system.
+     * @param system The system a reset selects.
+     * @internal
+     */
+    protected replace(system: MIDISystem) {
+        return this.options.replaceSystem?.(system) ?? system;
+    }
+}

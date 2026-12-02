@@ -6,6 +6,8 @@ import {
     CONTROLLER_RESET_WRITE,
     DEFAULT_MIDI_CONTROLLERS,
     resetParameterSelection,
+    RP_15_PITCH_WHEEL,
+    RP_15_PRESSURE,
     RP_15_RESET_CC_NUMS
 } from "../../../midi/midi_tools/state_tracker/controller_rules";
 import {
@@ -144,8 +146,8 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
  *  GS/XG only reset the specified CCs above.
  */
 export function resetRP15(this: MIDIChannel) {
-    this.pitchWheel(8192);
-    this.setMIDIParameter("pressure", 0);
+    this.pitchWheel(RP_15_PITCH_WHEEL);
+    this.setMIDIParameter("pressure", RP_15_PRESSURE);
 
     for (const resetCC of RP_15_RESET_CC_NUMS) {
         const resetValue = DEFAULT_MIDI_CONTROLLERS[resetCC];

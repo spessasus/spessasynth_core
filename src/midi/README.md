@@ -55,9 +55,17 @@ The `midi_tools/` directory.
 - `apply_snapshot.ts` - applies the locked presets and controllers of a synthesizer snapshot to a MIDI file.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.
 - `used_programs_and_keys.ts` - determines the presets and keys used by a MIDI file (`BasicMIDI.getUsedProgramsAndKeys`).
-- `state_tracker/` - the shared state rules of the synth. `system_rules.ts` decides the system resets and which
-  System Exclusives the synth accepts (`sysExAction`, in the synth's order). `part_rules.ts` decides the bank selects,
-  program changes, drum parts, part modes, the receive port and the values a part reset restores. `controller_rules.ts` holds the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list), the
-  channel reset actions, the 14-bit controller table and the parameter selection. `receive_rules.ts` builds the
-  receive table (which parts receive each channel). `rx_targets.ts` collects the channels each part could receive
-  through XG Rcv CHANNEL, which decide `BasicMIDI.midiChannelCount`.
+- `state_tracker/` - the shared state rules of the synth and the MIDI state tracker. `system_rules.ts` decides the
+  system resets and which System Exclusives the synth accepts (`sysExAction`, in the synth's order). `part_rules.ts`
+  decides the bank selects, program changes, drum parts, part modes, the receive port, the values a part reset
+  restores, the key shift of played notes and mono mode. `controller_rules.ts` holds the controller defaults
+  (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values), the channel reset actions, the 14-bit controller table and
+  the parameter selection. `receive_rules.ts` builds the receive table (which parts receive each channel).
+  `rx_targets.ts` collects the channels each part could receive through XG Rcv CHANNEL, which decide
+  `BasicMIDI.midiChannelCount`.
+    - `midi_state_tracker.ts` - `MIDIStateTracker` (internal), follows a `BasicMIDI` event by event like the synth
+      does (receivers, part state, system), through the rules and the SysEx analyzer. Its class JSDoc lists the limits.
+    - `tracked_part.ts` - `TrackedPart`, the state the tracker keeps per part.
+    - `tracker_channel.ts` - the voice message handlers (controllers, data entry, program change, notes).
+    - `tracker_sysex.ts` - the System Exclusive acceptance and the analyzed entries.
+    - `tracker_reset.ts` - the mirrored sequences: system reset, part reset, RP-15, set drums, part mode, RX PORT.

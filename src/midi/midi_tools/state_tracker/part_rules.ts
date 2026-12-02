@@ -378,3 +378,51 @@ export const PART_RESET_PARAMETERS: readonly (keyof ChannelMIDIParameter)[] = [
     "velocitySenseDepth",
     "dryLevel"
 ];
+
+/**
+ * The key shift a part plays its notes with from MIDI: the master key shift plus the part's own.
+ * Drum parts ignore both, a shift would play other drum sounds (XG turns the part's shift into a pitch change).
+ * Testcase: th07_19_user_gm.mid
+ * @param isDrum If the part plays drums.
+ * @param masterKeyShift The master key shift in semitones.
+ * @param keyShift The part's key shift in semitones.
+ * @internal
+ */
+export function partMIDIKeyShift(
+    isDrum: boolean,
+    masterKeyShift: number,
+    keyShift: number
+) {
+    return isDrum ? 0 : masterKeyShift + keyShift;
+}
+
+/**
+ * Mono mode plays one note at a time on melodic parts. A drum part ignores it, like on the Sound Canvas
+ * (SC-88Pro and SC-8850 manuals).
+ * @param polyMode The part's poly mode (false is MONO ON).
+ * @param isDrum If the part plays drums.
+ * @internal
+ */
+export function isMonoPart(polyMode: boolean, isDrum: boolean) {
+    return !polyMode && !isDrum;
+}
+
+/**
+ * The note a mono part plays again when a key is released: the highest key still held,
+ * but only when the released key is the sounding one.
+ * For example: on 50, 60, 70, off 50 plays 70 again, then off 60 changes nothing.
+ * With no key held the part stays silent, the next note of another key takes the voice over.
+ * @param playingNotes The keys held, by note number.
+ * @param lastMonoNote The note the part plays, -1 is none.
+ * @param releasedNote The released key.
+ * @returns The note to play again, or -1 for none.
+ * @internal
+ */
+export function monoRestoreNote(
+    playingNotes: readonly boolean[],
+    lastMonoNote: number,
+    releasedNote: number
+) {
+    const highest = playingNotes.lastIndexOf(true);
+    return highest !== -1 && lastMonoNote === releasedNote ? highest : -1;
+}

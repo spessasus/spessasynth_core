@@ -27,7 +27,7 @@ const hexMessages = (messages: MIDIMessage[]) =>
 
 /**
  * Sorts the object keys, so results with the same content compare equal.
- * Poly and mono mode are the same thing as a channel parameter (GS) and as a controller (XG, the CC).
+ * The encoder writes the poly/mono part parameter (GS and XG) as CC 126/127, so both forms compare equal.
  */
 function normalize(msg: AnalyzedMessage.Any) {
     const normalized =

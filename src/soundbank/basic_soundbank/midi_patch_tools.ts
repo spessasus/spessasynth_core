@@ -172,9 +172,13 @@ export function selectPatch<T extends MIDIPatchFull>(
     const { isGMGSDrum, bankLSB, bankMSB, program } = patch;
     const isXG = BankSelectHacks.isSystemXG(system);
     const xgDrums = BankSelectHacks.isXGDrum(bankMSB) && isXG;
-    // The XG SFX kits stay melodic on an exact match, but on channel 10 the fallback must keep the drums
-    const xgDrumFallback =
-        xgDrums || (channel10 && system === "xg" && bankMSB === 126);
+    // The XG SFX kits stay melodic on an exact match, but on channel 10 the fallback must keep the drums.
+    // Only used below the GM/GS drum fallback, so it means the XG and GM2 drum requests there
+    const drumFallback = BankSelectHacks.requestsDrums(
+        patch,
+        system,
+        channel10
+    );
 
     // Check for exact match
     let p = patches.find((p) => matches(p, patch));
@@ -234,7 +238,7 @@ export function selectPatch<T extends MIDIPatchFull>(
         returnReplacement(p);
         return p;
     }
-    if (xgDrumFallback) {
+    if (drumFallback) {
         // XG drums: Look for an XG drum kit with the same program
         let p = patches.find(
             (p) => p.program === program && p.isDrum && !p.isGMGSDrum

@@ -2,6 +2,7 @@
  * Handling of the various ways of selecting patches (GS, XG, GM2).
  */
 import type { MIDISystem } from "../soundbank/types";
+import type { MIDIPatch } from "../soundbank/basic_soundbank/midi_patch";
 
 const GM2_DEFAULT_BANK = 121;
 
@@ -51,6 +52,27 @@ export function selectsXGDrumKit(bankMSB: number) {
 
 export function isSystemXG(system: MIDISystem) {
     return system === "gm2" || system === "xg";
+}
+
+/**
+ * Checks if a patch asks for drums: a GM/GS drum patch, or for XG and GM2 an XG drum bank (see isXGDrum).
+ * On channel 10 the XG SFX kit bank (126) asks for drums too, as channel 10 can't become melodic there.
+ * The preset lookup falls back to drum presets for these.
+ * @param patch The requested patch.
+ * @param system The MIDI system.
+ * @param channel10 If the request comes from a default drum channel (channel 10 of a port).
+ */
+export function requestsDrums(
+    patch: MIDIPatch,
+    system: MIDISystem,
+    channel10: boolean
+) {
+    return (
+        patch.isGMGSDrum ||
+        (isSystemXG(system) &&
+            (isXGDrum(patch.bankMSB) ||
+                (channel10 && system === "xg" && patch.bankMSB === 126)))
+    );
 }
 
 export function addBankOffset(

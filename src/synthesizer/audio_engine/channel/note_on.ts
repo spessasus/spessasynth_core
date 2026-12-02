@@ -11,6 +11,7 @@ import { ALTERNATING_OFF } from "../voice/wavetable_oscillator/wavetable_oscilla
 import { timecentsToSeconds } from "../voice/unit_converter";
 import { SpessaLog } from "../../../utils/loggin";
 import { randomGenerator } from "../../../utils/other";
+import { isMonoPart } from "../../../midi/midi_tools/state_tracker/part_rules";
 
 // Every clamp here has a lower bound of zero
 const clamp = (num: number, max: number) => Math.max(0, Math.min(max, num));
@@ -120,7 +121,7 @@ export function noteOn(
     this.playingNotes[midiNote] = true;
 
     // Mono mode. A drum part ignores it, like on the Sound Canvas (SC-88Pro and SC-8850 manuals)
-    if (!this._midiParameters.polyMode && !this._drumChannel) {
+    if (isMonoPart(this._midiParameters.polyMode, this._drumChannel)) {
         if (
             !seeking &&
             this.lastMonoNote >= 0 &&

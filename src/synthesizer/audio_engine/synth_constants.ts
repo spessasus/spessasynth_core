@@ -115,3 +115,13 @@ export const GS_USER_DRUM_1 = 64;
  * @internal
  */
 export const GS_USER_DRUM_2 = 65;
+
+/**
+ * The programs of the GS User Drum Sets, in the order of the sound bank manager's user drum sets
+ * (index 0 is User Drum Set 1).
+ * @internal
+ */
+export const GS_USER_DRUM_SET_PROGRAMS: readonly [number, number] = [
+    GS_USER_DRUM_1,
+    GS_USER_DRUM_2
+];

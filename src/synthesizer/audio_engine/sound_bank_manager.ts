@@ -9,7 +9,7 @@ import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tool
 import * as BankSelectHacks from "../../utils/bank_select_hacks";
 import type { SoundBankManagerListEntry, SynthesizerPatch } from "../types";
 import { UserDrumSet } from "./user_drum_set";
-import { GS_USER_DRUM_1, GS_USER_DRUM_2 } from "./synth_constants";
+import { GS_USER_DRUM_SET_PROGRAMS } from "./synth_constants";
 import { selectsUserDrumSet } from "../../midi/midi_tools/state_tracker/part_rules";
 
 /**
@@ -76,8 +76,16 @@ export class SoundBankManager {
             this.getPreset(patch, this.systemGetter());
 
         this.userDrumSets = [
-            new UserDrumSet(GS_USER_DRUM_1, "User Drum Set 1", resolvePatch),
-            new UserDrumSet(GS_USER_DRUM_2, "User Drum Set 2", resolvePatch)
+            new UserDrumSet(
+                GS_USER_DRUM_SET_PROGRAMS[0],
+                "User Drum Set 1",
+                resolvePatch
+            ),
+            new UserDrumSet(
+                GS_USER_DRUM_SET_PROGRAMS[1],
+                "User Drum Set 2",
+                resolvePatch
+            )
         ];
     }
 

@@ -1,5 +1,5 @@
 import type { MIDIChannel } from "./midi_channel";
-import { GS_USER_DRUM_1, GS_USER_DRUM_2 } from "../synth_constants";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../synth_constants";
 import { UserDrumSet } from "../user_drum_set";
 import { SpessaLog } from "../../../utils/loggin";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
@@ -68,8 +68,7 @@ export function programChange(this: MIDIChannel, program: number) {
     // See the corresponding test in MIDI tests.
     if (
         preset.isGMGSDrum &&
-        (preset.program === GS_USER_DRUM_1 ||
-            preset.program === GS_USER_DRUM_2) &&
+        GS_USER_DRUM_SET_PROGRAMS.includes(preset.program) &&
         !this.synthCore.systemParameters.userDrumLock
     ) {
         SpessaLog.info(
