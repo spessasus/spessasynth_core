@@ -2,6 +2,7 @@ import type { MIDISystem } from "../../../soundbank/types";
 import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
 import {
     DEFAULT_GS_DRUM_MAP,
     DEFAULT_XG_DRUM_MAP,
@@ -303,3 +304,77 @@ export function rxChannelAfterRxPort(rxChannel: number, rxPort: number) {
 export function defaultRxChannel(channel: number) {
     return channel;
 }
+
+/**
+ * The first channel of a port's group of 4 ports, where XG part numbers start counting.
+ * @param port The port.
+ * @internal
+ */
+export function xgGroupBase(port: number) {
+    return (port >> 2) * 64;
+}
+
+/**
+ * The drum flag after a program change selected a preset: the preset decides, no preset keeps the flag
+ * (the request decides later where the synthesizer allows it).
+ * @param current The current drum flag.
+ * @param presetIsDrum If the selected preset is a drum preset, undefined when there is none.
+ * @internal
+ */
+export function drumFlagAfterPreset(current: boolean, presetIsDrum = current) {
+    return presetIsDrum;
+}
+
+/**
+ * Decides if NRPN messages are received. GM ignores them.
+ * @param system The MIDI system.
+ * @internal
+ */
+export function acceptsNRPN(system: MIDISystem) {
+    return system !== "gm";
+}
+
+/**
+ * The port a GS CHANNEL MSG RX PORT value picks: the value is a port of the sender's group of 4 ports.
+ * @param senderPort The port the message came from.
+ * @param value The RX PORT value (0-3, see acceptsRxPort).
+ * @internal
+ */
+export function rxPortFromSender(senderPort: number, value: number) {
+    return xgGroupBase(senderPort) / 16 + value;
+}
+
+/**
+ * The bank MSB a part reset selects: the system's default bank.
+ * @param system The MIDI system after the reset.
+ * @internal
+ */
+export function resetBankMSB(system: MIDISystem) {
+    return BankSelectHacks.getDefaultBank(system);
+}
+
+/**
+ * The channel MIDI parameters a part reset restores to their defaults, in the order the synthesizer resets them.
+ * The port a part listens to is restored with the receive channel (see defaultRxPort).
+ * @internal
+ */
+export const PART_RESET_PARAMETERS: readonly (keyof ChannelMIDIParameter)[] = [
+    "pressure",
+    "pitchWheel",
+    "pitchWheelRange",
+    "modulationDepth",
+    "rxChannel",
+    "efxAssign",
+    "eqEnabled",
+    "polyMode",
+    "keyShift",
+    "fineTune",
+    "assignMode",
+    "randomPan",
+    "cc1",
+    "cc2",
+    "drumMap",
+    "velocitySenseOffset",
+    "velocitySenseDepth",
+    "dryLevel"
+];

@@ -4,8 +4,15 @@
  * @group MIDI.Protocol
  * @module
  */
-import { sysExResetSystem } from "./state_tracker/system_rules";
-import { acceptsRxPort } from "./state_tracker/part_rules";
+import {
+    gsIgnoredFromPort,
+    sysExResetSystem
+} from "./state_tracker/system_rules";
+import {
+    acceptsRxPort,
+    rxPortFromSender,
+    xgGroupBase
+} from "./state_tracker/part_rules";
 import { MIDIMessage } from "../midi_message";
 import {
     type MIDIController,
@@ -1254,25 +1261,6 @@ export function gsBlockFor(channel: number, senderPort: number) {
 }
 
 /**
- * Decides if a GS data set from a port reaches nothing: block B (50-5F) from position 2 or 3 of a group
- * is ignored entirely, parts, system parameters and mode set alike.
- * Measured on hardware for 50, 51-5F follow it.
- * @param syx The message without the F0 byte.
- * @param port The port the message arrives on.
- * @internal
- */
-export function gsIgnoredFromPort(syx: SysExAcceptedArray, port: number) {
-    return (
-        syx[0] === 0x41 &&
-        syx[2] === 0x42 &&
-        syx[3] === 0x12 &&
-        (syx[4] & 0xf0) === 0x50 &&
-        port >= 0 &&
-        (port & 3) >= 2
-    );
-}
-
-/**
  * The channel a GS part receives on (Rx. channel): a channel on the port the part listens to, -1 for OFF.
  * @param value The Rx. channel value. 0x10 and anything above it is OFF (verified on hardware).
  * @param rxPort The port the part listens to.
@@ -1291,15 +1279,6 @@ export function gsRxAddress(value: number, rxPort: number) {
  */
 export function xgPartAddress(part: number, senderPort: number) {
     return senderPort < 0 || part > 0x3f ? -1 : xgGroupBase(senderPort) + part;
-}
-
-/**
- * The first channel of a port's group of 4 ports, where XG part numbers start counting.
- * @param port The port.
- * @internal
- */
-export function xgGroupBase(port: number) {
-    return (port >> 2) * 64;
 }
 
 /**
@@ -2803,7 +2782,7 @@ function analyzeGS(
                 type: "Channel MIDI Param",
                 channel: gsRxPortAddress(a3, port),
                 parameter: "rxPort",
-                value: xgGroupBase(Math.max(port, 0)) / 16 + value
+                value: rxPortFromSender(Math.max(port, 0), value)
             }
         ];
     }

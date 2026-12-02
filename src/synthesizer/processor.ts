@@ -58,12 +58,7 @@ import type { UserDrumSetChangeEvent } from "./events";
 import { universalSystemExclusive } from "./audio_engine/system_exclusive/universal";
 import { rolandSystemExclusive } from "./audio_engine/system_exclusive/roland";
 import { yamahaSystemExclusive } from "./audio_engine/system_exclusive/yamaha";
-import {
-    gmIgnoresSysEx,
-    sysExDeviceMatches,
-    sysExResetSystem
-} from "../midi/midi_tools/state_tracker/system_rules";
-import { gsIgnoredFromPort } from "../midi/midi_tools/midi_utils";
+import { sysExAction } from "../midi/midi_tools/state_tracker/system_rules";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_OPTIONS } from "./audio_engine/synth_processor_options";
@@ -880,23 +875,19 @@ export class SpessaSynthProcessor {
             );
             return;
         }
-        // Ensure that the device ID matches
-        if (!sysExDeviceMatches(syx, this.systemParameters.deviceID)) {
-            return;
-        }
-        if (this.midiParameters.system === "gm" && gmIgnoresSysEx(syx)) {
-            return;
-        }
-        // GS block B from position 2 or 3 of a group reaches nothing, resets and system parameters included
-        if (gsIgnoredFromPort(syx, port)) {
-            return;
-        }
+        // Device ID, GM mode and GS block B from position C or D (see sysExAction)
+        const action = sysExAction(
+            syx,
+            port,
+            this.systemParameters.deviceID,
+            this.midiParameters.system
+        );
+        if (action === "ignore") return;
         // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
         // Double module only means two sets of system effects (SC-88Pro manual p.115-116)
-        const system = sysExResetSystem(syx);
-        if (system !== undefined) {
-            SpessaLog.coolInfo("MIDI System", SYSTEM_NAMES[system]);
-            this.reset(system);
+        if (action !== "apply") {
+            SpessaLog.coolInfo("MIDI System", SYSTEM_NAMES[action]);
+            this.reset(action);
             return;
         }
 

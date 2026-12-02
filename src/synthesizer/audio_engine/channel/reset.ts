@@ -1,5 +1,4 @@
 import { CONTROLLER_TABLE_SIZE } from "../synth_constants";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import type { MIDIController } from "../../../midi/enums";
 import {
     channelResetAction,
@@ -12,7 +11,9 @@ import {
 import {
     defaultPortamentoNote,
     defaultRxPort,
-    isDefaultDrumPart
+    isDefaultDrumPart,
+    PART_RESET_PARAMETERS,
+    resetBankMSB
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
 import type { MIDIChannel } from "./midi_channel";
@@ -71,28 +72,12 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
     // Reset Poly pressure
     this.polyPressures.fill(0);
 
-    // Reset MIDI parameters (locked will remain in place)
-    this.resetMIDIParameter("pressure");
-    this.resetMIDIParameter("pitchWheel");
-    this.resetMIDIParameter("pitchWheelRange");
-    this.resetMIDIParameter("modulationDepth");
     // A locked Rx channel also keeps the port it listens to
     if (!this.lockedMIDIParameters.rxChannel)
         this.rxPort = defaultRxPort(this.channel);
-    this.resetMIDIParameter("rxChannel");
-    this.resetMIDIParameter("efxAssign");
-    this.resetMIDIParameter("eqEnabled");
-    this.resetMIDIParameter("polyMode");
-    this.resetMIDIParameter("keyShift");
-    this.resetMIDIParameter("fineTune");
-    this.resetMIDIParameter("assignMode");
-    this.resetMIDIParameter("randomPan");
-    this.resetMIDIParameter("cc1");
-    this.resetMIDIParameter("cc2");
-    this.resetMIDIParameter("drumMap");
-    this.resetMIDIParameter("velocitySenseOffset");
-    this.resetMIDIParameter("velocitySenseDepth");
-    this.resetMIDIParameter("dryLevel");
+    // Reset MIDI parameters (locked will remain in place)
+    for (const parameter of PART_RESET_PARAMETERS)
+        this.resetMIDIParameter(parameter);
 
     // Reset various other things
     this.octaveTuning.fill(0);
@@ -120,7 +105,7 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
 
     // Reset program: default bank, program 0,
     // Drums only on every 16th channel 10.
-    this.setBankMSB(BankSelectHacks.getDefaultBank(this.channelSystem));
+    this.setBankMSB(resetBankMSB(this.channelSystem));
     this.setBankLSB(0);
     this.programChange(0);
     this.setDrums(isDefaultDrumPart(this.channel));

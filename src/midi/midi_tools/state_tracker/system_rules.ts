@@ -1,4 +1,5 @@
 import type { SysExAcceptedArray } from "../../types";
+import type { MIDISystem } from "../../../soundbank/types";
 
 /**
  * A Roland GS data set (DT1).
@@ -112,4 +113,57 @@ export function sysExResetSystem(syx: SysExAcceptedArray) {
         }
     }
     return undefined;
+}
+
+/**
+ * Decides if a GS data set from a port reaches nothing: block B (50-5F) from position 2 or 3 of a group
+ * is ignored entirely, parts, system parameters and mode set alike.
+ * Measured on hardware for 50, 51-5F follow it.
+ * @param syx The message without the F0 byte.
+ * @param port The port the message arrives on.
+ * @internal
+ */
+export function gsIgnoredFromPort(syx: SysExAcceptedArray, port: number) {
+    return (
+        syx[0] === 0x41 &&
+        syx[2] === 0x42 &&
+        syx[3] === 0x12 &&
+        (syx[4] & 0xf0) === 0x50 &&
+        port >= 0 &&
+        (port & 3) >= 2
+    );
+}
+
+/**
+ * What the synthesizer does with a System Exclusive: ignore it, apply it, or reset to a system.
+ * A MIDI system means "reset to it".
+ * @internal
+ */
+export type SysExAction = "ignore" | "apply" | MIDISystem;
+
+/**
+ * Decides what happens to a System Exclusive, in the synthesizer's order: a port select (F5, live input only)
+ * and a message for another device are ignored, GM mode ignores GS and XG messages except the mode messages,
+ * GS block B from position C or D of a group reaches nothing, then a reset message resets, everything else applies.
+ * @param syx The message without the F0 byte.
+ * @param port The port the message arrives on, -1 for none.
+ * @param deviceID The device ID of the synth, -1 accepts every ID.
+ * @param system The current MIDI system.
+ * @internal
+ */
+export function sysExAction(
+    syx: SysExAcceptedArray,
+    port: number,
+    deviceID: number,
+    system: MIDISystem
+) {
+    const ignored =
+        syx[0] === 0xf5 ||
+        !sysExDeviceMatches(syx, deviceID) ||
+        (system === "gm" && gmIgnoresSysEx(syx)) ||
+        gsIgnoredFromPort(syx, port);
+    const action: SysExAction = ignored
+        ? "ignore"
+        : (sysExResetSystem(syx) ?? "apply");
+    return action;
 }

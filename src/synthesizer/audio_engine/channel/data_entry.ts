@@ -10,6 +10,7 @@ import {
 import { SpessaLog } from "../../../utils/loggin";
 import { handleAWE32NRPN } from "./awe32_nrpn";
 import { selectedParameter } from "../../../midi/midi_tools/state_tracker/controller_rules";
+import { acceptsNRPN } from "../../../midi/midi_tools/state_tracker/part_rules";
 
 /**
  * Executes a data entry change for the current channel.
@@ -99,8 +100,7 @@ export function dataEntry(this: MIDIChannel) {
         // Hardcoded NRPN NULL to avoid AWE32 errors
         return;
     }
-    // GM ignores NRPN
-    if (this.channelSystem === "gm") return;
+    if (!acceptsNRPN(this.channelSystem)) return;
     // Skip drums early
     if (
         this.synthCore.systemParameters.drumLock &&

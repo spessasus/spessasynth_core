@@ -2,12 +2,15 @@
 // Usage: npx tsx tests/midi/state_rules_test.ts
 import {
     gmIgnoresSysEx,
+    gsIgnoredFromPort,
     sysExDeviceMatches,
+    sysExAction,
     sysExResetSystem
 } from "../../src/midi/midi_tools/state_tracker/system_rules";
 import {
     acceptsBankLSB,
     acceptsBankMSB,
+    acceptsNRPN,
     acceptsRxPort,
     applyGSPartMode,
     applyProgramChange,
@@ -16,10 +19,14 @@ import {
     defaultPortamentoNote,
     defaultRxChannel,
     defaultRxPort,
+    drumFlagAfterPreset,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     isProtectedDrumPart,
+    PART_RESET_PARAMETERS,
+    resetBankMSB,
     rxChannelAfterRxPort,
+    rxPortFromSender,
     selectsUserDrumSet,
     xgPartModeAction
 } from "../../src/midi/midi_tools/state_tracker/part_rules";
@@ -38,7 +45,6 @@ import {
 import { buildReceiveTable } from "../../src/midi/midi_tools/state_tracker/receive_rules";
 import {
     gsBlockFor,
-    gsIgnoredFromPort,
     gsPartAddress,
     gsRxAddress,
     gsRxPortAddress,
@@ -497,6 +503,54 @@ check(
         gsRxPortAddress(0x11, 4) === 80 &&
         gsRxPortAddress(0x3a, 7) === 122 &&
         gsRxPortAddress(0x11, -1) === -1
+);
+
+const partVolume = MIDIUtils.gs(0x40, 0x11, 0x19, [5]);
+check(
+    "sysExAction",
+    sysExAction([0xf5, 0x02, 0xf7], 0, -1, "gs") === "ignore" &&
+        sysExAction(partVolume, 0, 0x11, "gs") === "ignore" &&
+        sysExAction(partVolume, 0, -1, "gm") === "ignore" &&
+        sysExAction(MIDIUtils.gs(0x50, 0x11, 0x19, [5]), 2, -1, "gs") ===
+            "ignore" &&
+        // Block B mode set from position C: ignored before the reset rule
+        sysExAction(MIDIUtils.gs(0x50, 0x00, 0x7f, [0]), 2, -1, "gs") ===
+            "ignore" &&
+        sysExAction(MIDIUtils.reset(0, "gs").data, 0, -1, "gm") === "gs" &&
+        // A reset for another device is ignored
+        sysExAction(MIDIUtils.reset(0, "gs").data, 0, 0x11, "gs") ===
+            "ignore" &&
+        sysExAction([0x7e, 0x7f, 0x09, 0x01, 0xf7], 0, -1, "gm") === "gm" &&
+        sysExAction([0x7e, 0x7f, 0x09, 0x02, 0xf7], 0, -1, "gs") === "gs" &&
+        sysExAction(partVolume, 0, -1, "gs") === "apply"
+);
+check(
+    "drum flag after preset",
+    drumFlagAfterPreset(true, undefined) &&
+        !drumFlagAfterPreset(true, false) &&
+        drumFlagAfterPreset(false, true)
+);
+check(
+    "NRPN reception",
+    !acceptsNRPN("gm") &&
+        acceptsNRPN("gs") &&
+        acceptsNRPN("xg") &&
+        acceptsNRPN("gm2")
+);
+check(
+    "RX PORT value",
+    rxPortFromSender(0, 3) === 3 &&
+        rxPortFromSender(5, 1) === 5 &&
+        rxPortFromSender(7, 3) === 7
+);
+check(
+    "reset values",
+    resetBankMSB("xg") === 0 &&
+        resetBankMSB("gs") === 0 &&
+        resetBankMSB("gm2") === 121 &&
+        PART_RESET_PARAMETERS.includes("rxChannel") &&
+        PART_RESET_PARAMETERS.includes("keyShift") &&
+        PART_RESET_PARAMETERS.includes("drumMap")
 );
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

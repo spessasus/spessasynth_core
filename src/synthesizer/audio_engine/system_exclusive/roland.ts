@@ -1,4 +1,7 @@
-import { acceptsRxPort } from "../../../midi/midi_tools/state_tracker/part_rules";
+import {
+    acceptsRxPort,
+    rxPortFromSender
+} from "../../../midi/midi_tools/state_tracker/part_rules";
 import { SpessaLog } from "../../../utils/loggin";
 import { type MIDIController, MIDIControllers } from "../../../midi/enums";
 import type { MatrixDestination, MatrixSource } from "../channel/enums";
@@ -167,7 +170,7 @@ export function rolandSystemExclusive(
                         SpessaLog.gsFail("Channel Msg Rx Port", syx);
                         return;
                     }
-                    const rxPort = MIDIUtils.xgGroupBase(port) / 16 + data;
+                    const rxPort = rxPortFromSender(port, data);
                     if (ch.setRxPort(rxPort))
                         SpessaLog.gsInfo(`Rx. Port on ${channel}`, rxPort);
                     else

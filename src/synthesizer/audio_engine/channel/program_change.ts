@@ -6,6 +6,7 @@ import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import { ConsoleColors } from "../../../utils/other";
 import {
     applyProgramChange,
+    drumFlagAfterPreset,
     isDefaultDrumPart
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 
@@ -56,8 +57,9 @@ export function programChange(this: MIDIChannel, program: number) {
 
     // Drums first
     // SC resets drum params on program change
-    if (preset.isDrum !== this._drumChannel) {
-        this.setDrumFlag(preset.isDrum);
+    const drumFlag = drumFlagAfterPreset(this._drumChannel, preset.isDrum);
+    if (drumFlag !== this._drumChannel) {
+        this.setDrumFlag(drumFlag);
     }
     this.resetDrumParams();
 
