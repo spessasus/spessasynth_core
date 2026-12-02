@@ -26,12 +26,13 @@ function getTuning(byte1: number, byte2: number, byte3: number): number {
 /**
  * Handles a Universal system exclusive (realtime/non-realtime)
  * @param syx The SysEx data, starting with 0x7E (non-realtime) or 0x7F (realtime).
- * @param channelOffset The channel offset of the MIDI port.
+ * @param port The MIDI port the message arrived on, its per-channel messages reach its channels.
+ * -1 reaches no channel.
  */
 export function universalSystemExclusive(
     this: SpessaSynthProcessor,
     syx: SysExAcceptedArray,
-    channelOffset = 0
+    port: number
 ) {
     const isRealtime = syx[0] === 0x7f;
     switch (syx[2]) {
@@ -329,7 +330,9 @@ export function universalSystemExclusive(
                             newOctaveTuning[i / 2] = Math.floor(tuning / 81.92); // Map to [-100;+99] cents
                         }
                     }
-                    // Apply to channels (ordered from 0)
+                    // Apply to the channels of the port (ordered from 0), port -1 has none
+                    if (port < 0) break;
+                    const channelOffset = port * 16;
                     // Bit 1: 14 and 15
                     if ((syx[4] & 1) === 1) {
                         this.midiChannels[14 + channelOffset]?.setOctaveTuning(

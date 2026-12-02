@@ -190,7 +190,7 @@ export function setTimeToExternal(
             }
 
             case MIDIMessageTypes.systemExclusive: {
-                // Resolved from the track's device port like the playback
+                // Resolved per group of 4 ports from the track's device port, like the playback
                 const analyzedMessages = MIDIUtils.analyzeSysEx(
                     event.data,
                     this.ports!.devicePort(trackIndex)

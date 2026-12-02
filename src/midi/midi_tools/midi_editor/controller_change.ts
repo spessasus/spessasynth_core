@@ -14,6 +14,7 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import { MELODIC_MAP } from "../sysex_data";
 import type { ChannelStatus, EditContext } from "./types";
 import { clearedSelection, unmodifiedSelection } from "./channel_status";
+import { canWriteRxLock } from "./first_note_on";
 import { shouldClearChannelDrum } from "./locks";
 
 /**
@@ -38,8 +39,14 @@ export function handleChannelMIDIParam(
     const channelChange = ctx.options.channelChanges.get(channel);
 
     // Locked, remove
-    // The first note on inserts the locked value with the relative tune added, so we delete it here
-    if (channelChange?.midiParams?.[data.parameter] !== undefined) return [];
+    // The first note on inserts the locked value with the relative tune added, so we delete it here.
+    // A receive channel lock the part's port can't express is not written, so the file's message stays
+    const locked = channelChange?.midiParams?.[data.parameter];
+    const keepsFileRx =
+        data.parameter === "rxChannel" &&
+        typeof locked === "number" &&
+        !canWriteRxLock(ctx.system, channel, locked);
+    if (locked !== undefined && !keepsFileRx) return [];
     // A locked patch owns the drum mode too, like bank select.
     // A cleared patch only removes program changes and bank selects, the drum mode stays
     if (

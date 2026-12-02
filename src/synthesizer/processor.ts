@@ -62,6 +62,7 @@ import {
     sysExDeviceMatches,
     sysExResetSystem
 } from "../midi/midi_tools/state_tracker/system_rules";
+import { gsIgnoredFromPort } from "../midi/midi_tools/midi_utils";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_OPTIONS } from "./audio_engine/synth_processor_options";
@@ -566,6 +567,19 @@ export class SpessaSynthProcessor {
      * @internal
      */
     protected readonly xgInsertionBlocks: XGInsertionBlock[];
+    /**
+     * The channel each XG insertion block's part number reaches, -1 for none.
+     * The part counts from the group of 4 ports the message came from, so it can't be read from the block alone.
+     * It lives here, not on the blocks, because custom blocks don't know about it.
+     * @internal
+     */
+    public readonly xgInsertionPartChannels;
+    /**
+     * The channel the XG variation block's part number reaches (in insertion mode), -1 for none.
+     * The part counts from the group of 4 ports the message came from.
+     * @internal
+     */
+    public xgVariationPartChannel = -1;
 
     /**
      * Set when a channel's receive channel changes or channels are added,
@@ -711,6 +725,9 @@ export class SpessaSynthProcessor {
                 { length: XG_INSERTION_COUNT },
                 () => new DefaultXGInsertion(sampleRate, bufSize)
             );
+        this.xgInsertionPartChannels = new Int16Array(
+            this.xgInsertionBlocks.length
+        ).fill(-1);
 
         // Initialize buffers
         this.voiceBuffer = new Float64Array(bufSize);
@@ -851,9 +868,10 @@ export class SpessaSynthProcessor {
         if (!Number.isSafeInteger(port) || port < -1) {
             throw new Error(`Invalid MIDI port: ${port}.`);
         }
-        // No channels (-1): the part messages land past the last channel, so only the global parameters apply
-        let channelOffset = port < 0 ? this.midiChannels.length : port * 16;
-        channelOffset += this.portSelectChannelOffset;
+        // The sender port the part messages resolve from, -1 reaches no part (only the global parameters apply).
+        // The F5 port select moves it too
+        const senderPort =
+            port < 0 ? -1 : port + this.portSelectChannelOffset / 16;
         const manufacturer = syx[0];
         // Ensure that the device ID matches (F5 has the port number there instead)
         if (
@@ -863,6 +881,10 @@ export class SpessaSynthProcessor {
             return;
         }
         if (this.midiParameters.system === "gm" && gmIgnoresSysEx(syx)) {
+            return;
+        }
+        // GS block B from position 2 or 3 of a group reaches nothing, resets and system parameters included
+        if (gsIgnoredFromPort(syx, senderPort)) {
             return;
         }
         // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
@@ -888,19 +910,19 @@ export class SpessaSynthProcessor {
             case 0x7e:
             // Realtime GM
             case 0x7f: {
-                universalSystemExclusive.call(this, syx, channelOffset);
+                universalSystemExclusive.call(this, syx, senderPort);
                 break;
             }
 
             // Roland
             case 0x41: {
-                rolandSystemExclusive.call(this, syx, channelOffset);
+                rolandSystemExclusive.call(this, syx, senderPort);
                 break;
             }
 
             // Yamaha
             case 0x43: {
-                yamahaSystemExclusive.call(this, syx, channelOffset);
+                yamahaSystemExclusive.call(this, syx, senderPort);
                 break;
             }
 
@@ -1359,6 +1381,7 @@ export class SpessaSynthProcessor {
         if (!this.systemParameters.xgVariationLock) {
             const variation = this.xgVariationBlock;
             variation.reset();
+            this.xgVariationPartChannel = -1;
             this.callEvent("effectChange", {
                 effect: "xgVariation",
                 parameter: "type",
@@ -1403,6 +1426,7 @@ export class SpessaSynthProcessor {
             ) {
                 const insertion = this.xgInsertionBlocks[insertionNumber];
                 insertion.reset();
+                this.xgInsertionPartChannels[insertionNumber] = -1;
                 this.callEvent("effectChange", {
                     effect: "xgInsertion",
                     insertionNumber,
@@ -1537,13 +1561,12 @@ export class SpessaSynthProcessor {
             for (const channel of this.midiChannels)
                 channel.xgInsertionAssigned = false;
 
-            for (const insertion of this.xgInsertionBlocks) {
-                const channel = this.midiChannels[insertion.partNumber];
+            for (const part of this.xgInsertionPartChannels) {
+                const channel = this.midiChannels[part];
                 if (channel) channel.xgInsertionAssigned = true;
             }
             if (variationInsertion) {
-                const channel =
-                    this.midiChannels[this.xgVariationBlock.partNumber];
+                const channel = this.midiChannels[this.xgVariationPartChannel];
                 if (channel) channel.xgInsertionAssigned = true;
             }
         }
@@ -1623,17 +1646,21 @@ export class SpessaSynthProcessor {
 
         // Process insertion effects
         if (isXG && fx) {
-            for (const insertion of this.xgInsertionBlocks) {
-                const channel = this.midiChannels[insertion.partNumber];
+            for (let i = 0; i < this.xgInsertionBlocks.length; i++) {
+                const channel =
+                    this.midiChannels[this.xgInsertionPartChannels[i]];
                 if (channel)
-                    this.processXGInsertion(insertion, channel, sampleCount);
+                    this.processXGInsertion(
+                        this.xgInsertionBlocks[i],
+                        channel,
+                        sampleCount
+                    );
             }
 
             // Variation is processed last
             // See MU128 manual, page 154
             if (variationInsertion) {
-                const channel =
-                    this.midiChannels[this.xgVariationBlock.partNumber];
+                const channel = this.midiChannels[this.xgVariationPartChannel];
                 if (channel)
                     this.processXGInsertion(
                         this.xgVariationBlock,

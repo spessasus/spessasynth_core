@@ -304,6 +304,15 @@ export interface MIDIEncodeOptions {
      * The GS `Map Drum Setup` message always uses 0.5, like the analysis assumes.
      */
     drumPitchStep: number;
+    /**
+     * The MIDI port the returned messages are sent on (0 is port A), like the port they are analyzed from.
+     * The channels in the message are absolute: a channel message is written for `channel - port * 16`
+     * (it must be 0-15), a GS part message addresses the part from this port (block A for its own parts,
+     * block B for the other port of the pair A/B), and an XG part number (and an XG `rxChannel` value)
+     * counts from the port's group of 4 (`channel - (port >> 2) * 64`, it must be 0-63).
+     * Analyzing the result with {@link MIDIUtils.analyzeSysEx} from the same port gives the same channel.
+     */
+    port: number;
 }
 
 /**

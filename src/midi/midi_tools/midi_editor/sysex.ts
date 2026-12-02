@@ -37,16 +37,12 @@ const EFFECT_OPTIONS = {
  * Also handles resets and tracks the program, drum map and parameter state the message changes.
  * @param ctx The edit context.
  * @param e The event.
- * @param portOffset The first channel of the track's device port.
+ * @param port The track's device port.
  */
-export function handleSysEx(
-    ctx: EditContext,
-    e: MIDIMessage,
-    portOffset: number
-) {
+export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
     // The analyzer resolves the part channels from the device port, like the synth.
     // An entry outside the file's channels reaches nothing, it is kept as it is
-    const syxs = MIDIUtils.analyzeSysEx(e.data, portOffset / 16);
+    const syxs = MIDIUtils.analyzeSysEx(e.data, port);
     // Drum map locks to write again, inserted after all the results (inserting moves the current index)
     const relock = new Array<MIDIMessage>();
     // The entries to keep, or the channel messages that replace one (like a corrected fine tune) with their channel,
@@ -129,11 +125,8 @@ export function handleSysEx(
                         BankSelectHacks.selectsXGDrumKit(
                             ctx.channels[sysExChannel].bankMSB
                         ),
-                        // The part message is written from this track, relative to its port
-                        {
-                            ticks: e.ticks,
-                            partChannel: syx.channel - portOffset
-                        }
+                        // The part message is written from this track's port, like the file's message
+                        { ticks: e.ticks }
                     )
                 );
                 break;
@@ -243,13 +236,11 @@ export function handleSysEx(
                 continue;
             }
         }
-        // The encoder writes the part for this track's port, so the channel goes back to being relative to it
         ctx.cursor.insertBefore(
             ...MIDIUtils.fromAnalyzedMessage(
-                "channel" in keep
-                    ? { ...keep, channel: keep.channel - portOffset }
-                    : keep,
-                options
+                keep,
+                // Written from this track's port, the part channels stay absolute
+                { ...options, port }
             )
         );
     }

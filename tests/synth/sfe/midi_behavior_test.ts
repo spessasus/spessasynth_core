@@ -1587,4 +1587,101 @@ console.info(
     );
 }
 
+// Part SysEx follows the arrival port like the hardware, per group of 4
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    for (let i = 0; i < 112; i++) synth.createMIDIChannel();
+    const vol = (c: number) =>
+        synth.midiChannels[c].midiControllers[MIDIControllers.mainVolume] >> 7;
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x11, 0x19, [10]), { port: 1 });
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x12, 0x19, [11]), { port: 2 });
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x13, 0x19, [12]), { port: 2 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 20, 0x0b, [13]), { port: 1 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 21, 0x0b, [14]), { port: -1 });
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x14, 0x19, [15]), { port: -1 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 22, 0x04, [0x23]), { port: 1 });
+    check(
+        vol(0) === 10 &&
+            vol(16) === 100 &&
+            vol(32) === 100 &&
+            vol(33) === 11 &&
+            [2, 18, 34, 50].every((c) => vol(c) === 100) &&
+            vol(20) === 13 &&
+            vol(36) === 100 &&
+            vol(21) === 100 &&
+            vol(3) === 100 &&
+            synth.midiChannels[22].midiParameters.rxChannel === 35,
+        "GS 40/50 per arrival port, 50 from C ignored, XG part numbers and Rx per group, nothing part-addressed from port -1"
+    );
+    // The second group: 50 swaps E and F, is ignored from G, XG counts from channel 64, Rx 40-7E is ignored,
+    // The insertion part counts from the sender's group
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x11, 0x19, [20]), { port: 5 });
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x11, 0x19, [21]), { port: 4 });
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x11, 0x19, [22]), { port: 6 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x02, 0x0b, [23]), { port: 5 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x40, 0x0b, [24]), { port: 0 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x03, 0x04, [0x01]), { port: 4 });
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x03, 0x04, [0x45]), { port: 4 });
+    synth.systemExclusive(MIDIUtils.xg(0x03, 0x00, 0x0c, [0x02]), { port: 4 });
+    // The blocks are protected on the processor, the snapshot shows both values
+    const snap = synth.getSnapshot();
+    // An XG reset clears the resolved part, then the state goes back for the checks below
+    synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
+    const clearedPart = synth.getSnapshot().xgInsertionPartChannels[0] === -1;
+    synth.applySnapshot(snap);
+    check(
+        vol(64) === 20 &&
+            vol(80) === 21 &&
+            vol(96) === 100 &&
+            vol(112) === 100 &&
+            vol(66) === 23 &&
+            vol(2) === 100 &&
+            synth.midiChannels[67].midiParameters.rxChannel === 65 &&
+            snap.xgInsertionBlocks[0].partNumber === 2 &&
+            snap.xgInsertionPartChannels[0] === 66 &&
+            clearedPart,
+        `the second group (${[vol(64), vol(80), vol(96), vol(66)].join(", ")}, rx ${synth.midiChannels[67].midiParameters.rxChannel}, insertion ${snap.xgInsertionPartChannels[0]})`
+    );
+    // GS 50 from C/D: system parameters and mode set are ignored too, from port B and from port -1 they apply (global)
+    synth.controllerChange(0, MIDIControllers.mainVolume, 30);
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x00, 0x04, [0]), { port: 2 });
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x00, 0x7f, [0]), { port: 3 });
+    const ignored = synth.midiParameters.volume === 1 && vol(0) === 30;
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x00, 0x04, [0]), { port: 1 });
+    const fromB = synth.midiParameters.volume === 0;
+    synth.systemExclusive(MIDIUtils.gs(0x50, 0x00, 0x04, [64]), { port: -1 });
+    check(
+        ignored && fromB && synth.midiParameters.volume === 64 / 127,
+        "GS 50 from ports C and D is ignored entirely, from port B and from port -1 it applies"
+    );
+    // Per-channel universal SysEx (octave scale tuning, channel 0 of the port) follows the port
+    const octave = [
+        0x7e,
+        0x7f,
+        0x08,
+        0x08,
+        0x00,
+        0x00,
+        0x01,
+        74,
+        ...new Array<number>(11).fill(64),
+        0xf7
+    ];
+    synth.systemExclusive(octave, { port: 1 });
+    synth.systemExclusive(
+        octave.map((v, i) => (i === 7 ? 84 : v)),
+        { port: -1 }
+    );
+    const tuning = (c: number) =>
+        synth.getSnapshot().midiChannels[c].octaveTuning[0];
+    check(
+        tuning(16) === 10 && tuning(0) === 0 && tuning(32) === 0,
+        "octave tuning from port B reaches channel 16, from port -1 nothing"
+    );
+}
+
 finish("midi_behavior_test");

@@ -2086,5 +2086,355 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
+// 25. A silent port in a played group keeps its position: XG part SysEx and GS 50 from it reach their parts,
+// GS 40 from it reaches its own (missing) parts, and from a packed-away group only global SysEx applies
+// (synth, seek, external playback and external seek)
+{
+    const m = new MIDIBuilder({ name: "silent ports", format: 1 });
+    m.addTrack("A notes", 0);
+    m.noteOn(480, 1, 0, 60, 100);
+    m.noteOff(960, 1, 0, 60);
+    m.addTrack("B controls", 1);
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.xg(0x08, 0x00, 0x0b, [32])
+    );
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x50, 0x12, 0x19, [33])
+    );
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x12, 0x19, [34])
+    );
+    m.addTrack("far controls", 12);
+    m.addEvent(
+        0,
+        3,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.xg(0x08, 0x02, 0x0b, [35])
+    );
+    m.addEvent(
+        0,
+        3,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x00, 0x04, [64])
+    );
+    m.flush();
+    const { parsed, synths } = run(m);
+    for (const [i, s] of synths.entries()) {
+        const vol = (c: number) =>
+            s.midiChannels[c].midiControllers[MIDIControllers.mainVolume] >> 7;
+        check(
+            `25. silent B reaches A's parts, port 12 only applies its global message (${i === 0 ? "playback" : "seek"})`,
+            vol(0) === 32 &&
+                vol(1) === 33 &&
+                vol(2) === 100 &&
+                s.midiChannels.length === 16 &&
+                s.midiParameters.volume === 64 / 127,
+            `ch0 ${vol(0)}, ch1 ${vol(1)}, ch2 ${vol(2)}, channels ${s.midiChannels.length}`
+        );
+    }
+    for (const seekOnLoad of [false, true]) {
+        const synth = new SpessaSynthProcessor(44_100);
+        const seq = new SpessaSynthSequencer(synth);
+        seq.externalMIDIPlayback = true;
+        const sent = new Array<number[]>();
+        const sentPorts = new Array<number>();
+        seq.onEventCall = (e) => {
+            if (e.type !== "midiMessage") {
+                return;
+            }
+
+            sent.push(e.data.message);
+            sentPorts.push(e.data.port);
+        };
+        // Playback from the start sends the SysEx as is, skipping to the first note seeks and sends the controllers
+        seq.skipToFirstNoteOn = seekOnLoad;
+        seq.loadNewSongList([parsed]);
+        if (!seekOnLoad) {
+            seq.play();
+            playFor(seq, synth, 400);
+        }
+        const has = (prefix: number[], port?: number) =>
+            sent.some(
+                (s, k) =>
+                    prefix.every((b, j) => s[j] === b) &&
+                    (port === undefined || sentPorts[k] === port)
+            );
+        check(
+            `25. external ${seekOnLoad ? "seek" : "playback"} sends what reaches a channel or is global`,
+            (seekOnLoad
+                ? has([0xb0, 7, 32]) && has([0xb1, 7, 33])
+                : // The far global message goes out on the played port A, the part SysEx keep port B
+                  has([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b, 32], 1) &&
+                  has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x50, 0x12, 0x19], 1) &&
+                  has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04], 0)) &&
+                !has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x19]) &&
+                !has([0xb1, 7, 34]) &&
+                !has([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x02, 0x0b]) &&
+                !has([0xb2, 7, 35])
+        );
+    }
+}
+// 26. The editor writes XG part messages with the full part number (channel 20 is part 20 from any port)
+{
+    const m = new MIDIBuilder({ name: "xg parts", format: 1 });
+    m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.addTrack("A notes", 0);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.noteOff(240, 1, 0, 60);
+    m.addTrack("B notes", 1);
+    m.noteOn(10, 2, 4, 60, 100);
+    m.noteOff(240, 2, 4, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.modify({
+        channels: new Map([[20, { midiParams: { dryLevel: 50 } }]])
+    });
+    const sysEx = parsed.tracks[2].events
+        .filter((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
+        .map((e) => [...e.data]);
+    const starts = (d: number[], p: number[]) => p.every((b, j) => d[j] === b);
+    check(
+        "26. the dry level lock is XG part 20, not part 4",
+        sysEx.some((d) =>
+            starts(d, [0x43, 0x10, 0x4c, 0x08, 0x14, 0x11, 0x32])
+        ) && sysEx.every((d) => !starts(d, [0x43, 0x10, 0x4c, 0x08, 0x04]))
+    );
+}
+// 27. The encoder writes part messages for the port they are sent on, per group of 4
+{
+    const vsd = (channel: number, port: number) => [
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel,
+                parameter: "velocitySenseDepth",
+                value: 80
+            },
+            { port }
+        )[0].data
+    ];
+    let threw = false;
+    try {
+        vsd(32, 1);
+    } catch {
+        threw = true;
+    }
+    const a = vsd(0, 1);
+    const analyzedAgain = MIDIUtils.analyzeSysEx(a, 1)[0];
+    const cc = MIDIUtils.fromAnalyzedMessage(
+        {
+            type: "Controller Change",
+            channel: 20,
+            controller: MIDIControllers.mainVolume,
+            value: 90
+        },
+        { port: 1 }
+    )[0];
+    const dry = [
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 20,
+                parameter: "dryLevel",
+                value: 50
+            },
+            { port: 1, preferredSystem: "xg" }
+        )[0].data
+    ];
+    const dryG1 = [
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 84,
+                parameter: "dryLevel",
+                value: 50
+            },
+            { port: 5, preferredSystem: "xg" }
+        )[0].data
+    ];
+    let threwXG = false;
+    try {
+        MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 84,
+                parameter: "dryLevel",
+                value: 50
+            },
+            { port: 0, preferredSystem: "xg" }
+        );
+    } catch {
+        threwXG = true;
+    }
+    const gsG1 = [
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 64,
+                parameter: "velocitySenseDepth",
+                value: 80
+            },
+            { port: 5 }
+        )[0].data
+    ];
+    check(
+        "27. GS 40/50 from the port, XG part numbers per group, channel messages relative to the port",
+        a[4] === 0x50 &&
+            a[5] === 0x11 &&
+            vsd(16, 1)[4] === 0x40 &&
+            vsd(36, 2)[4] === 0x40 &&
+            vsd(36, 2)[5] === 0x15 &&
+            vsd(16, 0)[4] === 0x50 &&
+            threw &&
+            "channel" in analyzedAgain &&
+            analyzedAgain.channel === 0 &&
+            (cc.statusByte as number) === 0xb4 &&
+            dry[3] === 0x08 &&
+            dry[4] === 0x14 &&
+            dryG1[4] === 0x14 &&
+            threwXG &&
+            gsG1[4] === 0x50 &&
+            gsG1[5] === 0x11
+    );
+}
+
+// 25b. The channel count counts an XG Rcv CHANNEL from port B once: part 16 of group 0 receiving channel 1
+// Needs port B only (a double port offset would also count channel 17 and miss the layer)
+{
+    const m = new MIDIBuilder({ name: "xg rx from B", format: 1 });
+    m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.addTrack("A", 0);
+    m.noteOn(20, 1, 1, 60, 100);
+    m.noteOff(240, 1, 1, 60);
+    m.addTrack("B setup", 1);
+    // Part 32 (port C, silent) receives channel 1 (port A)
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.xg(0x08, 32, 0x04, [0x01])
+    );
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    check(
+        "25b. XG Rx from port B layers part 32 onto channel 1, the file needs ports A to C",
+        parsed.midiChannelCount === 48,
+        String(parsed.midiChannelCount)
+    );
+}
+
+// 26b. An XG insertion part of the second group of ports is written on that group's port by the editor
+{
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
+    // Insertion 1's part 2, sent on port E: channel 66
+    synth.systemExclusive(MIDIUtils.xg(0x03, 0x00, 0x0c, [0x02]), { port: 4 });
+    synth.setSystemParameter("xgInsertionLock", true);
+    const snapshot = synth.getSnapshot();
+    const m = new MIDIBuilder({ name: "insertion part", format: 1 });
+    m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    for (const p of [0, 4]) {
+        m.addTrack(`port ${p}`, p);
+        m.noteOn(480, m.tracks.length - 1, 2, 60, 100);
+        m.noteOff(720, m.tracks.length - 1, 2, 60);
+    }
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.applySnapshot(snapshot);
+    const events = parsed.tracks[0].events;
+    const part = events.findIndex(
+        (e) =>
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            e.data[3] === 0x03 &&
+            e.data[5] === 0x0c
+    );
+    const before = events[part - 1];
+    const after = events[part + 1];
+    check(
+        "26b. the insertion part of channel 66 is written on port E, then the track's port again",
+        snapshot.xgInsertionPartChannels[0] === 66 &&
+            before?.statusByte === MIDIMessageTypes.midiPort &&
+            before.data[0] === 4 &&
+            after?.statusByte === MIDIMessageTypes.midiPort &&
+            after.data[0] === 0 &&
+            events[part].data[6] === 2,
+        `part at ${part}, before ${before?.statusByte}:${before?.data[0]}, after ${after?.statusByte}:${after?.data[0]}`
+    );
+}
+
+// 31d. A silent port's global block B SysEx only moves to a played port that reads it the same way:
+// Notes play only on port C, which ignores 5x, so a 50 00 04 from port A keeps port A
+{
+    const m = new MIDIBuilder({ name: "block B send port", format: 1 });
+    m.addTrack("C", 2);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.noteOff(240, 1, 0, 60);
+    m.addTrack("A setup", 0);
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x50, 0x00, 0x04, [127])
+    );
+    m.flush();
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage")
+            sent.push({ message: e.data.message, port: e.data.port });
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([BasicMIDI.fromArrayBuffer(m.writeMIDI())]);
+    seq.play();
+    playFor(seq, synth, 20);
+    const volume = sent.find(
+        (s) => s.message[0] === 0xf0 && s.message[5] === 0x50
+    );
+    check(
+        "31d. a block B volume from silent port A isn't moved to port C",
+        volume?.port === 0,
+        `sent on ${volume?.port}`
+    );
+}
+
+// 26c. A locked XG insertion part that reached no part (sent from port -1) is written as no part
+{
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
+    synth.systemExclusive(MIDIUtils.xg(0x03, 0x00, 0x0c, [0x05]), { port: -1 });
+    synth.setSystemParameter("xgInsertionLock", true);
+    const snapshot = synth.getSnapshot();
+    const m = new MIDIBuilder({ name: "insertion off", format: 1 });
+    m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.addTrack("A", 0);
+    m.noteOn(480, 1, 2, 60, 100);
+    m.noteOff(720, 1, 2, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    parsed.applySnapshot(snapshot);
+    const part = parsed.tracks[0].events.find(
+        (e) =>
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            e.data[3] === 0x03 &&
+            e.data[5] === 0x0c
+    );
+    check(
+        "26c. the insertion part from port -1 is written as 127 (no part)",
+        snapshot.xgInsertionPartChannels[0] === -1 && part?.data[6] === 0x7f,
+        `written ${part?.data[6]}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

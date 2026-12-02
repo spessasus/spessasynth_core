@@ -164,9 +164,14 @@ export class MIDIEditor {
                 }
                 if (firstTick !== Infinity) targetTicks = firstTick;
             }
-            const output = generateSetup(options, targetTicks, this.ctx.system);
+            const index = trackIndexAt(this.midi, targetTicks, track);
+            const output = generateSetup(
+                options,
+                targetTicks,
+                this.ctx.system,
+                this.placement(track, index)
+            );
             if (output.length > 0) {
-                const index = trackIndexAt(this.midi, targetTicks, track);
                 SpessaLog.info(
                     `%cInserting setup without a reset on track %c${track}%c on index %c${index}%c!`,
                     ConsoleColors.recognized,
@@ -194,11 +199,36 @@ export class MIDIEditor {
             );
             this.midi.tracks[reset.track].addEvents(
                 index + 1,
-                ...generateSetup(options, reset.event.ticks, reset.system)
+                ...generateSetup(
+                    options,
+                    reset.event.ticks,
+                    reset.system,
+                    this.placement(reset.track, index + 1)
+                )
             );
         }
 
         this.midi.flush();
         SpessaLog.groupEnd();
+    }
+
+    /**
+     * Where a setup inserted at an index of a track goes, see {@link generateSetup}.
+     * @param track The track number.
+     * @param index The event index the setup is inserted at.
+     */
+    private placement(track: number, index: number) {
+        const events = this.midi.tracks[track].events;
+        let trackPort = this.midi.tracks[track].port;
+        let hasPortEvent = false;
+        for (const [i, e] of events.entries()) {
+            const port = PortTracker.portOf(e);
+            if (port === undefined) continue;
+            hasPortEvent = true;
+            if (i < index) trackPort = port;
+        }
+        // A first port event on a track with notes would change the port routing of the whole file
+        const canWrap = hasPortEvent || !events.some((e) => isNoteOn(e));
+        return { midi: this.midi, trackPort, canWrap };
     }
 }

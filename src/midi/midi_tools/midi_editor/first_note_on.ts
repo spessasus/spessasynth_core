@@ -11,6 +11,7 @@ import type { DrumParameter } from "../../types";
 import { DEFAULT_XG_DRUM_MAP, MELODIC_MAP } from "../sysex_data";
 import type { ClearableParameter, EditContext } from "./types";
 import type * as AnalyzedMessage from "../analyzed_message";
+import type { MIDISystem } from "../../../soundbank/types";
 
 /**
  * Inserts the locked state of a channel before its first note on (after a reset).
@@ -67,11 +68,11 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel: midiChannel,
+                        channel,
                         parameter: "drumMap",
                         value: 1
                     },
-                    { ticks, preferredSystem: "gs" }
+                    { ticks, preferredSystem: "gs", port: channel >> 4 }
                 )
             );
             // Track it, so the file's drum map edits for map 1 get checked against this channel
@@ -91,11 +92,11 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel: midiChannel,
+                        channel,
                         parameter: "drumMap",
                         value: MELODIC_MAP
                     },
-                    { ticks, preferredSystem: "gs" }
+                    { ticks, preferredSystem: "gs", port: channel >> 4 }
                 )
             );
             channelStatus.drumMap = MELODIC_MAP;
@@ -200,19 +201,31 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                     ) === "number")
             )
                 continue;
+            if (
+                param === "rxChannel" &&
+                !canWriteRxLock(ctx.system, channel, value)
+            ) {
+                // The file's message stays (handleChannelMIDIParam keeps it)
+                SpessaLog.warn(
+                    `Can not lock the receive channel of ${channel} to ${value}: the part's port can not address it.`
+                );
+                continue;
+            }
             ctx.cursor.insertBefore(
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel: midiChannel,
+                        channel,
                         parameter: param,
-                        // The receive channel is relative to the port, like the channel itself
+                        // GS writes the receive channel as a channel on the part's port, XG absolute
                         value:
-                            param === "rxChannel" && value !== -1
+                            param === "rxChannel" &&
+                            value !== -1 &&
+                            ctx.system !== "xg"
                                 ? value % 16
                                 : value
                     } as AnalyzedMessage.ChannelMIDIParam,
-                    { ticks, preferredSystem: ctx.system }
+                    { ticks, preferredSystem: ctx.system, port: channel >> 4 }
                 )
             );
             // A locked drum map is tracked like the file's
@@ -228,11 +241,11 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             ...MIDIUtils.fromAnalyzedMessage(
                 {
                     type: "Channel MIDI Param",
-                    channel: midiChannel,
+                    channel,
                     parameter: "fineTune",
                     value: finalTune
                 },
-                { ticks, preferredSystem: ctx.system }
+                { ticks, preferredSystem: ctx.system, port: channel >> 4 }
             )
         );
     }
@@ -262,16 +275,35 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel Drum Setup",
-                        channel: midiChannel,
+                        channel,
                         key,
                         parameter: param,
                         value
                     } as AnalyzedMessage.ChannelDrumSetup,
-                    { ticks, drumPitchStep }
+                    { ticks, drumPitchStep, port: channel >> 4 }
                 )
             );
         }
     }
+}
+
+/**
+ * Decides if a locked receive channel can be written for a part from its own port.
+ * XG counts it from the part's group of 4 ports, GS writes a channel on the part's port.
+ * Writing it modulo would move the lock to another group or port (part 70 locked to 5 would read back as 69).
+ * @param system The MIDI system the editor writes for.
+ * @param channel The part's channel.
+ * @param value The locked receive channel, -1 for OFF.
+ */
+export function canWriteRxLock(
+    system: MIDISystem,
+    channel: number,
+    value: number
+) {
+    if (value === -1) return true;
+    return system === "xg"
+        ? value >> 6 === channel >> 6
+        : value >> 4 === channel >> 4;
 }
 
 /**
@@ -281,15 +313,14 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
  * @param ctx The edit context.
  * @param channel The channel of the program change.
  * @param isDrum If the program change selects a drum kit.
- * @param programChange The ticks of the file's program change, and its channel relative to the track's port
- * (16 and up for a block B part). A locked drum map is written again after it.
+ * @param programChange The ticks of the file's program change. A locked drum map is written again after it.
  * @returns The messages that lock the drum map again, to insert right after the program change.
  */
 export function trackXGDrumSetup(
     ctx: EditContext,
     channel: number,
     isDrum: boolean,
-    programChange?: { ticks: number; partChannel: number }
+    programChange?: { ticks: number }
 ) {
     if (ctx.system !== "xg" || channel % 16 === MIDI_DRUM_CHANNEL) return [];
     const channelStatus = ctx.channels[channel];
@@ -304,12 +335,16 @@ export function trackXGDrumSetup(
         return MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                // A part SysEx, it reaches a part on another port from this track like the file's message
-                channel: programChange.partChannel,
+                // A part SysEx from this track, it reaches the part like the file's message
+                channel,
                 parameter: "drumMap",
                 value: locked
             },
-            { ticks: programChange.ticks, preferredSystem: ctx.system }
+            {
+                ticks: programChange.ticks,
+                preferredSystem: ctx.system,
+                port: ctx.ports.devicePort(ctx.cursor.track)
+            }
         );
     }
     channelStatus.drumMap = map;

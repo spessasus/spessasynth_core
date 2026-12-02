@@ -1635,5 +1635,97 @@ for (const lockPatch of [false, true]) {
     );
 }
 
+// 30. A GS 50 reset from port C reaches nothing (the device ignores 5x from positions 2 and 3),
+// So a missing reset is still added
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    for (const p of [0, 1, 2]) {
+        midi.addTrack(`port ${p}`, p);
+        midi.noteOn(480, p + 1, 0, 60, 100);
+        midi.noteOff(720, p + 1, 0, 60);
+    }
+    midi.addEvent(
+        0,
+        3,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00])
+    );
+    midi.flush();
+    midi.modify({
+        gsReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
+            .gsReverbProcessor
+    });
+    const reset = midi.tracks[0].events.find(
+        (e) =>
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            MIDIUtils.analyzeSysEx(e.data).some(
+                (r) =>
+                    r.type === "Global MIDI Param" && r.parameter === "system"
+            )
+    );
+    check(
+        "30. a GS 50 reset from port C doesn't count, a reset is added to track 0",
+        reset?.ticks === 0
+    );
+}
+
+// 30b. A GS 50 reset from port B is a reset (the device takes 5x from positions A and B), no reset is added
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    for (const p of [0, 1]) {
+        midi.addTrack(`port ${p}`, p);
+        midi.noteOn(480, p + 1, 0, 60, 100);
+        midi.noteOff(720, p + 1, 0, 60);
+    }
+    midi.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00])
+    );
+    midi.flush();
+    midi.modify({
+        gsReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
+            .gsReverbProcessor
+    });
+    const added = midi.tracks[0].events.some(
+        (e) =>
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            MIDIUtils.analyzeSysEx(e.data).some(
+                (r) =>
+                    r.type === "Global MIDI Param" && r.parameter === "system"
+            )
+    );
+    check("30b. a GS 50 reset from port B counts, no reset is added", !added);
+}
+
+// 31. A locked Rx channel of a part in another group than the value can't be written there:
+// The file's message stays and the lock reads back as the file's value
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    for (const p of [0, 4]) {
+        midi.addTrack(`port ${p}`, p);
+        midi.noteOn(480, midi.tracks.length - 1, 6, 60, 100);
+        midi.noteOff(720, midi.tracks.length - 1, 6, 60);
+    }
+    midi.flush();
+    // Part 70 is channel 6 of port E (group 1), its Rx locked to channel 5 (group 0)
+    midi.modify({
+        channels: new Map([[70, { midiParams: { rxChannel: 5 } }]])
+    });
+    const rx = sysExResults(midi)
+        .flatMap((r) => r.results)
+        .filter(
+            (r) =>
+                r.type === "Channel MIDI Param" && r.parameter === "rxChannel"
+        );
+    check(
+        "31. a cross-group Rx lock is not written as another channel",
+        rx.length === 0,
+        rx.map((r) => JSON.stringify(r)).join(" ")
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

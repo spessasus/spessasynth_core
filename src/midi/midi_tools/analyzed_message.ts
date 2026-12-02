@@ -67,8 +67,8 @@ export type ChannelMIDIParam = {
         /**
          * The MIDI channel number (it may be above 15 for multi-port MIDI setups).
          * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
-         * The value of `rxChannel` is not resolved: it is the raw value of the message
-         * (GS: a channel on the port the part listens to, XG: relative to the sender's port).
+         * The value of `rxChannel` differs per system: GS gives the raw value of the message
+         * (a channel on the port the part listens to), XG an absolute channel (counted from the sender's group of 4 ports).
          */
         channel: number;
     };
@@ -380,8 +380,8 @@ export type XGVariationParam =
           /**
            * Mixer/routing setting for the variation block.
            *
-           * `partNumber` is the channel routed through the variation effect in the insertion mode.
-           * (0-63 parts, 127 OFF).
+           * `partNumber` is the part routed through the variation effect in the insertion mode, as sent
+           * (0-63 count from the group of 4 ports the message came from, 64-127 no part).
            */
           parameter:
               "return" | "pan" | "sendToReverb" | "sendToChorus" | "partNumber";
@@ -456,8 +456,8 @@ export type XGInsertionParam =
            */
           insertionNumber: number;
           /**
-           * The channel routed through the insertion effect
-           * (0-63 parts, 127 OFF).
+           * The part routed through the insertion effect, as sent
+           * (0-63 count from the group of 4 ports the message came from, 64-127 no part).
            */
           parameter: "partNumber";
           /**

@@ -4,6 +4,7 @@
  * @group MIDI.Protocol
  * @module
  */
+import { sysExResetSystem } from "./state_tracker/system_rules";
 import { MIDIMessage } from "../midi_message";
 import {
     type MIDIController,
@@ -106,7 +107,9 @@ export function systemOf(syx: MIDIMessage): MIDISystem {
  *
  * @param syx The System Exclusive message, WITHOUT the first `0xF0` System Exclusive byte!
  * @param port The MIDI port the message arrives on (0 is port A). The channels of part messages are resolved
- * from it, like the synthesizer does. A port of -1 is a port without channels, its part messages get channel -1.
+ * from it like the synthesizer and the hardware do, per group of 4 ports: GS block A reaches the port's own parts,
+ * block B the other port of the pair A/B (nothing from positions C and D), XG part numbers count from the group.
+ * A port of -1 means no channels, its part messages get channel -1 and only global messages apply.
  * @returns The analysis result(s) of the message.
  */
 export function analyzeSysEx(
@@ -248,7 +251,8 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
     preferredSystem: "gs",
     deviceID: undefined,
     ticks: 0,
-    drumPitchStep: 0.5
+    drumPitchStep: 0.5,
+    port: 0
 };
 
 /**
@@ -313,25 +317,39 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  * ```
  * @throws Error if the message can not be encoded at all
  * (like `Display Data`, or a drum parameter that has no NRPN),
- * a channel message is for a channel above 15 (put it on the port of the channel and pass `channel % 16`,
- * this includes analyzed GS block B and XG part 17 and up results that have a standard form),
- * or a value does not fit in it.
+ * the port is not a whole number of 0 or more,
+ * a channel message is for a channel outside the port (pass the port the channel is on),
+ * a part message can not reach its channel from the port, or a value does not fit in it.
  */
 export function fromAnalyzedMessage(
     message: AnalyzedMessage.Encodable,
     options: Partial<MIDIEncodeOptions> = DEFAULT_MIDI_ENCODE_OPTIONS
 ) {
-    const { preferredSystem, deviceID, ticks, drumPitchStep } =
+    const { preferredSystem, deviceID, ticks, drumPitchStep, port } =
         fillWithDefaults(options, DEFAULT_MIDI_ENCODE_OPTIONS);
+    if (!Number.isSafeInteger(port) || port < 0) {
+        throw new Error(`Invalid MIDI port: ${port}.`);
+    }
     if (message.type === "Other With Data") {
         return [MIDIMessage.systemExclusive(ticks, [...message.data])];
     }
     const name = `${message.type}${"parameter" in message ? ` (${message.parameter})` : ""}`;
-    const channelMessages = encodeChannelMessage(message, ticks, drumPitchStep);
+    // A channel message is written for the channel on the port
+    const channelMessages = encodeChannelMessage(
+        "channel" in message
+            ? { ...message, channel: message.channel - port * 16 }
+            : message,
+        ticks,
+        drumPitchStep
+    );
     if (channelMessages) {
         return channelMessages;
     }
-    const data = encodeSysEx(message as AnalyzedMessage.SysEx, preferredSystem);
+    const data = encodeSysEx(
+        message as AnalyzedMessage.SysEx,
+        preferredSystem,
+        port
+    );
     if (deviceID !== undefined) data[1] = deviceID;
     // Everything except the closing F7 has to be a 7-bit data byte
     for (let i = 0; i < data.length - 1; i++) {
@@ -353,7 +371,7 @@ function checkChannel(channel: number) {
     if (!Number.isSafeInteger(channel) || channel < 0 || channel > 15) {
         throw new Error(
             `Channel ${channel} can not be set with a channel message, ` +
-                "put it on the port of the channel and pass channel % 16."
+                "pass the port the channel is on (encodeChannelMessage takes channel % 16)."
         );
     }
     return channel;
@@ -619,16 +637,37 @@ function nibbles(value: number) {
  * @param a3 Address 3.
  * @param data The data bytes.
  */
-function gsPart(channel: number, block: number, a3: number, data: number[]) {
-    if (!Number.isSafeInteger(channel) || channel < 0 || channel > 31) {
-        throw new Error(`Invalid GS part channel: ${channel}`);
+function gsPart(
+    channel: number,
+    port: number,
+    block: number,
+    a3: number,
+    data: number[]
+) {
+    const address = Number.isSafeInteger(channel)
+        ? gsBlockFor(channel, port)
+        : -1;
+    if (address === -1) {
+        throw new Error(
+            `Invalid GS part channel: ${channel} can not be addressed from port ${port}.`
+        );
     }
-    return gs(
-        channel < 16 ? 0x40 : 0x50,
-        (block << 4) | channelToGSPart(channel),
-        a3,
-        data
-    );
+    return gs(address, (block << 4) | channelToGSPart(channel), a3, data);
+}
+
+/**
+ * The XG part number of a channel, counted from the port's group of 4.
+ * @param channel The channel.
+ * @param port The port the message is sent on.
+ */
+function xgPartNumber(channel: number, port: number, what = "part channel") {
+    const part = channel - xgGroupBase(port);
+    if (!Number.isSafeInteger(part) || part < 0 || part > 0x3f) {
+        throw new Error(
+            `Invalid XG ${what}: ${channel} can not be addressed from port ${port}.`
+        );
+    }
+    return part;
 }
 
 /**
@@ -666,9 +705,14 @@ const GM2_CHORUS_PARAMETERS: Partial<
  * Encodes an analyzed message into System Exclusive data with the default device IDs.
  * @param msg The analyzed message.
  * @param system The selected system.
+ * @param port The port the message is sent on, part messages address their channel from it.
  * @returns The data, excluding the starting `0xF0`.
  */
-function encodeSysEx(msg: AnalyzedMessage.SysEx, system: MIDISystem) {
+function encodeSysEx(
+    msg: AnalyzedMessage.SysEx,
+    system: MIDISystem,
+    port: number
+) {
     const universal = system === "gm" || system === "gm2";
     switch (msg.type) {
         case "Display Data": {
@@ -750,18 +794,24 @@ function encodeSysEx(msg: AnalyzedMessage.SysEx, system: MIDISystem) {
                                     `Can not encode ${name}: ${v} means off in GS.`
                                 );
                             }
-                            return gsPart(channel, 1, 0x02, [
+                            return gsPart(channel, port, 1, 0x02, [
                                 v === -1 ? 0x10 : v
                             ]);
                         },
-                        xg: () => xg(0x08, channel, 0x04, [v === -1 ? 0x7f : v])
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x04, [
+                                v === -1
+                                    ? 0x7f
+                                    : xgPartNumber(v, port, "receive channel")
+                            ])
                     });
                 }
 
                 case "randomPan": {
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, 1, 0x1c, [0]),
-                        xg: () => xg(0x08, channel, 0x0e, [0])
+                        gs: () => gsPart(channel, port, 1, 0x1c, [0]),
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x0e, [0])
                     });
                 }
 
@@ -770,14 +820,15 @@ function encodeSysEx(msg: AnalyzedMessage.SysEx, system: MIDISystem) {
                     const v = msg.value ? 1 : 0;
                     const a3 = msg.parameter === "eqEnabled" ? 0x20 : 0x22;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, 4, a3, [v])
+                        gs: () => gsPart(channel, port, 4, a3, [v])
                     });
                 }
 
                 case "dryLevel": {
                     const v = msg.value;
                     return pickForm(system, name, {
-                        xg: () => xg(0x08, channel, 0x11, [v])
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x11, [v])
                     });
                 }
 
@@ -790,8 +841,11 @@ function encodeSysEx(msg: AnalyzedMessage.SysEx, system: MIDISystem) {
                     const address = PartParamAddressMap[msg.parameter];
                     const v = msg.value;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, 1, address.gs, [v]),
-                        xg: () => xg(0x08, channel, address.xg, [v])
+                        gs: () => gsPart(channel, port, 1, address.gs, [v]),
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), address.xg, [
+                                v
+                            ])
                     });
                 }
             }
@@ -1119,21 +1173,64 @@ export function gsPartToChannel(part: number) {
 }
 
 /**
- * The channel a GS part address reaches, seen from the sender's port.
+ * The channel a GS part address reaches, seen from the sender's port, like the hardware.
+ * Each group of 4 ports works like an SC-8850: block A (40) reaches the sender's own parts,
+ * block B (50, and 51-5F like it) reaches the other port of the pair A/B from position 0 or 1
+ * and nothing from positions 2 and 3.
  * The synthesizer and the SysEx analyzer resolve GS parts here.
- * The encoder maps channels to parts with {@link channelToGSPart}.
- * @param block The address byte: 0x40 (block A) or 0x50 (block B).
+ * @param block The address byte: 0x40 (block A) or 0x50-0x5F (block B).
  * @param part The part number (the low nibble of the address).
- * @param senderOffset The channel offset of the port the message came from.
+ * @param senderPort The port the message came from, -1 reaches no part.
+ * @returns The channel, or -1 if the message reaches no part.
  * @internal
  */
-export function gsPartAddress(
-    block: number,
-    part: number,
-    senderOffset: number
-) {
-    // Block B is the second 16-channel set
-    return gsPartToChannel(part) + (block === 0x50 ? 16 : 0) + senderOffset;
+export function gsPartAddress(block: number, part: number, senderPort: number) {
+    if (senderPort < 0) return -1;
+    let port = senderPort;
+    if ((block & 0xf0) === 0x50) {
+        const position = senderPort & 3;
+        if (position >= 2) return -1;
+        port = position === 0 ? senderPort + 1 : senderPort - 1;
+    }
+    return port * 16 + gsPartToChannel(part);
+}
+
+/**
+ * The GS block that addresses a channel from a port, the inverse of {@link gsPartAddress}.
+ * @param channel The channel.
+ * @param senderPort The port the message is sent on.
+ * @returns 0x40 for the sender's own parts, 0x50 for the other port of the pair A/B in its group,
+ * or -1 if no GS message from that port reaches the channel.
+ * @internal
+ */
+export function gsBlockFor(channel: number, senderPort: number) {
+    if (senderPort < 0) return -1;
+    const port = channel >> 4;
+    if (port === senderPort) return 0x40;
+    return port >> 2 === senderPort >> 2 &&
+        (port & 3) <= 1 &&
+        (senderPort & 3) <= 1
+        ? 0x50
+        : -1;
+}
+
+/**
+ * Decides if a GS data set from a port reaches nothing: block B (50-5F) from position 2 or 3 of a group
+ * is ignored entirely, parts, system parameters and mode set alike.
+ * Measured on hardware for 50, 51-5F follow it.
+ * @param syx The message without the F0 byte.
+ * @param port The port the message arrives on.
+ * @internal
+ */
+export function gsIgnoredFromPort(syx: SysExAcceptedArray, port: number) {
+    return (
+        syx[0] === 0x41 &&
+        syx[2] === 0x42 &&
+        syx[3] === 0x12 &&
+        (syx[4] & 0xf0) === 0x50 &&
+        port >= 0 &&
+        (port & 3) >= 2
+    );
 }
 
 /**
@@ -1147,23 +1244,36 @@ export function gsRxAddress(value: number, rxPort: number) {
 }
 
 /**
- * The channel an XG part number reaches, seen from the sender's port.
- * @param part The part number.
- * @param senderOffset The channel offset of the port the message came from.
+ * The channel an XG part number reaches. XG part numbers count from the sender's group of 4 ports.
+ * @param part The part number, 00-3F (40-7F reach nothing).
+ * @param senderPort The port the message came from, -1 reaches no part.
+ * @returns The channel, or -1 if the message reaches no part.
  * @internal
  */
-export function xgPartAddress(part: number, senderOffset: number) {
-    return part + senderOffset;
+export function xgPartAddress(part: number, senderPort: number) {
+    return senderPort < 0 || part > 0x3f ? -1 : xgGroupBase(senderPort) + part;
 }
 
 /**
- * The channel an XG part receives on (Rcv CHANNEL), seen from the sender's port, -1 for OFF.
- * @param value The Rcv CHANNEL value, 0x7F is OFF.
- * @param senderOffset The channel offset of the port the message came from.
+ * The first channel of a port's group of 4 ports, where XG part numbers start counting.
+ * @param port The port.
  * @internal
  */
-export function xgRxAddress(value: number, senderOffset: number) {
-    return value === 0x7f ? -1 : value + senderOffset;
+export function xgGroupBase(port: number) {
+    return (port >> 2) * 64;
+}
+
+/**
+ * The channel an XG part receives on (Rcv CHANNEL), counted from the sender's group of 4 ports.
+ * @param value The Rcv CHANNEL value: 00-3F a channel, 7F is OFF, 40-7E are ignored.
+ * @param senderPort The port the message came from.
+ * @returns The channel, -1 for OFF, or undefined if the value is ignored (the part keeps its channel).
+ * @internal
+ */
+export function xgRxAddress(value: number, senderPort: number) {
+    if (value === 0x7f) return -1;
+    if (value >= 0x40) return undefined;
+    return xgGroupBase(Math.max(senderPort, 0)) + value;
 }
 
 /**
@@ -2063,8 +2173,8 @@ function analyzeXG(
 
     // XG MULTI PART
     if (a1 === 0x08 /* A2 is the channel number*/) {
-        // A port without channels reaches no part
-        const channel = port < 0 ? -1 : xgPartAddress(a2, port * 16);
+        // Part numbers count from the sender's group, -1 reaches no part (port -1, part 40-7F)
+        const channel = xgPartAddress(a2, port);
         switch (a3) {
             default: {
                 return unrecognized(syx);
@@ -2106,13 +2216,15 @@ function analyzeXG(
             }
 
             case 0x04: {
-                // Rev. channel
+                // Rcv CHANNEL, absolute like the part (counted from the sender's group), 40-7E is ignored
+                const rx = xgRxAddress(value, port);
+                if (rx === undefined) return unrecognized(syx);
                 return [
                     {
                         type: "Channel MIDI Param",
                         channel,
                         parameter: "rxChannel",
-                        value: xgRxAddress(value, 0)
+                        value: rx
                     }
                 ];
             }
@@ -2607,7 +2719,9 @@ function analyzeGS(
 
     if (
         // Model ID (GS)
-        syx[2] !== 0x42
+        syx[2] !== 0x42 ||
+        // Block B from position 2 or 3 of a group reaches nothing
+        gsIgnoredFromPort(syx, port)
     )
         return unrecognized(syx);
 
@@ -2615,46 +2729,35 @@ function analyzeGS(
     const a1 = syx[4];
     const a2 = syx[5];
     const a3 = syx[6];
-    // Data = syx[7]
-    const value = syx[7];
 
     // System Parameters
     // MODE SET
     // This has been separated from 40 00 because 00 00 05 was erroneously
     // Decoded as "master key shift" even though it means "SC-88 output assign"
     // Testcase: FADED88.mid
-    // Both 00 00 7F and 40 00 7F are accepted
-    if ((a1 === 0x00 || a1 === 0x40) && a2 === 0x00 && a3 === 0x7f) {
-        switch (value) {
-            // GS Reset/Mode-1 (Single Module Mode)
-            case 0x00:
-            // GS Reset/Mode-2 (Double Module Mode)
-            case 0x01: {
-                return [
-                    {
-                        type: "Global MIDI Param",
-                        parameter: "system",
-                        value: "gs"
-                    }
-                ];
-            }
-
-            case 0x7f: {
-                // GS Off, default to gm
-                return [
-                    {
-                        type: "Global MIDI Param",
-                        parameter: "system",
-                        value: "gm"
-                    }
-                ];
-            }
-        }
-        return unrecognized(syx);
+    // 00 00 7F, 40 00 7F and 50 00 7F, decided like the synth (block B from ports C and D is dropped above)
+    if (
+        (a1 === 0x00 || a1 === 0x40 || a1 === 0x50) &&
+        a2 === 0x00 &&
+        a3 === 0x7f
+    ) {
+        const system = sysExResetSystem(syx);
+        return system === undefined
+            ? unrecognized(syx)
+            : [
+                  {
+                      type: "Global MIDI Param",
+                      parameter: "system",
+                      value: system
+                  }
+              ];
     }
 
-    // Patch common parameters
-    if (a1 === 0x40 && a2 === 0x00) {
+    // Data = syx[7]
+    const value = syx[7];
+
+    // Patch common parameters (50 is block B, the same system parameters)
+    if ((a1 === 0x40 || a1 === 0x50) && a2 === 0x00) {
         switch (a3) {
             // Master Tune
             case 0x00: {
@@ -3203,8 +3306,8 @@ function analyzeGS(
         return unrecognized(syx);
     }
 
-    // A port without channels reaches no part
-    const channel = port < 0 ? -1 : gsPartAddress(a1, a2 & 0x0f, port * 16);
+    // Seen from the sender's port, -1 reaches no part (port -1)
+    const channel = gsPartAddress(a1, a2 & 0x0f, port);
     switch (a2 >> 4) {
         // Patch part parameter
         case 1: {

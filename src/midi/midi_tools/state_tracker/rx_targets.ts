@@ -7,7 +7,7 @@ import { analyzeSysEx } from "../midi_utils";
  * The channels each part could receive, from every receive channel message in the file.
  * Event order is ignored: a part counts if any of its messages, whenever it comes, could make it receive a channel.
  * The tracks are walked with their device ports and each SysEx is analyzed from its track's device port.
- * A GS Rx value is a channel on the part's own port, so only XG Rcv CHANNEL (relative to the sender's port)
+ * A GS Rx value is a channel on the part's own port, so only XG Rcv CHANNEL (counted from the sender's group)
  * can make a part receive another port's channel.
  * @param midi The file, with its ports already mapped.
  * @returns Per part (absolute channel) that gets an XG receive channel message, the absolute channels it could
@@ -39,8 +39,8 @@ export function collectRxTargets(midi: BasicMIDI) {
                     channels = new Set([r.channel]);
                     targets.set(r.channel, channels);
                 }
-                // The analyzer reports the XG Rcv CHANNEL relative to the sender's port
-                channels.add(r.value + devicePort * 16);
+                // The analyzer reports the XG Rcv CHANNEL absolute
+                channels.add(r.value);
             }
             return false;
         });

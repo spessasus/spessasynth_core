@@ -51,7 +51,9 @@ export interface SynthMethodOptions {
     time: number;
     /**
      * The MIDI port the message arrives on: 0 is port A (channels 0-15), 1 is port B (channels 16-31) and so on.
-     * A port of -1 is a port without channels: its channel and part messages are dropped,
+     * Part messages resolve from it per group of 4 ports, like the hardware: GS block A reaches the port's own parts,
+     * block B the other port of the pair A/B (nothing from positions C and D), XG part numbers count from the group.
+     * A port of -1 means no channels: its channel and part messages are dropped,
      * only the global parameters of its system exclusives apply.
      */
     port: number;

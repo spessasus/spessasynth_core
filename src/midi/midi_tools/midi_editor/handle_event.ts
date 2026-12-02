@@ -124,7 +124,7 @@ export function handleEvent(
                     ctx,
                     channel,
                     BankSelectHacks.selectsXGDrumKit(channelStatus.bankMSB),
-                    { ticks: e.ticks, partChannel: midiChannel }
+                    { ticks: e.ticks }
                 )
             );
             break;
@@ -164,7 +164,7 @@ export function handleEvent(
         }
 
         case MIDIMessageTypes.systemExclusive: {
-            handleSysEx(ctx, e, ctx.ports.devicePort(trackNum) * 16);
+            handleSysEx(ctx, e, ctx.ports.devicePort(trackNum));
             break;
         }
     }

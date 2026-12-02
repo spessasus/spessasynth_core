@@ -68,9 +68,10 @@ export function addMissingReset(midi: BasicMIDI, options: EditOptions) {
         if (meaningful || ports.update(e, track)) return;
         // The sequencer applies resets from any port, notes only play on ports that have notes
         const portOffset = ports.offset(track);
+        // A reset from a port that ignores it (GS 5x from positions C and D) doesn't count
         if (
             e.statusByte === MIDIMessageTypes.systemExclusive &&
-            MIDIUtils.analyzeSysEx(e.data).some(
+            MIDIUtils.analyzeSysEx(e.data, ports.devicePort(track)).some(
                 (r) =>
                     r.type === "Global MIDI Param" && r.parameter === "system"
             )

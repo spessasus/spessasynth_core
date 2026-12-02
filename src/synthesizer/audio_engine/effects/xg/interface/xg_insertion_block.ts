@@ -7,9 +7,11 @@ import type { XGEffectBlock, XGEffectBlockSnapshot } from "./xg_effect_block";
  */
 export interface XGInsertionParameter {
     /**
-     * The channel routed through the insertion effect, 0-based.
+     * The part routed through the insertion effect, as the message sent it: 0-63 count from the group of 4 ports
+     * the message came from, 64-127 mean no part.
      *
-     * 127 or any value that's not below the current channel count means OFF.
+     * The synthesizer routes the part it resolved when the message arrived, so this value alone doesn't
+     * decide the routing (a custom block only stores it).
      */
     partNumber: number;
 }

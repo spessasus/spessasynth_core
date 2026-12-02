@@ -26,13 +26,14 @@ const XG_MATRIX_DESTINATIONS: MatrixDestination[] = [
 /**
  * Handles a Yamaha XG system exclusive
  * https://www.studio4all.de/htmle/main91.html
- * @param syx
- * @param channelOffset
+ * @param syx The SysEx data, starting with 0x43.
+ * @param port The MIDI port the message arrived on. XG part numbers count from its group of 4 ports,
+ * -1 reaches no part.
  */
 export function yamahaSystemExclusive(
     this: SpessaSynthProcessor,
     syx: SysExAcceptedArray,
-    channelOffset = 0
+    port: number
 ) {
     // XG parameter change (1n).
     // Bulk dumps (0n) and requests (2n, 3n) are laid out differently
@@ -359,6 +360,12 @@ export function yamahaSystemExclusive(
 
                 case 0x5b: {
                     this.xgVariationBlock.partNumber = data;
+                    // The part it reaches counts from the sender's group, like the part numbers
+                    this.xgVariationPartChannel = MIDIUtils.xgPartAddress(
+                        data,
+                        port
+                    );
+                    // The event carries the part number as sent, the routed channel is only in the snapshot
                     SpessaLog.xgInfo("Variation Part Number", data);
                     this.callEvent("effectChange", {
                         effect: "xgVariation",
@@ -442,6 +449,12 @@ export function yamahaSystemExclusive(
 
                 case 0x0c: {
                     insertion.partNumber = data;
+                    // The part it reaches counts from the sender's group, like the part numbers
+                    this.xgInsertionPartChannels[a2] = MIDIUtils.xgPartAddress(
+                        data,
+                        port
+                    );
+                    // The event carries the part number as sent, the routed channel is only in the snapshot
                     SpessaLog.xgInfo(`Insertion ${a2} Part Number`, data);
                     this.callEvent("effectChange", {
                         effect: "xgInsertion",
@@ -502,7 +515,8 @@ export function yamahaSystemExclusive(
         }
 
         if (a1 === 0x08 /* A2 is the channel number*/) {
-            const channel = MIDIUtils.xgPartAddress(a2, channelOffset);
+            // Part numbers count from the sender's group, 40-7F and port -1 reach nothing
+            const channel = MIDIUtils.xgPartAddress(a2, port);
             const ch = this.midiChannels[channel];
             if (!ch) {
                 // Invalid channel
@@ -544,10 +558,17 @@ export function yamahaSystemExclusive(
 
                 // Rev. channel
                 case 0x04: {
-                    const rxChannel = MIDIUtils.xgRxAddress(
-                        data,
-                        channelOffset
-                    );
+                    // Counted from the sender's group like the part, 7F is OFF
+                    const rxChannel = MIDIUtils.xgRxAddress(data, port);
+                    if (rxChannel === undefined) {
+                        // 40-7E: the part keeps its channel
+                        SpessaLog.xgFail(
+                            `Rev. Channel on ${channel}`,
+                            syx,
+                            "Ignored value."
+                        );
+                        break;
+                    }
                     ch.setMIDIParameter("rxChannel", rxChannel);
                     SpessaLog.xgInfo(`Rev. Channel on ${channel}`, rxChannel);
                     break;

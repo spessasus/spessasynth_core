@@ -161,6 +161,8 @@ export function applySnapshotInternal(
                   )
               )
             : undefined,
+        xgInsertionPartChannels: snapshot.xgInsertionPartChannels,
+        xgVariationPartChannel: snapshot.xgVariationPartChannel,
         userDrumParams,
         midiParams
     });

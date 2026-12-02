@@ -83,6 +83,16 @@ export interface SynthesizerSnapshot {
      * Snapshots of the XG insertion blocks.
      */
     xgInsertionBlocks: XGInsertionBlockSnapshot[];
+    /**
+     * The channel each XG insertion block's part number reaches, -1 for none.
+     * XG part numbers count from the group of 4 ports the message came from,
+     * so a part number of 2 sent on port E reaches channel 66.
+     */
+    xgInsertionPartChannels: number[];
+    /**
+     * The channel the XG variation block's part number reaches (in insertion mode), -1 for none.
+     */
+    xgVariationPartChannel: number;
 
     /**
      * A snapshot of the User Drum Set parameters.
@@ -118,12 +128,18 @@ export function applySnapshot(
     this.xgReverbBlock.applySnapshot(snapshot.xgReverbBlock);
     this.xgChorusBlock.applySnapshot(snapshot.xgChorusBlock);
     this.xgVariationBlock.applySnapshot(snapshot.xgVariationBlock);
+    this.xgVariationPartChannel = snapshot.xgVariationPartChannel;
     for (let i = 0; i < this.xgInsertionBlocks.length; i++) {
         const insertion = this.xgInsertionBlocks[i];
         // The synth may have more insertion blocks than the snapshot (custom blocks)
-        if (i < snapshot.xgInsertionBlocks.length)
+        if (i < snapshot.xgInsertionBlocks.length) {
             insertion.applySnapshot(snapshot.xgInsertionBlocks[i]);
-        else insertion.reset();
+            this.xgInsertionPartChannels[i] =
+                snapshot.xgInsertionPartChannels[i];
+        } else {
+            insertion.reset();
+            this.xgInsertionPartChannels[i] = -1;
+        }
     }
 
     // Restore user drum sets
@@ -196,6 +212,8 @@ export function getSynthesizerSnapshot(
         xgChorusBlock: this.xgChorusBlock.getSnapshot(),
         xgVariationBlock: this.xgVariationBlock.getSnapshot(),
         xgInsertionBlocks: this.xgInsertionBlocks.map((i) => i.getSnapshot()),
+        xgInsertionPartChannels: [...this.xgInsertionPartChannels],
+        xgVariationPartChannel: this.xgVariationPartChannel,
         userDrumSets: this.soundBankManager.userDrumSets.map((d) =>
             d.getSnapshot()
         )

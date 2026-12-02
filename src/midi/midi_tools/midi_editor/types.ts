@@ -288,6 +288,17 @@ export interface ModifyMIDIOptions {
         number,
         ClearableParameter<XGInsertionBlockSnapshot>
     >;
+    /**
+     * The channel each XG insertion block's part number reaches, from the synthesizer snapshot.
+     * A part number for another group of 4 ports is written on that group's port.
+     * @internal
+     */
+    xgInsertionPartChannels?: number[];
+    /**
+     * The channel the XG variation block's part number reaches, from the synthesizer snapshot.
+     * @internal
+     */
+    xgVariationPartChannel?: number;
 
     /**
      * The system reset to add when the file has no reset followed by notes

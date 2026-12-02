@@ -4,11 +4,11 @@ import { MIDIMessageTypes } from "../../enums";
 import { PortTracker } from "../port_tracker";
 
 /**
- * A MIDI Port meta event.
- * @param ticks The ticks.
- * @param port The port number.
+ * A MIDI Port event.
+ * @param ticks The MIDI ticks.
+ * @param port The port.
  */
-const portEvent = (ticks: number, port: number) =>
+export const portEvent = (ticks: number, port: number) =>
     new MIDIMessage(ticks, MIDIMessageTypes.midiPort, new Uint8Array([port]));
 
 /**

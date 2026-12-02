@@ -3,6 +3,8 @@ import type { MIDIMessage } from "../midi_message";
 import type { MIDITrack } from "../midi_track";
 import { MIDIMessageTypes } from "../enums";
 import type * as AnalyzedMessage from "./analyzed_message";
+import type { SysExAcceptedArray } from "../types";
+import { analyzeSysEx } from "./midi_utils";
 
 /**
  * Follows the MIDI port of every track and resolves the channel offset of its events, the same way everywhere
@@ -161,31 +163,42 @@ export class PortTracker {
 
     /**
      * The device port external playback sends a track's SysEx on.
-     * A global SysEx from a port where no notes play goes out on a played port, so a one-port song still reaches
-     * a single connected device. Every other message keeps its port: a part's address depends on it
+     * A global SysEx from a port where no notes play goes out on a played port that reads it the same way,
+     * so a one-port song still reaches a single connected device (the group's played ports first, then the song's).
+     * Every other message keeps its port: a part's address depends on it
      * and the meaning of an unrecognized message is unknown.
      * @param track The track number.
+     * @param data The message data, without the F0 byte.
      * @param analyzed The message, analyzed from the track's device port.
      */
     public sysExSendPort(
         track: number,
+        data: SysExAcceptedArray,
         analyzed: readonly AnalyzedMessage.SysEx[]
     ) {
         const devicePort = this.devicePort(track);
-        const keepsPort =
+        if (
             !this.isSilent(track) ||
             analyzed.some(
                 (r) =>
                     r.type === "Other With Data" ||
                     "channel" in r ||
                     ("parameter" in r && r.parameter === "partNumber")
-            );
-        // A global message goes to the group's played port, else the song's first one (the system state is device-wide)
-        return keepsPort
-            ? devicePort
-            : (this.playedDevicePorts.find((p) => p >> 2 === devicePort >> 2) ??
-                  this.playedDevicePorts[0] ??
-                  devicePort);
+            )
+        )
+            return devicePort;
+        // Block B (GS 5x) means nothing from positions C and D, so the meaning is compared on each port
+        const meaning = JSON.stringify(analyzed);
+        const group = devicePort >> 2;
+        const candidates = [
+            ...this.playedDevicePorts.filter((p) => p >> 2 === group),
+            ...this.playedDevicePorts.filter((p) => p >> 2 !== group)
+        ];
+        return (
+            candidates.find(
+                (p) => JSON.stringify(analyzeSysEx(data, p)) === meaning
+            ) ?? devicePort
+        );
     }
 
     /**

@@ -139,6 +139,8 @@ function checkEncoding(
         result.type === "Display Data"
     )
         return;
+    // A part address that reaches no part (XG part numbers 40-7F) has nothing to encode
+    if ("channel" in result && result.channel < 0) return;
     checked++;
     let reanalyzed: string;
     let encoded = "";
@@ -221,9 +223,9 @@ for (const a1 of [0x00, 0x21, 0x40, 0x41, 0x50, 0x51]) {
     for (let a2 = 0; a2 < 128; a2++) {
         for (let a3 = 0; a3 < 128; a3++) {
             for (const v of VALUES) {
-                // The master tune is four nibbles
+                // The master tune is four nibbles (block A and B)
                 const data =
-                    a1 === 0x40 && a2 === 0x00 && a3 === 0x00
+                    (a1 === 0x40 || a1 === 0x50) && a2 === 0x00 && a3 === 0x00
                         ? [v & 0x0f, 0x04, 0x00, 0x08]
                         : [v, 0x05, 0x0a, 0x03];
                 checkSysExEncoding(MIDIUtils.gs(a1, a2, a3, data, 0x10), "gs");

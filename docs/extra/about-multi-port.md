@@ -77,6 +77,11 @@ It seems to work with various multi-port files and might be helpful for others i
    The order of the messages doesn't matter for this.
 7. On encountering a port event, switch the track to the specified port.
 8. For voice and system exclusive messages, the port's device port decides the channel (part) the message reaches.
+   Part messages resolve per group of 4 device ports, like a device with 4 ports does: GS block A (`40`) reaches
+   the port's own parts, block B (`50`, and `51-5F` like it) the other port of the pair A/B and nothing from
+   positions C and D, XG part numbers count from the group (`group * 64 + n`, `40-7F` reach nothing), and so do
+   the XG variation and insertion part numbers. XG Rcv CHANNEL counts from the group too, `7F` is OFF and `40-7E`
+   are ignored (the part keeps its channel).
 9. Voice messages from a port above the file's channels are dropped. System exclusive messages still arrive there,
    so the global ones (resets, master settings) apply, and a reset received on any port resets the whole device.
 10. External MIDI playback sends a silent port's global system exclusive messages (resets, master settings,

@@ -411,7 +411,9 @@ Part (channel) parameters set a specific parameter for a specific channel.
 
 > **Warning**
 >
-> GS can refer up to 32 channels, the top 16 can be accessed with `0x50` instead of `0x40` for the "BLOCK B".
+> GS can refer up to 32 channels from each pair of ports A/B, `0x40` reaches the parts of the port the message arrives on
+> and `0x50` ("BLOCK B") the other port of the pair. From ports C and D (positions 2 and 3 of each group of 4 ports)
+> `0x50` messages are ignored. XG part numbers and Rcv CHANNEL count from the group of 4 ports (`group * 64 + n`).
 >
 > Parts above the current channel count are discarded. To avoid this, add more channels to the synthesizer.
 

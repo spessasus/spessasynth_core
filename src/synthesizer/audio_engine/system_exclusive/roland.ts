@@ -132,13 +132,14 @@ function handleUserDrum(
  * Handles a Roland GS system exclusive
  * https://www.bandtrax.com.au/sysex.htm
  * https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf
- * @param syx
- * @param channelOffset
+ * @param syx The SysEx data, starting with 0x41.
+ * @param port The MIDI port the message arrived on, the part addresses resolve from it per group of 4 ports.
+ * -1 reaches no part.
  */
 export function rolandSystemExclusive(
     this: SpessaSynthProcessor,
     syx: SysExAcceptedArray,
-    channelOffset = 0
+    port: number
 ) {
     // 0x12: DT1 (Device Transmit)
     if (syx[3] === 0x12) {
@@ -717,7 +718,7 @@ export function rolandSystemExclusive(
                         const channel = MIDIUtils.gsPartAddress(
                             a1,
                             a2 & 0x0f,
-                            channelOffset
+                            port
                         );
                         // For example, 0x1A means A = 10, which corresponds to channel 11 (counting from 1)
                         const ch = this.midiChannels[channel];
@@ -1034,7 +1035,7 @@ export function rolandSystemExclusive(
                         const channel = MIDIUtils.gsPartAddress(
                             a1,
                             a2 & 0x0f,
-                            channelOffset
+                            port
                         );
                         // For example, 0x1A means A = 10, which corresponds to channel 11 (counting from 1)
                         const ch = this.midiChannels[channel];
@@ -1112,7 +1113,7 @@ export function rolandSystemExclusive(
                         const channel = MIDIUtils.gsPartAddress(
                             a1,
                             a2 & 0x0f,
-                            channelOffset
+                            port
                         );
                         // For example, 0x1A means A = 10, which corresponds to channel 11 (counting from 1)
                         const ch = this.midiChannels[channel];

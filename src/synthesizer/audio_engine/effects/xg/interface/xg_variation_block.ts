@@ -12,7 +12,7 @@ import type {
 /**
  * Variation connection mode:
  * - `system` routes all channels via sends (like reverb and chorus).
- * - `insertion` routes a single `partNumber` channel straight through.
+ * - `insertion` routes the single part its part number reached straight through.
  *
  * @group Synthesizer.XG Effects
  */
@@ -30,7 +30,9 @@ export interface XGVariationParameter
      *
      * The two connection modes work as follows:
      * - `system` routes all channels via sends (like reverb and chorus).
-     * - `insertion` routes a single `partNumber` channel straight through. Note that variation is processed last, after all insertion effects.
+     * - `insertion` routes the single part its part number reached straight through
+     *   (the synthesizer resolves it when the message arrives, a custom block's `partNumber` is only stored).
+     *   Note that variation is processed last, after all insertion effects.
      */
     insertionMode: boolean;
 

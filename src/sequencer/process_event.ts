@@ -52,7 +52,11 @@ export function processEventInternal(
                     ))
             )
                 return;
-            sendPort = this.ports!.sysExSendPort(trackIndex, analyzed);
+            sendPort = this.ports!.sysExSendPort(
+                trackIndex,
+                event.data,
+                analyzed
+            );
         } else if (
             event.statusByte !== MIDIMessageTypes.systemExclusive &&
             portOffset === undefined
@@ -153,7 +157,8 @@ export function processEventInternal(
         }
 
         case MIDIMessageTypes.systemExclusive: {
-            // From the track's device port, also above the song's channels (the sequencer never passes port -1).
+            // From the track's device port, part messages resolve per group of 4 ports from it.
+            // Also above the song's channels (the sequencer never passes port -1).
             // The synth drops what reaches no existing part, channels left by an earlier song get no voice messages
             this.synth.systemExclusive(event.data, { port: devicePort });
             break;

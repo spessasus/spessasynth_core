@@ -34,7 +34,15 @@ import {
     writeControllerTable
 } from "../../src/midi/midi_tools/state_tracker/controller_rules";
 import { buildReceiveTable } from "../../src/midi/midi_tools/state_tracker/receive_rules";
-import { gsRxAddress } from "../../src/midi/midi_tools/midi_utils";
+import {
+    gsBlockFor,
+    gsIgnoredFromPort,
+    gsPartAddress,
+    gsRxAddress,
+    xgPartAddress,
+    xgRxAddress
+} from "../../src/midi/midi_tools/midi_utils";
+import { MIDIUtils } from "../../src";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 
 let failed = 0;
@@ -330,6 +338,144 @@ check(
         gsRxAddress(5, 1) === 21 &&
         gsRxAddress(0x10, 1) === -1 &&
         gsRxAddress(0x7f, 0) === -1
+);
+
+check(
+    "GS part address",
+    gsPartAddress(0x40, 1, 0) === 0 &&
+        gsPartAddress(0x40, 1, 1) === 16 &&
+        gsPartAddress(0x50, 1, 0) === 16 &&
+        gsPartAddress(0x50, 1, 1) === 0 &&
+        gsPartAddress(0x50, 1, 2) === -1 &&
+        gsPartAddress(0x50, 1, 3) === -1 &&
+        gsPartAddress(0x40, 1, 2) === 32 &&
+        gsPartAddress(0x40, 0, 3) === 57 &&
+        gsPartAddress(0x40, 1, -1) === -1 &&
+        gsPartAddress(0x50, 1, 4) === 80 &&
+        gsPartAddress(0x50, 1, 5) === 64 &&
+        gsPartAddress(0x50, 1, 6) === -1 &&
+        gsPartAddress(0x40, 1, 6) === 96
+);
+check(
+    "XG address",
+    xgPartAddress(20, 0) === 20 &&
+        xgPartAddress(20, 3) === 20 &&
+        xgPartAddress(20, 4) === 84 &&
+        xgPartAddress(0x40, 0) === -1 &&
+        xgPartAddress(5, -1) === -1 &&
+        xgRxAddress(0x23, 1) === 35 &&
+        xgRxAddress(0x23, 5) === 99 &&
+        xgRxAddress(0x7f, 0) === -1 &&
+        xgRxAddress(0x40, 0) === undefined &&
+        xgRxAddress(0x7e, 4) === undefined &&
+        xgPartAddress(0x3f, 4) === 127 &&
+        xgPartAddress(0x02, 0) === 2 &&
+        xgPartAddress(0x40, 0) === -1 &&
+        xgPartAddress(0x7f, 0) === -1 &&
+        xgPartAddress(0x02, -1) === -1
+);
+check(
+    "GS block for",
+    gsBlockFor(0, 0) === 0x40 &&
+        gsBlockFor(16, 0) === 0x50 &&
+        gsBlockFor(0, 1) === 0x50 &&
+        gsBlockFor(16, 1) === 0x40 &&
+        gsBlockFor(32, 0) === -1 &&
+        gsBlockFor(32, 2) === 0x40 &&
+        gsBlockFor(0, 2) === -1 &&
+        gsBlockFor(16, -1) === -1 &&
+        gsBlockFor(80, 4) === 0x50 &&
+        gsBlockFor(64, 5) === 0x50 &&
+        gsBlockFor(64, 4) === 0x40 &&
+        gsBlockFor(16, 4) === -1 &&
+        gsBlockFor(112, 6) === -1 &&
+        gsBlockFor(96, 6) === 0x40
+);
+const gs50Volume = [0x41, 0x10, 0x42, 0x12, 0x50, 0x00, 0x04, 0x00, 0x2c, 0xf7];
+check(
+    "50 from C/D",
+    gsIgnoredFromPort(gs50Volume, 2) &&
+        gsIgnoredFromPort(gs50Volume, 3) &&
+        !gsIgnoredFromPort(gs50Volume, 1) &&
+        !gsIgnoredFromPort(gs50Volume, -1) &&
+        !gsIgnoredFromPort(
+            [0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 0x00, 0x3c, 0xf7],
+            3
+        ) &&
+        gsIgnoredFromPort(
+            [0x41, 0x10, 0x42, 0x12, 0x51, 0x02, 0x3c, 0x40, 0x31, 0xf7],
+            2
+        ) &&
+        !gsIgnoredFromPort(
+            [0x43, 0x10, 0x42, 0x12, 0x50, 0x00, 0x04, 0x00, 0x2c, 0xf7],
+            2
+        ) &&
+        !gsIgnoredFromPort(
+            [0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7],
+            2
+        ) &&
+        !gsIgnoredFromPort(gs50Volume, 4) &&
+        !gsIgnoredFromPort(gs50Volume, 5) &&
+        gsIgnoredFromPort(gs50Volume, 6) &&
+        gsIgnoredFromPort(gs50Volume, 7)
+);
+// A global message has no channel check of its own, so only the port validation can throw here
+check(
+    "encoder port",
+    (() => {
+        let threw = 0;
+        for (const port of [-1, 0.5, 1.5]) {
+            try {
+                MIDIUtils.fromAnalyzedMessage(
+                    {
+                        type: "Global MIDI Param",
+                        parameter: "volume",
+                        value: 1
+                    },
+                    { port }
+                );
+            } catch {
+                threw++;
+            }
+        }
+        try {
+            MIDIUtils.fromAnalyzedMessage(
+                {
+                    type: "Controller Change",
+                    channel: 24,
+                    controller: 7,
+                    value: 1
+                },
+                { port: 1.5 }
+            );
+        } catch {
+            threw++;
+        }
+        return threw === 4;
+    })()
+);
+
+// The analyzer decides the GS mode set like the synth (shared rule), block B included
+const systemOf = (syx: number[], port: number) => {
+    const [r] = MIDIUtils.analyzeSysEx(syx, port);
+    return r.type === "Global MIDI Param" && r.parameter === "system"
+        ? r.value
+        : undefined;
+};
+const volumeOf = (syx: number[], port: number) => {
+    const [r] = MIDIUtils.analyzeSysEx(syx, port);
+    return r.type === "Global MIDI Param" && r.parameter === "volume"
+        ? r.value
+        : undefined;
+};
+check(
+    "GS 50 analysis",
+    systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00]), 1) === "gs" &&
+        systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x7f]), 0) === "gm" &&
+        systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00]), 2) === undefined &&
+        systemOf(MIDIUtils.gs(0x00, 0x00, 0x7f, [0x7f]), 0) === undefined &&
+        systemOf(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x01]), 0) === undefined &&
+        volumeOf(MIDIUtils.gs(0x50, 0x00, 0x04, [127]), 1) === 1
 );
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

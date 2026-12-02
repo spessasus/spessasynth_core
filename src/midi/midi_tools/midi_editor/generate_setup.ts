@@ -1,4 +1,7 @@
 import type { MIDIMessage } from "../../midi_message";
+import type { BasicMIDI } from "../../basic_midi";
+import { SpessaLog } from "../../../utils/loggin";
+import { portEvent } from "./event_cursor";
 import type { MIDISystem } from "../../../soundbank/types";
 import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/parameters/midi";
 import * as MIDIUtils from "../midi_utils";
@@ -62,12 +65,15 @@ const GS_DELAY_SETUP = {
  * @param options The global options (MIDI parameters, effects, User Drum Sets).
  * @param targetTicks The tick of the reset the setup goes after.
  * @param system The system the setup is written for.
+ * @param placement Where the setup goes: the file, the port the track is on there,
+ * and if a port event may be written on the track (not on a track with notes and no port event).
  * @returns The setup messages.
  */
 export function generateSetup(
     options: Omit<ModifyMIDIOptions, "channels">,
     targetTicks: number,
-    system: MIDISystem
+    system: MIDISystem,
+    placement: { midi: BasicMIDI; trackPort: number; canWrap: boolean }
 ) {
     /*
     ---
@@ -91,6 +97,48 @@ export function generateSetup(
                 preferredSystem: messageSystem
             })
         );
+    };
+
+    // An XG effect part number counts from the group of 4 ports it is sent on.
+    // A part of another group than the track's is written on a port of that group, then the track's port again
+    const addPart = (
+        message:
+            AnalyzedMessage.XGInsertionParam | AnalyzedMessage.XGVariationParam,
+        channel?: number
+    ) => {
+        const { midi, trackPort, canWrap } = placement;
+        // A part number that reached no part when it was sent (from port -1) is written as no part
+        if (
+            channel === -1 &&
+            typeof message.value === "number" &&
+            message.value <= 0x3f
+        ) {
+            add({ ...message, value: 0x7f }, "xg");
+            return;
+        }
+        const group = channel === undefined || channel < 0 ? -1 : channel >> 6;
+        if (
+            group === -1 ||
+            group === (midi.getPortOffset(trackPort) ?? 0) >> 6
+        ) {
+            add(message, "xg");
+            return;
+        }
+        // Any port of the file in that group gives the same XG part numbers.
+        // On a track with notes and no port event the part can't be written (a port event would change the
+        // File's port routing), the effect then has no part like after the file's own message was removed
+        const port = midi.portChannelOffsetMap.findIndex(
+            (_, p) => (midi.getPortOffset(p) ?? -64) >> 6 === group
+        );
+        if (port === -1 || !canWrap) {
+            SpessaLog.warn(
+                `Dropping the XG effect part ${channel}: the setup's track can not reach its port.`
+            );
+            return;
+        }
+        output.push(portEvent(targetTicks, port));
+        add(message, "xg");
+        output.push(portEvent(targetTicks, trackPort));
     };
 
     // Add MIDI parameters
@@ -183,11 +231,14 @@ export function generateSetup(
                 parameter: "connection",
                 value: p.insertionMode ? "insertion" : "system"
             });
-            add({
-                type: "XG Variation Param",
-                parameter: "partNumber",
-                value: p.partNumber
-            });
+            addPart(
+                {
+                    type: "XG Variation Param",
+                    parameter: "partNumber",
+                    value: p.partNumber
+                },
+                options.xgVariationPartChannel
+            );
             for (let param = 0; param < p.params.length; param++) {
                 add({
                     type: "XG Variation Param",
@@ -210,12 +261,15 @@ export function generateSetup(
                     parameter: "type",
                     value: snapshot.type
                 });
-                add({
-                    type: "XG Insertion Param",
-                    insertionNumber,
-                    parameter: "partNumber",
-                    value: snapshot.partNumber
-                });
+                addPart(
+                    {
+                        type: "XG Insertion Param",
+                        insertionNumber,
+                        parameter: "partNumber",
+                        value: snapshot.partNumber
+                    },
+                    options.xgInsertionPartChannels?.[insertionNumber]
+                );
                 for (let param = 0; param < snapshot.params.length; param++) {
                     add({
                         type: "XG Insertion Param",

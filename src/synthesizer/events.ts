@@ -370,7 +370,8 @@ export type EffectChangeEvent =
            * The parameter that was changed:
            * - `"type"` - 16-bit effect type (`MSB << 8 | LSB`). Note that this resets the parameters!
            * - `"return" | "pan" | "sendToReverb" | "sendToChorus"` - common parameters (7-bit).
-           * - `"partNumber"` - the channel routed through the effect in insertion mode (127 = OFF).
+           * - `"partNumber"` - the part routed through the effect in insertion mode, as sent: 0-63 count from the
+           *   group of 4 ports the message came from, 64-127 mean no part.
            * - `number` - 0-based type-specific parameter index (0-15). Value is 14-bit/7-bit. 7-bit values use the lower 7 bits.
            */
           parameter:
@@ -414,7 +415,8 @@ export type EffectChangeEvent =
           /**
            * The parameter that was changed:
            * - `"type"` - 16-bit effect type (`MSB << 8 | LSB`). Note that this resets the parameters!
-           * - `"partNumber"` - the channel routed through the insertion effect (127 = OFF).
+           * - `"partNumber"` - the part routed through the insertion effect, as sent: 0-63 count from the
+           *   group of 4 ports the message came from, 64-127 mean no part.
            * - `number` - 0-based type-specific parameter index (0-15). Value is 14-bit/7-bit. 7-bit values use the lower 7 bits.
            */
           parameter: "type" | "partNumber" | number;
