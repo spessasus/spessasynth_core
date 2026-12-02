@@ -1,8 +1,11 @@
-import { processEventInternal } from "./process_event";
+import { externalSendPort, processEventInternal } from "./process_event";
 import { processTick } from "./process_tick";
 import { loadNewSequenceInternal } from "./load_new_sequence";
 import type { PortTracker } from "../midi/midi_tools/port_tracker";
+import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
+import type { KeptValues } from "./kept_values";
 import { setTimeToInternal } from "./set_time_to";
+import { sendInFileOrder } from "./seek_external";
 import { completeSeek, seekStopIndex } from "./seek_end";
 import { SongTiming } from "./song_timing";
 import { BasicMIDI } from "../midi/basic_midi";
@@ -134,6 +137,17 @@ export class SpessaSynthSequencer {
      */
     protected ports?: PortTracker;
     /**
+     * The state tracker of the external seek, created for the current song on its first external seek.
+     * It shares {@link ports}.
+     * @internal
+     */
+    protected seekTracker?: MIDIStateTracker;
+    /**
+     * The values the external seek keeps, created with {@link seekTracker}.
+     * @internal
+     */
+    protected keptValues?: KeptValues;
+    /**
      * @internal
      */
     protected loadNewSequence = loadNewSequenceInternal.bind(this);
@@ -141,6 +155,14 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected processEvent = processEventInternal.bind(this);
+    /**
+     * @internal
+     */
+    protected externalSendPort = externalSendPort.bind(this);
+    /**
+     * @internal
+     */
+    protected sendInFileOrder = sendInFileOrder.bind(this);
     /**
      * @internal
      */

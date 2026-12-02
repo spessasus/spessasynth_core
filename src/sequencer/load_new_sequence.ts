@@ -40,6 +40,9 @@ export function loadNewSequenceInternal(
 
     // Copy over the port data
     this.ports = new PortTracker(this._midiData);
+    // The external seek's tracker follows the song and shares its port tracker
+    this.seekTracker = undefined;
+    this.keptValues = undefined;
     // Add the channels the song needs, never remove any
     while (this.synth.midiChannels.length < this._midiData.midiChannelCount)
         this.addNewMIDIPort();

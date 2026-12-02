@@ -3,11 +3,70 @@ import { ConsoleColors } from "../utils/other";
 import { SpessaLog } from "../utils/loggin";
 import * as MIDIUtils from "../midi/midi_tools/midi_utils";
 import type { SpessaSynthSequencer } from "./sequencer";
+import type * as AnalyzedMessage from "../midi/midi_tools/analyzed_message";
 import {
     type MIDIController,
     type MIDIMessageType,
     MIDIMessageTypes
 } from "../midi/enums";
+
+/**
+ * If a message is a file's F5 port select (also written as a SysEx escape). It is for live input,
+ * the file already has its ports: it is never sent externally, and the internal path skips it too, since the synth
+ * would ignore it with a log on every seek.
+ * @param event The message.
+ */
+function isFilePortSelect(event: MIDIMessage) {
+    return (
+        (event.statusByte === MIDIMessageTypes.systemExclusive &&
+            event.data[0] === 0xf5) ||
+        (event.statusByte === MIDIMessageTypes.systemExclusiveEscape &&
+            event.data[0] === 0xf0 &&
+            event.data[1] === 0xf5)
+    );
+}
+
+/**
+ * The device port external playback sends a message on (status 0x80 and up), the same decision for playback
+ * and the external seek.
+ * @param event The message.
+ * @param trackIndex The index of the track the message belongs to.
+ * @param analyzed A System Exclusive already analyzed from the track's device port, analyzed here when needed
+ * and not given.
+ * @returns The device port, or -1 when the message isn't sent: a port select, a message other than a SysEx
+ * on a port above the song's channels, a SysEx the filter below drops.
+ */
+export function externalSendPort(
+    this: SpessaSynthSequencer,
+    event: MIDIMessage,
+    trackIndex: number,
+    analyzed?: readonly AnalyzedMessage.SysEx[]
+) {
+    if (isFilePortSelect(event)) return -1;
+    const ports = this.ports!;
+    const portOffset = ports.offset(trackIndex);
+    const devicePort = ports.devicePort(trackIndex);
+    if (event.statusByte !== MIDIMessageTypes.systemExclusive)
+        return portOffset === undefined ? -1 : devicePort;
+    // Only a SysEx above the song's channels or from a port without notes needs a decision
+    if (portOffset !== undefined && !ports.isSilent(trackIndex))
+        return devicePort;
+    analyzed ??= MIDIUtils.analyzeSysEx(event.data, devicePort);
+    const count = this._midiData!.midiChannelCount;
+    // Above the song's channels only a recognized SysEx goes out, when every entry is global
+    // Or reaches one of the song's channels (the decision uses the song's own channel count,
+    // Never the synth's, which an earlier song may have grown)
+    if (portOffset === undefined) {
+        if (analyzed.length === 0) return -1;
+        for (const r of analyzed)
+            if (
+                r.type === "Other With Data" ||
+                ("channel" in r && (r.channel < 0 || r.channel >= count))
+            )
+                return -1;
+    }
+    return ports.sysExSendPort(trackIndex, event.data, analyzed);
+}
 
 /**
  * Processes a MIDI event.
@@ -19,18 +78,6 @@ export function processEventInternal(
     event: MIDIMessage,
     trackIndex: number
 ) {
-    // A file's F5 port select is for live input, the file already has its ports.
-    // It is never sent externally (the external seek included) and the synth would ignore it
-    if (
-        (event.statusByte === MIDIMessageTypes.systemExclusive &&
-            event.data[0] === 0xf5) ||
-        // The same message written as a SysEx escape
-        (event.statusByte === MIDIMessageTypes.systemExclusiveEscape &&
-            event.data[0] === 0xf0 &&
-            event.data[1] === 0xf5)
-    )
-        return;
-
     // Undefined when the song has no channels on the track's device port: its voice messages are dropped.
     // Its SysEx still reaches the synth from that port, so the global parameters (resets, master settings) apply.
     // A reset on any port resets the whole device. Verified on 88emu.
@@ -42,45 +89,17 @@ export function processEventInternal(
         this.externalMIDIPlayback && // Do not send meta events
         event.statusByte >= 0x80
     ) {
-        let sendPort = devicePort;
-        // Only a SysEx above the song's channels or from a port without notes needs a decision
-        if (
-            event.statusByte === MIDIMessageTypes.systemExclusive &&
-            (portOffset === undefined || this.ports!.isSilent(trackIndex))
-        ) {
-            const analyzed = MIDIUtils.analyzeSysEx(event.data, devicePort);
-            const count = this._midiData!.midiChannelCount;
-            // Above the song's channels only a recognized SysEx goes out, when every entry is global
-            // Or reaches one of the song's channels (the decision uses the song's own channel count,
-            // Never the synth's, which an earlier song may have grown)
-            if (
-                portOffset === undefined &&
-                (analyzed.length === 0 ||
-                    analyzed.some(
-                        (r) =>
-                            r.type === "Other With Data" ||
-                            ("channel" in r &&
-                                (r.channel < 0 || r.channel >= count))
-                    ))
-            )
-                return;
-            sendPort = this.ports!.sysExSendPort(
-                trackIndex,
-                event.data,
-                analyzed
+        const sendPort = this.externalSendPort(event, trackIndex);
+        if (sendPort >= 0)
+            this.sendMIDIMessage(
+                // SysEx escape sends its bytes as-is, synth does not parse them
+                Array.from(event.toBytes()),
+                sendPort
             );
-        } else if (
-            event.statusByte !== MIDIMessageTypes.systemExclusive &&
-            portOffset === undefined
-        )
-            return;
-        this.sendMIDIMessage(
-            // SysEx escape sends its bytes as-is, synth does not parse them
-            Array.from(event.toBytes()),
-            sendPort
-        );
         return;
     }
+    // The synth would ignore a file's port select with a log, every seek replays it, so it stops here
+    if (isFilePortSelect(event)) return;
 
     const offset = portOffset ?? this.synth.midiChannels.length;
     let status: MIDIMessageType;

@@ -426,3 +426,32 @@ export function monoRestoreNote(
     const highest = playingNotes.lastIndexOf(true);
     return highest !== -1 && lastMonoNote === releasedNote ? highest : -1;
 }
+
+/**
+ * If a note glides from the last note (portamento): portamento is on (CC 65 or a pending CC 84),
+ * the part plays melodic sounds, there is a different last note and the portamento time isn't 0.
+ * A note that glides uses up a pending CC 84 (MIDI 1.0 specification, page 16).
+ * @param force If a CC 84 is pending.
+ * @param portamentoOnOff The 14-bit CC 65 value.
+ * @param portamentoTime The 7-bit CC 5 value.
+ * @param isDrum If the part plays drums.
+ * @param previousNote The last note, -1 for none.
+ * @param note The new note.
+ * @internal
+ */
+export function portamentoGlides(
+    force: boolean,
+    portamentoOnOff: number,
+    portamentoTime: number,
+    isDrum: boolean,
+    previousNote: number,
+    note: number
+) {
+    return (
+        (force || portamentoOnOff >= 8192) &&
+        !isDrum &&
+        previousNote >= 0 &&
+        previousNote !== note &&
+        portamentoTime > 0
+    );
+}

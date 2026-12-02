@@ -2170,12 +2170,13 @@ const sortedChannels = (midi: BasicMIDI) => {
             );
         check(
             `25. external ${seekOnLoad ? "seek" : "playback"} sends what reaches a channel or is global`,
-            (seekOnLoad
-                ? has([0xb0, 7, 32]) && has([0xb1, 7, 33])
-                : // The far global message goes out on the played port A, the part SysEx keep port B
-                  has([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b, 32], 1) &&
-                  has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x50, 0x12, 0x19], 1) &&
-                  has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04], 0)) &&
+            // The far global message goes out on the played port A, the part SysEx keep port B.
+            // The seek sends the part SysEx as themselves too, never as controllers
+            has([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b, 32], 1) &&
+                has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x50, 0x12, 0x19], 1) &&
+                has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04], 0) &&
+                !has([0xb0, 7, 32]) &&
+                !has([0xb1, 7, 33]) &&
                 !has([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x19]) &&
                 !has([0xb1, 7, 34]) &&
                 !has([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x02, 0x0b]) &&
@@ -2618,6 +2619,777 @@ const sortedChannels = (midi: BasicMIDI) => {
         rxPort === 1 && volume === 0,
         `${rxPort} / ${volume}`
     );
+}
+
+// Seeks an external sequencer to 90 % of the song (or to the given ticks), returns what the seek sent with the ports.
+// The song goes through a file unless it has events a file can't hold (raw)
+const externalSeek = (m: MIDIBuilder, ticks?: number, raw = false) => {
+    m.flush();
+    const parsed = raw ? m : BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const seq = new SpessaSynthSequencer(new SpessaSynthProcessor(44_100));
+    seq.externalMIDIPlayback = true;
+    seq.skipToFirstNoteOn = false;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage") sent.push(e.data);
+    };
+    seq.loadNewSongList([parsed]);
+    sent.length = 0;
+    if (ticks === undefined) seq.currentTime = parsed.duration * 0.9;
+    else seq.currentTime = parsed.midiTicksToSeconds(ticks);
+    const position = (prefix: number[], port?: number) =>
+        sent.findIndex(
+            (s) =>
+                prefix.every((b, j) => s.message[j] === b) &&
+                (port === undefined || s.port === port)
+        );
+    const lastPosition = (prefix: number[]) => {
+        for (let i = sent.length - 1; i >= 0; i--)
+            if (prefix.every((b, j) => sent[i].message[j] === b)) return i;
+        return -1;
+    };
+    const count = (prefix: number[]) =>
+        sent.filter((s) => prefix.every((b, j) => s.message[j] === b)).length;
+    const dump = () => sent.map((s) => s.message.join(" ")).join(" | ");
+    return { sent, position, lastPosition, count, dump };
+};
+// A song with one note on channel 0 at tick 480, the setup goes on track 1 before it
+const seekSong = (name: string) => {
+    const m = new MIDIBuilder({ name, format: 1 });
+    m.addTrack("A", 0);
+    m.noteOn(480, 1, 0, 60, 100);
+    m.noteOff(960, 1, 0, 60);
+    return m;
+};
+
+// 44. External seek: a value kept before a routing change goes out before it.
+// Part 2 starts receiving channel 1 after the volume, so it must not get it
+{
+    const m = seekSong("kept before routing");
+    m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    const r = externalSeek(m);
+    const cc = r.position([0xb0, 7, 50]);
+    const rx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x02]);
+    check(
+        "44. a kept controller goes out before the Rx change after it",
+        cc !== -1 && rx !== -1 && cc < rx,
+        `${cc} / ${rx}: ${r.dump()}`
+    );
+}
+
+// 45. External seek: a reset drops the values kept before it
+{
+    const m = seekSong("reset drops");
+    m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
+    m.tracks[1].pushEvents(MIDIUtils.reset(10, "gs"));
+    m.controllerChange(20, 1, 0, MIDIControllers.pan, 20);
+    const r = externalSeek(m);
+    check(
+        "45. the volume before the file's reset isn't sent, the pan after it is",
+        r.count([0xb0, 7, 50]) === 0 && r.count([0xb0, 10, 20]) === 1,
+        r.dump()
+    );
+}
+
+// 46. External seek: the last written value wins across the controller and the part SysEx forms
+{
+    const sysEx = [0xf0, ...MIDIUtils.gs(0x40, 0x11, 0x19, [60])];
+    const ccFirst = seekSong("cc then sysex");
+    ccFirst.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
+    ccFirst.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x19, [60]));
+    const a = externalSeek(ccFirst);
+    const sysExFirst = seekSong("sysex then cc");
+    sysExFirst.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x19, [60]));
+    sysExFirst.controllerChange(10, 1, 0, MIDIControllers.mainVolume, 50);
+    const b = externalSeek(sysExFirst);
+    check(
+        "46. the part SysEx goes out as itself after the earlier controller",
+        a.position(sysEx) !== -1 &&
+            a.position([0xb0, 7, 50]) < a.position(sysEx) &&
+            a.count([0xb0, 7, 60]) === 0,
+        a.dump()
+    );
+    check(
+        "46. the controller goes out after the earlier part SysEx",
+        b.position(sysEx) !== -1 &&
+            b.position(sysEx) < b.position([0xb0, 7, 50]) &&
+            b.count([0xb0, 7, 60]) === 0,
+        b.dump()
+    );
+}
+
+// 47. External seek: a SysEx the synth ignores in GM mode goes out in file order like playback sends it
+// (the external device may not ignore it): the kept volume before it goes out first, every copy is sent
+// And no controller replaces it
+{
+    const m = seekSong("gm ignores sysex");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
+    m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x19, [60]));
+    m.systemExclusive(20, 1, MIDIUtils.gs(0x40, 0x11, 0x19, [60]));
+    const r = externalSeek(m);
+    const gm = r.position([0xf0, 0x7e, 0x7f, 0x09, 0x01]);
+    const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]);
+    check(
+        "47. the ignored GS part SysEx go out twice in file order, after the kept volume",
+        gm !== -1 &&
+            gm < r.position([0xb0, 7, 50]) &&
+            r.position([0xb0, 7, 50]) < sysEx &&
+            r.count([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]) === 2 &&
+            r.count([0xb0, 7, 60]) === 0,
+        r.dump()
+    );
+}
+
+// 48. External seek: thousands of changes of one controller are sent once
+{
+    const m = seekSong("budget");
+    for (let i = 0; i < 2000; i++)
+        m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, i % 128);
+    const r = externalSeek(m);
+    check(
+        "48. 2000 volume changes go out as one",
+        r.count([0xb0, 7]) === 1,
+        String(r.count([0xb0, 7]))
+    );
+}
+
+// 49. External seek: Reset All Controllers drops the kept values it resets
+{
+    const m = seekSong("cc 121 drops");
+    m.controllerChange(0, 1, 0, MIDIControllers.modulationWheel, 100);
+    m.pitchWheel(0, 1, 0, 1000);
+    m.controllerChange(10, 1, 0, MIDIControllers.resetAllControllers, 0);
+    const r = externalSeek(m);
+    check(
+        "49. the modulation and pitch wheel before CC 121 aren't sent",
+        r.count([0xb0, 1, 100]) === 0 &&
+            r.count([0xe0, 1000 & 0x7f, 1000 >> 7]) === 0 &&
+            r.count([0xb0, 121]) === 1,
+        r.dump()
+    );
+}
+
+// 50. External seek: a drum setup SysEx keeps its place before the program change after it
+{
+    const m = seekSong("drum setup order");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    // Drum setup 1, note 36, level
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x30, 36, 0x02, [100]));
+    m.programChange(20, 1, 9, 25);
+    const r = externalSeek(m);
+    const drum = r.position([0xf0, 0x43, 0x10, 0x4c, 0x30, 36, 0x02]);
+    const program = r.position([0xc9, 25]);
+    check(
+        "50. the drum setup comes before the program change",
+        drum !== -1 && program !== -1 && drum < program,
+        r.dump()
+    );
+}
+
+// 51. External seek: a part SysEx from a port above the song's channels that reaches one of them is sent
+// As itself, like playback sends it. The voice messages from that port are dropped
+{
+    const m = seekSong("above the count");
+    m.addTrack("B", 1);
+    m.systemExclusive(0, 2, MIDIUtils.xg(0x08, 0x03, 0x0b, [70]));
+    m.controllerChange(0, 2, 3, MIDIControllers.mainVolume, 71);
+    const r = externalSeek(m);
+    check(
+        "51. the XG part SysEx from port B goes out on port B, the controller from port B doesn't",
+        r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x03, 0x0b, 70], 1) !== -1 &&
+            r.count([0xb3, 7]) === 0,
+        r.dump()
+    );
+}
+
+// 52. External seek: a kept part SysEx goes out before a later Reset All Controllers that resets its value
+{
+    const m = seekSong("cc 121 after sysex");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    // Part 1 portamento switch on
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x67, [1]));
+    m.controllerChange(20, 1, 0, MIDIControllers.resetAllControllers, 0);
+    const r = externalSeek(m);
+    const sysEx = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x67]);
+    const reset = r.lastPosition([0xb0, 121]);
+    check(
+        "52. the portamento switch SysEx isn't sent after CC 121",
+        reset !== -1 && sysEx < reset && r.count([0xb0, 65]) === 0,
+        r.dump()
+    );
+}
+
+// 53. External seek: a kept part SysEx goes out before a later NRPN that writes the same controller
+{
+    const m = seekSong("nrpn after sysex");
+    // Part 1 vibrato rate, then the NRPN vibrato rate (CC 76) on channel 0
+    m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x30, [80]));
+    m.nonRegisteredParameter(10, 1, 0, (0x01 << 7) | 0x08, 0x30 << 7);
+    const r = externalSeek(m);
+    const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x30]);
+    const data = r.lastPosition([0xb0, 6, 0x30]);
+    check(
+        "53. the vibrato rate SysEx goes out before the NRPN data entry",
+        sysEx !== -1 &&
+            data !== -1 &&
+            sysEx < data &&
+            r.count([0xb0, 76]) === 0,
+        r.dump()
+    );
+}
+
+// 54. External seek: the last note goes out as CC 84 only where portamento is on at the end,
+// Also when portamento is turned on after the note. With portamento off it would glide the next note
+{
+    const on = seekSong("portamento on after the note");
+    on.controllerChange(600, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    const a = externalSeek(on);
+    const off = externalSeek(seekSong("portamento off"));
+    check(
+        "54. CC 84 = 60 after portamento on, none with portamento off",
+        a.count([0xb0, 65, 127]) === 1 &&
+            a.count([0xb0, 84, 60]) === 1 &&
+            off.count([0xb0, 84]) === 0,
+        `${a.dump()} || ${off.dump()}`
+    );
+}
+
+// 55. External seek: a routing change in the middle doesn't send the CC 84 of a note,
+// Portamento is off again at the end
+{
+    const m = seekSong("portamento note before routing");
+    m.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    m.systemExclusive(600, 1, MIDIUtils.gs(0x40, 0x16, 0x02, [0x05]));
+    m.controllerChange(700, 1, 0, MIDIControllers.portamentoOnOff, 0);
+    const r = externalSeek(m);
+    check("55. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
+}
+
+// 56. External seek: the CC 84 of a part's note goes on the channel the part receives at the end.
+// Parts 1 and 2 swap their channels after the note on channel 0
+{
+    const m = seekSong("portamento note after an rx swap");
+    m.systemExclusive(600, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x01]));
+    m.systemExclusive(610, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    m.controllerChange(620, 1, 1, MIDIControllers.portamentoOnOff, 127);
+    const r = externalSeek(m);
+    check(
+        "56. CC 84 = 60 goes on channel 1, nothing on channel 0",
+        r.count([0xb1, 84, 60]) === 1 && r.count([0xb0, 84]) === 0,
+        r.dump()
+    );
+}
+
+// 57. External seek: two parts that receive one channel get one CC 84 when both hold the same note
+// With portamento on. When only one has portamento on, neither gets it (it would make the other glide)
+{
+    const same = seekSong("portamento note on a layer");
+    same.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    same.controllerChange(10, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    const a = externalSeek(same);
+    const mixed = seekSong("portamento on for one layered part");
+    mixed.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    mixed.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    const b = externalSeek(mixed);
+    check(
+        "57. one CC 84 for the layered parts with the same note, none when one has portamento off",
+        a.count([0xb0, 84, 60]) === 1 &&
+            a.count([0xb1, 84]) === 0 &&
+            b.count([0xb0, 84]) === 0 &&
+            b.count([0xb1, 84]) === 0,
+        `${a.dump()} || ${b.dump()}`
+    );
+}
+
+// 58. External seek: a global value written in two forms, the later one comes last.
+// GS master volume, then the universal master volume
+{
+    const m = seekSong("global forms");
+    m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x00, 0x04, [127]));
+    m.systemExclusive(10, 1, MIDIUtils.deviceControl(0x01, [0x00, 0x40]));
+    const r = externalSeek(m);
+    const gs = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04]);
+    const universal = r.position([0xf0, 0x7f, 0x7f, 0x04, 0x01]);
+    check(
+        "58. the universal master volume comes after the GS one",
+        gs !== -1 && gs < universal,
+        r.dump()
+    );
+}
+
+// 59. External seek: CC 121 resets a controller whose older value came as a part SysEx.
+// The SysEx portamento switch, then CC 65 on channel 0, then CC 121: portamento ends off like in the file
+{
+    const m = seekSong("cc 121 after two forms");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x67, [1]));
+    m.controllerChange(20, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    m.controllerChange(30, 1, 0, MIDIControllers.resetAllControllers, 0);
+    const r = externalSeek(m);
+    const sysEx = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x67]);
+    const reset = r.lastPosition([0xb0, 121]);
+    check(
+        "59. the portamento switch SysEx goes out before CC 121",
+        reset !== -1 && sysEx < reset && r.count([0xb0, 65]) === 0,
+        r.dump()
+    );
+}
+
+// 60. External seek: an NRPN writes a controller whose older values came as a SysEx and a controller.
+// XG cutoff SysEx, CC 74 on channel 0, then the NRPN cutoff on channel 0
+{
+    const m = seekSong("nrpn after two forms");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x18, [80]));
+    m.controllerChange(20, 1, 0, MIDIControllers.brightness, 90);
+    m.nonRegisteredParameter(30, 1, 0, (0x01 << 7) | 0x20, 0x30 << 7);
+    const r = externalSeek(m);
+    const sysEx = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x18]);
+    const data = r.lastPosition([0xb0, 6, 0x30]);
+    check(
+        "60. the cutoff SysEx goes out before the NRPN data entry, the replaced CC 74 not at all",
+        sysEx !== -1 &&
+            data !== -1 &&
+            sysEx < data &&
+            r.count([0xb0, 74]) === 0,
+        r.dump()
+    );
+}
+
+// 61. External seek: GM2 Global Parameter Control messages for different parameters are all sent
+{
+    const m = seekSong("gm2 global parameters");
+    const gm2 = (slot: number, parameter: number, value: number) =>
+        MIDIUtils.deviceControl(0x05, [1, 1, 1, 1, slot, parameter, value]);
+    m.systemExclusive(10, 1, gm2(1, 0, 4));
+    m.systemExclusive(20, 1, gm2(2, 0, 2));
+    m.systemExclusive(30, 1, gm2(1, 1, 0x40));
+    const r = externalSeek(m);
+    const at = (slot: number, parameter: number) =>
+        r.position([0xf0, 0x7f, 0x7f, 0x04, 0x05, 1, 1, 1, 1, slot, parameter]);
+    check(
+        "61. reverb type, chorus type and reverb time all go out, the reverb time after the reverb type",
+        at(1, 0) !== -1 && at(2, 0) !== -1 && at(1, 0) < at(1, 1),
+        r.dump()
+    );
+}
+
+// 62. External seek: a CC 84 from the file is used up by the next note, so it isn't sent again
+{
+    const m = seekSong("cc 84 used by a note");
+    m.controllerChange(0, 1, 0, MIDIControllers.portamentoControl, 50);
+    const r = externalSeek(m);
+    check("62. no CC 84 = 50", r.count([0xb0, 84, 50]) === 0, r.dump());
+}
+
+// 63. External seek: an unknown SysEx may change how the kept values apply, so they go out before it.
+// CC 7 on channel 1, then GS Rx. Volume OFF for part 2 (unknown to the analyzer)
+{
+    const m = seekSong("unknown sysex");
+    m.controllerChange(0, 1, 1, MIDIControllers.mainVolume, 40);
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x0a, [0x00]));
+    const r = externalSeek(m);
+    const cc = r.position([0xb1, 7, 40]);
+    const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x0a]);
+    check(
+        "63. the volume goes out before the Rx. Volume SysEx",
+        cc !== -1 && sysEx !== -1 && cc < sysEx,
+        r.dump()
+    );
+}
+
+// 64. External seek: GM2 Global Parameter Control messages with several parameters keep their place.
+// Both start with the chorus mod rate and differ in their second parameter, both are sent
+{
+    const m = seekSong("gm2 several parameters");
+    m.systemExclusive(
+        10,
+        1,
+        MIDIUtils.deviceControl(0x05, [1, 1, 1, 1, 2, 1, 10, 2, 20])
+    );
+    m.systemExclusive(
+        20,
+        1,
+        MIDIUtils.deviceControl(0x05, [1, 1, 1, 1, 2, 1, 10, 3, 30])
+    );
+    const r = externalSeek(m);
+    check(
+        "64. both GM2 messages go out",
+        r.count([0xf0, 0x7f, 0x7f, 0x04, 0x05, 1, 1, 1, 1, 2, 1, 10, 2, 20]) ===
+            1 &&
+            r.count([
+                0xf0, 0x7f, 0x7f, 0x04, 0x05, 1, 1, 1, 1, 2, 1, 10, 3, 30
+            ]) === 1,
+        r.dump()
+    );
+}
+
+// 65. External seek: a SysEx escape carrying a GS reset drops the values kept before it
+{
+    const m = seekSong("escaped reset");
+    m.controllerChange(0, 1, 0, MIDIControllers.modulationWheel, 100);
+    m.addEvent(10, 1, MIDIMessageTypes.systemExclusiveEscape, [
+        0xf0,
+        ...MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00])
+    ]);
+    const r = externalSeek(m);
+    check(
+        "65. the modulation before the escaped reset isn't sent",
+        r.count([0xb0, 1, 100]) === 0,
+        r.dump()
+    );
+}
+
+// 66. External seek: a data increment changes the selected parameter from its current value,
+// So a kept SysEx of that parameter goes out before it. XG bend pitch control, then RPN 0 and CC 96
+{
+    const m = seekSong("data increment");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x23, [66]));
+    m.controllerChange(20, 1, 0, MIDIControllers.registeredParameterMSB, 0);
+    m.controllerChange(20, 1, 0, MIDIControllers.registeredParameterLSB, 0);
+    m.controllerChange(30, 1, 0, MIDIControllers.dataIncrement, 0);
+    const r = externalSeek(m);
+    const sysEx = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x23]);
+    const increment = r.position([0xb0, 96]);
+    check(
+        "66. the bend pitch control SysEx goes out before the data increment",
+        sysEx !== -1 && increment !== -1 && sysEx < increment,
+        r.dump()
+    );
+}
+
+// 67. External seek: CC 121 writes every RP-15 controller, also one already back at its default.
+// The SysEx portamento switch ON, then CC 65 = 0 and CC 121 on channel 0: portamento ends off
+{
+    const m = seekSong("cc 121 at the default");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x67, [1]));
+    m.controllerChange(20, 1, 0, MIDIControllers.portamentoOnOff, 0);
+    m.controllerChange(30, 1, 0, MIDIControllers.resetAllControllers, 0);
+    const r = externalSeek(m);
+    const sysEx = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x67]);
+    const reset = r.lastPosition([0xb0, 121]);
+    check(
+        "67. the portamento switch SysEx isn't sent after CC 121",
+        reset !== -1 && sysEx < reset,
+        r.dump()
+    );
+}
+
+// 68. External seek: a mono part playing a held key again after a note off uses up the CC 84 from the file
+{
+    const m = new MIDIBuilder({ name: "mono restore", format: 1 });
+    m.addTrack("A", 0);
+    m.controllerChange(0, 1, 0, MIDIControllers.monoModeOn, 0);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOn(20, 1, 0, 64, 100);
+    m.controllerChange(30, 1, 0, MIDIControllers.portamentoControl, 50);
+    m.noteOff(40, 1, 0, 64);
+    m.noteOff(50, 1, 0, 60);
+    m.noteOn(480, 1, 0, 67, 100);
+    m.noteOff(960, 1, 0, 67);
+    const r = externalSeek(m, 400);
+    check("68. no CC 84 = 50", r.count([0xb0, 84, 50]) === 0, r.dump());
+}
+
+// 69. External seek: a SysEx escape carrying a GS reset resets the tracked parts too,
+// So the note played with portamento on before it isn't sent as CC 84
+{
+    const m = new MIDIBuilder({
+        name: "escaped reset and portamento",
+        format: 1
+    });
+    m.addTrack("A", 0);
+    m.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(20, 1, 0, 60);
+    m.addEvent(30, 1, MIDIMessageTypes.systemExclusiveEscape, [
+        0xf0,
+        ...MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00])
+    ]);
+    m.noteOn(480, 1, 1, 60, 100);
+    m.noteOff(960, 1, 1, 60);
+    const r = externalSeek(m, 400);
+    check("69. no CC 84 = 60", r.count([0xb0, 84, 60]) === 0, r.dump());
+}
+
+// 70. External seek: a CC 84 the next note used up by gliding isn't sent, also when a data increment
+// Sends everything kept before the note
+{
+    const m = seekSong("cc 84 used by a glide");
+    m.controllerChange(0, 1, 0, MIDIControllers.portamentoTime, 10);
+    m.controllerChange(5, 1, 0, MIDIControllers.portamentoControl, 50);
+    m.controllerChange(10, 1, 0, MIDIControllers.dataIncrement, 0);
+    const r = externalSeek(m);
+    check("70. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
+}
+
+// 71. External seek: a data entry that writes a controller on only one of two parts on a channel doesn't
+// Replace the kept controller for the other part. Part 1 selects the NRPN vibrato rate before part 2 joins channel 0
+{
+    const m = seekSong("data entry on one layered part");
+    m.controllerChange(
+        0,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterMSB,
+        0x01
+    );
+    m.controllerChange(
+        0,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterLSB,
+        0x08
+    );
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    m.controllerChange(20, 1, 0, MIDIControllers.vibratoRate, 50);
+    m.controllerChange(30, 1, 0, MIDIControllers.dataEntryMSB, 0x30);
+    const r = externalSeek(m);
+    const cc = r.position([0xb0, 76, 50]);
+    const data = r.lastPosition([0xb0, 6, 0x30]);
+    check(
+        "71. CC 76 goes out before the data entry",
+        cc !== -1 && data !== -1 && cc < data,
+        r.dump()
+    );
+}
+
+// 72. External seek: a pending CC 84 (the next note didn't glide, portamento time 0) is sent with the last note
+{
+    const m = seekSong("pending cc 84");
+    m.controllerChange(0, 1, 0, MIDIControllers.portamentoControl, 50);
+    m.controllerChange(10, 1, 0, MIDIControllers.portamentoTime, 0);
+    const r = externalSeek(m);
+    check(
+        "72. CC 84 = 60 at the end, not 50",
+        r.count([0xb0, 84, 60]) === 1 && r.count([0xb0, 84, 50]) === 0,
+        r.dump()
+    );
+}
+
+// 73. External seek: Reset All Controllers resets the poly pressure, a kept poly pressure isn't sent after it
+{
+    const m = seekSong("poly pressure and cc 121");
+    m.polyPressure(0, 1, 0, 60, 90);
+    m.controllerChange(10, 1, 0, MIDIControllers.resetAllControllers, 0);
+    const r = externalSeek(m);
+    const pressure = r.lastPosition([0xa0, 60, 90]);
+    check(
+        "73. no poly pressure after CC 121",
+        pressure < r.lastPosition([0xb0, 121]),
+        r.dump()
+    );
+}
+
+// 74. External seek: a SysEx escape with raw bytes goes out after the kept values written before it
+{
+    const m = seekSong("raw escape");
+    m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 0);
+    m.addEvent(
+        10,
+        1,
+        MIDIMessageTypes.systemExclusiveEscape,
+        [0xb0, 0x07, 0x7f]
+    );
+    const r = externalSeek(m);
+    const cc = r.position([0xb0, 7, 0]);
+    const escape = r.position([0xb0, 7, 0x7f]);
+    check(
+        "74. CC 7 = 0 goes out before the escape",
+        cc !== -1 && escape !== -1 && cc < escape,
+        r.dump()
+    );
+}
+
+// 75. External seek: a SysEx the synthesizer ignores (GS in GM mode) from a silent port above the song's channels
+// Is decided like playback decides it: the GS master volume is global, so it goes out on the played port A
+{
+    const m = seekSong("ignored global from port B");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
+    m.addTrack("B setup", 1);
+    m.systemExclusive(10, 2, MIDIUtils.gs(0x40, 0x00, 0x04, [100]));
+    const r = externalSeek(m);
+    check(
+        "75. the GS master volume goes out on port A",
+        r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04], 0) !== -1,
+        r.dump()
+    );
+}
+
+// 76. External seek: a SysEx escape on a port above the song's channels is dropped like playback drops it,
+// So the escaped reset in it doesn't drop the values kept before it
+{
+    const m = seekSong("escaped reset from port B");
+    m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
+    m.controllerChange(0, 1, 0, MIDIControllers.pan, 20);
+    m.addTrack("B", 1);
+    m.addEvent(10, 2, MIDIMessageTypes.systemExclusiveEscape, [
+        0xf0,
+        ...MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00])
+    ]);
+    const r = externalSeek(m);
+    check(
+        "76. CC 7 and CC 10 still go out",
+        r.count([0xb0, 7, 50]) === 1 && r.count([0xb0, 10, 20]) === 1,
+        r.dump()
+    );
+}
+
+// 77. External seek: the High Resolution Velocity Prefix (CC 88) belongs to the next note, it isn't sent
+{
+    const m = seekSong("velocity prefix");
+    m.controllerChange(0, 1, 0, MIDIControllers.undefinedCC88, 5);
+    const r = externalSeek(m);
+    check("77. no CC 88", r.count([0xb0, 88]) === 0, r.dump());
+}
+
+// 78. External seek: a poly pressure with a key of 128 or more (a damaged file) goes out as it is, like playback
+// Sends it, and isn't kept in another channel's slots
+{
+    const m = seekSong("poly pressure key above 127");
+    m.addEvent(0, 1, MIDIMessageTypes.polyPressure, [0x85, 0x40]);
+    const r = externalSeek(m);
+    check(
+        "78. A0 85 40 goes out as it is, no B1 05 40",
+        r.count([0xa0, 0x85, 0x40]) === 1 && r.count([0xb1, 0x05, 0x40]) === 0,
+        r.dump()
+    );
+}
+
+// 79. External seek: a controller number of 128 or more (a damaged file) writes nothing the tracker follows,
+// So it doesn't replace a kept controller of another part
+{
+    const m = seekSong("controller above 127");
+    m.controllerChange(0, 1, 1, MIDIControllers.undefinedCC3, 77);
+    m.addEvent(10, 1, MIDIMessageTypes.controllerChange, [0x96, 0x10]);
+    const r = externalSeek(m);
+    check(
+        "79. CC 3 on channel 1 still goes out, B0 96 10 too",
+        r.count([0xb1, 3, 77]) === 1 && r.count([0xb0, 0x96, 0x10]) === 1,
+        r.dump()
+    );
+}
+
+// 80. External seek: a SysEx split into packets keeps its place. The first packet has no F7,
+// An escape continues it
+{
+    const m = seekSong("split sysex");
+    m.systemExclusive(0, 1, [0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b]);
+    m.addEvent(1, 1, MIDIMessageTypes.systemExclusiveEscape, [0x64, 0xf7]);
+    const short = externalSeek(m);
+    // A first packet that already carries a value, with another track's program change before the continuation
+    const v = seekSong("split sysex with a value");
+    v.systemExclusive(0, 1, [0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b, 0x64]);
+    v.addTrack("other", 0);
+    v.programChange(0, 2, 3, 5);
+    v.addEvent(1, 1, MIDIMessageTypes.systemExclusiveEscape, [0x00, 0xf7]);
+    const valued = externalSeek(v);
+    const packet = valued.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b]);
+    const program = valued.position([0xc3, 5]);
+    const escape = valued.position([0x00, 0xf7]);
+    check(
+        "80. the packets go out in file order",
+        short.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b]) <
+            short.position([0x64, 0xf7]) &&
+            short.position([0xf0, 0x43]) !== -1 &&
+            packet !== -1 &&
+            packet < program &&
+            program < escape,
+        valued.dump()
+    );
+}
+
+// 81. External seek: a system reset (FF) on a track whose port is above the song's channels isn't sent,
+// Like playback drops it, so it doesn't drop the kept values
+{
+    const m = seekSong("reset from port B");
+    m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
+    m.addTrack("B", 1);
+    m.addEvent(10, 2, MIDIMessageTypes.reset, []);
+    // A file can't hold a system reset (FF is a meta event there)
+    const r = externalSeek(m, undefined, true);
+    check(
+        "81. CC 7 = 50 still goes out, the FF doesn't",
+        r.count([0xb0, 7, 50]) === 1 && r.count([0xff]) === 0,
+        r.dump()
+    );
+}
+
+// 82. External seek: CC 10 also turns random pan off, so a kept CC 10 goes out before a message sent at once
+// That turns random pan on. The XG pan 0 (random) is a first packet without F7, so it isn't kept
+{
+    const m = seekSong("random pan");
+    m.controllerChange(0, 1, 0, MIDIControllers.pan, 64);
+    m.systemExclusive(10, 1, [0x43, 0x10, 0x4c, 0x08, 0x00, 0x0e, 0x00]);
+    const r = externalSeek(m);
+    const pan = r.position([0xb0, 10, 64]);
+    const random = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0e]);
+    check(
+        "82. CC 10 goes out before the random pan",
+        pan !== -1 && random !== -1 && pan < random,
+        r.dump()
+    );
+}
+
+// 83. External seek: a damaged note (a velocity of 128 or more) is still a note, the seek never sends it
+{
+    const m = seekSong("damaged note");
+    m.addEvent(0, 1, MIDIMessageTypes.noteOn, [0x40, 0x85]);
+    m.addEvent(10, 1, MIDIMessageTypes.noteOff, [0x40, 0x00]);
+    const r = externalSeek(m);
+    check(
+        "83. no note on is sent",
+        r.sent.every((s) => (s.message[0] & 0xf0) !== 0x90),
+        r.dump()
+    );
+}
+
+// 84. External seek: nothing goes out between the packets of a split SysEx, a voice message would end it.
+// A kept CC 10, then a GS part volume packet without F7 that the analyzer still reads, then its continuation
+{
+    const m = seekSong("split sysex with a kept value");
+    m.controllerChange(0, 1, 0, MIDIControllers.pan, 20);
+    // The analyzer reads a GS message of 10 bytes and more, the end isn't checked
+    m.systemExclusive(
+        10,
+        1,
+        [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19, 0x64, 0x00, 0x00]
+    );
+    m.addEvent(11, 1, MIDIMessageTypes.systemExclusiveEscape, [0x0c, 0xf7]);
+    const r = externalSeek(m);
+    const packet = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]);
+    const continuation = r.position([0x0c, 0xf7]);
+    check(
+        "84. the continuation comes right after the packet",
+        packet !== -1 && continuation === packet + 1,
+        r.dump()
+    );
+}
+
+// 85. External seek: a damaged poly pressure doesn't replace the kept poly pressure of another key
+{
+    const m = seekSong("damaged poly pressure");
+    m.polyPressure(0, 1, 0, 0x3e, 0x40);
+    m.addEvent(10, 1, MIDIMessageTypes.polyPressure, [0x3c, 0x85]);
+    const r = externalSeek(m);
+    check(
+        "85. A0 3E 40 is still sent",
+        r.count([0xa0, 0x3e, 0x40]) === 1,
+        r.dump()
+    );
+}
+
+// 86. External seek: a damaged CC 84 (a value of 128 or more) is pending at the seek point,
+// But its value can't be sent as a CC 84
+{
+    const m = seekSong("damaged cc 84");
+    m.addEvent(0, 1, MIDIMessageTypes.controllerChange, [0x54, 0x85]);
+    const r = externalSeek(m, 400);
+    check("86. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
 }
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

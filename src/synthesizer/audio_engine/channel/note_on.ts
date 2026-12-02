@@ -11,7 +11,10 @@ import { ALTERNATING_OFF } from "../voice/wavetable_oscillator/wavetable_oscilla
 import { timecentsToSeconds } from "../voice/unit_converter";
 import { SpessaLog } from "../../../utils/loggin";
 import { randomGenerator } from "../../../utils/other";
-import { isMonoPart } from "../../../midi/midi_tools/state_tracker/part_rules";
+import {
+    isMonoPart,
+    portamentoGlides
+} from "../../../midi/midi_tools/state_tracker/part_rules";
 
 // Every clamp here has a lower bound of zero
 const clamp = (num: number, max: number) => Math.max(0, Math.min(max, num));
@@ -87,20 +90,19 @@ export function noteOn(
 
     // Portamento
     const previousNote = this.lastPortamentoNote;
-    const portamentoEnabled =
-        this.portamentoForce ||
-        this._midiControllers[MIDIControllers.portamentoOnOff] >= 8192;
 
     // 14-bit MIDI CC -> 7-bit value
     const portamentoTime =
         this._midiControllers[MIDIControllers.portamentoTime] >> 7;
 
-    const canApplyPortamento =
-        portamentoEnabled && // Enabled?
-        !this._drumChannel && // Not a drum channel?
-        previousNote >= 0 && // Valid note?
-        previousNote !== midiNote && // Not the same note?
-        portamentoTime > 0; // Non-instant time?
+    const canApplyPortamento = portamentoGlides(
+        this.portamentoForce,
+        this._midiControllers[MIDIControllers.portamentoOnOff],
+        portamentoTime,
+        this._drumChannel,
+        previousNote,
+        midiNote
+    );
 
     let portaFromKey = -1;
     let portaTime = 0;

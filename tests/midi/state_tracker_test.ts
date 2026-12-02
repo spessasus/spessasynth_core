@@ -22,6 +22,13 @@ import {
 } from "../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { UserDrumSet } from "../../src/synthesizer/audio_engine/user_drum_set";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
+import {
+    channelParameterId,
+    PART_PARAMETER_COUNT,
+    PITCH_WHEEL_PARAMETER,
+    POLY_MODE_PARAMETER,
+    PRESSURE_PARAMETER
+} from "../../src/midi/midi_tools/state_tracker/part_parameters";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -882,6 +889,63 @@ for (const [name, make] of cases) {
         plain.length === 0,
         plain.slice(0, 8).join("; ")
     );
+}
+
+// Written: every part value an event changes is in the event's written list (the external seek relies on it).
+// The routing values (Rx, RX PORT, drum map) are left out, a change of them is a routing change.
+// Random pan and the poly pressure aren't tracked, only reported, so there is no value to compare
+function writtenGaps(
+    midi: BasicMIDI,
+    options: Partial<MIDIStateTrackerOptions>
+) {
+    const tracker = new MIDIStateTracker(midi, options);
+    const parts = tracker.parts;
+    const keyShift = channelParameterId("keyShift");
+    const before = parts.map((p) => ({
+        controllers: new Int16Array(p.controllers),
+        pitchWheel: p.pitchWheel,
+        pressure: p.pressure,
+        keyShift: p.keyShift,
+        polyMode: p.polyMode
+    }));
+    const gaps = new Array<string>();
+    for (const { tr, ev } of midi.timeline) {
+        const event = midi.tracks[tr].events[ev];
+        for (const [i, p] of parts.entries()) {
+            const b = before[i];
+            b.controllers.set(p.controllers);
+            b.pitchWheel = p.pitchWheel;
+            b.pressure = p.pressure;
+            b.keyShift = p.keyShift;
+            b.polyMode = p.polyMode;
+        }
+        const written = new Set(tracker.process(event, tr).written);
+        const expect = (part: number, parameter: number, what: string) => {
+            if (!written.has(part * PART_PARAMETER_COUNT + parameter))
+                gaps.push(
+                    `${event.statusByte.toString(16)} at ${event.ticks}: part ${part} ${what}`
+                );
+        };
+        for (const [i, p] of parts.entries()) {
+            const b = before[i];
+            for (let cc = 0; cc < CONTROLLER_TABLE_SIZE; cc++)
+                if (b.controllers[cc] !== p.controllers[cc])
+                    expect(i, cc, `CC ${cc}`);
+            if (b.pitchWheel !== p.pitchWheel)
+                expect(i, PITCH_WHEEL_PARAMETER, "pitch wheel");
+            if (b.pressure !== p.pressure)
+                expect(i, PRESSURE_PARAMETER, "pressure");
+            if (b.keyShift !== p.keyShift) expect(i, keyShift, "key shift");
+            if (b.polyMode !== p.polyMode)
+                expect(i, POLY_MODE_PARAMETER, "poly mode");
+        }
+    }
+    return gaps;
+}
+
+for (const [name, make] of cases) {
+    const gaps = writtenGaps(make(), bankOptions);
+    check(`written: ${name}`, gaps.length === 0, gaps.slice(0, 8).join("; "));
 }
 
 // No bank: the synth has no sound bank, the tracker's lookup finds nothing

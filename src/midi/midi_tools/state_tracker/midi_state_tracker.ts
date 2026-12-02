@@ -13,6 +13,7 @@ import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_cons
 import { buildReceiveTable } from "./receive_rules";
 import type { SysExAction } from "./system_rules";
 import { TrackedPart } from "./tracked_part";
+import { PART_PARAMETER_COUNT } from "./part_parameters";
 import {
     controllerChange,
     dataEntry,
@@ -59,6 +60,13 @@ export interface MIDIStateTrackerOptions {
         system: MIDISystem,
         channel10: boolean
     ) => Readonly<MIDIPatchFull> | undefined;
+    /**
+     * A port tracker of the same file to share, so the ports are followed once.
+     * The tracker then owns it: {@link MIDIStateTracker.reset} resets it and {@link MIDIStateTracker.process}
+     * updates it on every MIDI Port event, so the owner must not do either while the tracker drives it.
+     * Without it the tracker creates its own.
+     */
+    ports?: PortTracker;
 }
 
 /**
@@ -69,7 +77,8 @@ export const DEFAULT_MIDI_STATE_TRACKER_OPTIONS: MIDIStateTrackerOptions = {
     system: DEFAULT_SYNTH_MODE,
     deviceID: -1,
     replaceSystem: undefined,
-    getPreset: undefined
+    getPreset: undefined,
+    ports: undefined
 };
 
 /**
@@ -110,6 +119,12 @@ export interface TrackerResult {
      * A System Exclusive: the analyzer's entries, empty when it is ignored.
      */
     analyzed: readonly AnalyzedMessage.SysEx[];
+    /**
+     * The part parameters the event wrote, each as `part * PART_PARAMETER_COUNT + parameter`
+     * (see part_parameters.ts). A controller the event wrote is reported even with the same value,
+     * a channel MIDI parameter from a SysEx or an RPN is reported even when the tracker doesn't follow its value.
+     */
+    written: readonly number[];
     /**
      * If a System Exclusive changed the routing: Rx, RX PORT, a part mode (drum map) message, the EFX assign,
      * the GS insertion type and control sources, or the XG insertion and variation part numbers and connection.
@@ -183,6 +198,7 @@ export class MIDIStateTracker {
         parts: NO_PARTS,
         sysExAction: undefined,
         analyzed: NO_ENTRIES,
+        written: NO_PARTS,
         routingChanged: false
     };
     /**
@@ -190,6 +206,16 @@ export class MIDIStateTracker {
      * @internal
      */
     protected readonly reachedParts = new Array<number>();
+    /**
+     * The part parameters the current event wrote, see {@link TrackerResult.written}.
+     * @internal
+     */
+    protected readonly writtenParameters = new Array<number>();
+    /**
+     * If writes are noted: only inside {@link process}, the writes of {@link reset} have no event.
+     * @internal
+     */
+    protected notingWrites = false;
     /**
      * Mirrors MIDIChannel.controllerChange.
      * @internal
@@ -274,7 +300,7 @@ export class MIDIStateTracker {
             options,
             DEFAULT_MIDI_STATE_TRACKER_OPTIONS
         );
-        this.ports = new PortTracker(midi);
+        this.ports = this.options.ports ?? new PortTracker(midi);
         const count = midi.midiChannelCount;
         this.parts = Array.from(
             { length: count },
@@ -289,6 +315,8 @@ export class MIDIStateTracker {
      * every track on its starting port.
      */
     public reset() {
+        this.notingWrites = false;
+        this.writtenParameters.length = 0;
         this.ports.reset();
         for (const part of this.parts) part.initialize();
         // The parts start over on their own channels, whatever the table held before
@@ -300,9 +328,14 @@ export class MIDIStateTracker {
      * Processes the next event in output order.
      * @param event The event.
      * @param track The index of its track.
+     * @param analyzed A System Exclusive already analyzed from the track's device port, analyzed here when not given.
      * @returns What the event did. The object is reused for the next event.
      */
-    public process(event: MIDIMessage, track: number) {
+    public process(
+        event: MIDIMessage,
+        track: number,
+        analyzed?: readonly AnalyzedMessage.SysEx[]
+    ) {
         const result = this.result;
         result.channel = -1;
         result.receivers = NO_PARTS;
@@ -310,6 +343,9 @@ export class MIDIStateTracker {
         result.sysExAction = undefined;
         result.analyzed = NO_ENTRIES;
         result.routingChanged = false;
+        this.writtenParameters.length = 0;
+        this.notingWrites = true;
+        result.written = this.writtenParameters;
         const status = event.statusByte;
         if (status >= 0x80 && status < MIDIMessageTypes.systemExclusive) {
             result.kind = "voice";
@@ -320,7 +356,7 @@ export class MIDIStateTracker {
             result.kind = "sysex";
             this.reachedParts.length = 0;
             result.parts = this.reachedParts;
-            this.systemExclusive(event.data, track);
+            this.systemExclusive(event.data, track, analyzed);
             return result;
         }
         if (this.ports.update(event, track)) {
@@ -364,11 +400,20 @@ export class MIDIStateTracker {
             rx < 0 ||
             rx >= this.parts.length ||
             // The song's channels can cover a device port that only Rx or RX PORT reaches
-            this.ports.portWithOffset(rx & ~0x0f) === undefined
+            !this.channelHasFilePort(rx)
         )
             return undefined;
         const receivers = this.receiversOf(rx);
         return receivers.length === 1 && receivers[0] === part ? rx : undefined;
+    }
+
+    /**
+     * If a port the file names has the channel's device port, so the file can send on the channel.
+     * The song's channels can cover a device port that only Rx or RX PORT reaches.
+     * @param channel The absolute channel.
+     */
+    public channelHasFilePort(channel: number) {
+        return this.ports.portWithOffset(channel & ~0x0f) !== undefined;
     }
 
     /**
@@ -394,6 +439,19 @@ export class MIDIStateTracker {
             );
         }
         return this.receiveTable[channel] ?? NO_PARTS;
+    }
+
+    /**
+     * Notes a part parameter the current event wrote.
+     * @param part The part.
+     * @param parameter The parameter, see part_parameters.ts. -1 is ignored.
+     * @internal
+     */
+    protected wrote(part: TrackedPart, parameter: number) {
+        if (parameter >= 0 && this.notingWrites)
+            this.writtenParameters.push(
+                part.channel * PART_PARAMETER_COUNT + parameter
+            );
     }
 
     /**

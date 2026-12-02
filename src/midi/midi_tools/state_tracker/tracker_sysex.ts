@@ -1,25 +1,29 @@
 import type { MIDIStateTracker } from "./midi_state_tracker";
 import type { SysExAcceptedArray } from "../../types";
+import type * as AnalyzedMessage from "../analyzed_message";
 import { analyzeSysEx, gsRxAddress } from "../midi_utils";
 import { sysExAction } from "./system_rules";
+import { channelParameterId } from "./part_parameters";
 
 /**
  * Decides a System Exclusive like the synthesizer (systemExclusive in processor.ts) and applies the analyzer's
  * entries to the parts they reach. The message arrives from the track's device port, like in the sequencer.
  * @param syx The message without the F0 byte.
  * @param track The index of its track.
+ * @param given The message already analyzed from the track's device port, analyzed here when not given.
  */
 export function systemExclusive(
     this: MIDIStateTracker,
     syx: SysExAcceptedArray,
-    track: number
+    track: number,
+    given?: readonly AnalyzedMessage.SysEx[]
 ) {
     const result = this.result;
     const port = this.ports.devicePort(track);
     const action = sysExAction(syx, port, this.options.deviceID, this.system);
     result.sysExAction = action;
     if (action === "ignore") return;
-    const analyzed = analyzeSysEx(syx, port);
+    const analyzed = given ?? analyzeSysEx(syx, port);
     result.analyzed = analyzed;
     if (action !== "apply") {
         this.resetSystem(this.replace(action));
@@ -90,6 +94,7 @@ export function systemExclusive(
                 const part = this.partAt(entry.channel);
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
+                this.wrote(part, channelParameterId(parameter));
                 switch (parameter) {
                     case "rxChannel": {
                         // The analyzer gives the GS value as a channel on the port the part listens to

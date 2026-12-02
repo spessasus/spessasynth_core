@@ -82,6 +82,14 @@ export class TrackedPart {
      */
     public portamentoNote = -1;
     /**
+     * If a note set {@link portamentoNote} (not CC 84 or a reset).
+     */
+    public portamentoNoteFromNote = false;
+    /**
+     * A CC 84 is pending: the next note glides even with portamento off, MIDIChannel.portamentoForce.
+     */
+    public portamentoForce = false;
+    /**
      * The poly mode (midiParameters.polyMode), false is MONO ON.
      */
     public polyMode = DEFAULT_CHANNEL_MIDI_PARAMETERS.polyMode;
@@ -127,6 +135,8 @@ export class TrackedPart {
         this.rxChannel = defaultRxChannel(this.channel);
         this.rxPort = defaultRxPort(this.channel);
         this.portamentoNote = -1;
+        this.portamentoNoteFromNote = false;
+        this.portamentoForce = false;
         this.polyMode = DEFAULT_CHANNEL_MIDI_PARAMETERS.polyMode;
         this.playingNotes.fill(false);
         this.lastMonoNote = -1;

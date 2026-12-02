@@ -4,9 +4,15 @@ The code here is responsible for playing back the parsed MIDI sequence with the 
 
 - `sequencer.ts` - the core sequencer engine.
 - `set_time_to.ts` - handles fast seek.
-- `seek_external.ts` - the seek for external MIDI playback.
+- `seek_external.ts` - the seek for external MIDI playback. It follows the file with the MIDI state tracker
+  and keeps the values whose last write is all that matters (controllers, pitch wheels, pressures and GS/XG/universal
+  parameter SysEx) in their original form, everything else goes out in file order. A message the tracker can't
+  follow sends everything kept first. CC 84 is restored once at the end from the tracked portamento state.
+- `kept_values.ts` - the values the external seek keeps. They go out in write order before a message sent at once that
+  writes them again, and at the end. A kept value is dropped only by a reset, a later write of the same key, or a
+  message sent at once that rewrites its parameter on every part the value reaches (the superseded skip).
 - `seek_end.ts` - where a seek stops and how it ends (the same boundary rule as playback).
 - `song_timing.ts` - the event times and stop indexes of the loaded song.
 - `load_new_sequence.ts` - loads a new sequence into the sequencer.
-- `process_event.ts` - processes MIDI events during playback.
+- `process_event.ts` - processes MIDI events during playback, and decides the port external playback sends a SysEx on.
 - `process_tick.ts` - processes a single sequencer tick (think of it like a rendering quantum of the sequencer).

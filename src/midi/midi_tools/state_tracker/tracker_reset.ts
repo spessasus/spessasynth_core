@@ -34,6 +34,12 @@ import {
     SET_DRUMS_COMMIT,
     xgPartModeAction
 } from "./part_rules";
+import {
+    PART_PARAMETER_COUNT,
+    PITCH_WHEEL_PARAMETER,
+    POLY_PRESSURE_PARAMETER,
+    PRESSURE_PARAMETER
+} from "./part_parameters";
 
 /**
  * Mirrors SpessaSynthProcessor.reset (processor.ts) for the tracked state: the system and the master key shift,
@@ -52,6 +58,9 @@ export function resetSystem(this: MIDIStateTracker, system: MIDISystem) {
  * @param part The part.
  */
 export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
+    // A channel reset writes every part parameter
+    for (let parameter = 0; parameter < PART_PARAMETER_COUNT; parameter++)
+        this.wrote(part, parameter);
     const controllers = part.controllers;
     for (let cc = 0; cc < CONTROLLER_TABLE_SIZE; cc++) {
         const resetValue = DEFAULT_MIDI_CONTROLLERS[cc];
@@ -104,6 +113,8 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
 
     part.playingNotes.fill(false);
     part.portamentoNote = defaultPortamentoNote(this.system);
+    part.portamentoNoteFromNote = false;
+    part.portamentoForce = false;
     part.lastMonoNote = -1;
     part.isRegistered = resetParameterSelection(controllers);
 
@@ -121,8 +132,13 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
 export function resetRP15(this: MIDIStateTracker, part: TrackedPart) {
     part.pitchWheel = RP_15_PITCH_WHEEL;
     part.pressure = RP_15_PRESSURE;
+    this.wrote(part, PITCH_WHEEL_PARAMETER);
+    this.wrote(part, PRESSURE_PARAMETER);
+    this.wrote(part, POLY_PRESSURE_PARAMETER);
     const controllers = part.controllers;
     for (const cc of RP_15_RESET_CC_NUMS) {
+        // CC 121 writes every one of them, also those already at the default (only a change runs the handler)
+        this.wrote(part, cc);
         const resetValue = DEFAULT_MIDI_CONTROLLERS[cc];
         if (resetValue !== controllers[cc])
             this.controllerChange(part, cc, resetValue >> 7);

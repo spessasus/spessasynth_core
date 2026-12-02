@@ -73,3 +73,5 @@ The `midi_tools/` directory.
     - `tracker_channel.ts` - the voice message handlers (controllers, data entry, program change, notes).
     - `tracker_sysex.ts` - the System Exclusive acceptance and the analyzed entries.
     - `tracker_reset.ts` - the mirrored sequences: system reset, part reset, RP-15, set drums, part mode, RX PORT.
+    - `part_parameters.ts` - the part parameter numbers the tracker reports as written (the 128 controllers, the
+      channel MIDI parameters, then the poly pressure). The external seek uses them to send kept values before a message that writes them again.

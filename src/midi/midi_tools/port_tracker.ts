@@ -15,7 +15,7 @@ import { analyzeSysEx } from "./midi_utils";
  */
 export class PortTracker {
     private readonly midi;
-    private ports;
+    private readonly ports;
     /**
      * The device ports where the file plays notes, in order.
      */
@@ -97,7 +97,10 @@ export class PortTracker {
      * Follows the current tracks, so tracks added or removed since (and flushed) are handled.
      */
     public reset() {
-        this.ports = this.midi.tracks.map((t) => t.port);
+        // In place, so the external seek (which resets once per seek through its state tracker) doesn't allocate
+        const tracks = this.midi.tracks;
+        this.ports.length = tracks.length;
+        for (let i = 0; i < tracks.length; i++) this.ports[i] = tracks[i].port;
         this.playedDevicePorts = this.midi.playedDevicePorts;
     }
 

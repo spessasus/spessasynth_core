@@ -22,8 +22,17 @@ import {
     isMonoPart,
     monoRestoreNote,
     partMIDIKeyShift,
+    portamentoGlides,
     selectsUserDrumSet
 } from "./part_rules";
+import {
+    channelParameterId,
+    PITCH_WHEEL_PARAMETER,
+    POLY_MODE_PARAMETER,
+    POLY_PRESSURE_PARAMETER,
+    PRESSURE_PARAMETER,
+    RANDOM_PAN_PARAMETER
+} from "./part_parameters";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../../../synthesizer/audio_engine/synth_constants";
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 
@@ -82,12 +91,28 @@ export function voiceMessage(
                 16_383,
                 Math.max(0, (data[1] << 7) | data[0])
             );
-            for (const p of receivers) this.parts[p].pitchWheel = pitch;
+            for (const p of receivers) {
+                const part = this.parts[p];
+                part.pitchWheel = pitch;
+                this.wrote(part, PITCH_WHEEL_PARAMETER);
+            }
             break;
         }
 
         case MIDIMessageTypes.channelPressure: {
-            for (const p of receivers) this.parts[p].pressure = data[0];
+            for (const p of receivers) {
+                const part = this.parts[p];
+                part.pressure = data[0];
+                this.wrote(part, PRESSURE_PARAMETER);
+            }
+            break;
+        }
+
+        // Not tracked, only reported. A key above 127 (a damaged file) changes nothing in the synthesizer
+        case MIDIMessageTypes.polyPressure: {
+            if (data[0] > 127) break;
+            for (const p of receivers)
+                this.wrote(this.parts[p], POLY_PRESSURE_PARAMETER);
             break;
         }
     }
@@ -106,7 +131,17 @@ export function controllerChange(
     controller: MIDIController,
     value: number
 ) {
+    // The synthesizer refuses a controller number above 127 (a damaged file), nothing changes
+    if (controller > 127) return;
     writeControllerTable(part.controllers, controller, value);
+    this.wrote(part, controller);
+    // The data entry LSB lands in the low bits of the MSB entry, a parameter selection clears the data entry
+    if (
+        controller === MIDIControllers.dataEntryLSB ||
+        (controller >= MIDIControllers.nonRegisteredParameterLSB &&
+            controller <= MIDIControllers.registeredParameterMSB)
+    )
+        this.wrote(part, MIDIControllers.dataEntryMSB);
     switch (controller) {
         // Channel mode messages release every key (held by the pedal or not), then the mode changes
         case MIDIControllers.omniModeOff:
@@ -115,10 +150,13 @@ export function controllerChange(
         case MIDIControllers.polyModeOn:
         case MIDIControllers.allNotesOff: {
             part.playingNotes.fill(false);
-            if (controller === MIDIControllers.polyModeOn)
+            if (controller === MIDIControllers.polyModeOn) {
                 part.setPolyMode(true);
-            else if (controller === MIDIControllers.monoModeOn)
+                this.wrote(part, POLY_MODE_PARAMETER);
+            } else if (controller === MIDIControllers.monoModeOn) {
                 part.setPolyMode(false);
+                this.wrote(part, POLY_MODE_PARAMETER);
+            }
             break;
         }
 
@@ -163,9 +201,17 @@ export function controllerChange(
             break;
         }
 
+        // The synthesizer turns random pan off with a pan (not tracked, only reported)
+        case MIDIControllers.pan: {
+            this.wrote(part, RANDOM_PAN_PARAMETER);
+            break;
+        }
+
         case MIDIControllers.portamentoControl: {
             // Portamento from this note on the next note on (MIDI 1.0 specification, page 16)
             part.portamentoNote = value;
+            part.portamentoNoteFromNote = false;
+            part.portamentoForce = true;
             break;
         }
     }
@@ -185,8 +231,9 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
             selectedParameter(controllers, true),
             value
         );
-        if (rpn.type === "Channel MIDI Param" && rpn.parameter === "keyShift")
-            part.keyShift = rpn.value;
+        if (rpn.type !== "Channel MIDI Param") return;
+        this.wrote(part, channelParameterId(rpn.parameter));
+        if (rpn.parameter === "keyShift") part.keyShift = rpn.value;
         return;
     }
     if (!acceptsNRPN(this.system)) return;
@@ -198,6 +245,8 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
     // The part parameters write their controllers (the custom vibrato and nrpnParamLock are host settings)
     if (nrpn.type === "Controller Change")
         this.controllerChange(part, nrpn.controller, nrpn.value);
+    else if (nrpn.type === "Channel MIDI Param")
+        this.wrote(part, channelParameterId(nrpn.parameter));
 }
 
 /**
@@ -267,7 +316,20 @@ export function noteOn(
             partMIDIKeyShift(part.drumFlag, this.masterKeyShift, part.keyShift)
         );
     if (key > 127 || key < 0) return;
+    // A note that glides uses up a pending CC 84
+    if (
+        portamentoGlides(
+            part.portamentoForce,
+            part.controllers[MIDIControllers.portamentoOnOff],
+            part.controllers[MIDIControllers.portamentoTime] >> 7,
+            part.drumFlag,
+            part.portamentoNote,
+            note
+        )
+    )
+        part.portamentoForce = false;
     part.portamentoNote = note;
+    part.portamentoNoteFromNote = true;
     part.playingNotes[note] = true;
     if (isMonoPart(part.polyMode, part.drumFlag)) part.lastMonoNote = note;
 }
