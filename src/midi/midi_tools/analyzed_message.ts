@@ -50,29 +50,49 @@ export type GlobalMIDIParam = {
  * >
  * > Channel number may be above 15 for multi-port MIDI setups.
  */
-export type ChannelMIDIParam = {
-    [P in keyof ChannelMIDIParameter]: {
-        /**
-         * The message type identifier.
-         */
-        type: "Channel MIDI Param";
-        /**
-         * The channel MIDI parameter being modified.
-         */
-        parameter: P;
-        /**
-         * The new value of the channel MIDI parameter.
-         */
-        value: ChannelMIDIParameter[P];
-        /**
-         * The MIDI channel number (it may be above 15 for multi-port MIDI setups).
-         * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
-         * The value of `rxChannel` differs per system: GS gives the raw value of the message
-         * (a channel on the port the part listens to), XG an absolute channel (counted from the sender's group of 4 ports).
-         */
-        channel: number;
-    };
-}[keyof ChannelMIDIParameter];
+export type ChannelMIDIParam =
+    | {
+          [P in keyof ChannelMIDIParameter]: {
+              /**
+               * The message type identifier.
+               */
+              type: "Channel MIDI Param";
+              /**
+               * The channel MIDI parameter being modified.
+               */
+              parameter: P;
+              /**
+               * The new value of the channel MIDI parameter.
+               */
+              value: ChannelMIDIParameter[P];
+              /**
+               * The MIDI channel number (it may be above 15 for multi-port MIDI setups).
+               * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
+               * The value of `rxChannel` differs per system: GS gives the raw value of the message
+               * (a channel on the port the part listens to), XG an absolute channel (counted from the sender's group of 4 ports).
+               */
+              channel: number;
+          };
+      }[keyof ChannelMIDIParameter]
+    | {
+          /**
+           * The message type identifier.
+           */
+          type: "Channel MIDI Param";
+          /**
+           * The port the part listens to (GS CHANNEL MSG RX PORT). The part's Rx. channel moves to a channel on it.
+           */
+          parameter: "rxPort";
+          /**
+           * The absolute port the part listens to (counted from the sender's group of 4 ports).
+           */
+          value: number;
+          /**
+           * The part's channel, resolved from the sender's group of 4 ports. It is -1 when the message reaches no part:
+           * the port is -1 (no channels) or the address byte is above 0x3F. The value means nothing then.
+           */
+          channel: number;
+      };
 /**
  * Represents an analyzed GS Reverb Processor change.
  */

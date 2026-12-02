@@ -276,6 +276,26 @@ export function defaultRxPort(channel: number) {
 }
 
 /**
+ * Decides if a GS CHANNEL MSG RX PORT value is received: 0-3 pick a port of the group, other values are ignored
+ * (the part keeps its port).
+ * @param value The RX PORT value.
+ * @internal
+ */
+export function acceptsRxPort(value: number) {
+    return value >= 0 && value <= 3;
+}
+
+/**
+ * The receive channel of a part after RX PORT moved it: the same channel number on the new port, OFF stays OFF.
+ * @param rxChannel The part's absolute receive channel, -1 is OFF.
+ * @param rxPort The new port the part listens to.
+ * @internal
+ */
+export function rxChannelAfterRxPort(rxChannel: number, rxPort: number) {
+    return rxChannel === -1 ? -1 : rxPort * 16 + (rxChannel % 16);
+}
+
+/**
  * The receive channel a part starts with: its own channel.
  * @param channel The absolute channel number.
  * @internal

@@ -5,6 +5,7 @@
  * @module
  */
 import { sysExResetSystem } from "./state_tracker/system_rules";
+import { acceptsRxPort } from "./state_tracker/part_rules";
 import { MIDIMessage } from "../midi_message";
 import {
     type MIDIController,
@@ -660,11 +661,11 @@ function gsPart(
  * @param channel The channel.
  * @param port The port the message is sent on.
  */
-function xgPartNumber(channel: number, port: number, what = "part channel") {
+function xgPartNumber(channel: number, port: number, what = "XG part channel") {
     const part = channel - xgGroupBase(port);
     if (!Number.isSafeInteger(part) || part < 0 || part > 0x3f) {
         throw new Error(
-            `Invalid XG ${what}: ${channel} can not be addressed from port ${port}.`
+            `Invalid ${what}: ${channel} can not be addressed from port ${port}.`
         );
     }
     return part;
@@ -802,8 +803,32 @@ function encodeSysEx(
                             xg(0x08, xgPartNumber(channel, port), 0x04, [
                                 v === -1
                                     ? 0x7f
-                                    : xgPartNumber(v, port, "receive channel")
+                                    : xgPartNumber(
+                                          v,
+                                          port,
+                                          "XG receive channel"
+                                      )
                             ])
+                    });
+                }
+
+                case "rxPort": {
+                    // 00 01 bb vv: bb is the part in the port's group, vv the port in the group
+                    const part = xgPartNumber(channel, port, "GS RX PORT part");
+                    const vv = msg.value - xgGroupBase(port) / 16;
+                    if (!Number.isSafeInteger(vv) || vv < 0 || vv > 3) {
+                        throw new Error(
+                            `Can not encode ${name}: port ${msg.value} is outside the group of port ${port}.`
+                        );
+                    }
+                    return pickForm(system, name, {
+                        gs: () =>
+                            gs(
+                                0x00,
+                                0x01,
+                                (part & 0x30) | channelToGSPart(part),
+                                [vv]
+                            )
                     });
                 }
 
@@ -1193,6 +1218,20 @@ export function gsPartAddress(block: number, part: number, senderPort: number) {
         port = position === 0 ? senderPort + 1 : senderPort - 1;
     }
     return port * 16 + gsPartToChannel(part);
+}
+
+/**
+ * The part a GS CHANNEL MSG RX PORT message (00 01 bb) reaches: bb is a part of the sender's group of 4 ports,
+ * its high nibble the port in the group and its low nibble the GS part number.
+ * @param bb The address byte.
+ * @param senderPort The port the message came from, -1 reaches no part.
+ * @returns The channel, or -1 if the message reaches no part.
+ * @internal
+ */
+export function gsRxPortAddress(bb: number, senderPort: number) {
+    return senderPort < 0 || bb > 0x3f
+        ? -1
+        : xgGroupBase(senderPort) + (bb >> 4) * 16 + gsPartToChannel(bb & 0x0f);
 }
 
 /**
@@ -2755,6 +2794,19 @@ function analyzeGS(
 
     // Data = syx[7]
     const value = syx[7];
+
+    // CHANNEL MSG RX PORT: the part (of the sender's group) listens to port vv of the group
+    if (a1 === 0x00 && a2 === 0x01) {
+        if (!acceptsRxPort(value)) return unrecognized(syx);
+        return [
+            {
+                type: "Channel MIDI Param",
+                channel: gsRxPortAddress(a3, port),
+                parameter: "rxPort",
+                value: xgGroupBase(Math.max(port, 0)) / 16 + value
+            }
+        ];
+    }
 
     // Patch common parameters (50 is block B, the same system parameters)
     if ((a1 === 0x40 || a1 === 0x50) && a2 === 0x00) {

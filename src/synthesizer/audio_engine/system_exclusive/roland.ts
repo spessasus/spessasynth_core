@@ -1,3 +1,4 @@
+import { acceptsRxPort } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { SpessaLog } from "../../../utils/loggin";
 import { type MIDIController, MIDIControllers } from "../../../midi/enums";
 import type { MatrixDestination, MatrixSource } from "../channel/enums";
@@ -156,6 +157,27 @@ export function rolandSystemExclusive(
                 const data = Math.min(syx[7], 127);
 
                 // The mode sets (00 00 7F and 40/50 00 7F) and what GM mode ignores are decided in system_rules
+
+                // CHANNEL MSG RX PORT (measured on hardware): the part bb of the sender's group
+                // Listens to port vv of the group. Only the group of the arrival port counts, not its position
+                if (a1 === 0x00 && a2 === 0x01) {
+                    const channel = MIDIUtils.gsRxPortAddress(a3, port);
+                    const ch = this.midiChannels[channel];
+                    if (!ch || !acceptsRxPort(data)) {
+                        SpessaLog.gsFail("Channel Msg Rx Port", syx);
+                        return;
+                    }
+                    const rxPort = MIDIUtils.xgGroupBase(port) / 16 + data;
+                    if (ch.setRxPort(rxPort))
+                        SpessaLog.gsInfo(`Rx. Port on ${channel}`, rxPort);
+                    else
+                        SpessaLog.gsFail(
+                            "Channel Msg Rx Port",
+                            syx,
+                            "The Rx. channel is locked."
+                        );
+                    return;
+                }
 
                 // Patch Parameter
                 if (a1 === 0x40 || a1 === 0x50) {

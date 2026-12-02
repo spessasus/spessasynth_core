@@ -19,6 +19,7 @@ import {
     defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
+    rxChannelAfterRxPort,
     PART_MODE_REFUSED,
     PART_MODE_SET_DRUMS_PROGRAM_0,
     SET_DRUMS_REFUSED,
@@ -1063,6 +1064,23 @@ export class MIDIChannel {
             this.polyPressures,
             this.perNotePitch ? this.pitchWheels : undefined
         );
+    }
+
+    /**
+     * Sets the port the channel listens to (GS CHANNEL MSG RX PORT), the Rx channel moves to the same channel
+     * number on it. A locked Rx channel also keeps the port.
+     * @param rxPort The new port.
+     * @returns False if the locked Rx channel kept the port.
+     * @internal
+     */
+    public setRxPort(rxPort: number) {
+        if (this.lockedMIDIParameters.rxChannel) return false;
+        this.rxPort = rxPort;
+        this.setMIDIParameter(
+            "rxChannel",
+            rxChannelAfterRxPort(this._midiParameters.rxChannel, rxPort)
+        );
+        return true;
     }
 
     /**

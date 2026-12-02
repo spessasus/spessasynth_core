@@ -8,6 +8,7 @@ import {
 import {
     acceptsBankLSB,
     acceptsBankMSB,
+    acceptsRxPort,
     applyGSPartMode,
     applyProgramChange,
     applySetDrums,
@@ -18,6 +19,7 @@ import {
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     isProtectedDrumPart,
+    rxChannelAfterRxPort,
     selectsUserDrumSet,
     xgPartModeAction
 } from "../../src/midi/midi_tools/state_tracker/part_rules";
@@ -39,6 +41,7 @@ import {
     gsIgnoredFromPort,
     gsPartAddress,
     gsRxAddress,
+    gsRxPortAddress,
     xgPartAddress,
     xgRxAddress
 } from "../../src/midi/midi_tools/midi_utils";
@@ -476,6 +479,24 @@ check(
         systemOf(MIDIUtils.gs(0x00, 0x00, 0x7f, [0x7f]), 0) === undefined &&
         systemOf(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x01]), 0) === undefined &&
         volumeOf(MIDIUtils.gs(0x50, 0x00, 0x04, [127]), 1) === 1
+);
+
+check(
+    "RX PORT rules",
+    acceptsRxPort(0) &&
+        acceptsRxPort(3) &&
+        !acceptsRxPort(4) &&
+        !acceptsRxPort(0x7f) &&
+        rxChannelAfterRxPort(16, 0) === 0 &&
+        rxChannelAfterRxPort(-1, 2) === -1 &&
+        rxChannelAfterRxPort(35, 1) === 19 &&
+        gsRxPortAddress(0x11, 0) === 16 &&
+        gsRxPortAddress(0x00, 3) === 9 &&
+        gsRxPortAddress(0x3a, 0) === 58 &&
+        gsRxPortAddress(0x40, 0) === -1 &&
+        gsRxPortAddress(0x11, 4) === 80 &&
+        gsRxPortAddress(0x3a, 7) === 122 &&
+        gsRxPortAddress(0x11, -1) === -1
 );
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

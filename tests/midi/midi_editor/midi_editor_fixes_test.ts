@@ -1727,5 +1727,70 @@ for (const lockPatch of [false, true]) {
     );
 }
 
+// 32. A locked Rx channel also freezes the port the part listens to (like the synth): the file's RX PORT for the
+// Part is removed, so the written Rx keeps its meaning
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    for (const p of [0, 1]) {
+        midi.addTrack(`port ${p}`, p);
+        midi.noteOn(480, p + 1, 0, 60, 100);
+        midi.noteOff(720, p + 1, 0, 60);
+    }
+    // B01 listens to port A
+    midi.addEvent(
+        0,
+        1,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x00, 0x01, 0x11, [0x00])
+    );
+    midi.flush();
+    midi.modify({
+        channels: new Map([[16, { midiParams: { rxChannel: 16 } }]])
+    });
+    const rxPorts = sysExResults(midi)
+        .flatMap((r) => r.results)
+        .filter(
+            (r) => r.type === "Channel MIDI Param" && r.parameter === "rxPort"
+        );
+    check(
+        "32. the RX PORT of a part with a locked Rx channel is removed",
+        rxPorts.length === 0,
+        rxPorts.map((r) => JSON.stringify(r)).join(" ")
+    );
+}
+
+// 32b. A locked Rx channel the part's port can't express isn't written, so the file's RX PORT stays with its Rx
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    for (const p of [0, 1]) {
+        midi.addTrack(`port ${p}`, p);
+        midi.noteOn(480, p + 1, 0, 60, 100);
+        midi.noteOff(720, p + 1, 0, 60);
+    }
+    // B01 listens to port A
+    midi.addEvent(
+        0,
+        1,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x00, 0x01, 0x11, [0x00])
+    );
+    midi.flush();
+    // Channel 2 (port A) can't be written as a GS Rx from port B
+    midi.modify({
+        channels: new Map([[16, { midiParams: { rxChannel: 2 } }]])
+    });
+    const rxPorts = sysExResults(midi)
+        .flatMap((r) => r.results)
+        .filter(
+            (r) => r.type === "Channel MIDI Param" && r.parameter === "rxPort"
+        );
+    check(
+        "32b. an unwritable Rx lock keeps the file's RX PORT",
+        rxPorts.length === 1
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

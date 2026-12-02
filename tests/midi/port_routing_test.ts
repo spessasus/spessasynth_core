@@ -2436,5 +2436,56 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
+// 29. RX PORT makes a silent port's part need channels, and external playback sends it because it reaches a channel
+{
+    const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B setup", 1);
+    // B01 (channel 16) listens to port A, sent from the silent port B
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x00, 0x01, 0x11, [0])
+    );
+    m.programChange(10, 1, 0, 21);
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.flush();
+    const { parsed, synths } = run(m);
+    check(
+        "29. RX PORT makes port B need channels",
+        parsed.midiChannelCount === 32,
+        String(parsed.midiChannelCount)
+    );
+    for (const [i, s] of synths.entries())
+        check(
+            `29. B01 listens to port A and takes its program (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 32 &&
+                s.midiChannels[16].rxPort === 0 &&
+                s.midiChannels[16].midiParameters.rxChannel === 0 &&
+                s.midiChannels[16].patch.program === 21
+        );
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<number[]>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage") sent.push(e.data.message);
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.play();
+    playFor(seq, synth, 400);
+    check(
+        "29. external playback sends the RX PORT message",
+        sent.some((s) =>
+            [0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11, 0x00].every(
+                (b, j) => s[j] === b
+            )
+        )
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

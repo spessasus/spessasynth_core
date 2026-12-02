@@ -37,6 +37,17 @@ export function handleChannelMIDIParam(
     const channelStatus = ctx.channels[channel];
     if (!channelStatus) return;
     const channelChange = ctx.options.channelChanges.get(channel);
+    // RX PORT stays as the file has it (the editor doesn't track the port a part listens to),
+    // Except for a written Rx channel lock (like in the synth, the lock freezes the port too) and a cleared Rx channel.
+    // A lock the part's port can't express isn't written, the file's Rx messages and RX PORT stay together
+    if (data.parameter === "rxPort") {
+        const lockedRx = channelChange?.midiParams?.rxChannel;
+        return lockedRx === undefined ||
+            (typeof lockedRx === "number" &&
+                !canWriteRxLock(ctx.system, channel, lockedRx))
+            ? undefined
+            : [];
+    }
 
     // Locked, remove
     // The first note on inserts the locked value with the relative tune added, so we delete it here.

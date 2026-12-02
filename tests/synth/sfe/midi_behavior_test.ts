@@ -1684,4 +1684,82 @@ console.info(
     );
 }
 
+// CHANNEL MSG RX PORT (measured on hardware)
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    for (let i = 0; i < 112; i++) synth.createMIDIChannel();
+    const rxPort = (bb: number, vv: number, port: number) =>
+        synth.systemExclusive(MIDIUtils.gs(0x00, 0x01, bb, [vv]), { port });
+    const a01 = synth.midiChannels[0];
+    const b01 = synth.midiChannels[16];
+    const bright = (c: number) =>
+        synth.midiChannels[c].midiControllers[MIDIControllers.brightness] >> 7;
+    rxPort(0x11, 0, 3); // B01 listens to port A, sent on port D
+    synth.processMessage([0xb0, MIDIControllers.brightness, 40], { port: 0 });
+    synth.processMessage([0xb0, MIDIControllers.brightness, 41], { port: 1 });
+    const moved =
+        b01.rxPort === 0 &&
+        b01.midiParameters.rxChannel === 0 &&
+        bright(16) === 40 &&
+        bright(0) === 40;
+    rxPort(0x11, 0, 5); // The second group's B01 (channel 80) listens to port E, sent on port F
+    synth.processMessage([0xb0, MIDIControllers.brightness, 45], { port: 4 });
+    const group1 =
+        synth.midiChannels[80].rxPort === 4 &&
+        synth.midiChannels[80].midiParameters.rxChannel === 64 &&
+        bright(80) === 45 &&
+        bright(64) === 45 &&
+        b01.rxPort === 0;
+    rxPort(0x11, 4, 0);
+    rxPort(0x11, 0x7f, -1);
+    rxPort(0x41, 1, 0); // Above 0x3F: channel 64 exists but isn't a part
+    const kept = b01.rxPort === 0 && synth.midiChannels[64].rxPort === 4;
+    rxPort(0x01, 1, -1); // From port -1 nothing is part-addressed
+    const fromMinusOne = a01.rxPort === 0 && a01.midiParameters.rxChannel === 0;
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x02, [3]), { port: 1 }); // B01 Rx 3, addressed from port B
+    const rxOnNewPort = b01.midiParameters.rxChannel === 3;
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x19, [5]), { port: 0 }); // 40 on port A is still A01
+    const addressing =
+        a01.midiControllers[MIDIControllers.mainVolume] >> 7 === 5 &&
+        b01.midiControllers[MIDIControllers.mainVolume] >> 7 === 100;
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x12, 0x02, [0x10]), { port: 0 }); // A02 Rx OFF
+    rxPort(0x02, 1, 0);
+    const off =
+        synth.midiChannels[1].rxPort === 1 &&
+        synth.midiChannels[1].midiParameters.rxChannel === -1;
+    b01.lockMIDIParameter("rxChannel", true);
+    rxPort(0x11, 2, 0);
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00]));
+    const locked =
+        b01.rxPort === 0 &&
+        b01.midiParameters.rxChannel === 3 &&
+        a01.rxPort === 0;
+    b01.lockMIDIParameter("rxChannel", false);
+    synth.systemExclusive([0x7e, 0x7f, 0x09, 0x01, 0xf7]); // GM System On restores
+    const restored =
+        b01.rxPort === 1 &&
+        b01.midiParameters.rxChannel === 16 &&
+        synth.midiChannels[1].rxPort === 0 &&
+        a01.rxPort === 0 &&
+        a01.midiParameters.rxChannel === 0;
+    rxPort(0x11, 0, 0); // GM mode ignores GS SysEx
+    check(
+        moved &&
+            group1 &&
+            kept &&
+            fromMinusOne &&
+            rxOnNewPort &&
+            addressing &&
+            off &&
+            locked &&
+            restored &&
+            b01.rxPort === 1,
+        `RX PORT moves a part of the sender's group, keeps out-of-range values, Rx follows it, addressing doesn't, a lock freezes it, resets restore (${[moved, group1, kept, fromMinusOne, rxOnNewPort, addressing, off, locked, restored].join(", ")})`
+    );
+}
+
 finish("midi_behavior_test");
