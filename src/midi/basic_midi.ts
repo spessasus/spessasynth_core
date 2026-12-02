@@ -1,4 +1,9 @@
-import type { MIDIPatchFull } from "../soundbank/basic_soundbank/midi_patch";
+import type {
+    MIDIPatch,
+    MIDIPatchFull
+} from "../soundbank/basic_soundbank/midi_patch";
+import type { MIDISystem } from "../soundbank/types";
+import type { SoundBankManager } from "../synthesizer/audio_engine/sound_bank_manager";
 import { isNoteOn } from "./midi_message";
 import type {
     GenericRange,
@@ -20,6 +25,7 @@ import { MIDIControllers, MIDIMessageTypes } from "./enums";
 import { MIDIMessage } from "./midi_message";
 import { PortTracker } from "./midi_tools/port_tracker";
 import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
+import { MIDIStateTracker } from "./midi_tools/state_tracker/midi_state_tracker";
 import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
@@ -155,7 +161,9 @@ export class BasicMIDI {
     public lyrics: MIDIMessage[] = [];
 
     /**
-     * The MIDI tick time of the first note-on event in the MIDI sequence.
+     * The MIDI tick time of the first note-on event in the MIDI sequence that a synthesizer part receives
+     * (velocity above 0, followed like the synthesizer does, see {@link usedChannels}).
+     * If no note reaches a part, it is the tick of the first note-on event of any velocity.
      */
     public firstNoteOn = 0;
 
@@ -306,13 +314,23 @@ export class BasicMIDI {
      */
     public embeddedSoundBank?: ArrayBuffer;
     /**
-     * The synthesizer channels this file plays notes on, with the MIDI ports applied
-     * (the port's channel offset plus the MIDI channel, routed like the sequencer does).
+     * The synthesizer parts (channels) that receive a note on (velocity above 0) from this file.
+     * The file is followed like the synthesizer plays it with the default settings: the MIDI ports
+     * (the port's channel offset plus the MIDI channel, routed like the sequencer does), the receive channels
+     * (Rx and RX PORT System Exclusives, so a part listening to another channel counts and a part with Rx OFF doesn't)
+     * and the resets that restore them.
      * Tracks that switch ports count for every port they play on.
      * Computed when the file is parsed or flushed (and copied with the metadata),
      * so call {@link BasicMIDI.flush} after editing the tracks.
      */
     public usedChannels = new Set<number>();
+    /**
+     * The device ports where the file sends a note on (velocity above 0), routed like the sequencer, in order.
+     * Unlike {@link usedChannels}, the receive channels don't matter: external playback decides its silent ports
+     * by the messages it sends.
+     * @internal
+     */
+    public playedDevicePorts = new Array<number>();
     /**
      * The MIDI ports the file names (with a port event, a track name or as the port of a track without one).
      */
@@ -528,12 +546,30 @@ export class BasicMIDI {
      * @param soundbank An instance of the parsed sound bank to "play" the MIDI with.
      *   Anything that implements the {@link BasicSoundBank.getPreset} method.
      *   This can be used to provide custom selectors and sound bank lists.
-     * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`
+     *   A synthesizer's sound bank manager works too.
+     * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`.
+     *   A GS user drum set is resolved to the presets and keys it plays, it never appears in the result itself.
      */
     public getUsedProgramsAndKeys<T extends MIDIPatchFull>(
         soundbank: CallableSoundBank<T>
     ): PresetsWithKeyCombinations<T> {
-        return getUsedProgramsAndKeys(this, soundbank);
+        // A synthesizer's sound bank manager swaps in its GS user drum sets.
+        // The scan resolves those itself, so it gets the manager's own bank pick
+        const bank =
+            "getBankPreset" in soundbank
+                ? {
+                      getPreset: (
+                          patch: MIDIPatch,
+                          system: MIDISystem,
+                          channel10?: boolean
+                      ) =>
+                          (
+                              soundbank as unknown as SoundBankManager
+                          ).getBankPreset(patch, system, channel10) as
+                              T | undefined
+                  }
+                : soundbank;
+        return getUsedProgramsAndKeys(this, bank);
     }
 
     /**
@@ -545,6 +581,7 @@ export class BasicMIDI {
     public preloadSynth(synth: SpessaSynthProcessor) {
         SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
         // Smart preloading: load only samples used in the midi!
+        // The user drum sets are resolved by the scan, so it gets the presets of the sound banks alone
         const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
         for (const [preset, keys] of used) {
             SpessaLog.info(
@@ -1073,6 +1110,7 @@ export class BasicMIDI {
         this.namedPorts = new Set(mid.namedPorts);
         this.midiChannelCount = mid.midiChannelCount;
         this.usedChannels = new Set(mid.usedChannels);
+        this.playedDevicePorts = [...mid.playedDevicePorts];
         this.binaryName = mid.binaryName?.slice();
 
         // Copying objects
@@ -1113,6 +1151,7 @@ export class BasicMIDI {
         this.namedPorts = new Set([0]);
         this.midiChannelCount = 16;
         this.usedChannels = new Set();
+        this.playedDevicePorts = [];
         this.loop = { start: 0, end: 0, type: "hard" };
         // Do not reset RMIDI info (parsed in MIDI loader)
         // Do not reset bank offset (parsed in MIDI loader)
@@ -1392,52 +1431,30 @@ export class BasicMIDI {
             ConsoleColors.info
         );
 
-        const firstNoteOns = [];
+        // The first note-on event of any velocity, the first note on when no note reaches a part
+        let rawFirstNoteOn = Infinity;
         for (const t of this.tracks) {
             const firstNoteOn = t.events.find(
                 (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn
             );
-            if (firstNoteOn) {
-                firstNoteOns.push(firstNoteOn.ticks);
-            }
+            if (firstNoteOn)
+                rawFirstNoteOn = Math.min(rawFirstNoteOn, firstNoteOn.ticks);
         }
-        this.firstNoteOn =
-            firstNoteOns.length > 0 ? Math.min(...firstNoteOns) : 0;
+        if (rawFirstNoteOn === Infinity) rawFirstNoteOn = 0;
         // No note-ons: the key range is not inverted
         if (this.keyRange.min > this.keyRange.max) {
             this.keyRange = { min: 0, max: 127 };
         }
 
-        SpessaLog.info(
-            `%cFirst note-on detected at: %c${this.firstNoteOn}%c ticks!`,
-            ConsoleColors.info,
-            ConsoleColors.recognized,
-            ConsoleColors.info
-        );
-        // Loop detection
-        loopStart ??= this.firstNoteOn;
-
+        // Loop detection, the start falls back to the first note on once the timeline gives it
         if (loopEnd === null || loopEnd === 0) {
             loopEnd = this.lastVoiceEventTick;
         }
 
-        this.loop = { start: loopStart, end: loopEnd, type: loopType };
-
         // Loop fix:
         // Rarely loopEnd is declared via meta, just after the last voice event, treat the loop event as voice
         // Testcase: 7. Bad Apple!! (icebhm23230 - XG).mid
-        this.lastVoiceEventTick = Math.max(
-            this.lastVoiceEventTick,
-            this.loop.end
-        );
-
-        SpessaLog.info(
-            `%cLoop points: start: %c${this.loop.start}%c end: %c${this.loop.end}`,
-            ConsoleColors.info,
-            ConsoleColors.recognized,
-            ConsoleColors.info,
-            ConsoleColors.recognized
-        );
+        this.lastVoiceEventTick = Math.max(this.lastVoiceEventTick, loopEnd);
 
         // MIDI name
         if (!nameDetected && this.tracks.length > 0) {
@@ -1508,6 +1525,39 @@ export class BasicMIDI {
         // After the timeline, the port detection walks it
         this.determinePorts();
 
+        // The parts that receive a note and the first note one receives, followed like the synthesizer.
+        // The tracker needs the channel count, so this comes after the port detection
+        this.usedChannels.clear();
+        let firstNoteOn = -1;
+        const tracker = new MIDIStateTracker(this);
+        for (const { tr, ev } of this.timeline) {
+            const e = this.tracks[tr].events[ev];
+            const receivers = tracker.process(e, tr).receivers;
+            if (receivers.length === 0 || !isNoteOn(e)) continue;
+            for (const part of receivers) this.usedChannels.add(part);
+            if (firstNoteOn === -1) firstNoteOn = e.ticks;
+        }
+        this.firstNoteOn = firstNoteOn === -1 ? rawFirstNoteOn : firstNoteOn;
+        SpessaLog.info(
+            `%cFirst note-on detected at: %c${this.firstNoteOn}%c ticks!`,
+            ConsoleColors.info,
+            ConsoleColors.recognized,
+            ConsoleColors.info
+        );
+
+        this.loop = {
+            start: loopStart ?? this.firstNoteOn,
+            end: loopEnd,
+            type: loopType
+        };
+        SpessaLog.info(
+            `%cLoop points: start: %c${this.loop.start}%c end: %c${this.loop.end}`,
+            ConsoleColors.info,
+            ConsoleColors.recognized,
+            ConsoleColors.info,
+            ConsoleColors.recognized
+        );
+
         // Invalidate raw name if empty
         if (this.binaryName?.length === 0) {
             this.binaryName = undefined;
@@ -1525,7 +1575,8 @@ export class BasicMIDI {
 
     /**
      * Maps the MIDI ports to device ports: finds each track's starting port, the channel offset of every port the
-     * file names, the channels the file plays and needs, and if the file is multi-port.
+     * file names, the device ports where notes are sent, the channels the file needs, and if the file is multi-port.
+     * The used channels (parts that receive notes) come from the state tracker pass after it.
      * See [the multi-port page](../../docs/extra/about-multi-port.md) for the rules.
      */
     private determinePorts() {
@@ -1618,28 +1669,30 @@ export class BasicMIDI {
             this.portChannelOffsetMap = [0];
         this.namedPorts = namedPorts;
 
-        // The channels that play notes, routed like the sequencer (stored, the timeline is not always copied)
-        this.usedChannels.clear();
-        const usedTracker = new PortTracker(this);
+        // The channels that get notes, routed like the sequencer without Rx (the device ports are stored,
+        // The timeline is not always copied)
+        const noteChannels = new Set<number>();
+        const ports = new PortTracker(this);
         for (const { tr: track, ev } of this.timeline) {
             const e = this.tracks[track].events[ev];
-            if (usedTracker.update(e, track) || !isNoteOn(e)) continue;
-            this.usedChannels.add(
-                usedTracker.devicePort(track) * 16 + (e.statusByte & 0xf)
+            if (ports.update(e, track) || !isNoteOn(e)) continue;
+            noteChannels.add(
+                ports.devicePort(track) * 16 + (e.statusByte & 0xf)
             );
         }
-        const playedDevicePorts = new Set(
-            [...this.usedChannels].map((c) => c >> 4)
-        );
-        this.isMultiPort = playedDevicePorts.size >= 2;
+        this.playedDevicePorts = [
+            ...new Set([...noteChannels].map((c) => c >> 4))
+        ];
+        this.playedDevicePorts.sort((a, b) => a - b);
+        this.isMultiPort = this.playedDevicePorts.length >= 2;
 
         // The channels the file needs: up to the highest device port where a part can play,
         // A silent port counts when a receive channel message makes one of its parts receive a channel with notes
-        let highest = Math.max(0, ...playedDevicePorts);
+        let highest = Math.max(0, ...this.playedDevicePorts);
         for (const [part, channels] of collectRxTargets(this)) {
             if (part >> 4 <= highest) continue;
             for (const c of channels)
-                if (this.usedChannels.has(c)) {
+                if (noteChannels.has(c)) {
                     highest = part >> 4;
                     break;
                 }

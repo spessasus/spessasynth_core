@@ -213,23 +213,36 @@ export class SoundBankManager {
         system: MIDISystem,
         channel10 = false
     ): SynthesizerPatch | undefined {
-        if (
-            this.soundBankList.length === 0 ||
-            this.selectablePresetList.length === 0
-        ) {
-            return undefined;
-        }
-
-        const preset = MIDIPatchTools.selectPatch(
-            this.selectablePresetList,
-            patch,
-            system,
-            channel10
-        );
-        return selectsUserDrumSet(patch, system, preset)
+        const preset = this.getBankPreset(patch, system, channel10);
+        return preset && selectsUserDrumSet(patch, system, preset)
             ? (this.userDrumSets.find((d) => d.program === patch.program) ??
                   preset)
             : preset;
+    }
+
+    /**
+     * Gets the preset the sound bank stack picks for a patch, never a GS user drum set.
+     * This is the pick `CallableSoundBank.getPreset` returns, the caller resolves the user drum sets.
+     * @param patch The MIDI patch to search for.
+     * @param system The MIDI system to select the preset for.
+     * @param channel10 If the request comes from channel 10, see {@link MIDIPatchTools.selectPatch}.
+     * @returns The preset with the added bank offset or undefined if no sound banks are present.
+     * @internal
+     */
+    public getBankPreset(
+        patch: MIDIPatch,
+        system: MIDISystem,
+        channel10 = false
+    ) {
+        return this.soundBankList.length === 0 ||
+            this.selectablePresetList.length === 0
+            ? undefined
+            : MIDIPatchTools.selectPatch(
+                  this.selectablePresetList,
+                  patch,
+                  system,
+                  channel10
+              );
     }
 
     /**

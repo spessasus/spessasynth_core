@@ -50,6 +50,7 @@ export interface MIDIStateTrackerOptions {
     replaceSystem?: (system: MIDISystem) => MIDISystem;
     /**
      * Picks the sound bank's preset for a patch (never a user drum set), or undefined when there is none.
+     * The tracker calls it in every program change it applies, resets and part mode changes included.
      * Without it every patch has a preset and the drum flag is decided from the patch alone,
      * see {@link MIDIStateTracker}.
      */

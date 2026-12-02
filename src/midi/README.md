@@ -55,6 +55,8 @@ The `midi_tools/` directory.
 - `apply_snapshot.ts` - applies the locked presets and controllers of a synthesizer snapshot to a MIDI file.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.
 - `used_programs_and_keys.ts` - determines the presets and keys used by a MIDI file (`BasicMIDI.getUsedProgramsAndKeys`).
+  It runs the `MIDIStateTracker` with the sound bank's preset lookup, counts every note for each part that receives
+  it and resolves the GS user drum sets itself.
 - `state_tracker/` - the shared state rules of the synth and the MIDI state tracker. `system_rules.ts` decides the
   system resets and which System Exclusives the synth accepts (`sysExAction`, in the synth's order). `part_rules.ts`
   decides the bank selects, program changes, drum parts, part modes, the receive port, the values a part reset
@@ -65,6 +67,8 @@ The `midi_tools/` directory.
   `BasicMIDI.midiChannelCount`.
     - `midi_state_tracker.ts` - `MIDIStateTracker` (internal), follows a `BasicMIDI` event by event like the synth
       does (receivers, part state, system), through the rules and the SysEx analyzer. Its class JSDoc lists the limits.
+      `BasicMIDI` runs it when parsing for `usedChannels` and `firstNoteOn`, the raw note ports
+      (`playedDevicePorts`) decide `isMultiPort`, `midiChannelCount` and the silent ports of external playback.
     - `tracked_part.ts` - `TrackedPart`, the state the tracker keeps per part.
     - `tracker_channel.ts` - the voice message handlers (controllers, data entry, program change, notes).
     - `tracker_sysex.ts` - the System Exclusive acceptance and the analyzed entries.

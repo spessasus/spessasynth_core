@@ -27,7 +27,7 @@ export class PortTracker {
     public constructor(midi: BasicMIDI) {
         this.midi = midi;
         this.ports = midi.tracks.map((t) => t.port);
-        this.playedDevicePorts = PortTracker.playedDevicePortsOf(midi);
+        this.playedDevicePorts = midi.playedDevicePorts;
     }
 
     /**
@@ -68,16 +68,6 @@ export class PortTracker {
     }
 
     /**
-     * The device ports where a file plays notes, in order.
-     * @param midi The file.
-     */
-    private static playedDevicePortsOf(midi: BasicMIDI) {
-        const ports = [...new Set([...midi.usedChannels].map((c) => c >> 4))];
-        ports.sort((a, b) => a - b);
-        return ports;
-    }
-
-    /**
      * Yamaha's port event: sequencer-specific with exactly the data `43 00 01 pp`.
      * @param e The MIDI message.
      */
@@ -108,7 +98,7 @@ export class PortTracker {
      */
     public reset() {
         this.ports = this.midi.tracks.map((t) => t.port);
-        this.playedDevicePorts = PortTracker.playedDevicePortsOf(this.midi);
+        this.playedDevicePorts = this.midi.playedDevicePorts;
     }
 
     /**

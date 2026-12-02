@@ -961,10 +961,21 @@ export class BasicSoundBank {
      * This uses the {@link MIDIPatchTools.selectPatch} algorithm for selecting the optimal preset.
      * @param patch The patch to select.
      * @param system The MIDI system to select for. If you're unsure, pick `gs`.
+     * @param channel10 If the request comes from channel 10 (of any group of 16 channels),
+     * see {@link MIDIPatchTools.selectPatch}.
      * @returns The selected preset.
      */
-    public getPreset(patch: MIDIPatch, system: MIDISystem): BasicPreset {
-        return MIDIPatchTools.selectPatch(this.presets, patch, system);
+    public getPreset(
+        patch: MIDIPatch,
+        system: MIDISystem,
+        channel10 = false
+    ): BasicPreset {
+        return MIDIPatchTools.selectPatch(
+            this.presets,
+            patch,
+            system,
+            channel10
+        );
     }
 
     /**

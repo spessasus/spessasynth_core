@@ -324,11 +324,22 @@ export interface CallableSoundBank<T extends MIDIPatchFull> {
     /**
      * Returns the matching {@link BasicPreset} instance.
      * This uses the {@link MIDIPatchTools.selectPatch} algorithm for selecting the optimal preset.
+     *
+     * > **Note**
+     * >
+     * > Return the sound bank's own pick. The GS user drum sets (programs 64 and 65, counted from 0, on a drum part)
+     * > are resolved by the caller, which selects them instead of the returned preset where the synthesizer would.
      * @param patch The patch to select.
      * @param system The MIDI system to select for.
-     * @returns The selected preset.
+     * @param channel10 If the request comes from channel 10 (of any group of 16 channels),
+     * see {@link MIDIPatchTools.selectPatch}.
+     * @returns The selected preset, or undefined if there is none.
      */
-    getPreset(patch: MIDIPatch, system: MIDISystem): T | undefined;
+    getPreset(
+        patch: MIDIPatch,
+        system: MIDISystem,
+        channel10?: boolean
+    ): T | undefined;
 }
 /**
  * Represents a single drum instrument's XG/GS parameters.
