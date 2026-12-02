@@ -8,6 +8,11 @@ import type { MIDISystem } from "../../soundbank/types";
  */
 export const VOICE_CAP = 350;
 /**
+ * The highest MIDI port live input may use (processMessage), like the MIDI Port meta event.
+ * @internal
+ */
+export const MAX_MIDI_PORT = 127;
+/**
  * Default MIDI drum channel number, 0 based index.
  *
  * @group Synthesizer.Constants

@@ -55,6 +55,12 @@ export interface SynthMethodOptions {
      * block B the other port of the pair A/B (nothing from positions C and D), XG part numbers count from the group.
      * A port of -1 means no channels: its channel and part messages are dropped,
      * only the global parameters of its system exclusives apply.
+     *
+     * Live input ({@link SpessaSynthProcessor.processMessage}) creates the channels of its own port when they are missing
+     * (not of other ports a part message addresses),
+     * a queued message when it plays (inside `process()`). Its ports go up to 127.
+     * An F5 port select from any live input replaces the port of every later `processMessage` call
+     * (a queued message takes the port select active when it plays).
      */
     port: number;
 }

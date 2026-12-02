@@ -34,7 +34,8 @@ import { SoundBankManager } from "./audio_engine/sound_bank_manager";
 import {
     DEFAULT_SYNTH_METHOD_OPTIONS,
     DEFAULT_SYNTH_MODE,
-    EMBEDDED_SOUND_BANK_ID
+    EMBEDDED_SOUND_BANK_ID,
+    MAX_MIDI_PORT
 } from "./audio_engine/synth_constants";
 import { Voice } from "./audio_engine/voice/voice";
 import { CachedVoice } from "./audio_engine/voice/voice_cache";
@@ -616,10 +617,12 @@ export class SpessaSynthProcessor {
      */
     private readonly receiversOf: typeof receiversOfInternal;
     /**
-     * For F5 system exclusive.
+     * The port an F5 port select chose for live input (processMessage), -1 for none.
+     * It replaces the port of every later live message until the next F5. Resets keep it, because the player
+     * sends it once before the song, whose own resets must not undo it.
      * @internal
      */
-    public portSelectChannelOffset = 0;
+    public portSelect = -1;
     /**
      * Left float32 buffer for processing XG insertion effects in-place.
      * (channel outputs are double precision)
@@ -855,6 +858,7 @@ export class SpessaSynthProcessor {
      * A port of -1 means no channels: its part messages reach no part, only the global parameters apply.
      * Part messages that reach a channel the synthesizer doesn't have are dropped.
      * The GS mode set doesn't change the channel count, create the channels with {@link createMIDIChannel}.
+     * An F5 port select does nothing here, it only works on live input ({@link processMessage}).
      */
     public systemExclusive(
         this: SpessaSynthProcessor,
@@ -868,23 +872,23 @@ export class SpessaSynthProcessor {
         if (!Number.isSafeInteger(port) || port < -1) {
             throw new Error(`Invalid MIDI port: ${port}.`);
         }
-        // The sender port the part messages resolve from, -1 reaches no part (only the global parameters apply).
-        // The F5 port select moves it too
-        const senderPort =
-            port < 0 ? -1 : port + this.portSelectChannelOffset / 16;
         const manufacturer = syx[0];
-        // Ensure that the device ID matches (F5 has the port number there instead)
-        if (
-            manufacturer !== 0xf5 &&
-            !sysExDeviceMatches(syx, this.systemParameters.deviceID)
-        ) {
+        if (manufacturer === 0xf5) {
+            SpessaLog.info(
+                "%cPort select ignored, it only works on live input (processMessage).",
+                ConsoleColors.warn
+            );
+            return;
+        }
+        // Ensure that the device ID matches
+        if (!sysExDeviceMatches(syx, this.systemParameters.deviceID)) {
             return;
         }
         if (this.midiParameters.system === "gm" && gmIgnoresSysEx(syx)) {
             return;
         }
         // GS block B from position 2 or 3 of a group reaches nothing, resets and system parameters included
-        if (gsIgnoredFromPort(syx, senderPort)) {
+        if (gsIgnoredFromPort(syx, port)) {
             return;
         }
         // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
@@ -910,42 +914,19 @@ export class SpessaSynthProcessor {
             case 0x7e:
             // Realtime GM
             case 0x7f: {
-                universalSystemExclusive.call(this, syx, senderPort);
+                universalSystemExclusive.call(this, syx, port);
                 break;
             }
 
             // Roland
             case 0x41: {
-                rolandSystemExclusive.call(this, syx, senderPort);
+                rolandSystemExclusive.call(this, syx, port);
                 break;
             }
 
             // Yamaha
             case 0x43: {
-                yamahaSystemExclusive.call(this, syx, senderPort);
-                break;
-            }
-
-            // Port select (Falcosoft MIDI Player)
-            // https://www.vogons.org/viewtopic.php?p=1404746#p1404746
-            case 0xf5: {
-                if (syx.length < 2) return;
-                // Ports are 1-based, treat 0 as the first port
-                this.portSelectChannelOffset = Math.max(0, syx[1] - 1) * 16;
-                // Create new port if needed
-                while (
-                    this.midiChannels.length <= this.portSelectChannelOffset
-                ) {
-                    SpessaLog.info(
-                        `%cPort select, channel offset %c${this.portSelectChannelOffset}%c. Creating a new port!`,
-                        ConsoleColors.info,
-                        ConsoleColors.value,
-                        ConsoleColors.info
-                    );
-                    for (let i = 0; i < 16; i++) {
-                        this.createMIDIChannel();
-                    }
-                }
+                yamahaSystemExclusive.call(this, syx, port);
                 break;
             }
         }
@@ -1112,6 +1093,12 @@ export class SpessaSynthProcessor {
 
     /**
      * Processes a raw MIDI message and allows scheduling it at a specific time.
+     * This is the live input: it creates the channels of its port and follows the F5 port select.
+     *
+     * > **Warning**
+     * >
+     * > A port above 127 throws an error.
+     *
      * @param message The binary MIDI message data to process.
      * @param options Additional options: the time to schedule the message at and the MIDI port it arrives on.
      */
@@ -1127,7 +1114,7 @@ export class SpessaSynthProcessor {
         // Read directly, this runs for every message
         const time = options.time ?? DEFAULT_SYNTH_METHOD_OPTIONS.time;
         const port = options.port ?? DEFAULT_SYNTH_METHOD_OPTIONS.port;
-        if (!Number.isSafeInteger(port) || port < -1) {
+        if (!Number.isSafeInteger(port) || port < -1 || port > MAX_MIDI_PORT) {
             throw new Error(`Invalid MIDI port: ${port}.`);
         }
         if (time > this.currentTime) {
@@ -1144,7 +1131,12 @@ export class SpessaSynthProcessor {
 
     // noinspection JSUnusedGlobalSymbols
     /**
-     * Processes multiple MIDI messages and allows scheduling them at a specific time.
+     * Processes multiple MIDI messages and allows scheduling them at a specific time, like {@link processMessage}.
+     *
+     * > **Warning**
+     * >
+     * > A port above 127 throws an error.
+     *
      * @param messages The binary MIDI messages to process.
      * @param options Additional options: the time to schedule the messages at and the MIDI port they arrive on.
      */
@@ -1300,8 +1292,8 @@ export class SpessaSynthProcessor {
             DEFAULT_GLOBAL_MIDI_PARAMETERS.fineTune
         );
         // Reset private props
+        // The F5 port select stays, it belongs to the live input, not to the synthesizer state
         this.tunings.fill(-1); // Set all to no change
-        this.portSelectChannelOffset = 0;
         // Clear the GS effects, then set their defaults
         const locks = this.systemParameters;
         if (!locks.gsReverbLock) this.gsReverbProcessor.reset();
@@ -2590,6 +2582,27 @@ export class SpessaSynthProcessor {
 
     private processMessageInternal(message: SysExAcceptedArray, port: number) {
         const byte = message[0] as MIDIMessageType;
+        // Port select (Falcosoft MIDI Player), F0 F5 pp F7 with a 1-based port
+        // https://www.vogons.org/viewtopic.php?p=1404746#p1404746
+        if (byte === MIDIMessageTypes.systemExclusive && message[1] === 0xf5) {
+            const pp = message[2];
+            if (pp === undefined || pp > 0x7f) {
+                SpessaLog.info(
+                    "%cInvalid port select ignored.",
+                    ConsoleColors.warn
+                );
+                return;
+            }
+            // 00 is treated as the first port
+            this.portSelect = Math.max(0, pp - 1);
+            this.createLivePort(this.portSelect);
+            return;
+        }
+        // The port select replaces the port of every live message
+        if (this.portSelect >= 0) port = this.portSelect;
+        // Only channel messages and SysEx create the port's channels, a clock or stray data byte on a high port must not.
+        // Any SysEx creates them, so a part setup sent before the port's first note reaches its part
+        if (byte >= 0x80 && byte <= 0xf0) this.createLivePort(port);
         let status: MIDIMessageType;
         let channel = 0;
         if (byte >= 0x80 && byte < 0xf0) {
@@ -2666,6 +2679,22 @@ export class SpessaSynthProcessor {
                 break;
             }
         }
+    }
+
+    /**
+     * Creates the channels of a live input port the synthesizer doesn't have yet.
+     * @param port The port, -1 has no channels.
+     */
+    private createLivePort(port: number) {
+        const needed = (port + 1) * 16;
+        if (this.midiChannels.length >= needed) return;
+        SpessaLog.info(
+            `%cLive input on port %c${port}%c. Creating its channels!`,
+            ConsoleColors.info,
+            ConsoleColors.value,
+            ConsoleColors.info
+        );
+        while (this.midiChannels.length < needed) this.createMIDIChannel();
     }
 
     /**

@@ -11,6 +11,7 @@ import {
     BasicSoundBank,
     type GeneratorType,
     GeneratorTypes,
+    type MIDIController,
     MIDIControllers,
     Modulator,
     ModulatorControllerSources,
@@ -1416,10 +1417,10 @@ console.info(
         `GS Rx 0x11 is OFF and a part layered on channel 0 follows it (${p.slice(0, 5).join(", ")})`
     );
 
-    // F5 port select to the second port, with channel 20 layered on channel 16
-    synth.systemExclusive([0xf5, 0x02]);
+    // F5 port select to the second port (live input), with channel 20 layered on channel 16
+    synth.processMessage([0xf0, 0xf5, 0x02, 0xf7]);
     synth.midiChannels[20].setMIDIParameter("rxChannel", 16);
-    mark(0, 50);
+    synth.processMessage([0xb0, MIDIControllers.brightness, 50]);
     const f = marks();
     check(
         f[16] === 50 && f[20] === 50 && f[0] === 30,
@@ -1449,11 +1450,11 @@ console.info(
         eventsEnabled: false
     });
     await synth.ready;
-    synth.systemExclusive([0xf5, 0x02]);
+    synth.processMessage([0xf0, 0xf5, 0x02, 0xf7]);
     synth.reset("gs");
     synth.processMessage([0xb0, MIDIControllers.brightness, 99], { port: 1 });
-    // A channel message on a port without channels goes nowhere, also with a port select active
-    synth.systemExclusive([0xf5, 0x02]);
+    // The live port select replaces the port of the message, -1 included
+    synth.processMessage([0xf0, 0xf5, 0x02, 0xf7]);
     synth.processMessage([0xb0, MIDIControllers.brightness, 77], { port: -1 });
     // GS part 1 (channel 0) level 0, sent from a port without channels
     synth.systemExclusive(
@@ -1462,21 +1463,13 @@ console.info(
             port: -1
         }
     );
+    const controller = (c: number, cc: MIDIController) =>
+        synth.midiChannels[c].midiControllers[cc] >> 7;
     check(
-        synth.midiChannels[16].midiControllers[MIDIControllers.brightness] >>
-            7 ===
-            99 &&
-            synth.midiChannels[0].midiControllers[MIDIControllers.brightness] >>
-                7 !==
-                77 &&
-            synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >>
-                7 !==
-                0 &&
-            synth.midiChannels[16].midiControllers[
-                MIDIControllers.mainVolume
-            ] >>
-                7 !==
-                0,
+        controller(16, MIDIControllers.brightness) === 77 &&
+            controller(0, MIDIControllers.brightness) === 64 &&
+            controller(0, MIDIControllers.mainVolume) === 100 &&
+            controller(16, MIDIControllers.mainVolume) === 100,
         "a message on port 1 reaches channel 16, a part SysEx from a port without channels reaches no part"
     );
 }
@@ -1759,6 +1752,95 @@ console.info(
             restored &&
             b01.rxPort === 1,
         `RX PORT moves a part of the sender's group, keeps out-of-range values, Rx follows it, addressing doesn't, a lock freezes it, resets restore (${[moved, group1, kept, fromMinusOne, rxOnNewPort, addressing, off, locked, restored].join(", ")})`
+    );
+}
+
+// F5 port select is live input only: it replaces the live port, direct calls and a file's F5 ignore it, resets keep it
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    const bright = (c: number) =>
+        synth.midiChannels[c].midiControllers[MIDIControllers.brightness] >> 7;
+    synth.processMessage([0xf0, 0xf5, 0xf7]);
+    synth.processMessage([0xf0, 0xf5, 0x81, 0xf7]);
+    synth.processMessage([0xf0, 0xf5]);
+    const malformed =
+        synth.portSelect === -1 && synth.midiChannels.length === 16;
+    synth.processMessage([0xf0, 0xf5, 0x00, 0xf7]);
+    const first = synth.portSelect === 0 && synth.midiChannels.length === 16;
+    synth.processMessage([0xf0, 0xf5, 0x02, 0xf7]);
+    synth.processMessage([0xb0, MIDIControllers.brightness, 52], { port: 2 });
+    const replaced = bright(16) === 52;
+    synth.processMessage([0xb0, MIDIControllers.brightness, 54], { port: -1 });
+    synth.controllerChange(0, MIDIControllers.brightness, 60);
+    synth.systemExclusive([0xf5, 0x03, 0xf7]); // A direct systemExclusive F5 does nothing
+    const beforeReset =
+        synth.midiChannels.length === 32 &&
+        synth.portSelect === 1 &&
+        bright(16) === 54 &&
+        bright(0) === 60;
+    synth.processMessage([
+        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x00, 0x41, 0xf7
+    ]); // GS reset
+    synth.processMessage([0xb0, MIDIControllers.brightness, 53]);
+    check(
+        malformed &&
+            first &&
+            replaced &&
+            beforeReset &&
+            synth.portSelect === 1 &&
+            bright(16) === 53 &&
+            bright(0) === 64,
+        `F5 replaces the live port, survives a reset, malformed F5, a file's F5 and direct calls are ignored (${[malformed, first, replaced, beforeReset].join(", ")}, ${bright(16)}, ${bright(0)})`
+    );
+}
+// Live input on a port above the channel count creates the channels (queued ones when they play),
+// A port above 127 is invalid for live input but not for SysEx
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    const bright = (c: number) =>
+        synth.midiChannels[c].midiControllers[MIDIControllers.brightness] >> 7;
+    synth.processMessage([0xb3, MIDIControllers.brightness, 70], { port: 5 });
+    const created = synth.midiChannels.length === 96 && bright(83) === 70;
+    // Realtime and system common bytes don't create channels
+    synth.processMessage([0xf8], { port: 120 });
+    synth.processMessage([0xfe], { port: 120 });
+    synth.processMessage([0x40], { port: 120 }); // A stray data byte
+    synth.processMessage([0xb2, MIDIControllers.brightness, 71], {
+        port: 6,
+        time: synth.currentTime + 0.001
+    });
+    const queued = synth.midiChannels.length === 96;
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    for (let i = 0; i < 2; i++) synth.process(l, r, 0, 128);
+    const dequeued = synth.midiChannels.length === 112 && bright(98) === 71;
+    let threw = 0;
+    try {
+        synth.processMessage([0x90, 60, 100], { port: 128 });
+    } catch {
+        threw++;
+    }
+    try {
+        synth.processMessages([[0x90, 60, 100]], { port: 128 });
+    } catch {
+        threw++;
+    }
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x19, [5]), { port: 128 });
+    check(
+        created &&
+            queued &&
+            dequeued &&
+            threw === 2 &&
+            synth.midiChannels.length === 112,
+        `live input creates its port's channels, port 128 throws for live input only (${[created, queued, dequeued].join(", ")}, ${threw})`
     );
 }
 

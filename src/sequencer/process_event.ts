@@ -19,6 +19,18 @@ export function processEventInternal(
     event: MIDIMessage,
     trackIndex: number
 ) {
+    // A file's F5 port select is for live input, the file already has its ports.
+    // It is never sent externally (the external seek included) and the synth would ignore it
+    if (
+        (event.statusByte === MIDIMessageTypes.systemExclusive &&
+            event.data[0] === 0xf5) ||
+        // The same message written as a SysEx escape
+        (event.statusByte === MIDIMessageTypes.systemExclusiveEscape &&
+            event.data[0] === 0xf0 &&
+            event.data[1] === 0xf5)
+    )
+        return;
+
     // Undefined when the song has no channels on the track's device port: its voice messages are dropped.
     // Its SysEx still reaches the synth from that port, so the global parameters (resets, master settings) apply.
     // A reset on any port resets the whole device. Verified on 88emu.

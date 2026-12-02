@@ -9,7 +9,6 @@ const NO_RECEIVERS = new Array<MIDIChannel>();
 
 /**
  * The channels that receive a channel message, from the receive table.
- * The F5 port select offset applies here, so it works with the receive channels too.
  * @param channel The channel number of the message.
  */
 export function receiversOfInternal(
@@ -25,7 +24,5 @@ export function receiversOfInternal(
             this.receivers
         );
     }
-    return (
-        this.receivers[channel + this.portSelectChannelOffset] ?? NO_RECEIVERS
-    );
+    return this.receivers[channel] ?? NO_RECEIVERS;
 }

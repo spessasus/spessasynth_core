@@ -2487,5 +2487,48 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
+// 28. A file's F5 port select does nothing in the sequencer, internal or external
+{
+    const m = new MIDIBuilder({ name: "f5 file", format: 1 });
+    m.addTrack("notes", 0);
+    m.addEvent(0, 1, MIDIMessageTypes.systemExclusive, [0xf5, 0x02, 0xf7]);
+    // The same port select written as a SysEx escape
+    m.addEvent(
+        0,
+        1,
+        MIDIMessageTypes.systemExclusiveEscape,
+        [0xf0, 0xf5, 0x03, 0xf7]
+    );
+    m.programChange(10, 1, 3, 6);
+    m.noteOn(20, 1, 3, 60, 100);
+    m.noteOff(960, 1, 3, 60);
+    m.flush();
+    const { parsed, synths } = run(m);
+    for (const [i, s] of synths.entries())
+        check(
+            `28. the file's F5 is ignored (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 16 &&
+                s.midiChannels[3].patch.program === 6,
+            `channels ${s.midiChannels.length}`
+        );
+    const extSynth = new SpessaSynthProcessor(44_100);
+    const ext = new SpessaSynthSequencer(extSynth);
+    ext.externalMIDIPlayback = true;
+    const sent = new Array<number[]>();
+    ext.onEventCall = (e) => {
+        if (e.type === "midiMessage") sent.push(e.data.message);
+    };
+    ext.skipToFirstNoteOn = false;
+    ext.loadNewSongList([parsed]);
+    ext.play();
+    playFor(ext, extSynth, 400);
+    ext.currentTime = parsed.duration * 0.5;
+    check(
+        "28. external playback and seek don't send the file's F5",
+        sent.every((s) => !(s[0] === 0xf0 && s[1] === 0xf5)) &&
+            sent.some((s) => s[0] === 0xc3 && s[1] === 6)
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);
