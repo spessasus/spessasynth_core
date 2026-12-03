@@ -1,4 +1,4 @@
-import { FirstOrderFilter } from "./first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { HARDWARE_RATE } from "../hardware";
 
 /**

@@ -1,12 +1,9 @@
-import type { DelayMemory } from "./delay_memory";
-import { Crossfade } from "./crossfade";
-import type { DelayLine } from "./delay_line";
-import {
-    dampCorner,
-    DC_BLOCKER_HZ,
-    FirstOrderFilter
-} from "./first_order_filter";
-import { HARDWARE_RATE } from "../hardware";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import type { DelayLine } from "../../../../dsp/delay_line";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { FadedRead } from "../../../../dsp/faded_read";
+import { FixedRead } from "../../../../dsp/fixed_read";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The lines of the reverb. Each holds what one stage writes: the pre delay, the diffuser's three allpasses, then per
@@ -137,13 +134,6 @@ const LINE_LENGTHS = [
 ];
 
 /**
- * How many host samples later the whole forward path runs, and how much earlier the outputs read, so that even the
- * shortest pre delay is read band-limited (the interpolator needs 7 newer samples). The outputs read 140 32 kHz
- * samples or more, so they have room.
- */
-const LOOKAHEAD = 8;
-
-/**
  * The gain of every allpass.
  */
 const ALLPASS = 0.5;
@@ -159,9 +149,10 @@ const PRE_GAIN = (127 / 128) ** 2;
  * and the time gain back to the start). The stereo image comes from the output taps alone, four per side spread
  * over both tanks.
  *
- * The delays are the hardware's 32 kHz sample counts, read band-limited at other rates. The left output is one
- * 32 kHz sample earlier than the program's (the shared stage reads the left input one sample late, so the program's
- * mono input is one sample behind the dry left), the right one is the program's (its output is one sample late).
+ * The delays are the hardware's 32 kHz sample counts, read through all-pass reads at other rates (flat, so the tanks
+ * keep their decay at every frequency). The left output is one 32 kHz sample earlier than the program's (the shared
+ * stage reads the left input one sample late, so the program's mono input is one sample behind the dry left), the
+ * right one is the program's (its output is one sample late).
  * @internal
  */
 export class Reverb {
@@ -178,12 +169,16 @@ export class Reverb {
     private readonly step: number;
     private character = CHARACTERS[0];
     /**
-     * The pre delay read, the one set, and the one read before it while a change crossfades (32 kHz samples).
+     * The pre delay in 32 kHz samples.
      */
     private preDelay = 1;
-    private targetPreDelay = 1;
-    private previousPreDelay = 1;
-    private readonly fade: Crossfade;
+    /**
+     * The reads of what the stages wrote before this sample (one per line, the pre delay line's is not used), the
+     * pre delay read and the output taps (left, then right).
+     */
+    private readonly reads;
+    private readonly preRead;
+    private readonly outputReads;
     private time = 0;
 
     /**
@@ -193,23 +188,33 @@ export class Reverb {
     public constructor(sampleRate: number, memory: DelayMemory) {
         this.step = sampleRate / HARDWARE_RATE;
         this.lines = LINE_LENGTHS.map((length) =>
-            memory.line(Math.ceil(length * this.step) + LOOKAHEAD)
+            memory.line(Math.ceil(length * this.step))
         );
         this.dcBlocker = new FirstOrderFilter(sampleRate);
         this.dcBlocker.setHighPass(DC_BLOCKER_HZ);
         this.inputLowPass = new FirstOrderFilter(sampleRate);
         this.dampLeft = new FirstOrderFilter(sampleRate);
         this.dampRight = new FirstOrderFilter(sampleRate);
-        this.fade = new Crossfade(sampleRate);
+        this.reads = LINE_LENGTHS.map(() => new FixedRead());
+        this.preRead = new FadedRead(this.lines[L.pre], sampleRate);
+        this.outputReads = Array.from({ length: 8 }, () => new FixedRead());
+        this.place();
     }
 
     /**
      * @param type The Reverb type (0-5: Room 1, Room 2, Stage 1, Stage 2, Hall 1, Hall 2).
      */
     public setType(type: number) {
-        this.character = CHARACTERS[type >> 1];
+        if (this.character !== CHARACTERS[type >> 1]) {
+            this.character = CHARACTERS[type >> 1];
+            this.place();
+        }
         if (type & 1) this.inputLowPass.setOff();
-        else this.inputLowPass.setDamp(dampCorner(this.character.inputPole));
+        else
+            this.inputLowPass.setDampPole(
+                this.character.inputPole,
+                HARDWARE_RATE
+            );
     }
 
     /**
@@ -217,9 +222,10 @@ export class Reverb {
      */
     public setPreDelay(ms: number) {
         // One 32 kHz sample more, the program reads the line before it writes it
-        if (1 + ms * 32 === this.targetPreDelay) return;
-        this.targetPreDelay = 1 + ms * 32;
-        this.fade.request();
+        this.preDelay = 1 + ms * 32;
+        this.preRead.set(
+            (this.preDelay + this.character.diffuser[3]) * this.step
+        );
     }
 
     /**
@@ -237,41 +243,29 @@ export class Reverb {
             this.dampLeft.setOff();
             this.dampRight.setOff();
         } else {
-            this.dampLeft.setDamp(hz);
-            this.dampRight.setDamp(hz);
+            this.dampLeft.setDamp(hz, HARDWARE_RATE);
+            this.dampRight.setDamp(hz, HARDWARE_RATE);
         }
     }
 
     public process(x: number) {
-        const { lines, step, character: c } = this;
-        const d1 = this.before(L.diffuser1, c.diffuser[0]);
-        const d2 = this.before(L.diffuser2, c.diffuser[1]);
-        const d3 = this.before(L.diffuser3, c.diffuser[2]);
-        const l1 = this.before(L.leftAllpass1, c.left[0]);
-        const lMid = this.before(L.leftSegment1, c.left[1]);
-        const l2 = this.before(L.leftAllpass2, c.left[2]);
-        const lLoop = this.before(L.leftSegment2, c.left[3]);
-        const r1 = this.before(L.rightAllpass1, c.right[0]);
-        const rMid = this.before(L.rightSegment1, c.right[1]);
-        const r2 = this.before(L.rightAllpass2, c.right[2]);
-        const rLoop = this.before(L.rightSegment2, c.right[3]);
+        const { lines, character: c } = this;
+        const d1 = this.before(L.diffuser1);
+        const d2 = this.before(L.diffuser2);
+        const d3 = this.before(L.diffuser3);
+        const l1 = this.before(L.leftAllpass1);
+        const lMid = this.before(L.leftSegment1);
+        const l2 = this.before(L.leftAllpass2);
+        const lLoop = this.before(L.leftSegment2);
+        const r1 = this.before(L.rightAllpass1);
+        const rMid = this.before(L.rightSegment1);
+        const r2 = this.before(L.rightAllpass2);
+        const rLoop = this.before(L.rightSegment2);
 
-        const { fade } = this;
-        if (fade.tick()) {
-            this.previousPreDelay = this.preDelay;
-            this.preDelay = this.targetPreDelay;
-        }
         const input = this.inputLowPass.process(this.dcBlocker.process(x));
         lines[L.pre].write(c.inputGain * PRE_GAIN * input);
-        let pre = lines[L.pre].readSinc(
-            (this.preDelay + c.diffuser[3]) * step + LOOKAHEAD
-        );
-        if (fade.active) {
-            const old = lines[L.pre].readSinc(
-                (this.previousPreDelay + c.diffuser[3]) * step + LOOKAHEAD
-            );
-            pre = old + fade.gain * (pre - old);
-        }
+        // The diffuser's delay is part of this one
+        const pre = this.preRead.read();
         // The diffuser: w = x - g w[n-N], y = w[n-N] + g w
         const w1 = pre - ALLPASS * d1;
         const w2 = d1 + ALLPASS * w1 - ALLPASS * d2;
@@ -298,9 +292,10 @@ export class Reverb {
 
         let left = 0;
         let right = 0;
+        const { outputReads } = this;
         for (let i = 0; i < 4; i++) {
-            left += this.output(c.outLeft[i], 1);
-            right += this.output(c.outRight[i], 0);
+            left += outputReads[i].read(lines[c.outLeft[i][0]]);
+            right += outputReads[i + 4].read(lines[c.outRight[i][0]]);
         }
         this.left = left;
         this.right = right;
@@ -312,29 +307,47 @@ export class Reverb {
         this.inputLowPass.clear();
         this.dampLeft.clear();
         this.dampRight.clear();
-        this.fade.clear();
         this.left = this.right = 0;
     }
 
     /**
-     * An output tap, read after this sample's writes.
-     * @param tap The tap.
-     * @param early How many 32 kHz samples earlier than the program it reads.
+     * Sets the reads to the character's delays.
      */
-    private output(tap: Tap, early: number) {
-        // The taps on the diffuser's lines come before its delay, which the pre delay holds here
-        const shift = tap[0] <= L.diffuser3 ? this.character.diffuser[3] : 0;
-        return this.lines[tap[0]].readSinc(
-            (tap[1] - shift - early) * this.step - LOOKAHEAD
-        );
+    private place() {
+        const { character: c, step, reads, outputReads } = this;
+        const stages: [Line, number][] = [
+            [L.diffuser1, c.diffuser[0]],
+            [L.diffuser2, c.diffuser[1]],
+            [L.diffuser3, c.diffuser[2]],
+            [L.leftAllpass1, c.left[0]],
+            [L.leftSegment1, c.left[1]],
+            [L.leftAllpass2, c.left[2]],
+            [L.leftSegment2, c.left[3]],
+            [L.rightAllpass1, c.right[0]],
+            [L.rightSegment1, c.right[1]],
+            [L.rightAllpass2, c.right[2]],
+            [L.rightSegment2, c.right[3]]
+        ];
+        // Before this sample's writes, so one host sample less
+        for (const [line, delay] of stages) {
+            reads[line].set(delay * step - 1);
+        }
+        // The outputs read after the writes, the left one 32 kHz sample earlier than the program
+        for (let i = 0; i < 8; i++) {
+            const tap: Tap = i < 4 ? c.outLeft[i] : c.outRight[i - 4];
+            const early = i < 4 ? 1 : 0;
+            // The taps on the diffuser's lines come before its delay, which the pre delay holds here
+            const shift = tap[0] <= L.diffuser3 ? c.diffuser[3] : 0;
+            outputReads[i].set((tap[1] - shift - early) * step);
+        }
+        this.preRead.set((this.preDelay + c.diffuser[3]) * step);
     }
 
     /**
      * A read of what a stage wrote before this sample.
      * @param line The line.
-     * @param delay The delay in 32 kHz samples.
      */
-    private before(line: Line, delay: number) {
-        return this.lines[line].readSinc(delay * this.step - 1);
+    private before(line: Line) {
+        return this.reads[line].read(this.lines[line]);
     }
 }

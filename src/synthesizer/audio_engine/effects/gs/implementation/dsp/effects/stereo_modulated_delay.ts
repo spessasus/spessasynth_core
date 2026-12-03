@@ -1,7 +1,7 @@
 import { GSEffect } from "../gs_effect";
 import { levelGain, LINE_INPUT, STAGE_GAIN } from "../glue";
-import type { DelayMemory } from "../blocks/delay_memory";
-import { LFO } from "../blocks/lfo";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
 import { StereoOutput } from "../blocks/stereo_output";
 import { SWING_MS } from "../conversion";
@@ -31,12 +31,30 @@ export abstract class GSStereoModulatedDelay extends GSEffect {
      * @param sampleRate The sample rate.
      * @param memory The delay memory.
      * @param reads The reads on each line.
+     * @param bandLimited Whether the lines read band-limited (`ModulatedDelay`).
      */
-    protected constructor(sampleRate: number, memory: DelayMemory, reads = 1) {
+    protected constructor(
+        sampleRate: number,
+        memory: DelayMemory,
+        reads = 1,
+        bandLimited = false
+    ) {
         super(sampleRate, memory);
         this.lfo = new LFO(sampleRate);
-        this.delayL = new ModulatedDelay(sampleRate, memory, reads, LONGEST_MS);
-        this.delayR = new ModulatedDelay(sampleRate, memory, reads, LONGEST_MS);
+        this.delayL = new ModulatedDelay(
+            sampleRate,
+            memory,
+            reads,
+            LONGEST_MS,
+            bandLimited
+        );
+        this.delayR = new ModulatedDelay(
+            sampleRate,
+            memory,
+            reads,
+            LONGEST_MS,
+            bandLimited
+        );
         this.delays = [this.delayL, this.delayR];
         this.output = new StereoOutput(sampleRate);
     }

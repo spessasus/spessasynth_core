@@ -958,22 +958,22 @@ The behavior depends on "VARIATION CONNECTION" which defaults to "INSERTION" and
   while unknown reverb and chorus types are silent (`NO EFFECT`).
 - Reverb block: `HALL 1`/`2`, `HALL M`/`L`, `ROOM 1`/`2`/`3`,
   `ROOM S`/`M`/`L`, `STAGE 1`/`2`, `PLATE`, `GM PLATE`,
-  `WHITE ROOM`, `TUNNEL` and `BASEMENT`.
+  `WHITE ROOM`, `TUNNEL`, `CANYON` and `BASEMENT`.
   Other LSB values use the type with LSB `00`.
-  All reverb parameters except Dry/Wet and Density are recognized and clamped to their XG ranges.
+  All reverb parameters except Dry/Wet are recognized and clamped to their XG ranges.
 - Chorus block: `CHORUS 1`-`4`, `GM CHORUS 1`-`4`, `FB CHORUS`,
   `CELESTE 1`-`4`, `FLANGER 1`-`3` and `GM FLANGER`.
   Other LSB values use the type with LSB `00`.
-  All chorus parameters except Dry/Wet are recognized and clamped to their XG ranges.
-  The input mode of the flangers is fixed per type.
-- Variation block and EFFECT 2 (insertion) blocks: `HALL 1`/`2`, `ROOM 1`/`2`/`3`, `STAGE 1`/`2`, `PLATE`, `CHORUS 1`-`4`,
-  `CELESTE 1`-`4` and `FLANGER 1`-`3` (same type numbers as above, other LSB values use the type with LSB `00`),
+  Parameters 1 to 9 are recognized and clamped to their XG ranges, which ignores the others in this block.
+- Variation block and EFFECT 2 (insertion) blocks: every reverb type of the reverb block,
+  `CHORUS 1`-`4`, `CELESTE 1`-`4`, `FLANGER 1`-`3`, `EARLY REF 1`/`2`, `GATE REVERB`, `REVERSE GATE`,
   `DELAY L,C,R`, `DELAY L,R`, `ECHO`, `CROSS DELAY`, `KARAOKE 1`-`3`,
-  `SYMPHONIC`, `ROTARY SPEAKER`, `TREMOLO`, `AUTO PAN`, `PHASER 1`,
+  `SYMPHONIC`, `ROTARY SPEAKER`, `TREMOLO`, `AUTO PAN`, `PHASER 1`/`2`,
   `DISTORTION`, `OVER DRIVE`, `AMP SIMULATOR`, `3-BAND EQ`, `2-BAND EQ`
-  and `AUTO WAH`.
+  and `AUTO WAH`. Other LSB values use the type with LSB `00`.
   In the insertion mode, Dry/Wet (parameter 10) is used. In the system mode the output is fully wet.
-- Variation block only: `EARLY REF 1`/`2`, `GATE REVERB`, `REVERSE GATE`
-  and `PHASER 2` (EFFECT 2 uses `PHASER 1` for it).
+
+A selected type starts at once with its default parameters. Selecting the type a block already has does nothing, unless
+its parameters were edited.
 
 ## Notes

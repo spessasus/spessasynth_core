@@ -1,7 +1,7 @@
-import { FirstOrderFilter } from "./first_order_filter";
-import { Biquad } from "./biquad";
-import { StateVariableFilter } from "./state_variable_filter";
-import { DelayLine } from "./delay_line";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { SVFSection } from "../../../../dsp/svf_section";
+import { StateVariableFilter } from "../../../../dsp/state_variable_filter";
+import { DelayLine } from "../../../../dsp/delay_line";
 import { HARDWARE_RATE } from "../hardware";
 
 /**
@@ -74,7 +74,7 @@ const AMP_MODELS: AmpModel[] = [
 export class AmpSimulator {
     private readonly shelf: FirstOrderFilter;
     private readonly highPass: StateVariableFilter;
-    private readonly cabinet: Biquad;
+    private readonly cabinet;
     private readonly lowPass: StateVariableFilter;
     private readonly comb: DelayLine;
     private readonly combDelay: number;
@@ -83,9 +83,9 @@ export class AmpSimulator {
 
     public constructor(sampleRate: number) {
         this.shelf = new FirstOrderFilter(sampleRate);
-        this.highPass = new StateVariableFilter(sampleRate);
-        this.cabinet = new Biquad(sampleRate);
-        this.lowPass = new StateVariableFilter(sampleRate);
+        this.highPass = new StateVariableFilter(sampleRate, HARDWARE_RATE);
+        this.cabinet = new SVFSection(sampleRate);
+        this.lowPass = new StateVariableFilter(sampleRate, HARDWARE_RATE);
         this.combDelay = COMB_SECONDS * sampleRate;
         this.comb = new DelayLine(Math.ceil(this.combDelay) + 1);
     }

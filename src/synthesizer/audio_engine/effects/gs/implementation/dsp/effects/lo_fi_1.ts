@@ -13,13 +13,13 @@ import {
 } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Compressor, detectorGain, recoveryRate } from "../blocks/dynamics";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "../blocks/first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { LoFiQuantizer } from "../blocks/lofi_quantizer";
-import { Biquad } from "../blocks/biquad";
-import { DelayLine } from "../blocks/delay_line";
+import { SVFSection } from "../../../../dsp/svf_section";
+import { DelayLine } from "../../../../dsp/delay_line";
 import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
-import { HARDWARE_RATE } from "../hardware";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The gain after the compressor per pre-ilter (1 bypasses the compressor).
@@ -72,7 +72,7 @@ export class GSLoFi1 extends GSEffect {
     private readonly lowPass: FirstOrderFilter;
     private readonly quantizer: LoFiQuantizer;
     private readonly highPass: FirstOrderFilter;
-    private readonly dip: Biquad;
+    private readonly dip;
     private readonly shelves: ShelfEQ;
     private readonly pan: MonoPan;
     private readonly dryLine: DelayLine;
@@ -93,7 +93,7 @@ export class GSLoFi1 extends GSEffect {
         this.lowPass = new FirstOrderFilter(sampleRate);
         this.quantizer = new LoFiQuantizer(sampleRate);
         this.highPass = new FirstOrderFilter(sampleRate);
-        this.dip = new Biquad(sampleRate);
+        this.dip = new SVFSection(sampleRate);
         this.shelves = new ShelfEQ(sampleRate);
         this.pan = new MonoPan(sampleRate);
         this.dryLine = new DelayLine(this.quantizer.latency);

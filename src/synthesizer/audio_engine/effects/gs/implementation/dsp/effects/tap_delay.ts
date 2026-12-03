@@ -1,6 +1,6 @@
 import { GSEffect } from "../gs_effect";
 import { levelGain, LINE_INPUT, STAGE_GAIN } from "../glue";
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { Delay } from "../blocks/delay";
 import { MonoMix } from "../blocks/mono_mix";
 import { StereoOutput } from "../blocks/stereo_output";
@@ -53,9 +53,8 @@ export abstract class GSTapDelay extends GSEffect {
         this.gainsL = new Float64Array(taps);
         this.gainsR = new Float64Array(taps);
         this.mix = new MonoMix(sampleRate);
-        this.delay = new Delay(sampleRate, memory, 2 * taps, 1000);
-        // The right output's tap 1 is the line's own timing
-        this.delay.setFeedbackTap(taps);
+        // The right output's tap 1 is the line's own timing, so it feeds back
+        this.delay = new Delay(sampleRate, memory, 2 * taps, 1000, taps);
         this.output = new StereoOutput(sampleRate);
     }
 

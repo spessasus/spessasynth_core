@@ -264,6 +264,7 @@ export function yamahaSystemExclusive(
                 case 0x33:
                 case 0x34:
                 case 0x35: {
+                    // Events always report, even if chorus intentionally drops these parameters.
                     this.xgChorusBlock.setParameter(a3 - 0x26, data);
                     SpessaLog.xgInfo(`Chorus Parameter ${a3 - 0x25}`, data);
                     this.callEvent("effectChange", {

@@ -1,8 +1,8 @@
-import type { DelayMemory } from "./delay_memory";
-import type { DelayLine } from "./delay_line";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { Crossfade } from "./crossfade";
-import { HARDWARE_RATE } from "../hardware";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import type { DelayLine } from "../../../../dsp/delay_line";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { FadedGridRead } from "../../../../dsp/faded_read";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The line of the delays: the input (with the feedback the effect adds to it) through a DC blocker into one line,
@@ -11,8 +11,9 @@ import { HARDWARE_RATE } from "../hardware";
  * On the hardware the feedback is the damped tap of the previous sample. Here it is the tap read one 32 kHz sample
  * further back through its own copy of the damp, which is the same signal at every rate.
  * The taps the columns give are whole 32 kHz samples. A tap between them (Time Ctrl Delay's slewing one) mixes the
- * two neighbors linearly like the hardware, each read band-limited at the host rate. A tap change crossfades
- * (`Crossfade`) unless `setCrossfade` turned it off.
+ * two neighbors linearly like the hardware (`GridRead`). The feedback tap reads band-limited, as the all-pass read's
+ * phase drift in the top octave would add up over the repeats. A tap change crossfades unless
+ * `setCrossfade` turned it off.
  * @internal
  */
 export class Delay {
@@ -24,19 +25,13 @@ export class Delay {
     private readonly dcBlocker: FirstOrderFilter;
     private readonly dampTaps: FirstOrderFilter[];
     private readonly dampFeedback: FirstOrderFilter;
+    private readonly reads;
     /**
-     * One 32 kHz sample in host samples.
+     * The tap that feeds back through the damp, and its read.
      */
-    private readonly step: number;
-    /**
-     * The taps in 32 kHz samples: the ones read, the ones set, and the ones read before them while fading.
-     */
-    private readonly taps: Float64Array;
-    private readonly targets: Float64Array;
-    private readonly previous: Float64Array;
-    private readonly fade: Crossfade;
-    private fading = true;
-    private feedbackTap = 0;
+    private readonly feedbackTap;
+    private readonly feedbackRead;
+    private crossfades = true;
     private damped = false;
 
     /**
@@ -44,16 +39,19 @@ export class Delay {
      * @param memory The delay memory.
      * @param taps The number of taps.
      * @param maxDelay The longest tap in ms.
+     * @param feedbackTap The tap that feeds back through the damp.
      */
     public constructor(
         sampleRate: number,
         memory: DelayMemory,
         taps: number,
-        maxDelay: number
+        maxDelay: number,
+        feedbackTap = 0
     ) {
-        this.step = sampleRate / HARDWARE_RATE;
+        // One 32 kHz sample in host samples
+        const step = sampleRate / HARDWARE_RATE;
         this.line = memory.line(
-            Math.ceil((maxDelay * sampleRate) / 1000 + 3 * this.step)
+            Math.ceil((maxDelay * sampleRate) / 1000 + 3 * step)
         );
         this.dcBlocker = new FirstOrderFilter(sampleRate);
         this.dcBlocker.setHighPass(DC_BLOCKER_HZ);
@@ -63,10 +61,19 @@ export class Delay {
         }
         this.dampFeedback = new FirstOrderFilter(sampleRate);
         this.output = new Float64Array(taps);
-        this.taps = new Float64Array(taps);
-        this.targets = new Float64Array(taps);
-        this.previous = new Float64Array(taps);
-        this.fade = new Crossfade(sampleRate);
+        this.reads = Array.from(
+            { length: taps },
+            () => new FadedGridRead(this.line, sampleRate, HARDWARE_RATE, 0)
+        );
+        this.feedbackTap = feedbackTap;
+        // Read before the write, so one host sample less
+        this.feedbackRead = new FadedGridRead(
+            this.line,
+            sampleRate,
+            HARDWARE_RATE,
+            1,
+            true
+        );
     }
 
     /**
@@ -75,11 +82,13 @@ export class Delay {
      */
     public setTap(tap: number, ms: number) {
         const samples = ms * 32;
-        if (!this.fading) {
-            this.taps[tap] = this.targets[tap] = samples;
-        } else if (samples !== this.targets[tap]) {
-            this.targets[tap] = samples;
-            this.fade.request();
+        if (this.crossfades) {
+            this.reads[tap].set(samples);
+            // Its position is how many samples later the feedback reads
+            if (tap === this.feedbackTap) this.feedbackRead.set(samples, 1);
+        } else {
+            this.reads[tap].jump(samples);
+            if (tap === this.feedbackTap) this.feedbackRead.jump(samples, 1);
         }
     }
 
@@ -87,14 +96,7 @@ export class Delay {
      * @param on Crossfade tap changes (on by default). Off for a tap that slews by itself.
      */
     public setCrossfade(on: boolean) {
-        this.fading = on;
-    }
-
-    /**
-     * @param tap The tap that feeds back through the damp (tap 0 if never set).
-     */
-    public setFeedbackTap(tap: number) {
-        this.feedbackTap = tap;
+        this.crossfades = on;
     }
 
     /**
@@ -110,10 +112,10 @@ export class Delay {
     public setHFDamp(frequency: number) {
         for (const damp of this.dampTaps) {
             if (frequency === Infinity) damp.setOff();
-            else damp.setDamp(frequency);
+            else damp.setDamp(frequency, HARDWARE_RATE);
         }
         if (frequency === Infinity) this.dampFeedback.setOff();
-        else this.dampFeedback.setDamp(frequency);
+        else this.dampFeedback.setDamp(frequency, HARDWARE_RATE);
     }
 
     /**
@@ -121,36 +123,17 @@ export class Delay {
      * @param samples How many 32 kHz samples back (the hardware's loop takes one).
      */
     public feedback(samples = 1) {
-        // Before the write, so one host sample less
-        const { fade, line, step } = this;
-        let y = line.readGrid(this.taps[this.feedbackTap] + samples, step, 1);
-        if (fade.active) {
-            const old = line.readGrid(
-                this.previous[this.feedbackTap] + samples,
-                step,
-                1
-            );
-            y = old + fade.gain * (y - old);
-        }
-        return this.dampFeedback.process(y);
+        return this.dampFeedback.process(this.feedbackRead.read(samples));
     }
 
     /**
      * @param x The input sample, the feedback included.
      */
     public process(x: number) {
-        const { taps, output, fade, line, step } = this;
-        if (fade.tick()) {
-            this.previous.set(taps);
-            taps.set(this.targets);
-        }
-        line.write(this.dcBlocker.process(x));
+        const { output, reads } = this;
+        this.line.write(this.dcBlocker.process(x));
         for (let i = 0; i < output.length; i++) {
-            let y = line.readGrid(taps[i], step, 0);
-            if (fade.active) {
-                const old = line.readGrid(this.previous[i], step, 0);
-                y = old + fade.gain * (y - old);
-            }
+            const y = reads[i].read();
             output[i] = this.damped ? this.dampTaps[i].process(y) : y;
         }
     }
@@ -160,7 +143,6 @@ export class Delay {
         this.dcBlocker.clear();
         for (const damp of this.dampTaps) damp.clear();
         this.dampFeedback.clear();
-        this.fade.clear();
         this.output.fill(0);
     }
 }

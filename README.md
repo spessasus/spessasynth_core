@@ -78,7 +78,7 @@ a more capable MIDI editor, and a faster synthesis engine!
 - **Sound bank manager:** Stack multiple sound banks!
 - **Unlimited channel count:** Your CPU is the limit!
 - **Built-in, configurable effects:**
-    - **Full Yamaha XG effects:** _Reverb, chorus, variation and insertion effects, accurately ported from S-YXG50!_
+    - **Full Yamaha XG effects:** _Reverb, chorus, variation and insertion effects, modeled on the Yamaha MU2000!_
     - **Reverb:** _Multiple characters including delay and panning delay!_
     - **Chorus:** _Modulated delay lines with multiple presets!_
     - **Delay:** _Three delay lines for all of your delay needs!_

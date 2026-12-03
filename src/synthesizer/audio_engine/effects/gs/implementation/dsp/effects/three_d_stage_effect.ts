@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { GSEffect } from "../gs_effect";
 import { levelGain, STAGE_GAIN } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";

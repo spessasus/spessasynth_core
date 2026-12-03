@@ -1,4 +1,4 @@
-import { FirstOrderFilter } from "./first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 
 /**
  * The corners of the shelves. The labels are what the manuals print, the values are where the hardware's corners

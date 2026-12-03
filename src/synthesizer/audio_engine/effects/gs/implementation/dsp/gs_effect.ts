@@ -1,5 +1,5 @@
 import type { DefaultGSInsertionProcessor } from "./insertion_processor";
-import type { DelayMemory } from "./blocks/delay_memory";
+import type { DelayMemory } from "../../../dsp/delay_memory";
 
 /**
  * The number of EFX parameters (1-20 in the manuals, 0-19 here).

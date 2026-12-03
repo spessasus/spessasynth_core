@@ -2,8 +2,8 @@ import type {
     GSChorusParameter,
     GSChorusProcessor
 } from "../interface/gs_chorus_processor";
-import { DelayLine } from "./dsp/blocks/delay_line";
-import { LFO } from "./dsp/blocks/lfo";
+import { DelayLine } from "../../dsp/delay_line";
+import { LFO } from "../../dsp/lfo";
 import { GAIN_SCALE, LEVEL_UNITY, SendInput } from "./dsp/blocks/send_input";
 import { HARDWARE_RATE } from "./dsp/hardware";
 

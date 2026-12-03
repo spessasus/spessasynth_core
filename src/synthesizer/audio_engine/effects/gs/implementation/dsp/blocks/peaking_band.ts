@@ -1,5 +1,5 @@
 import { PEAKING_TABLE, peakingEntry } from "../peaking_table";
-import { Biquad } from "./biquad";
+import { SVFSection } from "../../../../dsp/svf_section";
 
 /**
  * The gain index (0-24, -12 to +12 dB) of an EQ gain parameter (0x34-0x4c, clamped).
@@ -15,7 +15,7 @@ export function peakingGain(value: number) {
  * The width is given as the lower edge of the band in Hz, so the center and the lower skirt stay put at any rate.
  * @internal
  */
-export class PeakingBand extends Biquad {
+export class PeakingBand extends SVFSection {
     /**
      * @param frequency The center in Hz.
      * @param lowerEdge The lower edge of the band in Hz (below the center).
@@ -24,7 +24,12 @@ export class PeakingBand extends Biquad {
     public set(frequency: number, lowerEdge: number, gainDb: number) {
         const t = this.prewarp(frequency);
         // The edges sit geometrically around the center on the prewarped axis, and their distance is center / Q
-        const edge = this.prewarp(lowerEdge);
+        // At a low rate the clamp of `prewarp` can put both at 0.49 fs, a band with no damping
+        // Prewarping only spreads edges apart, so keeping their ratio in Hz changes nothing below the clamp
+        const edge = Math.min(
+            this.prewarp(lowerEdge),
+            (t * lowerEdge) / frequency
+        );
         this.setPeaking(frequency, t / ((t * t) / edge - edge), gainDb);
     }
 

@@ -1,8 +1,9 @@
-import type { DelayMemory } from "./delay_memory";
-import { Crossfade } from "./crossfade";
-import type { DelayLine } from "./delay_line";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { HARDWARE_RATE } from "../hardware";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import type { DelayLine } from "../../../../dsp/delay_line";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { FadedRead } from "../../../../dsp/faded_read";
+import { FixedRead } from "../../../../dsp/fixed_read";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The diffuser's allpasses in 32 kHz samples (the Reverb's Stage lengths, all four allpasses here).
@@ -57,7 +58,9 @@ const LONGEST = 3200 + RIGHT_OFFSET + 16_000;
  *
  * Everything is linear, so the pre delay is part of the taps. The left taps read one 32 kHz sample earlier than the
  * program's (the shared stage reads the left input one sample late), except where that would need a future sample
- * (pre delay 0 with a gate time under 73 ms, the first left tap).
+ * (pre delay 0 with a gate time under 73 ms, the first left tap). The diffuser reads through the all-pass read, the
+ * taps band-limited (see `FixedRead`): at a short gate time the twelve taps of a side add up coherently, and the
+ * all-pass read's phase drift in the top octave would move their comb.
  * @internal
  */
 export class GateReverb {
@@ -65,22 +68,16 @@ export class GateReverb {
     public right = 0;
     private readonly dcBlocker: FirstOrderFilter;
     private readonly diffuser: DelayLine[];
+    private readonly diffuserReads;
     private readonly line: DelayLine;
+    /**
+     * The taps, left then right.
+     */
+    private readonly reads;
     /**
      * One 32 kHz sample in host samples.
      */
-    private readonly step: number;
-    /**
-     * The tap delays in host samples: the ones read, the ones set, and the ones read before them while a change
-     * crossfades.
-     */
-    private readonly delaysLeft = new Float64Array(12);
-    private readonly delaysRight = new Float64Array(12);
-    private readonly targetsLeft = new Float64Array(12);
-    private readonly targetsRight = new Float64Array(12);
-    private readonly previousLeft = new Float64Array(12);
-    private readonly previousRight = new Float64Array(12);
-    private readonly fade: Crossfade;
+    private readonly step;
     private gains = PATTERNS[0];
     private preDelay = 0;
     private gateTime = 0;
@@ -90,14 +87,22 @@ export class GateReverb {
      * @param memory The delay memory.
      */
     public constructor(sampleRate: number, memory: DelayMemory) {
-        this.step = sampleRate / HARDWARE_RATE;
+        const step = sampleRate / HARDWARE_RATE;
+        this.step = step;
         this.dcBlocker = new FirstOrderFilter(sampleRate);
         this.dcBlocker.setHighPass(DC_BLOCKER_HZ);
-        this.diffuser = DIFFUSER.map((n) =>
-            memory.line(Math.ceil(n * this.step))
+        this.diffuser = DIFFUSER.map((n) => memory.line(Math.ceil(n * step)));
+        // Read before the write, so one host sample less
+        this.diffuserReads = DIFFUSER.map((n) => {
+            const read = new FixedRead();
+            read.set(n * step - 1);
+            return read;
+        });
+        this.line = memory.line(Math.ceil(LONGEST * step));
+        this.reads = Array.from(
+            { length: 24 },
+            () => new FadedRead(this.line, sampleRate, true)
         );
-        this.line = memory.line(Math.ceil(LONGEST * this.step));
-        this.fade = new Crossfade(sampleRate);
     }
 
     /**
@@ -111,7 +116,6 @@ export class GateReverb {
      * @param ms The pre delay (the PreDly column).
      */
     public setPreDelay(ms: number) {
-        if (ms * 32 === this.preDelay) return;
         this.preDelay = ms * 32;
         this.place();
     }
@@ -120,23 +124,16 @@ export class GateReverb {
      * @param ms The gate time, 5 to 500 ms.
      */
     public setGateTime(ms: number) {
-        if (ms * 32 === this.gateTime) return;
         this.gateTime = ms * 32;
         this.place();
     }
 
     public process(x: number) {
-        const { diffuser, step, fade, line, gains } = this;
-        if (fade.tick()) {
-            this.previousLeft.set(this.delaysLeft);
-            this.previousRight.set(this.delaysRight);
-            this.delaysLeft.set(this.targetsLeft);
-            this.delaysRight.set(this.targetsRight);
-        }
+        const { diffuser, diffuserReads, line, gains, reads } = this;
         let v = this.dcBlocker.process(x);
         for (let k = 0; k < 4; k++) {
             // The allpass: w = x - g w[n-N], y = w[n-N] + g w
-            const d = diffuser[k].readSinc(DIFFUSER[k] * step - 1);
+            const d = diffuserReads[k].read(diffuser[k]);
             const w = v - ALLPASS * d;
             diffuser[k].write(w);
             v = d + ALLPASS * w;
@@ -144,20 +141,11 @@ export class GateReverb {
         line.write(v);
         let left = 0;
         let right = 0;
-        for (let i = 0; i < 12; i++) {
-            left += gains[i] * line.readSinc(this.delaysLeft[i]);
-            right += gains[i + 12] * line.readSinc(this.delaysRight[i]);
-        }
-        if (fade.active) {
-            let oldLeft = 0;
-            let oldRight = 0;
-            for (let i = 0; i < 12; i++) {
-                oldLeft += gains[i] * line.readSinc(this.previousLeft[i]);
-                oldRight +=
-                    gains[i + 12] * line.readSinc(this.previousRight[i]);
-            }
-            left = oldLeft + fade.gain * (left - oldLeft);
-            right = oldRight + fade.gain * (right - oldRight);
+        // The taps read after this sample's write
+        for (let i = 0; i < 24; i++) {
+            const y = gains[i] * reads[i].read();
+            if (i < 12) left += y;
+            else right += y;
         }
         this.left = left;
         this.right = right;
@@ -167,7 +155,6 @@ export class GateReverb {
         this.dcBlocker.clear();
         for (const line of this.diffuser) line.clear();
         this.line.clear();
-        this.fade.clear();
         this.left = this.right = 0;
     }
 
@@ -182,9 +169,8 @@ export class GateReverb {
                 this.preDelay +
                 RIGHT_OFFSET +
                 Math.round(TAPS_RIGHT[i] * this.gateTime);
-            this.targetsLeft[i] = Math.max(0, left * this.step);
-            this.targetsRight[i] = Math.max(0, right * this.step);
+            this.reads[i].set(Math.max(0, left) * this.step);
+            this.reads[i + 12].set(right * this.step);
         }
-        this.fade.request();
     }
 }

@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { levelGain, STAGE_GAIN } from "../glue";
 import { Reverb } from "../blocks/reverb";
 import { hfDamp, preDelay, reverbTime } from "../conversion";

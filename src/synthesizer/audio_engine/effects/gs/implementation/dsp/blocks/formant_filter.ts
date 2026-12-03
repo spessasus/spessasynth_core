@@ -1,5 +1,5 @@
-import { Biquad } from "./biquad";
-import { FirstOrderFilter } from "./first_order_filter";
+import { SVFSection } from "../../../../dsp/svf_section";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { HARDWARE_RATE } from "../hardware";
 
 /**
@@ -48,8 +48,8 @@ const TAP_GAIN = 1.25;
  * One bank: the two formants of a vowel, summed.
  */
 class FormantBank {
-    private readonly formant1: Biquad;
-    private readonly formant2: Biquad;
+    private readonly formant1;
+    private readonly formant2;
     /**
      * Formant 2's share of the input's `(x + x[n-1]) / 2` that its high pass does not cancel.
      */
@@ -60,8 +60,8 @@ class FormantBank {
     private readonly scale: number;
 
     public constructor(sampleRate: number) {
-        this.formant1 = new Biquad(sampleRate);
-        this.formant2 = new Biquad(sampleRate);
+        this.formant1 = new SVFSection(sampleRate);
+        this.formant2 = new SVFSection(sampleRate);
         this.average = new FirstOrderFilter(sampleRate);
         this.average.setLowPass(8000);
         this.scale = HARDWARE_RATE / sampleRate;

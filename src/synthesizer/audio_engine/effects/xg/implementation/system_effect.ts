@@ -20,6 +20,17 @@ for (let pan = MIN_PAN; pan <= MAX_PAN; pan++) {
 }
 
 /**
+ * The gain of the return at 64. The MU2000's parts reach the blocks 3.5 dB over their dry signal, which makes up for the
+ * 3 dB the pan law takes at the center: a part sent at 127 through a THRU comes back as loud as its dry signal.
+ */
+const RETURN_GAIN = 1.5;
+
+/**
+ * The gain of a block's sends to the other blocks at 64 (-3 dB, the center of the return's pan law on the MU2000).
+ */
+const SEND_GAIN = Math.SQRT1_2;
+
+/**
  * The default implementation for {@link XGSystemEffectBlock}.
  *
  * System effects are global and have a send level for each channel, always adding wet output into them.
@@ -76,7 +87,7 @@ export abstract class DefaultXGSystemEffect
         startIndex: number,
         sampleCount: number
     ) {
-        const gain = this.return / 64;
+        const gain = (RETURN_GAIN * this.return) / 64;
         const panIndex =
             Math.min(MAX_PAN, Math.max(MIN_PAN, this.pan)) - MIN_PAN;
         const gainLeft = panTableLeft[panIndex] * gain;
@@ -86,6 +97,29 @@ export abstract class DefaultXGSystemEffect
             const outIndex = startIndex + i;
             outputLeft[outIndex] += this.outputLeft[i] * gainLeft;
             outputRight[outIndex] += this.outputRight[i] * gainRight;
+        }
+    }
+
+    /**
+     * Sends the wet output to another block. The MU2000 does this regardless of the return:
+     * with the return at 0, the block it sends to still sounds.
+     * @param inputLeft The left input buffer of the block.
+     * @param inputRight The right input buffer of the block.
+     * @param level The send level (0-127, 64 is -3 dB).
+     * @param sampleCount The amount of samples to mix.
+     */
+    protected sendToBlock(
+        inputLeft: Float32Array,
+        inputRight: Float32Array,
+        level: number,
+        sampleCount: number
+    ) {
+        // Common scenario
+        if (level === 0) return;
+        const gain = (SEND_GAIN * level) / 64;
+        for (let i = 0; i < sampleCount; i++) {
+            inputLeft[i] += this.outputLeft[i] * gain;
+            inputRight[i] += this.outputRight[i] * gain;
         }
     }
 }

@@ -1,9 +1,9 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { levelGain, LINE_INPUT, STAGE_GAIN } from "../glue";
 import { Enhancer } from "../blocks/enhancer";
-import { LFO } from "../blocks/lfo";
+import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "../blocks/first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { Tremolo } from "../blocks/tremolo";
 import {
     cutoff,
@@ -14,6 +14,7 @@ import {
     SWING_MS
 } from "../conversion";
 import { GSMulti, MultiPhaser } from "./guitar_multi";
+import { DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The input gain of each channel (the enhancer's).
@@ -137,7 +138,7 @@ export class GSRhodesMulti extends GSMulti {
         chorus.setFeedback(flanger ? feedbackGain(p[12]) : 0);
         // The tone filter's low pass, 120-127 is off (a plain 127/128, the filter's full gain byte)
         if (p[8] >= 120) chorus.tone.setGain(127 / 128);
-        else chorus.tone.setTone(false, cutoff(p[8]));
+        else chorus.setTone(false, cutoff(p[8]));
         this.lfo.setRate(rate2(p[10]));
         this.chorusWet = levelGain(p[13]);
 

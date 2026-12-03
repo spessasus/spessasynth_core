@@ -45,14 +45,16 @@ The code follows the manuals: a type is a small wiring of blocks, the blocks hol
   law, the stage limits of the saturating programs.
 - `conversion.ts`: the GS conversion table of the manual (the parameter columns in Hz and ms), with closed form laws
   for the columns and the parameters the manual does not list (LFO rate words, feedback, depths, reverb time).
-- `blocks/`: the blocks, each one rate independent. Filters (`first_order_filter.ts`, `biquad.ts`, `shelf_eq.ts`,
-  `peaking_band.ts`, `state_variable_filter.ts`), delay lines and their reads (`delay_line.ts`, `delay_memory.ts`,
-  `delay.ts`, `modulated_delay.ts`), modulation (`lfo.ts`, `tremolo.ts`, `ring_modulator.ts`, `phaser.ts`,
-  `rotary.ts`, `wah.ts`, `formant_filter.ts`), drive and dynamics (`drive.ts`, `amp_simulator.ts`, `bass_amp_simulator.ts`,
-  `oversampler.ts`, `dynamics.ts`, `enhancer.ts`), space (`reverb.ts`, `gate_reverb.ts`), 3D (`positioner_3d.ts`,
-  `hrtf_pair.ts`, `output_mode_3d.ts`, `crosstalk_3d.ts`), Lo-Fi (`lofi_quantizer.ts`, `noise_generator.ts`), the
-  pitch shifter and the shared stage pieces (`mono_mix.ts`, `mono_pan.ts`, `output_lag.ts`, `stereo_output.ts`,
-  `crossfade.ts`).
+- `blocks/`: the Sound Canvas blocks, each one rate independent. Filters (`shelf_eq.ts`, `peaking_band.ts`), delay
+  lines (`delay.ts`, `modulated_delay.ts`), modulation (`tremolo.ts`, `ring_modulator.ts`, `phaser.ts`, `rotary.ts`,
+  `wah.ts`, `formant_filter.ts`), drive and dynamics (`drive.ts`, `amp_simulator.ts`, `bass_amp_simulator.ts`,
+  `dynamics.ts`, `enhancer.ts`), space (`reverb.ts`, `gate_reverb.ts`), 3D (`positioner_3d.ts`, `hrtf_pair.ts`,
+  `output_mode_3d.ts`, `crosstalk_3d.ts`), Lo-Fi (`lofi_quantizer.ts`, `noise_generator.ts`), the pitch shifter and
+  the shared stage pieces (`mono_mix.ts`, `mono_pan.ts`, `output_lag.ts`, `stereo_output.ts`).
+- `../../../dsp/`: the vendor-neutral blocks GS and XG share (its `README.md` has the file map). First and second
+  order sections (`first_order_filter.ts`, `svf_section.ts`, `state_variable_filter.ts`), the delay line and its reads
+  (`delay_line.ts`, `delay_memory.ts`, `fixed_read.ts`, `grid_read.ts`, `faded_read.ts`, `kaiser.ts`), `lfo.ts` and
+  `oversampler.ts`. Laws measured at 32 kHz pass `HARDWARE_RATE` (`hardware.ts`) to them.
 - `effects/`: one file per type or per family, with a base class where types share a layout.
 - `effect_list.ts`: every type. `insertion_processor.ts`: the interface the insertion
   block uses. `enums.ts`: the stage and wave identifiers.
@@ -66,16 +68,21 @@ The code follows the manuals: a type is a small wiring of blocks, the blocks hol
   bends toward its Nyquist where no native filter of the same order follows it, so the top octave can differ
   slightly. Laws that the hardware applies per sample (envelopes, ramps, smoothers) were measured at 32 kHz and are
   mapped to the host rate by time.
-- Delay times, taps and LFO swings stay in 32 kHz samples or ms and are read at the host rate. Moving reads go
-  through a band-limited sinc read (`readSinc`) or the hardware's linear read between 32 kHz samples (`readGrid`),
-  short delays inside loops through a Lagrange read.
+- Delay times, taps and LFO swings stay in 32 kHz samples or ms and are read at the host rate. The fixed taps (reverb
+  lines, rotary taps) are read through a first order all-pass read, flat at every frequency (`FixedRead`). The moving
+  reads and the delays' taps keep the hardware's linear read between 32 kHz samples (`GridRead`), each of its two
+  points read the same way. The feedback reads of the delays and of the choruses and flangers, Space D's lines and the
+  gate reverb's taps are band-limited instead, since there the all-pass read's phase drift in the top octave adds up (a
+  flanger's comb, the repeats, a near null). At 32, 64 and 96 kHz every fixed read and every grid point is a whole
+  sample. The short delays inside the 3D filters use a Lagrange read.
 - The shared stage of the hardware reads the left input one 32 kHz sample late and writes the right output one
   sample late. The types keep that timing (the mono mix of the mono types is `(1 + z^-1) / 2` at 32 kHz on a
   centered source). Fixed lags of one 32 kHz sample go through a Thiran allpass (`OutputLag`), which is flat and
   adds no latency. Apart from the drive oversampler and Lo-Fi 1 (see Known limits), nothing in the effects adds
   latency.
 - The drives run their clipper at twice the host rate below 32 kHz (`oversampler.ts`).
-- A change of a delay time, pre delay or depth crossfades over 10 ms (`crossfade.ts`). The hardware jumps there.
+- A change of a delay time, pre delay, depth or pitch shifter mode crossfades over 10 ms (`faded_read.ts`). The
+  hardware jumps there.
 - All types share one delay memory (`DelayMemory`), since only one runs at a time. Lines are handed out while the
   types are built, nothing is allocated while audio is rendered.
 - Filter states are flushed to zero below `1e-30`, so silence does not leave them in the slow subnormal range.

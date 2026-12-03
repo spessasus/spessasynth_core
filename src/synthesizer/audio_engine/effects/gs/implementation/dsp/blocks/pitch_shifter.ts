@@ -1,8 +1,8 @@
-import type { DelayMemory } from "./delay_memory";
-import { Crossfade } from "./crossfade";
-import type { DelayLine } from "./delay_line";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { HARDWARE_RATE } from "../hardware";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import type { DelayLine } from "../../../../dsp/delay_line";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { FadedGridRead } from "../../../../dsp/faded_read";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The longest window (mode 4) in ms.
@@ -14,7 +14,8 @@ const MAX_WINDOW_MS = 256;
  * apart move at `1 - ratio` samples per sample (down for a higher pitch) and jump back by a window at its end.
  * Each read's gain is a triangle of its window position (0 where it jumps), so the two crossfade linearly.
  * Every voice has a second pair of reads one 32 kHz sample earlier, for an output that runs ahead of the line (the
- * shared stage's left output of the mono types). Voice 0 can feed back.
+ * shared stage's left output of the mono types). Voice 0 can feed back. Each read is linear between 32 kHz samples
+ * like the hardware's (`GridRead`).
  * @internal
  */
 export class PitchShifter {
@@ -33,20 +34,20 @@ export class PitchShifter {
      */
     private readonly step: number;
     /**
+     * Two reads half a window apart per voice, for its output and for its early output, and for the feedback (read
+     * before the write).
+     */
+    private readonly reads;
+    private readonly earlyReads;
+    private readonly feedbackReads;
+    /**
      * Per voice: the window position (0-1) of its first read, its step per host sample, the window and the pre delay
      * in 32 kHz samples.
      */
     private readonly phases: Float64Array;
     private readonly increments: Float64Array;
     private readonly windows: Float64Array;
-    /**
-     * The pre delays in 32 kHz samples: the ones read, the ones set, and the ones read before them while a change
-     * crossfades.
-     */
     private readonly preDelays: Float64Array;
-    private readonly targetPreDelays: Float64Array;
-    private readonly previousPreDelays: Float64Array;
-    private readonly fade: Crossfade;
     private feedback = 0;
 
     /**
@@ -74,9 +75,20 @@ export class PitchShifter {
         this.increments = new Float64Array(voices);
         this.windows = new Float64Array(voices);
         this.preDelays = new Float64Array(voices);
-        this.targetPreDelays = new Float64Array(voices);
-        this.previousPreDelays = new Float64Array(voices);
-        this.fade = new Crossfade(sampleRate);
+        const reads = (length: number, offset: number) =>
+            Array.from(
+                { length },
+                () =>
+                    new FadedGridRead(
+                        this.line,
+                        sampleRate,
+                        HARDWARE_RATE,
+                        offset
+                    )
+            );
+        this.reads = reads(2 * voices, 0);
+        this.earlyReads = reads(2 * voices, 0);
+        this.feedbackReads = reads(2, 1);
     }
 
     /**
@@ -87,6 +99,7 @@ export class PitchShifter {
     public setVoice(voice: number, ratio: number, window: number) {
         this.windows[voice] = window * 32;
         this.increments[voice] = (1 - ratio) / (window * 32 * this.step);
+        this.place(voice);
     }
 
     /**
@@ -94,9 +107,8 @@ export class PitchShifter {
      * @param ms The pre delay.
      */
     public setPreDelay(voice: number, ms: number) {
-        if (ms * 32 === this.targetPreDelays[voice]) return;
-        this.targetPreDelays[voice] = ms * 32;
-        this.fade.request();
+        this.preDelays[voice] = ms * 32;
+        this.place(voice);
     }
 
     /**
@@ -111,10 +123,6 @@ export class PitchShifter {
      */
     public process(x: number) {
         const { line, step, phases, increments } = this;
-        if (this.fade.tick()) {
-            this.previousPreDelays.set(this.preDelays);
-            this.preDelays.set(this.targetPreDelays);
-        }
         for (let v = 0; v < phases.length; v++) {
             let phase = phases[v] + increments[v];
             phase -= Math.floor(phase);
@@ -122,18 +130,17 @@ export class PitchShifter {
         }
         if (this.feedback !== 0) {
             // The output of one 32 kHz sample ago, at the window position then
-            // It is read before the write, so one host sample less, and the loop runs in the line's own time
             let phase = phases[0] - increments[0] * step;
             phase -= Math.floor(phase);
-            x += this.feedback * this.read(0, phase, 1, 1);
+            x += this.feedback * this.voice(this.feedbackReads, 0, phase);
         }
         line.write(this.dcBlocker.process(x));
         for (let v = 0; v < phases.length; v++) {
-            this.output[v] = this.read(v, phases[v], 0, 0);
+            this.output[v] = this.voice(this.reads, v, phases[v]);
             // The output of one 32 kHz sample later, so the window position then too
             let ahead = phases[v] + increments[v] * step;
             ahead -= Math.floor(ahead);
-            this.early[v] = this.read(v, ahead, -1, 0);
+            this.early[v] = this.voice(this.earlyReads, v, ahead);
         }
     }
 
@@ -144,49 +151,35 @@ export class PitchShifter {
         this.phases.fill(0.5);
         this.output.fill(0);
         this.early.fill(0);
-        this.fade.clear();
     }
 
     /**
-     * A voice's reads, crossfaded from the previous pre delay while it changes.
+     * Sets the reads of a voice: the window is their depth, the early ones one 32 kHz sample before the output's and
+     * the feedback's one after them.
      * @param v The voice.
-     * @param phase The first read's window position.
-     * @param shift 32 kHz samples added to the pre delay.
-     * @param offset Host samples taken off the reads.
      */
-    private read(v: number, phase: number, shift: number, offset: number) {
+    private place(v: number) {
+        const preDelay = this.preDelays[v];
         const window = this.windows[v];
-        const y = this.voice(phase, window, this.preDelays[v] + shift, offset);
-        if (!this.fade.active) return y;
-        const old = this.voice(
-            phase,
-            window,
-            this.previousPreDelays[v] + shift,
-            offset
-        );
-        return old + this.fade.gain * (y - old);
+        for (let i = 0; i < 2; i++) {
+            this.reads[2 * v + i].set(preDelay, window);
+            this.earlyReads[2 * v + i].set(preDelay - 1, window);
+            if (v === 0) this.feedbackReads[i].set(preDelay + 1, window);
+        }
     }
 
     /**
      * The crossfaded reads of a voice.
+     * @param reads The reads.
+     * @param v The voice.
      * @param phase The first read's window position.
-     * @param window The window in 32 kHz samples.
-     * @param preDelay The pre delay in 32 kHz samples.
-     * @param offset Host samples taken off the reads.
      */
-    private voice(
-        phase: number,
-        window: number,
-        preDelay: number,
-        offset: number
-    ) {
+    private voice(reads: FadedGridRead[], v: number, phase: number) {
         const other = phase < 0.5 ? phase + 0.5 : phase - 0.5;
         const gain = 1 - Math.abs(2 * phase - 1);
-        const line = this.line;
         return (
-            gain * line.readGrid(preDelay + window * phase, this.step, offset) +
-            (1 - gain) *
-                line.readGrid(preDelay + window * other, this.step, offset)
+            gain * reads[2 * v].read(phase) +
+            (1 - gain) * reads[2 * v + 1].read(other)
         );
     }
 }

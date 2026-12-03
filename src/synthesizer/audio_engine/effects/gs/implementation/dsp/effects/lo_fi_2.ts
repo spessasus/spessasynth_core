@@ -8,11 +8,7 @@ import {
     STAGE_GAIN
 } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
-import {
-    dampCorner,
-    DC_BLOCKER_HZ,
-    FirstOrderFilter
-} from "../blocks/first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import {
     NoiseGenerator,
     setColumnHighPass,
@@ -20,7 +16,7 @@ import {
 } from "../blocks/noise_generator";
 import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
-import { HARDWARE_RATE } from "../hardware";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The chains run on the doubled input with the shared stage's 127/128 twice (this type uses the alternate routing)
@@ -158,7 +154,7 @@ export class GSLoFi2 extends GSEffect {
         this.noise = new NoiseGenerator(sampleRate);
         // The radio noise: a chaotic map through a one-pole of pole 0.5 at 32 kHz (3.68 kHz), like SCCore.dll
         this.radioNoise = new FirstOrderFilter(sampleRate);
-        this.radioNoise.setDamp(dampCorner(0.5));
+        this.radioNoise.setDampPole(0.5, HARDWARE_RATE);
         this.shelvesL = new ShelfEQ(sampleRate);
         this.shelvesR = new ShelfEQ(sampleRate);
         this.pan = new MonoPan(sampleRate);

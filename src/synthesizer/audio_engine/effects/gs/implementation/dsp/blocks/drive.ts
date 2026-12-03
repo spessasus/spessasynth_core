@@ -1,7 +1,7 @@
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { Biquad } from "./biquad";
-import { Oversampler } from "./oversampler";
-import { HARDWARE_RATE } from "../hardware";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { SVFSection } from "../../../../dsp/svf_section";
+import { Oversampler } from "../../../../dsp/oversampler";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * A drive variant: the fixed filters around the clipper, the gain in front of it and the level compensation.
@@ -28,13 +28,13 @@ export interface DrivePreset {
         pre2: FirstOrderFilter,
         pre3: FirstOrderFilter,
         post: FirstOrderFilter,
-        peak: Biquad
+        peak: SVFSection
     ): void;
     /**
      * Designs the second order sections of the bass drives, one in front of the clipper (after the pre filters)
      * and one at the end. Without it both are off.
      */
-    designBass?(pre: Biquad, post: Biquad): void;
+    designBass?(pre: SVFSection, post: SVFSection): void;
 }
 
 /**
@@ -192,9 +192,9 @@ export class Drive {
     private readonly pre2: FirstOrderFilter;
     private readonly pre3: FirstOrderFilter;
     private readonly post: FirstOrderFilter;
-    private readonly peak: Biquad;
-    private readonly bassPre: Biquad;
-    private readonly bassPost: Biquad;
+    private readonly peak;
+    private readonly bassPre;
+    private readonly bassPost;
     private readonly oversampler: Oversampler | null;
     private bass = false;
     private preset: DrivePreset = GUITAR_OVERDRIVE;
@@ -208,9 +208,9 @@ export class Drive {
         this.pre2 = new FirstOrderFilter(sampleRate);
         this.pre3 = new FirstOrderFilter(sampleRate);
         this.post = new FirstOrderFilter(sampleRate);
-        this.peak = new Biquad(sampleRate);
-        this.bassPre = new Biquad(sampleRate);
-        this.bassPost = new Biquad(sampleRate);
+        this.peak = new SVFSection(sampleRate);
+        this.bassPre = new SVFSection(sampleRate);
+        this.bassPost = new SVFSection(sampleRate);
         this.oversampler =
             sampleRate < HARDWARE_RATE ? new Oversampler() : null;
     }

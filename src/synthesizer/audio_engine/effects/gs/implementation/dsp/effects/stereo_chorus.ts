@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { GSStereoChorusFlanger } from "./stereo_chorus_flanger";
 
 /**

@@ -1,11 +1,11 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { OutputLag } from "../blocks/output_lag";
 import { GSEffect } from "../gs_effect";
 import { levelGain, shelfGain } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Drive, type DrivePreset } from "../blocks/drive";
 import { Phaser } from "../blocks/phaser";
-import { LFO } from "../blocks/lfo";
+import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
 import { Delay } from "../blocks/delay";
 import { Compressor, detectorGain, recoveryRate } from "../blocks/dynamics";

@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import {
     chorusPhase,
     modulationDepth,
@@ -34,7 +34,8 @@ export class GSSpaceD extends GSStereoModulatedDelay {
     ]);
 
     public constructor(sampleRate: number, memory: DelayMemory) {
-        super(sampleRate, memory, 2);
+        // The outputs are differences of the two lines, near nulls that the all-pass read's phase drift would move
+        super(sampleRate, memory, 2, true);
         this.reset();
     }
 

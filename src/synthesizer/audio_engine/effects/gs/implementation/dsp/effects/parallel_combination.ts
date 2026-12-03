@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { levelGain, STAGE_INPUT, STAGE_OUTPUT } from "../glue";
 import { GSParallelEffect } from "./parallel_effect";
 import { createParallelStage, type ParallelStage } from "./parallel_stage";

@@ -1,5 +1,5 @@
-import type { DelayMemory } from "../blocks/delay_memory";
-import { LFO } from "../blocks/lfo";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
 import { Delay } from "../blocks/delay";
 import {

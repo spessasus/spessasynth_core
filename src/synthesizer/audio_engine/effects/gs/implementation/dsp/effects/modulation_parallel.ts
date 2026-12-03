@@ -5,7 +5,7 @@ import {
     LINE_INPUT,
     STAGE_GAIN
 } from "../glue";
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { GSParallelEffect } from "./parallel_effect";
 import {
     type CombinationStage,

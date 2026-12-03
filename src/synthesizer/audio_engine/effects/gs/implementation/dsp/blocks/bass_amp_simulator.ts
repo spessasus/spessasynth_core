@@ -1,5 +1,6 @@
-import { FirstOrderFilter } from "./first_order_filter";
-import { StateVariableFilter } from "./state_variable_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { StateVariableFilter } from "../../../../dsp/state_variable_filter";
+import { HARDWARE_RATE } from "../hardware";
 
 interface BassAmpModel {
     /**
@@ -57,8 +58,11 @@ export class BassAmpSimulator {
 
     public constructor(sampleRate: number) {
         this.highPass = new FirstOrderFilter(sampleRate);
-        this.resonantHighPass = new StateVariableFilter(sampleRate);
-        this.lowPass = new StateVariableFilter(sampleRate);
+        this.resonantHighPass = new StateVariableFilter(
+            sampleRate,
+            HARDWARE_RATE
+        );
+        this.lowPass = new StateVariableFilter(sampleRate, HARDWARE_RATE);
     }
 
     /**

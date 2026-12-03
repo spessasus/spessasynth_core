@@ -1,4 +1,4 @@
-import { LFO, parabolicSine } from "./lfo";
+import { LFO, parabolicSine } from "../../../../dsp/lfo";
 import { TremoloWaves } from "../enums";
 
 /**

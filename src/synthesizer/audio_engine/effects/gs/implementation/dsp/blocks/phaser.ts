@@ -1,7 +1,10 @@
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { LFO } from "./lfo";
+import {
+    allpassCoefficient,
+    FirstOrderFilter
+} from "../../../../dsp/first_order_filter";
+import { LFO } from "../../../../dsp/lfo";
 import { resonanceGain } from "../conversion";
-import { HARDWARE_RATE } from "../hardware";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The all-pass pole at 32 kHz per Manual value, over 8192 (x 0.45). The Man column of the conversion table is only a
@@ -134,9 +137,8 @@ export class Phaser {
         const pole =
             this.manual +
             this.sweep * this.depth * Math.abs(this.lfo.process());
-        // A section delays low frequencies by 1 / (fs t) seconds, so t scales with the rate
-        const t = ((1 - pole) / (1 + pole)) * this.scale;
-        this.coefficient = (t - 1) / (t + 1);
+        // The sections here are (a + z^-1) / (1 + a z^-1), the negated coefficient of `allpassCoefficient`
+        this.coefficient = -allpassCoefficient(1 - pole, this.scale);
     }
 
     /**

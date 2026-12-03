@@ -2,7 +2,7 @@ import type {
     GSDelayParameter,
     GSDelayProcessor
 } from "../interface/gs_delay_processor";
-import { DelayLine } from "./dsp/blocks/delay_line";
+import { DelayLine } from "../../dsp/delay_line";
 import { GAIN_SCALE, LEVEL_UNITY, SendInput } from "./dsp/blocks/send_input";
 
 // SC-8850 manual p.236

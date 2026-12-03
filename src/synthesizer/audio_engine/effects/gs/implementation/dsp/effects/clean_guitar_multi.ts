@@ -1,7 +1,7 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { levelGain, MONO_INPUT, STAGE_GAIN, STAGE_OUTPUT } from "../glue";
 import { Wah } from "../blocks/wah";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "../blocks/first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { modulationDepth, rate1 } from "../conversion";
 import {
     GSMulti,
@@ -11,6 +11,7 @@ import {
     MultiEQ,
     MultiModulation
 } from "./guitar_multi";
+import { DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * Clean GTR Multi 2's chain input, only the mono mix's 127/128. Its chain is linear (no compressor), so the whole

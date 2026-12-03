@@ -1,4 +1,4 @@
-import { LFO, parabolicSine } from "./lfo";
+import { LFO, parabolicSine } from "../../../../dsp/lfo";
 
 /**
  * The ring modulator of Keyboard Multi: one sine carrier (the hardware's parabolic one) that the effect multiplies

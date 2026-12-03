@@ -1,4 +1,4 @@
-import { DelayLine } from "./delay_line";
+import { DelayLine } from "../../../../dsp/delay_line";
 import { HARDWARE_RATE } from "../hardware";
 
 /**

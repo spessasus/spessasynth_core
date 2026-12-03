@@ -1,9 +1,10 @@
 import { GSEffect } from "../gs_effect";
 import { levelGain, shelfGain, STAGE_GAIN } from "../glue";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "../blocks/first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { Tremolo } from "../blocks/tremolo";
 import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
 import { rate1 } from "../conversion";
+import { DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * Tremolo and Auto Pan: per channel `DC blocker -> LFO gain -> EQ`.

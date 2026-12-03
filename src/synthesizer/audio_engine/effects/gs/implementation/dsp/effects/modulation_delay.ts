@@ -1,8 +1,8 @@
 import { GSEffect } from "../gs_effect";
 import { levelGain, LINE_INPUT, STAGE_GAIN } from "../glue";
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { Delay } from "../blocks/delay";
-import { LFO } from "../blocks/lfo";
+import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
 import { StereoOutput } from "../blocks/stereo_output";
 import {
