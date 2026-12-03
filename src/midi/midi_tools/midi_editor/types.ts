@@ -6,6 +6,7 @@ import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/para
 import type { MIDIController } from "../../enums";
 import type { PortTracker } from "../port_tracker";
 import type { EventCursor } from "./event_cursor";
+import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { ParameterCC, ParameterTracker } from "../parameter_tracker";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {
@@ -319,6 +320,12 @@ export interface ModifyMIDIOptions {
      * GM can't be used, a GM reset is the one that gets replaced.
      */
     fallbackReset?: Exclude<MIDISystem, "gm">;
+    /**
+     * Called at the end of the edit with the editor's state tracker, so tests can compare it with the output.
+     * Its parts follow the channel count from before the edit, an edit that clears a whole port has fewer channels after it.
+     * @internal
+     */
+    reportTracker?: (tracker: MIDIStateTracker) => unknown;
 }
 
 /**
@@ -557,6 +564,10 @@ export interface EditContext {
      * Follows the MIDI port of each track, like the sequencer.
      */
     readonly ports: PortTracker;
+    /**
+     * Follows the output event by event, see the MIDIEditor constructor for what it can't see.
+     */
+    readonly tracker: MIDIStateTracker;
     readonly resets: ResetState;
     /**
      * The current system, the channel setups are written for it.
