@@ -22,7 +22,9 @@ import {
     applySetDrums,
     defaultDrumMap,
     defaultPortamentoNote,
+    defaultRxBankSelect,
     defaultRxChannel,
+    defaultRxNRPN,
     defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
@@ -106,6 +108,16 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
 
             case "drumMap": {
                 part.drumMap = defaultDrumMap(this.system, part.channel);
+                break;
+            }
+
+            case "rxBankSelect": {
+                part.rxBankSelect = defaultRxBankSelect(this.system);
+                break;
+            }
+
+            case "rxNRPN": {
+                part.rxNRPN = defaultRxNRPN(this.system);
                 break;
             }
         }

@@ -1,7 +1,6 @@
 // Assertion tests for the shared synth rules (system, part, controller and receive rules).
 // Usage: npx tsx tests/midi/state_rules_test.ts
 import {
-    gmIgnoresSysEx,
     gsIgnoredFromPort,
     sysExDeviceMatches,
     sysExAction,
@@ -17,7 +16,9 @@ import {
     applySetDrums,
     defaultDrumMap,
     defaultPortamentoNote,
+    defaultRxBankSelect,
     defaultRxChannel,
+    defaultRxNRPN,
     defaultRxPort,
     drumFlagAfterPreset,
     drumFlagFollowsRequest,
@@ -96,10 +97,11 @@ check(
         sysExResetSystem(modeSet(0x81)) === undefined &&
         sysExResetSystem([
             0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x7f, 0x42, 0xf7
-        ]) === "gm" &&
+        ]) === "gs" &&
+        // GS exit is a GS reset, no device goes to GM (verified on hardware)
         sysExResetSystem([
             0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x85, 0x00, 0xf7
-        ]) === "gm" &&
+        ]) === "gs" &&
         sysExResetSystem([
             0x41, 0x10, 0x42, 0x12, 0x50, 0x00, 0x7f, 0x00, 0x31, 0xf7
         ]) === "gs" &&
@@ -125,27 +127,7 @@ check(
         0x43, 0x10, 0x42, 0x12, 0x00, 0x00, 0x7f, 0x00, 0x01, 0xf7
     ]) === undefined &&
         sysExResetSystem([0x41, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7]) ===
-            undefined &&
-        !gmIgnoresSysEx([
-            0x7e, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19, 0x64, 0x32, 0xf7
-        ]) &&
-        !gmIgnoresSysEx([0x41, 0x10, 0x4c, 0x08, 0x00, 0x0b, 0x64, 0xf7])
-);
-check(
-    "GM ignores GS and XG",
-    gmIgnoresSysEx(gsVolume) &&
-        !gmIgnoresSysEx(gsReset) &&
-        !gmIgnoresSysEx(modeSet(0)) &&
-        gmIgnoresSysEx(modeSet(0x81)) &&
-        gmIgnoresSysEx([
-            0x41, 0x10, 0x42, 0x12, 0x50, 0x00, 0x7f, 0x00, 0x31, 0xf7
-        ]) &&
-        gmIgnoresSysEx(xgPart) &&
-        !gmIgnoresSysEx(xgOn) &&
-        !gmIgnoresSysEx([0x7e, 0x7f, 0x09, 0x01, 0xf7]) &&
-        !gmIgnoresSysEx([
-            0x41, 0x10, 0x45, 0x12, 0x10, 0x00, 0x00, 0x41, 0x2f, 0xf7
-        ])
+            undefined
 );
 check(
     "device ID",
@@ -163,17 +145,43 @@ const patch = (
 ) => ({ bankMSB, bankLSB, program, isGMGSDrum });
 check(
     "bank select",
-    !acceptsBankMSB("gm", 0, 8) &&
-        acceptsBankMSB("gs", 0, 8) &&
-        !acceptsBankMSB("xg", 9, 0) &&
-        acceptsBankMSB("xg", 9, 127) &&
-        acceptsBankMSB("xg", 9, 120) &&
-        acceptsBankMSB("xg", 9, 126) &&
-        !acceptsBankMSB("xg", 25, 0) &&
-        acceptsBankMSB("xg", 3, 0) &&
-        acceptsBankMSB("gm2", 9, 121) &&
-        !acceptsBankLSB("gm") &&
-        acceptsBankLSB("gs")
+    !acceptsBankMSB(false, false, "gm", 0, 8) &&
+        // GM with Rx.BANK SELECT turned on receives bank selects
+        acceptsBankMSB(true, false, "gm", 0, 8) &&
+        acceptsBankMSB(true, false, "gs", 0, 8) &&
+        !acceptsBankMSB(false, false, "gs", 0, 8) &&
+        !acceptsBankMSB(true, false, "xg", 9, 0) &&
+        acceptsBankMSB(true, false, "xg", 9, 127) &&
+        acceptsBankMSB(true, false, "xg", 9, 120) &&
+        acceptsBankMSB(true, false, "xg", 9, 126) &&
+        // The switch decides before the protected drum part
+        !acceptsBankMSB(false, false, "xg", 9, 127) &&
+        !acceptsBankMSB(true, false, "xg", 25, 0) &&
+        acceptsBankMSB(true, false, "xg", 3, 0) &&
+        acceptsBankMSB(true, false, "gm2", 9, 121) &&
+        !acceptsBankLSB(false, false) &&
+        acceptsBankLSB(true, false)
+);
+check(
+    "a SysEx bank ignores the switch, not the protected drum part",
+    acceptsBankMSB(false, true, "gm", 0, 8) &&
+        acceptsBankMSB(false, true, "gs", 0, 8) &&
+        acceptsBankMSB(false, true, "xg", 9, 127) &&
+        !acceptsBankMSB(false, true, "xg", 9, 0) &&
+        acceptsBankLSB(false, true)
+);
+check(
+    "receive switches after a reset",
+    !defaultRxBankSelect("gm") &&
+        defaultRxBankSelect("gs") &&
+        defaultRxBankSelect("xg") &&
+        defaultRxBankSelect("gm2") &&
+        !defaultRxNRPN("gm") &&
+        defaultRxNRPN("gs") &&
+        defaultRxNRPN("xg") &&
+        defaultRxNRPN("gm2") &&
+        PART_RESET_PARAMETERS.includes("rxBankSelect") &&
+        PART_RESET_PARAMETERS.includes("rxNRPN")
 );
 check(
     "drum parts",
@@ -487,7 +495,8 @@ const volumeOf = (syx: number[], port: number) => {
 check(
     "GS 50 analysis",
     systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00]), 1) === "gs" &&
-        systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x7f]), 0) === "gm" &&
+        systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x7f]), 0) === "gs" &&
+        systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x7f]), 2) === undefined &&
         systemOf(MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00]), 2) === undefined &&
         systemOf(MIDIUtils.gs(0x00, 0x00, 0x7f, [0x7f]), 0) === undefined &&
         systemOf(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x01]), 0) === undefined &&
@@ -515,21 +524,20 @@ check(
 const partVolume = MIDIUtils.gs(0x40, 0x11, 0x19, [5]);
 check(
     "sysExAction",
-    sysExAction([0xf5, 0x02, 0xf7], 0, -1, "gs") === "ignore" &&
-        sysExAction(partVolume, 0, 0x11, "gs") === "ignore" &&
-        sysExAction(partVolume, 0, -1, "gm") === "ignore" &&
-        sysExAction(MIDIUtils.gs(0x50, 0x11, 0x19, [5]), 2, -1, "gs") ===
-            "ignore" &&
+    sysExAction([0xf5, 0x02, 0xf7], 0, -1) === "ignore" &&
+        sysExAction(partVolume, 0, 0x11) === "ignore" &&
+        sysExAction(MIDIUtils.gs(0x50, 0x11, 0x19, [5]), 2, -1) === "ignore" &&
         // Block B mode set from position C: ignored before the reset rule
-        sysExAction(MIDIUtils.gs(0x50, 0x00, 0x7f, [0]), 2, -1, "gs") ===
-            "ignore" &&
-        sysExAction(MIDIUtils.reset(0, "gs").data, 0, -1, "gm") === "gs" &&
+        sysExAction(MIDIUtils.gs(0x50, 0x00, 0x7f, [0]), 2, -1) === "ignore" &&
+        sysExAction(MIDIUtils.reset(0, "gs").data, 0, -1) === "gs" &&
         // A reset for another device is ignored
-        sysExAction(MIDIUtils.reset(0, "gs").data, 0, 0x11, "gs") ===
-            "ignore" &&
-        sysExAction([0x7e, 0x7f, 0x09, 0x01, 0xf7], 0, -1, "gm") === "gm" &&
-        sysExAction([0x7e, 0x7f, 0x09, 0x02, 0xf7], 0, -1, "gs") === "gs" &&
-        sysExAction(partVolume, 0, -1, "gs") === "apply"
+        sysExAction(MIDIUtils.reset(0, "gs").data, 0, 0x11) === "ignore" &&
+        sysExAction([0x7e, 0x7f, 0x09, 0x01, 0xf7], 0, -1) === "gm" &&
+        sysExAction([0x7e, 0x7f, 0x09, 0x02, 0xf7], 0, -1) === "gs" &&
+        // GS and XG part messages apply in every mode, GM included (verified on hardware)
+        sysExAction(partVolume, 0, -1) === "apply" &&
+        sysExAction(xgPart, 0, -1) === "apply" &&
+        sysExAction(modeSet(0x81), 0, -1) === "apply"
 );
 check(
     "drum flag after preset",
@@ -539,12 +547,10 @@ check(
 );
 check(
     "NRPN reception",
-    !acceptsNRPNDataEntry("gm", 0x01_08) &&
-        acceptsNRPNDataEntry("gs", 0x01_08) &&
-        acceptsNRPNDataEntry("xg", 0x01_08) &&
-        acceptsNRPNDataEntry("gm2", 0x01_08) &&
+    !acceptsNRPNDataEntry(false, 0x01_08) &&
+        acceptsNRPNDataEntry(true, 0x01_08) &&
         // The NRPN NULL never applies
-        !acceptsNRPNDataEntry("gs", 0x3f_ff)
+        !acceptsNRPNDataEntry(true, 0x3f_ff)
 );
 check(
     "RX PORT value",
@@ -678,22 +684,29 @@ check(
     const [gsRx] = MIDIUtils.analyzeSysEx(MIDIUtils.gs(0x40, 0x11, 0x02, [1]));
     check(
         "equivalent channel form: bank select, program change, volume and both tone number entries",
-        hasEquivalentChannelForm(xgBank) &&
-            hasEquivalentChannelForm(xgProgram) &&
-            hasEquivalentChannelForm(xgVolume) &&
+        hasEquivalentChannelForm(xgBank, true) &&
+            hasEquivalentChannelForm(xgProgram, true) &&
+            hasEquivalentChannelForm(xgVolume, true) &&
             toneNumber.length === 2 &&
-            toneNumber.every((e) => hasEquivalentChannelForm(e))
+            toneNumber.every((e) => hasEquivalentChannelForm(e, true))
+    );
+    check(
+        "equivalent channel form: a bank select only while the part receives bank selects",
+        !hasEquivalentChannelForm(xgBank, false) &&
+            !hasEquivalentChannelForm(toneNumber[0], false) &&
+            hasEquivalentChannelForm(toneNumber[1], false) &&
+            hasEquivalentChannelForm(xgVolume, false)
     );
     check(
         "equivalent channel form: not poly/mono, the RPN forms, random pan or Rx",
-        !hasEquivalentChannelForm(gsMono) &&
-            !hasEquivalentChannelForm(xgMono) &&
-            !hasEquivalentChannelForm(xgBendRange) &&
-            !hasEquivalentChannelForm(gsKeyShift) &&
-            !hasEquivalentChannelForm(gsFineTune) &&
-            !hasEquivalentChannelForm(xgModDepth) &&
-            !hasEquivalentChannelForm(gsRandomPan) &&
-            !hasEquivalentChannelForm(gsRx)
+        !hasEquivalentChannelForm(gsMono, true) &&
+            !hasEquivalentChannelForm(xgMono, true) &&
+            !hasEquivalentChannelForm(xgBendRange, true) &&
+            !hasEquivalentChannelForm(gsKeyShift, true) &&
+            !hasEquivalentChannelForm(gsFineTune, true) &&
+            !hasEquivalentChannelForm(xgModDepth, true) &&
+            !hasEquivalentChannelForm(gsRandomPan, true) &&
+            !hasEquivalentChannelForm(gsRx, true)
     );
     // Data entry, the parameter selection and the channel mode messages act on more than a value
     const special = [
@@ -703,35 +716,47 @@ check(
         "equivalent channel form: not data entry, parameter selection or channel mode controllers",
         special.every(
             (controller) =>
-                !hasEquivalentChannelForm({
-                    type: "Controller Change",
-                    channel: 0,
-                    controller: controller as MIDIController,
-                    value: 0
-                })
+                !hasEquivalentChannelForm(
+                    {
+                        type: "Controller Change",
+                        channel: 0,
+                        controller: controller as MIDIController,
+                        value: 0
+                    },
+                    true
+                )
         ) &&
             [0, 5, 7, 37, 39, 95, 102, 119].every((controller) =>
-                hasEquivalentChannelForm({
-                    type: "Controller Change",
-                    channel: 0,
-                    controller: controller as MIDIController,
-                    value: 0
-                })
+                hasEquivalentChannelForm(
+                    {
+                        type: "Controller Change",
+                        channel: 0,
+                        controller: controller as MIDIController,
+                        value: 0
+                    },
+                    true
+                )
             )
     );
     check(
         "equivalent channel form: not a value a data byte can't hold",
-        !hasEquivalentChannelForm({
-            type: "Controller Change",
-            channel: 0,
-            controller: MIDIControllers.mainVolume,
-            value: 200
-        }) &&
-            !hasEquivalentChannelForm({
-                type: "Program Change",
+        !hasEquivalentChannelForm(
+            {
+                type: "Controller Change",
                 channel: 0,
-                value: 128
-            })
+                controller: MIDIControllers.mainVolume,
+                value: 200
+            },
+            true
+        ) &&
+            !hasEquivalentChannelForm(
+                {
+                    type: "Program Change",
+                    channel: 0,
+                    value: 128
+                },
+                true
+            )
     );
 }
 

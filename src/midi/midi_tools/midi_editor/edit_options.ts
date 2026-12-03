@@ -13,7 +13,7 @@ export function parseEditOptions(opts: ModifyMIDIOptions) {
         (opts.fallbackReset as string | undefined) === "gm"
     ) {
         throw new Error(
-            "GM can't be requested as the system, it ignores the bank selects and setups the editor writes."
+            "GM can't be requested as the system, it ignores the bank selects and NRPN the editor writes."
         );
     }
 

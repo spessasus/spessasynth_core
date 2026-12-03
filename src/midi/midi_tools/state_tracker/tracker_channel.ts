@@ -124,12 +124,14 @@ export function voiceMessage(
  * @param part The part.
  * @param controller The controller number.
  * @param value The 7-bit value.
+ * @param fromSysEx If the controller comes from a part SysEx (its bank select ignores Rx.BANK SELECT).
  */
 export function controllerChange(
     this: MIDIStateTracker,
     part: TrackedPart,
     controller: MIDIController,
-    value: number
+    value: number,
+    fromSysEx = false
 ) {
     // The synthesizer refuses a controller number above 127 (a damaged file), nothing changes
     if (controller > 127) return;
@@ -168,13 +170,22 @@ export function controllerChange(
         }
 
         case MIDIControllers.bankSelect: {
-            if (acceptsBankMSB(this.system, part.channel, value))
+            if (
+                acceptsBankMSB(
+                    part.rxBankSelect,
+                    fromSysEx,
+                    this.system,
+                    part.channel,
+                    value
+                )
+            )
                 part.patch.bankMSB = value;
             break;
         }
 
         case MIDIControllers.bankSelectLSB: {
-            if (acceptsBankLSB(this.system)) part.patch.bankLSB = value;
+            if (acceptsBankLSB(part.rxBankSelect, fromSysEx))
+                part.patch.bankLSB = value;
             break;
         }
 
@@ -237,7 +248,7 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
         return;
     }
     const selected = selectedParameter(controllers, false);
-    if (!acceptsNRPNDataEntry(this.system, selected)) return;
+    if (!acceptsNRPNDataEntry(part.rxNRPN, selected)) return;
     const nrpn = analyzeNRPN(part.channel, selected, value);
     // The part parameters write their controllers (the custom vibrato and nrpnParamLock are host settings)
     if (nrpn.type === "Controller Change")

@@ -103,7 +103,7 @@ const KEY_UNIVERSAL = 2;
 
 /**
  * If an analyzed entry is a plain part or system value: its last write is all that matters.
- * Program changes, bank selects, drum setups and anything unknown keep their place in the file.
+ * Program changes, bank selects, the receive switches, drum setups and anything unknown keep their place in the file.
  * @param entry The analyzed entry.
  */
 function isValueEntry(entry: AnalyzedMessage.SysEx) {
@@ -117,8 +117,16 @@ function isValueEntry(entry: AnalyzedMessage.SysEx) {
             return entry.parameter !== "system";
         }
 
-        // The routing parameters (Rx, drum map, EFX assign) never get here, they change the routing
-        case "Channel MIDI Param":
+        // The routing parameters (Rx, drum map, EFX assign) never get here, they change the routing.
+        // The receive switches keep their place: they decide the bank selects and NRPN data entries after them,
+        // Which go out in file order. No kept value depends on them, so they don't send the kept values first
+        case "Channel MIDI Param": {
+            return (
+                entry.parameter !== "rxBankSelect" &&
+                entry.parameter !== "rxNRPN"
+            );
+        }
+
         case "GS Reverb Param":
         case "GS Chorus Param":
         case "GS Delay Param":

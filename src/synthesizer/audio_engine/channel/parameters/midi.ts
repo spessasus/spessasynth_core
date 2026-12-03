@@ -206,6 +206,29 @@ export interface ChannelMIDIParameter {
      * > This parameter is only active when {@link GlobalMIDIParameter.system} is set to `xg` and variation connection is set to system.
      */
     dryLevel: number;
+
+    /**
+     * If the channel receives bank selects (CC 0 and CC 32): GS Rx.BANK SELECT, XG Rcv BANK SELECT.
+     *
+     * GM System On turns it off on every channel, the other system resets turn it on.
+     * It blocks only CC 0 and CC 32: the bank of a part SysEx (GS tone number, XG bank select) is still written.
+     *
+     * > **Tip**
+     * >
+     * > Refer to [SC-8850 Owner's Manual](https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf), page 238.
+     */
+    rxBankSelect: boolean;
+
+    /**
+     * If the channel receives NRPN data entries: GS Rx.NRPN, XG Rcv NRPN.
+     *
+     * GM System On turns it off on every channel, the other system resets turn it on.
+     *
+     * > **Tip**
+     * >
+     * > Refer to [SC-8850 Owner's Manual](https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf), page 237.
+     */
+    rxNRPN: boolean;
 }
 
 /**
@@ -237,7 +260,9 @@ export const DEFAULT_CHANNEL_MIDI_PARAMETERS: ChannelMIDIParameter = {
     drumMap: MELODIC_MAP,
     velocitySenseDepth: 64,
     velocitySenseOffset: 64,
-    dryLevel: 127
+    dryLevel: 127,
+    rxBankSelect: true,
+    rxNRPN: true
 };
 
 /**

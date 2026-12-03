@@ -12,6 +12,10 @@ import {
 import type { EditContext } from "./types";
 import { deleteCurrentEvent } from "./delete_event";
 import { clearedSelection, unmodifiedSelection } from "./channel_status";
+import {
+    defaultRxBankSelect,
+    defaultRxNRPN
+} from "../state_tracker/part_rules";
 
 /**
  * Handles a system reset in the file: deletes it when the system is cleared,
@@ -37,7 +41,15 @@ export function handleReset(
     if (requested !== undefined) {
         let toTrack = e;
         // Replace every reset with the desired one, in place.
-        if (system !== requested) {
+        // A GS exit (40 00 7F 7F, also 50) counts as a GS reset, but the SC-55, SC-55mkII, SC-8850 and SC-VA
+        // Ignore it (verified on hardware), so it becomes a real GS reset too
+        const gsExit =
+            e.data[0] === 0x41 &&
+            (e.data[4] === 0x40 || e.data[4] === 0x50) &&
+            e.data[5] === 0x00 &&
+            e.data[6] === 0x7f &&
+            e.data[7] >= 0x7f;
+        if (system !== requested || gsExit) {
             SpessaLog.info(
                 `%cReplacing ${system.toUpperCase()} reset with ${requested.toUpperCase()}!`,
                 ConsoleColors.info
@@ -72,8 +84,8 @@ export function trackReset(
     // So the setups use the fallback already.
     // A GM reset followed by another reset before any note stays GM in the file,
     // So the SysEx between the two is handled as if the synth were in the fallback system.
-    // We keep it that way because nothing between them can be heard: GM ignores GS and XG SysEx,
-    // There are no notes, and the next reset clears the controllers, effects, user drums and the tracked state.
+    // We keep it that way because nothing between them can be heard: there are no notes,
+    // And the next reset clears the controllers, effects, user drums and the tracked state.
     const effectiveSystem =
         system === "gm" ? ctx.options.gmReplacement : system;
     ctx.system = effectiveSystem;
@@ -114,5 +126,10 @@ export function trackReset(
         // Reset means that new "first notes" are here to have the setups inserted
         ch.isFirstNoteOn = true;
         ch.bankMSB = 0;
+        // The written reset sets the switches. A GM reset that stays GM has no notes after it,
+        // So the editor writes nothing there. A locked switch is written at the first note on, until then
+        // The editor removes what a locked OFF blocks (see handleControllerChange)
+        ch.rxBankSelect = defaultRxBankSelect(effectiveSystem);
+        ch.rxNRPN = defaultRxNRPN(effectiveSystem);
     }
 }

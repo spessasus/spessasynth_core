@@ -61,8 +61,8 @@ The `midi_tools/` directory.
   it and resolves the GS user drum sets itself.
 - `state_tracker/` - the shared state rules of the synth and the MIDI state tracker. `system_rules.ts` decides the
   system resets and which System Exclusives the synth accepts (`sysExAction`, in the synth's order). `part_rules.ts`
-  decides the bank selects, program changes, drum parts, part modes, the receive port, the values a part reset
-  restores, the key shift of played notes, mono mode, which parts a drum setup reaches and which part SysEx entries have
+  decides the bank selects and NRPN data entries (with the part's receive switches), program changes, drum parts,
+  part modes, the receive port, the values a part reset restores, the key shift of played notes, mono mode, which parts a drum setup reaches and which part SysEx entries have
   an equivalent channel message.
   `controller_rules.ts` holds the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values),
   the channel reset actions, the 14-bit controller table and the parameter selection. `receive_rules.ts` builds the receive table (which parts receive each channel).

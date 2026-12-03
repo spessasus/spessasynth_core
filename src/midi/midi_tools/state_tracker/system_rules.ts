@@ -55,25 +55,8 @@ export function sysExDeviceMatches(syx: SysExAcceptedArray, deviceID: number) {
 }
 
 /**
- * GM mode only receives the mode messages of GS and XG (the resets and the GS exit).
- * @param syx The message without the F0 byte.
- * @returns True if a synth in GM mode ignores the message.
- * @internal
- */
-export function gmIgnoresSysEx(syx: SysExAcceptedArray) {
-    if (isGSDataSet(syx)) {
-        // Only block A's mode parameter (40 00 7F) passes, block B's (50 00 7F) is dropped like other GS messages
-        const modeParameter =
-            syx[4] === 0x40 && syx[5] === 0x00 && syx[6] === 0x7f;
-        return !isGSModeSet(syx) && !modeParameter;
-    }
-    // XG system on and all parameter reset
-    return isXGParameterChange(syx) && !isXGReset(syx);
-}
-
-/**
  * Decides if a System Exclusive resets the synth, and to which system.
- * The caller first decides if the message reaches the synth at all (device ID, GM mode).
+ * The caller first decides if the message reaches the synth at all (device ID, port).
  * @param syx The message without the F0 byte.
  * @returns The system to reset to, or undefined if the message is not a reset.
  * @internal
@@ -83,17 +66,15 @@ export function sysExResetSystem(syx: SysExAcceptedArray) {
         // GS reset, also the double module mode
         if (isGSModeSet(syx)) return "gs";
         const data = Math.min(syx[7], 127);
-        // The mode set of the system parameters, 50 means block B
-        if (
-            (syx[4] === 0x40 || syx[4] === 0x50) &&
+        // The mode set of the system parameters, 50 means block B.
+        // GS mode off (GS exit, 7F) resets like a GS reset on the SC-88 and SC-88Pro, no device goes to GM
+        // (verified on hardware). The SC-55, SC-55mkII, SC-8850 and SC-VA ignore it
+        return (syx[4] === 0x40 || syx[4] === 0x50) &&
             syx[5] === 0x00 &&
-            syx[6] === 0x7f
-        ) {
-            if (data === 0x00) return "gs";
-            // GS mode off
-            if (data === 0x7f) return "gm";
-        }
-        return undefined;
+            syx[6] === 0x7f &&
+            (data === 0x00 || data === 0x7f)
+            ? "gs"
+            : undefined;
     }
     if (isXGParameterChange(syx)) {
         return isXGReset(syx) ? "xg" : undefined;
@@ -143,24 +124,23 @@ export type SysExAction = "ignore" | "apply" | MIDISystem;
 
 /**
  * Decides what happens to a System Exclusive, in the synthesizer's order: a port select (F5, live input only)
- * and a message for another device are ignored, GM mode ignores GS and XG messages except the mode messages,
- * GS block B from position C or D of a group reaches nothing, then a reset message resets, everything else applies.
+ * and a message for another device are ignored, GS block B from position C or D of a group reaches nothing,
+ * then a reset message resets, everything else applies.
+ * GM mode receives GS and XG messages too, like every device verified on hardware. What GM System On turns off is
+ * the bank select and NRPN reception of each part (the receive switches, see defaultRxBankSelect).
  * @param syx The message without the F0 byte.
  * @param port The port the message arrives on, -1 for none.
  * @param deviceID The device ID of the synth, -1 accepts every ID.
- * @param system The current MIDI system.
  * @internal
  */
 export function sysExAction(
     syx: SysExAcceptedArray,
     port: number,
-    deviceID: number,
-    system: MIDISystem
+    deviceID: number
 ) {
     const ignored =
         syx[0] === 0xf5 ||
         !sysExDeviceMatches(syx, deviceID) ||
-        (system === "gm" && gmIgnoresSysEx(syx)) ||
         gsIgnoredFromPort(syx, port);
     const action: SysExAction = ignored
         ? "ignore"

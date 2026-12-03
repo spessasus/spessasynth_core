@@ -2719,11 +2719,10 @@ const seekSong = (name: string) => {
     );
 }
 
-// 47. External seek: a SysEx the synth ignores in GM mode goes out in file order like playback sends it
-// (the external device may not ignore it): the kept volume before it goes out first, every copy is sent
-// And no controller replaces it
+// 47. External seek: GM mode receives GS part SysEx like GS does, so the part level is a kept value there too:
+// One copy goes out after the GM System On, after the kept volume it replaces, and no controller replaces it
 {
-    const m = seekSong("gm ignores sysex");
+    const m = seekSong("gm sysex");
     m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
     m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
     m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x19, [60]));
@@ -2732,11 +2731,11 @@ const seekSong = (name: string) => {
     const gm = r.position([0xf0, 0x7e, 0x7f, 0x09, 0x01]);
     const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]);
     check(
-        "47. the ignored GS part SysEx go out twice in file order, after the kept volume",
+        "47. the GS part SysEx in GM mode goes out once, after the GM System On and the kept volume",
         gm !== -1 &&
-            gm < r.position([0xb0, 7, 50]) &&
+            gm < sysEx &&
             r.position([0xb0, 7, 50]) < sysEx &&
-            r.count([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]) === 2 &&
+            r.count([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]) === 1 &&
             r.count([0xb0, 7, 60]) === 0,
         r.dump()
     );
@@ -2985,14 +2984,14 @@ const seekSong = (name: string) => {
 }
 
 // 63. External seek: an unknown SysEx may change how the kept values apply, so they go out before it.
-// CC 7 on channel 1, then GS Rx. Volume OFF for part 2 (unknown to the analyzer)
+// CC 7 on channel 1, then GS Rx. Volume OFF for part 2 (40 12 0C, unknown to the analyzer)
 {
     const m = seekSong("unknown sysex");
     m.controllerChange(0, 1, 1, MIDIControllers.mainVolume, 40);
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x0a, [0x00]));
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x0c, [0x00]));
     const r = externalSeek(m);
     const cc = r.position([0xb1, 7, 40]);
-    const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x0a]);
+    const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x0c]);
     check(
         "63. the volume goes out before the Rx. Volume SysEx",
         cc !== -1 && sysEx !== -1 && cc < sysEx,
@@ -3205,10 +3204,10 @@ const seekSong = (name: string) => {
     );
 }
 
-// 75. External seek: a SysEx the synthesizer ignores (GS in GM mode) from a silent port above the song's channels
+// 75. External seek: a GS SysEx in GM mode from a silent port above the song's channels
 // Is decided like playback decides it: the GS master volume is global, so it goes out on the played port A
 {
-    const m = seekSong("ignored global from port B");
+    const m = seekSong("global from port B in GM");
     m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
     m.addTrack("B setup", 1);
     m.systemExclusive(10, 2, MIDIUtils.gs(0x40, 0x00, 0x04, [100]));
@@ -3390,6 +3389,61 @@ const seekSong = (name: string) => {
     m.addEvent(0, 1, MIDIMessageTypes.controllerChange, [0x54, 0x85]);
     const r = externalSeek(m, 400);
     check("86. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
+}
+
+// 87. External seek: the receive switches keep their place in the file, the NRPN data entry and the bank select
+// After them go out after them. They don't send the kept values first: the kept volume goes out at the end
+{
+    const m = seekSong("receive switches");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
+    m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [0x01]));
+    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x40, [0x01]));
+    m.nonRegisteredParameter(20, 1, 0, (1 << 7) | 0x20, 100 << 7);
+    m.controllerChange(30, 1, 0, MIDIControllers.bankSelect, 8);
+    m.programChange(30, 1, 0, 1);
+    const r = externalSeek(m);
+    const nrpnSwitch = r.position([
+        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x0a
+    ]);
+    const bankSwitch = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x40]);
+    const dataEntry = r.position([0xb0, 6, 100]);
+    const bank = r.position([0xb0, 0, 8]);
+    const volume = r.position([0xb0, 7, 50]);
+    check(
+        "87. Rx.NRPN and Rcv BANK SELECT go out before the data entry and the bank select, the volume at the end",
+        nrpnSwitch !== -1 &&
+            bankSwitch !== -1 &&
+            nrpnSwitch < dataEntry &&
+            bankSwitch < bank &&
+            volume > bank,
+        r.dump()
+    );
+}
+
+// 88. External seek: a receive switch is not a value, every copy keeps its place.
+// Rx.NRPN OFF, an ignored data entry, Rx.NRPN ON and a received one: both switches go out, in that order
+{
+    const m = seekSong("receive switch copies");
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [0x00]));
+    m.nonRegisteredParameter(20, 1, 0, (1 << 7) | 0x20, 100 << 7);
+    m.systemExclusive(30, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [0x01]));
+    m.nonRegisteredParameter(40, 1, 0, (1 << 7) | 0x20, 90 << 7);
+    const r = externalSeek(m);
+    const off = r.position([
+        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x0a, 0x00
+    ]);
+    const on = r.position([
+        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x0a, 0x01
+    ]);
+    check(
+        "88. Rx.NRPN OFF goes out before the first data entry, Rx.NRPN ON before the second",
+        off !== -1 &&
+            off < r.position([0xb0, 6, 100]) &&
+            r.position([0xb0, 6, 100]) < on &&
+            on < r.position([0xb0, 6, 90]),
+        r.dump()
+    );
 }
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

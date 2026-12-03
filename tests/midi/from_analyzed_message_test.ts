@@ -509,6 +509,43 @@ throws("XG reverb type out of range", () =>
     })
 );
 
+// The receive switches: GS Rx.NRPN (40 1x 0A) and Rx.BANK SELECT (40 1x 23),
+// XG Rcv NRPN (08 nn 37) and Rcv BANK SELECT (08 nn 40). Only 1 means on, and they are written back to their address
+for (const [system, data, parameter] of [
+    ["gs", MIDIUtils.gs(0x40, 0x12, 0x0a, [1]), "rxNRPN"],
+    ["gs", MIDIUtils.gs(0x40, 0x12, 0x23, [1]), "rxBankSelect"],
+    ["xg", MIDIUtils.xg(0x08, 0x01, 0x37, [1]), "rxNRPN"],
+    ["xg", MIDIUtils.xg(0x08, 0x01, 0x40, [1]), "rxBankSelect"]
+] as const) {
+    for (const value of [0, 1, 2]) {
+        checked++;
+        // The message with a data byte, a GS message gets its checksum again
+        const withData = (v: number) =>
+            system === "gs"
+                ? MIDIUtils.gs(data[4], data[5], data[6], [v])
+                : [...data.slice(0, 6), v, 0xf7];
+        const syx = withData(value);
+        const [entry] = MIDIUtils.analyzeSysEx(syx);
+        const encoded = MIDIUtils.fromAnalyzedMessage(entry, {
+            preferredSystem: system
+        });
+        const on = value === 1;
+        const ok =
+            entry.type === "Channel MIDI Param" &&
+            entry.parameter === parameter &&
+            entry.channel === 1 &&
+            entry.value === on &&
+            encoded.length === 1 &&
+            hex(encoded[0].data) === hex(withData(on ? 1 : 0));
+        if (ok) continue;
+        failed++;
+        failures.set(
+            `${system} ${parameter} ${value}`,
+            `${hex(syx)}\n    analyzed: ${JSON.stringify(entry)}\n    encoded:  ${hexMessages(encoded)}`
+        );
+    }
+}
+
 // GM2 only has the reverb and chorus macros 0-5, the others stay GS
 for (const type of ["GS Reverb Param", "GS Chorus Param"] as const) {
     for (const [value, manufacturer] of [

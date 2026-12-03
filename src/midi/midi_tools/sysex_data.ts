@@ -129,7 +129,9 @@ export const PartParamAddressMap = {
     velocitySenseOffset: { gs: 0x1b, xg: 0x0d },
     randomPan: { gs: 0x1c, xg: 0x0e },
     cc1: { gs: 0x1f, xg: 0x59 },
-    cc2: { gs: 0x20, xg: 0x60 }
+    cc2: { gs: 0x20, xg: 0x60 },
+    rxNRPN: { gs: 0x0a, xg: 0x37 },
+    rxBankSelect: { gs: 0x23, xg: 0x40 }
 } as const satisfies Partial<
     Record<keyof ChannelMIDIParameter, { gs: number; xg: number }>
 >;

@@ -19,6 +19,8 @@ import { GeneratorTypes } from "../../../soundbank/basic_soundbank/generator_typ
  * @param controller The MIDI controller number (0-127).
  * @param value The value of the controller (0-127).
  * @param sendEvent If an event should be emitted.
+ * @param fromSysEx If the controller comes from a part SysEx. Its bank select is a direct parameter write that
+ * Rx.BANK SELECT doesn't block.
  * @remarks
  * This function processes MIDI controller changes, updating the channel's
  * midiControllers table and handling special cases like bank select,
@@ -29,7 +31,8 @@ export function controllerChange(
     this: MIDIChannel,
     controller: MIDIController,
     value: number,
-    sendEvent = true
+    sendEvent = true,
+    fromSysEx = false
 ) {
     if (controller > 127 || value < 0)
         throw new Error("Invalid MIDI Controller.");
@@ -97,13 +100,24 @@ export function controllerChange(
 
             // Special case: bank select
             case MIDIControllers.bankSelect: {
-                if (acceptsBankMSB(this.channelSystem, this.channel, value))
+                if (
+                    acceptsBankMSB(
+                        this._midiParameters.rxBankSelect,
+                        fromSysEx,
+                        this.channelSystem,
+                        this.channel,
+                        value
+                    )
+                )
                     this.setBankMSB(value);
                 break;
             }
 
             case MIDIControllers.bankSelectLSB: {
-                if (acceptsBankLSB(this.channelSystem)) this.setBankLSB(value);
+                if (
+                    acceptsBankLSB(this._midiParameters.rxBankSelect, fromSysEx)
+                )
+                    this.setBankLSB(value);
                 break;
             }
 

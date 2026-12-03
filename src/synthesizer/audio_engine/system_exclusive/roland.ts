@@ -160,7 +160,7 @@ export function rolandSystemExclusive(
                 // Sanity check
                 const data = Math.min(syx[7], 127);
 
-                // The mode sets (00 00 7F and 40/50 00 7F) and what GM mode ignores are decided in system_rules
+                // The mode sets (00 00 7F and 40/50 00 7F) and the ignored ports are decided in system_rules
 
                 // CHANNEL MSG RX PORT (measured on hardware): the part bb of the sender's group
                 // Listens to port vv of the group. Only the group of the arrival port counts, not its position
@@ -760,10 +760,11 @@ export function rolandSystemExclusive(
                         switch (a3) {
                             default: {
                                 // This is some other GS sysex...
-                                // Rx. Program Change (05), Rx. Bank Select (23) and Rx. Bank Select LSB (24) land here too.
-                                // The synth always receives program changes and bank selects, so a file that turns
-                                // Them off for a part plays its later program changes anyway. Hardware would ignore them,
+                                // Rx. Program Change (05) and Rx. Bank Select LSB (24) land here too.
+                                // The synth always receives program changes, so a file that turns them off for a part
+                                // Plays its later program changes anyway. Hardware would ignore them,
                                 // But these switches are rare and spessasynth is the target.
+                                // CC 32 follows Rx.BANK SELECT (23) instead, like on the SC-88 and SC-88Pro
                                 SpessaLog.gsFail(
                                     `Patch Part Parameter for ${channel}`,
                                     [a3]
@@ -772,10 +773,15 @@ export function rolandSystemExclusive(
                             }
 
                             case 0x00: {
-                                // Tone number (program change)
+                                // Tone number (program change).
+                                // The bank is a direct parameter write, Rx.BANK SELECT doesn't block it
+                                // (verified on hardware). The SC-88Pro drops it when the switch is off,
+                                // That is not modeled
                                 ch.controllerChange(
                                     MIDIControllers.bankSelect,
-                                    data
+                                    data,
+                                    true,
+                                    true
                                 );
                                 // With a single data byte, syx[8] is the checksum and only the bank is set.
                                 // Like every length check here, this counts the closing F7
@@ -794,6 +800,17 @@ export function rolandSystemExclusive(
                                 SpessaLog.gsInfo(
                                     `Rx. Channel on ${channel}`,
                                     rxChannel
+                                );
+                                break;
+                            }
+
+                            case 0x0a: {
+                                // Rx.NRPN, received in any mode (verified on hardware)
+                                const rx = data === 1;
+                                ch.setMIDIParameter("rxNRPN", rx);
+                                SpessaLog.gsInfo(
+                                    `Rx. NRPN on ${channel}`,
+                                    rx ? "ON" : "OFF"
                                 );
                                 break;
                             }
@@ -932,6 +949,17 @@ export function rolandSystemExclusive(
                                 ch.controllerChange(
                                     MIDIControllers.reverbDepth,
                                     data
+                                );
+                                break;
+                            }
+
+                            case 0x23: {
+                                // Rx.BANK SELECT, received in any mode (verified on hardware)
+                                const rx = data === 1;
+                                ch.setMIDIParameter("rxBankSelect", rx);
+                                SpessaLog.gsInfo(
+                                    `Rx. Bank Select on ${channel}`,
+                                    rx ? "ON" : "OFF"
                                 );
                                 break;
                             }
@@ -1166,10 +1194,12 @@ export function rolandSystemExclusive(
                             }
 
                             case 0x00: {
-                                // Tone map number (cc#32)
+                                // Tone map number (cc#32), a direct write like the tone number's bank
                                 ch.controllerChange(
                                     MIDIControllers.bankSelectLSB,
-                                    data
+                                    data,
+                                    true,
+                                    true
                                 );
                                 break;
                             }

@@ -875,13 +875,8 @@ export class SpessaSynthProcessor {
             );
             return;
         }
-        // Device ID, GM mode and GS block B from position C or D (see sysExAction)
-        const action = sysExAction(
-            syx,
-            port,
-            this.systemParameters.deviceID,
-            this.midiParameters.system
-        );
+        // Device ID and GS block B from position C or D (see sysExAction)
+        const action = sysExAction(syx, port, this.systemParameters.deviceID);
         if (action === "ignore") return;
         // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
         // Double module only means two sets of system effects (SC-88Pro manual p.115-116)

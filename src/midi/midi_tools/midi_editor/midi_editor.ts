@@ -115,7 +115,7 @@ export class MIDIEditor {
 
         // Step 3: a file without notes (a setup file) gets the setup after its last reset.
         // A GM one is handled like a meaningful GM reset,
-        // The synth ignores GS and XG setups in GM mode.
+        // GM mode ignores the bank selects and NRPN of the setup.
         //
         // Note:
         // GM always gets replaced. Even when the setup only has things GM can carry,

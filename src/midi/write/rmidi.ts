@@ -15,12 +15,13 @@ import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
 import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tools";
 import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
+import { PartParamAddressMap } from "../midi_tools/sysex_data";
 import {
     MIDIStateTracker,
     type TrackerResult
 } from "../midi_tools/state_tracker/midi_state_tracker";
 import * as PartRules from "../midi_tools/state_tracker/part_rules";
-import { sysExAction } from "../midi_tools/state_tracker/system_rules";
+import type { TrackedPart } from "../midi_tools/state_tracker/tracked_part";
 import { selectedParameter } from "../midi_tools/state_tracker/controller_rules";
 import { SpessaLog } from "../../utils/loggin";
 
@@ -108,6 +109,20 @@ function partSysExByte(data: Uint8Array, kind: number) {
         if (kind === -1 && data.length >= 11) return 8;
     }
     return undefined;
+}
+
+/**
+ * If a data entry applies the selected NRPN on a tracked part (the shared NRPN data entry rule).
+ * @param part The part of the source or the output tracker.
+ */
+function appliesNRPN(part: TrackedPart) {
+    return (
+        !part.isRegistered &&
+        PartRules.acceptsNRPNDataEntry(
+            part.rxNRPN,
+            selectedParameter(part.controllers, false)
+        )
+    );
 }
 
 /**
@@ -239,13 +254,20 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  * When no channel reaches the part alone there, it goes right before the first later event that reaches the part.
  * Anything in between would be undone by the program change (drum parameters, the XG drum setup).
  *
- * GM ignores bank selects, so the embedded bank can't be reached in GM. With a bank offset above 0 every
- * GM System On becomes a GS reset (at offset 0 only in a file that ends in GM). The source tracker still follows
- * the file in GM there, and every part gets the preset GM picked, selected with a bank in the written file.
- * The bank selects GM ignored are read in the written file, so they are corrected like any other.
- * The other events GM ignores and GS applies are removed, the written file would read them too.
+ * GM System On turns off the bank select and NRPN reception of every part (Rx.BANK SELECT and Rx.NRPN),
+ * so the embedded bank can't be reached in GM. With a bank offset above 0 every GM System On becomes a GS reset
+ * (at offset 0 only in a file that ends in GM), which turns both on. The source tracker still follows the file in GM
+ * there, and every part gets the preset GM picked, selected with a bank in the written file.
+ * The bank selects a part ignored are read in the written file, so they are corrected like any other.
+ * An NRPN data entry that every part it reaches ignores in the source, but some would read in the written file,
+ * is removed. When the parts disagree (a part turned Rx.NRPN on, or one with it off receives the same channel),
+ * Rx.NRPN OFF goes in right before it for each part that would read it, so those ignore it from there on.
+ * GS and XG System Exclusives are received in GM too, so they stay.
  *
  * Limits, where the right preset and the rest of the part's state can't both be kept:
+ * - A part that ignores bank selects in the written file (Rx.BANK SELECT off, outside a GM span that becomes GS)
+ *   keeps the file's selection. Its bank could be written with part System Exclusives, which the switch doesn't
+ *   block, but the corrections here insert channel bank selects too, so it isn't done.
  * - A GS drum part on the SC-55 map (bank LSB 1) gets the sound bank's kit, usually on LSB 0, so its drum pitch
  *   edits move in half semitones instead of semitones.
  * - An XG melodic part on a drum kit bank (like the SFX kit bank 126) keeps that bank when the sound bank
@@ -260,7 +282,7 @@ function correctBankOffsetInternal(
     soundBank: BasicSoundBank
 ) {
     if (mid.tracks.length === 0) return;
-    // GM ignores the bank selects, so the embedded bank can't be reached there. In a file that ends in GM
+    // GM turns the bank select reception off, so the embedded bank can't be reached there. In a file that ends in GM
     // (a GM System On after the last GS, XG or GM2 reset, or no reset at all), and in every file with a bank offset,
     // Each GM System On becomes a GS reset. A file that ends in GM without a GM System On gets a GS reset at the start
     // Too, for the players that start in GM, and so does a file with voice messages before its first reset when it
@@ -437,16 +459,17 @@ function correctBankOffsetInternal(
             const [controller, value] = event.data;
             let source: BankSource | undefined;
             for (const p of result.receivers) {
+                const rx = output.parts[p].rxBankSelect;
                 // A bank select the part refuses changes nothing
                 if (
                     controller === MIDIControllers.bankSelect &&
-                    PartRules.acceptsBankMSB(system, p, value)
+                    PartRules.acceptsBankMSB(rx, false, system, p, value)
                 ) {
                     source ??= { event, index: 1, used: false };
                     msbSources[p] = source;
                 } else if (
                     controller === MIDIControllers.bankSelectLSB &&
-                    PartRules.acceptsBankLSB(system)
+                    PartRules.acceptsBankLSB(rx, false)
                 ) {
                     source ??= { event, index: 1, used: false };
                     lsbSources[p] = source;
@@ -463,12 +486,19 @@ function correctBankOffsetInternal(
             )
                 continue;
             const p = entry.channel;
+            const rx = output.parts[p].rxBankSelect;
             const isMSB = entry.controller === MIDIControllers.bankSelect;
             if (
                 isMSB
-                    ? !PartRules.acceptsBankMSB(system, p, entry.value)
+                    ? !PartRules.acceptsBankMSB(
+                          rx,
+                          true,
+                          system,
+                          p,
+                          entry.value
+                      )
                     : entry.controller !== MIDIControllers.bankSelectLSB ||
-                      !PartRules.acceptsBankLSB(system)
+                      !PartRules.acceptsBankLSB(rx, true)
             )
                 continue;
             const sources = isMSB ? msbSources : lsbSources;
@@ -501,10 +531,11 @@ function correctBankOffsetInternal(
      */
     const targetOf = (part: number, keepMSB: number, keepLSB: number) => {
         const { preset, userDrumSet, patch } = tracker.parts[part];
+        // A part that ignores channel bank selects in the written file keeps its selection (a GM span that stays GM
+        // Turns them off, see the limits), a user drum set is not in the sound bank, and without a preset nothing plays
+        if (!output.parts[part].rxBankSelect || !preset || userDrumSet >= 0)
+            return undefined;
         const system = outputSystem();
-        // A GM span that stays GM ignores bank selects, a user drum set is not in the sound bank,
-        // And without a preset nothing plays
-        if (system === "gm" || !preset || userDrumSet >= 0) return undefined;
         // XG drums that fell back to a GM/GS kit: the drum bank stays, so the part still asks for drums
         if (preset.isGMGSDrum && BankSelectHacks.isSystemXG(system)) {
             warnOnce(
@@ -526,7 +557,8 @@ function correctBankOffsetInternal(
             true
         );
         // The protected XG drum part refuses a melodic bank, the file's selection stays
-        if (!PartRules.acceptsBankMSB(system, part, msb)) return undefined;
+        if (!PartRules.acceptsBankMSB(true, false, system, part, msb))
+            return undefined;
         // XG chooses the drum setup by the bank alone: a bank of another kind would move the part
         // Into or out of its drum setup
         if (
@@ -747,43 +779,37 @@ function correctBankOffsetInternal(
     };
 
     /**
-     * If the GM rules ignore an event the GS rules apply, after the source tracker processed it in GM.
-     * A GM span that becomes GS reads such an event in the written file.
-     * Decided by the shared rules: the SysEx acceptance rule, and the NRPN data entry rule for every part the data entry
-     * reaches. Bank selects are corrected instead (see the main walk).
-     * @param e The event.
-     * @param track Its track.
-     * @param receivers The parts a voice message reaches.
+     * Rx.NRPN OFF for a part, sent from a device port: GS from a port that addresses the part,
+     * otherwise XG (which addresses every part of the port's group of 4 ports, as every part a channel reaches is).
+     * The XG message in a GS file is a known limit: GS devices ignore it, only spessasynth applies it.
+     * We keep it because without it the part would read the NRPN. The message is only written from the data entry's own track.
+     * @param part The part.
+     * @param port The device port.
+     * @param ticks The tick time.
+     * @returns The message, or undefined if no message from the port reaches the part.
      */
-    const ignoredInGMOnly = (
-        e: MIDIMessage,
-        track: number,
-        receivers: readonly number[]
-    ) => {
-        if (e.statusByte === MIDIMessageTypes.systemExclusive) {
-            const port = tracker.devicePort(track);
-            return (
-                sysExAction(e.data, port, -1, "gm") === "ignore" &&
-                sysExAction(e.data, port, -1, "gs") !== "ignore"
+    const rxNRPNOff = (part: number, port: number, ticks: number) => {
+        const block = MIDIUtils.gsBlockFor(part, port);
+        if (block !== -1)
+            return MIDIUtils.gsMessage(
+                ticks,
+                block,
+                0x10 | MIDIUtils.channelToGSPart(part),
+                PartParamAddressMap.rxNRPN.gs,
+                [0],
+                gsDeviceID ?? 0x10
             );
-        }
-        const controller = e.data[0];
-        if (
-            (e.statusByte & 0xf0) !== MIDIMessageTypes.controllerChange ||
-            receivers.length === 0 ||
-            (controller !== MIDIControllers.dataEntryMSB &&
-                controller !== MIDIControllers.dataEntryLSB)
-        )
-            return false;
-        return receivers.every((p) => {
-            const { isRegistered, controllers } = tracker.parts[p];
-            if (isRegistered) return false;
-            const nrpn = selectedParameter(controllers, false);
-            return (
-                !PartRules.acceptsNRPNDataEntry("gm", nrpn) &&
-                PartRules.acceptsNRPNDataEntry("gs", nrpn)
-            );
-        });
+        const number = part - PartRules.xgGroupBase(port);
+        return port < 0 || number < 0 || number > 0x3f
+            ? undefined
+            : MIDIUtils.xgMessage(
+                  ticks,
+                  0x08,
+                  number,
+                  PartParamAddressMap.rxNRPN.xg,
+                  [0],
+                  xgDeviceID ?? 0x10
+              );
     };
 
     // The selections that went in on another track, by the part they select, for the walk to skip
@@ -863,20 +889,57 @@ function correctBankOffsetInternal(
         }
 
         const result = tracker.process(e, trackNum);
-        // In a GM span that becomes GS the written file reads what GM ignored. The bank selects are corrected
-        // Below, everything else goes, so the written file plays what the source played
+        // In a GM span that becomes GS the written file receives the NRPN data entries GM ignored
+        // (Rx.NRPN is off in the source and on in the written file). The source tracker already processed the data
+        // Entry, which changes neither the switch nor the selection, the output tracker gets it later.
+        // One that every receiving part ignores in the source goes (no part has it as an RPN or an applied NRPN),
+        // Otherwise the parts that would read it as an NRPN only in the written file
+        // Get Rx.NRPN OFF right before it. The bank selects GM ignored are corrected below instead
+        const onlyInOutput =
+            result.kind === "voice" &&
+            (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
+            (e.data[0] === MIDIControllers.dataEntryMSB ||
+                e.data[0] === MIDIControllers.dataEntryLSB)
+                ? result.receivers.filter(
+                      (p) =>
+                          appliesNRPN(output.parts[p]) &&
+                          !appliesNRPN(tracker.parts[p])
+                  )
+                : [];
+        // A part with an RPN selected needs the data entry too
         if (
-            replaceGM &&
-            tracker.system === "gm" &&
-            ignoredInGMOnly(e, trackNum, result.receivers)
+            onlyInOutput.length > 0 &&
+            result.receivers.every((p) => {
+                const part = tracker.parts[p];
+                return !part.isRegistered && !appliesNRPN(part);
+            })
         ) {
+            // The deleted data entry MSB also stays out of the written file's controller table, so a later lone
+            // CC 38 under an RPN (after a GS reset) combines with another MSB than in the source.
+            // We keep deleting because a CC 6 kept behind Rx.NRPN OFF would apply on players without the switch,
+            // And that sequence is rare
             track.deleteEvent(eventIndexes[trackNum]);
             eventIndexes[trackNum]--;
             SpessaLog.info(
-                "%cRemoved an event GM ignores from a GM span that becomes GS.",
+                "%cRemoved an NRPN data entry the parts ignore in a GM span that becomes GS.",
                 ConsoleColors.info
             );
             return;
+        }
+        for (const p of onlyInOutput) {
+            const off = rxNRPNOff(p, devicePort, e.ticks);
+            if (off) {
+                insertBefore([off]);
+                SpessaLog.info(
+                    `%cAdded Rx.NRPN OFF for part ${p} in a GM span that becomes GS.`,
+                    ConsoleColors.info
+                );
+            } else
+                warnOnce(
+                    p,
+                    "rx nrpn",
+                    `Part ${p} can't get Rx.NRPN OFF from port ${devicePort}, it receives the NRPN data entries GM ignored.`
+                );
         }
 
         const selection = selectionOf(e, result);
@@ -895,7 +958,9 @@ function correctBankOffsetInternal(
 
         // A pending selection goes right before the first event that reaches its part:
         // By channel when the event's channel reaches only pending parts that need the same selection,
-        // Otherwise as part System Exclusives
+        // Otherwise as part System Exclusives.
+        // When the file turned Rx.BANK SELECT off for the part in between, the part ignores the bank
+        // Of the inserted selection and only the program applies. We keep it that way because it is rare
         const reached =
             result.kind === "voice" ? result.receivers : result.parts;
         const waiting = reached.filter((p) => pending[p] !== undefined);
@@ -1085,7 +1150,14 @@ function correctBankOffsetInternal(
         for (const entry of analyzed) {
             if (
                 offset === undefined ||
-                !PartRules.hasEquivalentChannelForm(entry)
+                !PartRules.hasEquivalentChannelForm(
+                    entry,
+                    // A bank select becomes a channel message only for a part that receives one
+                    !("channel" in entry) ||
+                        entry.channel < 0 ||
+                        entry.channel >= partCount ||
+                        output.parts[entry.channel].rxBankSelect
+                )
             )
                 break;
             const sole = tracker.soleChannelOf(entry.channel);
@@ -1169,11 +1241,18 @@ function correctBankOffsetInternal(
                 const controller = entry.controller;
                 const isMSB = controller === MIDIControllers.bankSelect;
                 const system = outputSystem();
+                const rx = output.parts[part].rxBankSelect;
                 if (
                     isMSB
-                        ? !PartRules.acceptsBankMSB(system, part, entry.value)
+                        ? !PartRules.acceptsBankMSB(
+                              rx,
+                              true,
+                              system,
+                              part,
+                              entry.value
+                          )
                         : controller !== MIDIControllers.bankSelectLSB ||
-                          !PartRules.acceptsBankLSB(system)
+                          !PartRules.acceptsBankLSB(rx, true)
                 )
                     continue;
                 const byte = partSysExByte(e.data, controller);

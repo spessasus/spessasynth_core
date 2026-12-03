@@ -788,7 +788,7 @@ export class BasicMIDI {
      *
      * @param opts The modifications to apply.
      * @throws Error if GM is requested as `midiParams.system` or `fallbackReset`.
-     * The editor does not write for GM, which ignores bank selects and the GS and XG setups.
+     * The editor does not write for GM, which ignores bank selects and NRPN (GS and XG setups still work there).
      */
     public modify(opts: Partial<ModifyMIDIOptions>) {
         const editor = new MIDIEditor(this, opts);

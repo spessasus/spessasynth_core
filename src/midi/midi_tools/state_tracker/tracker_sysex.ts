@@ -21,7 +21,7 @@ export function systemExclusive(
 ) {
     const result = this.result;
     const port = this.ports.devicePort(track);
-    const action = sysExAction(syx, port, this.options.deviceID, this.system);
+    const action = sysExAction(syx, port, this.options.deviceID);
     result.sysExAction = action;
     if (action === "ignore") return;
     const analyzed = given ?? analyzeSysEx(syx, port);
@@ -82,7 +82,12 @@ export function systemExclusive(
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
                 // The synthesizer sends it to the addressed part through its controller handler
-                this.controllerChange(part, entry.controller, entry.value);
+                this.controllerChange(
+                    part,
+                    entry.controller,
+                    entry.value,
+                    true
+                );
                 break;
             }
 
@@ -139,6 +144,16 @@ export function systemExclusive(
 
                     case "polyMode": {
                         part.setPolyMode(entry.value);
+                        break;
+                    }
+
+                    case "rxBankSelect": {
+                        part.rxBankSelect = entry.value;
+                        break;
+                    }
+
+                    case "rxNRPN": {
+                        part.rxNRPN = entry.value;
                         break;
                     }
                 }

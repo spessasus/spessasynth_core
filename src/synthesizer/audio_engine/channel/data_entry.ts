@@ -96,7 +96,7 @@ export function dataEntry(this: MIDIChannel) {
     const nrpn = selectedParameter(this._midiControllers, false);
     const parameterCoarse = nrpn >> 7;
     const parameterFine = nrpn & 0x7f;
-    if (!acceptsNRPNDataEntry(this.channelSystem, nrpn)) return;
+    if (!acceptsNRPNDataEntry(this._midiParameters.rxNRPN, nrpn)) return;
     // Skip drums early
     if (
         this.synthCore.systemParameters.drumLock &&

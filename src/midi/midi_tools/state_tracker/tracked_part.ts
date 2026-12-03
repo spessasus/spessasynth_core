@@ -78,6 +78,14 @@ export class TrackedPart {
      */
     public rxPort;
     /**
+     * If the part receives bank selects (midiParameters.rxBankSelect).
+     */
+    public rxBankSelect = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxBankSelect;
+    /**
+     * If the part receives NRPN data entries (midiParameters.rxNRPN).
+     */
+    public rxNRPN = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxNRPN;
+    /**
      * The last note for portamento, MIDIChannel.lastPortamentoNote. -1 is none.
      */
     public portamentoNote = -1;
@@ -134,6 +142,8 @@ export class TrackedPart {
         this.keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
         this.rxChannel = defaultRxChannel(this.channel);
         this.rxPort = defaultRxPort(this.channel);
+        this.rxBankSelect = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxBankSelect;
+        this.rxNRPN = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxNRPN;
         this.portamentoNote = -1;
         this.portamentoNoteFromNote = false;
         this.portamentoForce = false;

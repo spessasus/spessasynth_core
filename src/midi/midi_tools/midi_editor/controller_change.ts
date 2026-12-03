@@ -66,6 +66,12 @@ export function handleChannelMIDIParam(
         channelChange.patch !== "clear"
     )
         return [];
+    // The receive switches stay, the first note on turns them on again where the editor writes
+    // Bank selects or NRPN (see withSwitchOn)
+    if (data.parameter === "rxBankSelect" || data.parameter === "rxNRPN") {
+        channelStatus[data.parameter] = data.value;
+        return;
+    }
     // Track the drum map, only if the message stays
     if (data.parameter === "drumMap") {
         // Like the synth's part mode on XG (and GM2): the bank follows the mode
@@ -165,6 +171,7 @@ export function handleChannelMIDIParam(
  * @param ccNum The controller number.
  * @param value The controller value.
  * @param channel The channel, with the port offset.
+ * @param fromSysEx If the change comes from a part SysEx (its bank select ignores Rx.BANK SELECT).
  * @returns Undefined to keep the change, or the messages that replace it (empty to remove it).
  * The caller removes it and inserts them in its place, so a SysEx can keep its other entries.
  */
@@ -172,7 +179,8 @@ export function handleControllerChange(
     ctx: EditContext,
     ccNum: MIDIController,
     value: number,
-    channel: number
+    channel: number,
+    fromSysEx = false
 ) {
     // Change may be undefined but don't check, because we may encounter a "clear Drum param" request while the channel is not changed
     // This still involves removing the drum NRPN
@@ -189,11 +197,22 @@ export function handleControllerChange(
     switch (ccNum) {
         case MIDIControllers.bankSelect:
         case MIDIControllers.bankSelectLSB: {
-            if (channelChange?.patch) {
+            // A locked patch replaces the bank, a locked Rx.BANK SELECT OFF blocks the channel bank select
+            // (a SysEx bank is a direct write the switch doesn't block)
+            if (
+                channelChange?.patch ||
+                (!fromSysEx &&
+                    channelChange?.midiParams?.rxBankSelect === false)
+            ) {
                 // BEGONE!
                 return [];
             }
-            if (ccNum === MIDIControllers.bankSelect)
+            // A channel bank select the part ignores (Rx.BANK SELECT off) doesn't change the bank,
+            // A SysEx bank is a direct write the switch doesn't block
+            if (
+                ccNum === MIDIControllers.bankSelect &&
+                (fromSysEx || channelStatus.rxBankSelect)
+            )
                 channelStatus.bankMSB = value;
             return;
         }
@@ -238,6 +257,12 @@ export function handleControllerChange(
                 index
             );
             ctx.cursor.parameterChannel = channel;
+            // A locked Rx.NRPN OFF blocks every NRPN data entry of the part, the whole parameter goes
+            if (
+                !channelStatus.param.isRegistered &&
+                channelChange?.midiParams?.rxNRPN === false
+            )
+                return [];
 
             // Unrecognized parameters are kept as-is
             let replacement: MIDIMessage[] | undefined;

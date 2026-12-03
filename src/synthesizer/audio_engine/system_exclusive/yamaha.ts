@@ -531,23 +531,33 @@ export function yamahaSystemExclusive(
 
             switch (a3) {
                 default: {
-                    // Rcv PROGRAM CHANGE (32) and Rcv BANK SELECT (40) go here too.
-                    // The synth always receives program changes and bank selects, so a file that turns
-                    // Them off for a part plays its later program changes anyway. Hardware would ignore them,
+                    // Rcv PROGRAM CHANGE (32) goes here too.
+                    // The synth always receives program changes, so a file that turns them off for a part
+                    // Plays its later program changes anyway. Hardware would ignore them,
                     // But these switches are rare and spessasynth is the target.
                     SpessaLog.xgFail("Part Setup", [syx[5]]);
                     break;
                 }
 
-                // Bank-select MSB
+                // Bank-select MSB and LSB: direct parameter writes, Rcv BANK SELECT doesn't block them
+                // (verified on hardware)
                 case 0x01: {
-                    ch.controllerChange(MIDIControllers.bankSelect, data);
+                    ch.controllerChange(
+                        MIDIControllers.bankSelect,
+                        data,
+                        true,
+                        true
+                    );
                     break;
                 }
 
-                // Bank-select LSB
                 case 0x02: {
-                    ch.controllerChange(MIDIControllers.bankSelectLSB, data);
+                    ch.controllerChange(
+                        MIDIControllers.bankSelectLSB,
+                        data,
+                        true,
+                        true
+                    );
                     break;
                 }
 
@@ -864,6 +874,28 @@ export function yamahaSystemExclusive(
                 // ---
                 // XG Controller Matrix ends here
                 // ---
+
+                // Rcv NRPN, received in any mode (verified on hardware)
+                case 0x37: {
+                    const rx = data === 1;
+                    ch.setMIDIParameter("rxNRPN", rx);
+                    SpessaLog.xgInfo(
+                        `Rcv NRPN on ${channel}`,
+                        rx ? "ON" : "OFF"
+                    );
+                    break;
+                }
+
+                // Rcv BANK SELECT, received in any mode (verified on hardware)
+                case 0x40: {
+                    const rx = data === 1;
+                    ch.setMIDIParameter("rxBankSelect", rx);
+                    SpessaLog.xgInfo(
+                        `Rcv BANK SELECT on ${channel}`,
+                        rx ? "ON" : "OFF"
+                    );
+                    break;
+                }
 
                 // Portamento switch
                 case 0x67: {
