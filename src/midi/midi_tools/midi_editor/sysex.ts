@@ -111,8 +111,8 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
 
             case "Program Change": {
                 // SysEx can change programs.
-                // The editor follows the synth here, it ignores the GS/XG receive switch for program change
-                // (it analyzes as Other With Data and stays in the file as it is)
+                // The editor follows the synth here, it ignores the GS/XG receive switches
+                // (they analyze as Other With Data and stay in the file as they are)
                 // Do we delete it?
                 if (ctx.options.channelChanges.get(syx.channel)?.patch)
                     // This channel has program change. BEGONE!
@@ -167,8 +167,7 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
                     ctx,
                     syx.controller,
                     syx.value,
-                    syx.channel,
-                    true
+                    syx.channel
                 );
                 if (replacement) {
                     kept.push({
@@ -221,10 +220,7 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
         }
         // A channel message reaches only its channel's port, so one for another port (like GS block B) goes there.
         // A SysEx reaches its part from this track like the file's message.
-        // An entry outside the file's channels is written back as SysEx on this track, as it was.
-        // A bank entry never gets here: only the GS tone number has a bank with another entry, its program,
-        // And a locked or cleared patch removes both. So a channel bank select that a part with Rx.BANK SELECT off
-        // Would ignore is never written in place of a SysEx bank
+        // An entry outside the file's channels is written back as SysEx on this track, as it was
         if (
             "channel" in keep &&
             keep.channel >= 0 &&

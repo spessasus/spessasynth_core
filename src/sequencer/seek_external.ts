@@ -103,7 +103,7 @@ const KEY_UNIVERSAL = 2;
 
 /**
  * If an analyzed entry is a plain part or system value: its last write is all that matters.
- * Program changes, bank selects, the receive switches, drum setups and anything unknown keep their place in the file.
+ * Program changes, bank selects, drum setups and anything unknown keep their place in the file.
  * @param entry The analyzed entry.
  */
 function isValueEntry(entry: AnalyzedMessage.SysEx) {
@@ -117,16 +117,8 @@ function isValueEntry(entry: AnalyzedMessage.SysEx) {
             return entry.parameter !== "system";
         }
 
-        // The routing parameters (Rx, drum map, EFX assign) never get here, they change the routing.
-        // The receive switches keep their place: they decide the bank selects and NRPN data entries after them,
-        // Which go out in file order. No kept value depends on them, so they don't send the kept values first
-        case "Channel MIDI Param": {
-            return (
-                entry.parameter !== "rxBankSelect" &&
-                entry.parameter !== "rxNRPN"
-            );
-        }
-
+        // The routing parameters (Rx, drum map, EFX assign) never get here, they change the routing
+        case "Channel MIDI Param":
         case "GS Reverb Param":
         case "GS Chorus Param":
         case "GS Delay Param":
@@ -228,14 +220,17 @@ function sysExValueKey(
  * in the file, in write order (see {@link KeptValues}).
  * A message the tracker can't follow first sends everything kept (see flushesAllKept). A reset forgets it all.
  * A SysEx escape carrying a whole SysEx goes to the tracker as a SysEx too, the device reads it.
- * At the end, every receiving channel gets CC 84 when all its parts want the same note: the note of a pending
- * CC 84 (the synthesizer clears it only when a note glides), or the last note of a part with portamento on.
+ * At the end, every channel gets CC 84 when its part wants a note: the note of a pending CC 84 (the synthesizer
+ * clears it only when a note glides), or the last note of a part with portamento on.
  * A reset on any port forgets the kept values of every port, like the synthesizer (one device) and the hardware
  * (a reset on any port resets the whole device, verified on 88emu).
  * Known limits:
  * - With several external devices on different ports, a reset on one port drops the other ports' kept values.
- * - Parts that share their channel get CC 84 only when they all want the same note. A part with Rx OFF, or
- *   receiving a channel on a device port no port of the file addresses, doesn't get it.
+ * - Rx is not followed yet: the tracker treats part N as channel N. The kept values still go out on their own
+ *   channels and Rx and RX PORT messages in file order (everything kept goes out before them), so the device routes them like
+ *   the file. But the CC 84 note and the kept values a message replaces are decided by the part with the channel's
+ *   number, so a part the file moves with Rx can get a wrong CC 84, or lose a kept value only another part replaced.
+ * - A part on a device port no port of the file addresses doesn't get CC 84, the file can't send there.
  * - The last note goes out as CC 84 only when portamento is on at the seek point, so a CC 65 turned on after the
  *   seek point doesn't glide from a note before it. That CC 84 sets the portamento force, which the synthesizer
  *   doesn't have then, and it stays in the controller table.
@@ -265,7 +260,7 @@ export function setTimeToExternal(
     let kept = this.keptValues;
     if (tracker?.parts.length !== midi.midiChannelCount || !kept) {
         tracker = new MIDIStateTracker(midi, { ports: this.ports });
-        kept = new KeptValues(tracker, (message, port) =>
+        kept = new KeptValues(midi.midiChannelCount, (message, port) =>
             this.sendMIDIMessage(message, port)
         );
         this.seekTracker = tracker;
@@ -274,7 +269,6 @@ export function setTimeToExternal(
     // Starts the parts and the ports like a fresh playback
     tracker.reset();
     kept.start();
-    const parts = tracker.parts;
 
     // Save tempo changes
     // Testcase:
@@ -502,44 +496,27 @@ export function setTimeToExternal(
     // Everything still kept, in write order
     kept.flushAll();
 
-    // CC 84 for each receiving channel whose parts all want the same note, see the limits above
-    for (const part of parts) {
-        const rx = part.rxChannel;
-        if (
-            rx < 0 ||
-            rx >= parts.length ||
-            // The file can't send on a device port none of its ports addresses
-            !tracker.channelHasFilePort(rx)
-        )
-            continue;
-        const receivers = tracker.receivers(rx >> 4, rx & 0x0f);
-        // Once per channel, from its first part
-        if (receivers[0] !== part.channel) continue;
-        let note = -1;
-        for (const p of receivers) {
-            const other = parts[p];
-            // A pending CC 84, or the last note of a part with portamento on
-            const wanted =
-                other.portamentoForce ||
-                (other.portamentoNoteFromNote &&
-                    other.controllers[MIDIControllers.portamentoOnOff] >= 8192)
-                    ? other.portamentoNote
-                    : -1;
-            if (wanted < 0 || (note >= 0 && wanted !== note)) {
-                note = -1;
-                break;
-            }
-            note = wanted;
-        }
+    // CC 84 for each part that wants a note, on the part's own channel (Rx is not followed yet, see the limits above)
+    for (const part of tracker.parts) {
+        const channel = part.channel;
+        // The file can't send on a device port none of its ports addresses
+        if (!tracker.channelHasFilePort(channel)) continue;
+        // A pending CC 84, or the last note of a part with portamento on
+        const note =
+            part.portamentoForce ||
+            (part.portamentoNoteFromNote &&
+                part.controllers[MIDIControllers.portamentoOnOff] >= 8192)
+                ? part.portamentoNote
+                : -1;
         // A damaged CC 84 (a value of 128 or more) can't be sent as one, the synthesizer keeps it as it is
         if (note < 0 || note > 0x7f) continue;
         this.sendMIDIMessage(
             [
-                MIDIMessageTypes.controllerChange | (rx & 0x0f),
+                MIDIMessageTypes.controllerChange | (channel & 0x0f),
                 MIDIControllers.portamentoControl,
                 note
             ],
-            rx >> 4
+            channel >> 4
         );
     }
 

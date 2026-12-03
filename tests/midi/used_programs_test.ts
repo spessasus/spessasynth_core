@@ -81,10 +81,10 @@ function usedOf<T extends MIDIPatchFull & { name: string }>(
 const describe = (used: Map<string, string>) =>
     [...used].map(([name, keys]) => `${name} [${keys}]`).join(", ");
 
-// Layer: part 16 takes program 16 on port B, then listens to port A with RX PORT.
-// A note on channel 0 plays on part 0 (program 0) and part 16 (program 16)
+// Rx is not followed for the used programs: part 16 takes program 16 on port B, then listens to port A with
+// RX PORT. The notes on channel 0 count for part 0 (program 0) only
 {
-    const m = new MIDIBuilder({ name: "layer", format: 1 });
+    const m = new MIDIBuilder({ name: "rx port", format: 1 });
     m.addTrack("A", 0);
     m.addTrack("B setup", 1);
     m.programChange(5, 2, 0, 16);
@@ -95,13 +95,13 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(600, 1, 0, 64);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "layer: both parts' presets with the same keys",
-        used.get("0:0:0") === "60,64" && used.get("0:0:16") === "60,64",
+        "rx port: the notes count for the channel's own part",
+        describe(used) === "0:0:0 [60,64]",
         describe(used)
     );
 }
 
-// Rx OFF: part 0 receives nothing, so its program is never heard
+// Rx OFF is not followed either: the notes on channel 0 count for part 0 and its program
 {
     const m = new MIDIBuilder({ name: "rx off", format: 1 });
     m.addTrack("A", 0);
@@ -113,8 +113,8 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(480, 1, 1, 62);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "rx off: the part's preset is absent",
-        describe(used) === "0:0:0 [62]",
+        "rx off: the part's preset counts",
+        describe(used) === "0:0:16 [60], 0:0:0 [62]",
         describe(used)
     );
 }

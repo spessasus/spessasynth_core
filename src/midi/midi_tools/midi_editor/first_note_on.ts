@@ -14,18 +14,8 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import type { MIDISystem } from "../../../soundbank/types";
 
 /**
- * The device port the part messages written at a channel's first note on are sent from: the port of the note's
- * track, which is the channel's own port.
- * @param channel The channel, with the port offset.
- */
-function partPort(channel: number) {
-    return channel >> 4;
-}
-
-/**
  * Inserts the locked state of a channel before its first note on (after a reset).
- * The order is the patch, the controllers, the MIDI parameters, the relative fine tune, the drum setup,
- * then the locked Rx.NRPN.
+ * The order is the patch, the controllers, the MIDI parameters, the relative fine tune, then the drum setup.
  * @param ctx The edit context.
  * @param ticks The tick of the note on.
  * @param channel The channel, with the port offset.
@@ -44,7 +34,6 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
     // - parameters
     // - relative fine tune
     // - drum setup
-    // - locked Rx.NRPN
 
     // Program change
     const patch = channelChange.patch;
@@ -83,7 +72,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                         parameter: "drumMap",
                         value: 1
                     },
-                    { ticks, preferredSystem: "gs", port: partPort(channel) }
+                    { ticks, preferredSystem: "gs", port: channel >> 4 }
                 )
             );
             // Track it, so the file's drum map edits for map 1 get checked against this channel
@@ -107,7 +96,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                         parameter: "drumMap",
                         value: MELODIC_MAP
                     },
-                    { ticks, preferredSystem: "gs", port: partPort(channel) }
+                    { ticks, preferredSystem: "gs", port: channel >> 4 }
                 )
             );
             channelStatus.drumMap = MELODIC_MAP;
@@ -131,7 +120,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
         );
 
         // Add bank change (MSB first)
-        withSwitchOn(ctx, ticks, channel, "rxBankSelect", [
+        ctx.cursor.insertBefore(
             MIDIMessage.controllerChange(
                 ticks,
                 midiChannel,
@@ -144,7 +133,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 MIDIControllers.bankSelectLSB,
                 desiredBankLSB
             )
-        ]);
+        );
 
         // Add program change
         ctx.cursor.insertBefore(
@@ -182,12 +171,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 cc,
                 value
             );
-            if (
-                cc === MIDIControllers.bankSelect ||
-                cc === MIDIControllers.bankSelectLSB
-            )
-                withSwitchOn(ctx, ticks, channel, "rxBankSelect", [ccChange]);
-            else ctx.cursor.insertBefore(ccChange);
+            ctx.cursor.insertBefore(ccChange);
             // A locked bank select replaces the file's, the next program change uses it
             if (cc === MIDIControllers.bankSelect)
                 channelStatus.bankMSB = value;
@@ -208,8 +192,6 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             if (
                 value === "clear" ||
                 param === "fineTune" ||
-                // The locked Rx.NRPN goes after the drum parameters, so they still apply
-                param === "rxNRPN" ||
                 // Random pan may not be added if pan is explicitly set
                 (param === "randomPan" &&
                     !value &&
@@ -243,18 +225,12 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                                 ? value % 16
                                 : value
                     } as AnalyzedMessage.ChannelMIDIParam,
-                    {
-                        ticks,
-                        preferredSystem: ctx.system,
-                        port: partPort(channel)
-                    }
+                    { ticks, preferredSystem: ctx.system, port: channel >> 4 }
                 )
             );
-            // A locked drum map and receive switch are tracked like the file's
+            // A locked drum map is tracked like the file's
             if (param === "drumMap") {
                 channelStatus.drumMap = value;
-            } else if (param === "rxBankSelect") {
-                channelStatus.rxBankSelect = value;
             }
         }
     }
@@ -269,116 +245,46 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                     parameter: "fineTune",
                     value: finalTune
                 },
-                { ticks, preferredSystem: ctx.system, port: partPort(channel) }
+                { ticks, preferredSystem: ctx.system, port: channel >> 4 }
             )
         );
     }
 
     // Add drum setup parameters
-    const drumParams = channelChange.drumParams;
-    if (drumParams && drumParams !== "clear") {
-        // Match the synthesizer's drum pitch resolution:
-        // XG and the SC-55 map (bank LSB 1) use 100 cents, otherwise 50 cents
-        const drumPitchStep =
-            ctx.system === "xg" ||
-            (patch !== undefined && patch !== "clear" && patch.bankLSB === 1)
-                ? 1
-                : 0.5;
-        const drumMessages = new Array<MIDIMessage>();
-        for (const [key, noteParams] of drumParams) {
-            // Note cleared
-            if (noteParams === "clear") continue;
-            for (const [param, value] of Object.entries(noteParams) as {
-                [P in keyof DrumParameter]: [
-                    P,
-                    ClearableParameter<DrumParameter[P]>
-                ];
-            }[keyof DrumParameter][]) {
-                // Parameter cleared
-                if (value === "clear" || value === undefined) continue;
-                drumMessages.push(
-                    ...MIDIUtils.fromAnalyzedMessage(
-                        {
-                            type: "Channel Drum Setup",
-                            channel,
-                            key,
-                            parameter: param,
-                            value
-                        } as AnalyzedMessage.ChannelDrumSetup,
-                        { ticks, drumPitchStep, port: partPort(channel) }
-                    )
-                );
-            }
+    if (!channelChange.drumParams || channelChange.drumParams === "clear")
+        return;
+    // Match the synthesizer's drum pitch resolution:
+    // XG and the SC-55 map (bank LSB 1) use 100 cents, otherwise 50 cents
+    const drumPitchStep =
+        ctx.system === "xg" ||
+        (patch !== undefined && patch !== "clear" && patch.bankLSB === 1)
+            ? 1
+            : 0.5;
+    for (const [key, noteParams] of channelChange.drumParams) {
+        // Note cleared
+        if (noteParams === "clear") continue;
+        for (const [param, value] of Object.entries(noteParams) as {
+            [P in keyof DrumParameter]: [
+                P,
+                ClearableParameter<DrumParameter[P]>
+            ];
+        }[keyof DrumParameter][]) {
+            // Parameter cleared
+            if (value === "clear" || value === undefined) continue;
+            ctx.cursor.insertBefore(
+                ...MIDIUtils.fromAnalyzedMessage(
+                    {
+                        type: "Channel Drum Setup",
+                        channel,
+                        key,
+                        parameter: param,
+                        value
+                    } as AnalyzedMessage.ChannelDrumSetup,
+                    { ticks, drumPitchStep, port: channel >> 4 }
+                )
+            );
         }
-        if (drumMessages.length > 0)
-            withSwitchOn(ctx, ticks, channel, "rxNRPN", drumMessages);
     }
-
-    // The locked Rx.NRPN, after the drum parameters
-    const lockedNRPN = channelChange.midiParams?.rxNRPN;
-    if (lockedNRPN !== undefined && lockedNRPN !== "clear")
-        writeReceiveSwitch(ctx, ticks, channel, "rxNRPN", lockedNRPN);
-}
-
-/**
- * Inserts the editor's own messages that a receive switch decides (bank selects or NRPN). When the part has the
- * switch off in the written file (the file turned it off), it goes on right before them and off again right after,
- * so the file's later messages the part ignored stay ignored.
- * A switch the options lock is written after the editor's writes, so it decides the final state instead.
- * @param ctx The edit context.
- * @param ticks The tick time.
- * @param channel The part's channel.
- * @param parameter The switch.
- * @param messages The editor's messages.
- */
-function withSwitchOn(
-    ctx: EditContext,
-    ticks: number,
-    channel: number,
-    parameter: "rxBankSelect" | "rxNRPN",
-    messages: MIDIMessage[]
-) {
-    const wasOff = !ctx.channels[channel][parameter];
-    if (wasOff) writeReceiveSwitch(ctx, ticks, channel, parameter, true);
-    ctx.cursor.insertBefore(...messages);
-    const locked =
-        ctx.options.channelChanges.get(channel)?.midiParams?.[parameter];
-    if (wasOff && (locked === undefined || locked === "clear"))
-        writeReceiveSwitch(ctx, ticks, channel, parameter, false);
-}
-
-/**
- * Writes a receive switch of a part as a part SysEx from its own port, like the editor's other part writes,
- * and tracks it.
- * @param ctx The edit context.
- * @param ticks The tick time.
- * @param channel The part's channel.
- * @param parameter The switch.
- * @param value If the switch is on.
- */
-function writeReceiveSwitch(
-    ctx: EditContext,
-    ticks: number,
-    channel: number,
-    parameter: "rxBankSelect" | "rxNRPN",
-    value: boolean
-) {
-    ctx.cursor.insertBefore(
-        ...MIDIUtils.fromAnalyzedMessage(
-            {
-                type: "Channel MIDI Param",
-                channel,
-                parameter,
-                value
-            },
-            {
-                ticks,
-                preferredSystem: ctx.system,
-                port: partPort(channel)
-            }
-        )
-    );
-    ctx.channels[channel][parameter] = value;
 }
 
 /**

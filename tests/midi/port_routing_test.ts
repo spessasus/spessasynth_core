@@ -1795,17 +1795,17 @@ const sortedChannels = (midi: BasicMIDI) => {
     rx.noteOff(240, 1, 0, 60);
     rx.flush();
     const { parsed: rxParsed, synths } = run(rx);
+    // Rx is not followed for the channel count: the layered part on the silent port B gets no channel
     check(
-        "30. XG Rx makes the silent port B need channels, the layered part plays",
-        rxParsed.midiChannelCount === 32 && rxParsed.usedChannels.has(16),
+        "30. XG Rx doesn't make the silent port B need channels, only channel 0 counts",
+        rxParsed.midiChannelCount === 16 && sortedChannels(rxParsed) === "0",
         `${rxParsed.midiChannelCount} ${sortedChannels(rxParsed)}`
     );
     for (const [i, s] of synths.entries())
         check(
-            `30. the layered part plays the program (${i === 0 ? "playback" : "seek"})`,
-            s.midiChannels.length === 32 &&
-                s.midiChannels[16].midiParameters.rxChannel === 0 &&
-                s.midiChannels[16].patch.program === 33,
+            `30. the synth has 16 channels and channel 0 plays the program (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 16 &&
+                s.midiChannels[0].patch.program === 33,
             `channels ${s.midiChannels.length}`
         );
 }
@@ -2308,8 +2308,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 25b. The channel count counts an XG Rcv CHANNEL from port B once: part 16 of group 0 receiving channel 1
-// Needs port B only (a double port offset would also count channel 17 and miss the layer)
+// 25b. Rx is not followed for the channel count: an XG Rcv CHANNEL from port B that layers part 32 onto channel 1
+// Adds no channels, the file needs port A only and channel 1 counts as its own part
 {
     const m = new MIDIBuilder({ name: "xg rx from B", format: 1 });
     m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -2327,8 +2327,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "25b. XG Rx from port B layers part 32 onto channel 1, the file needs ports A to C",
-        parsed.midiChannelCount === 48 && parsed.usedChannels.has(32),
+        "25b. XG Rx from port B adds no channels, channel 1 counts as its own part",
+        parsed.midiChannelCount === 16 && sortedChannels(parsed) === "1",
         `${parsed.midiChannelCount} ${sortedChannels(parsed)}`
     );
 }
@@ -2437,7 +2437,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 29. RX PORT makes a silent port's part need channels, and external playback sends it because it reaches a channel
+// 29. Rx is not followed for the channel count: RX PORT from the silent port B adds no channels. Port B is then
+// Above the song's channels, so external playback drops its part messages like the RX PORT message
 {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -2455,19 +2456,15 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const { parsed, synths } = run(m);
     check(
-        "29. RX PORT makes port B need channels, B01 and A01 both play the notes",
-        parsed.midiChannelCount === 32 &&
-            parsed.usedChannels.has(16) &&
-            parsed.usedChannels.has(0),
+        "29. RX PORT adds no channels, only A01 counts",
+        parsed.midiChannelCount === 16 && sortedChannels(parsed) === "0",
         `${parsed.midiChannelCount} ${sortedChannels(parsed)}`
     );
     for (const [i, s] of synths.entries())
         check(
-            `29. B01 listens to port A and takes its program (${i === 0 ? "playback" : "seek"})`,
-            s.midiChannels.length === 32 &&
-                s.midiChannels[16].rxPort === 0 &&
-                s.midiChannels[16].midiParameters.rxChannel === 0 &&
-                s.midiChannels[16].patch.program === 21
+            `29. the synth has 16 channels and A01 plays the program (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 16 &&
+                s.midiChannels[0].patch.program === 21
         );
     const synth = new SpessaSynthProcessor(44_100);
     const seq = new SpessaSynthSequencer(synth);
@@ -2481,10 +2478,10 @@ const sortedChannels = (midi: BasicMIDI) => {
     seq.play();
     playFor(seq, synth, 400);
     check(
-        "29. external playback sends the RX PORT message",
-        sent.some((s) =>
-            [0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11, 0x00].every(
-                (b, j) => s[j] === b
+        "29. external playback doesn't send the RX PORT message",
+        sent.every((s) =>
+            [0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11, 0x00].some(
+                (b, j) => s[j] !== b
             )
         )
     );
@@ -2533,7 +2530,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 33. A part with Rx OFF plays nothing: no used channels, and the first note on falls back to the first note event
+// 33. Rx is not followed for the used channels: a part with Rx OFF still counts as the part of its channel
 {
     const m = new MIDIBuilder({ name: "rx off", format: 1 });
     m.addTrack("A", 0);
@@ -2544,8 +2541,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "33. Rx OFF: no used channels, first note on from the note events",
-        parsed.usedChannels.size === 0 && parsed.firstNoteOn === 30,
+        "33. Rx OFF is ignored: channel 0 is used, the first note on is its note",
+        sortedChannels(parsed) === "0" && parsed.firstNoteOn === 30,
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn}`
     );
 }
@@ -2566,7 +2563,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 35. A reset restores Rx: part 1 receives channel 1 only until the GS reset, the note before it reaches nobody
+// 35. Rx is not followed for the used channels: the note before the GS reset counts for channel 0 although part 1
+// Receives channel 1 there
 {
     const m = new MIDIBuilder({ name: "rx reset", format: 1 });
     m.addTrack("A", 0);
@@ -2579,14 +2577,15 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "35. after a reset the part receives its own channel again",
-        sortedChannels(parsed) === "0" && parsed.firstNoteOn === 20,
+        "35. the Rx message is ignored, the first note on is the note before the reset",
+        sortedChannels(parsed) === "0" && parsed.firstNoteOn === 5,
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn}`
     );
 }
 
-// 36. External playback decides the silent ports from the note events, not from the parts that play:
-// Check 29's file with a global SysEx on port B, which moves to port A because no note is sent on port B
+// 36. External playback decides the silent ports from the note events:
+// Check 29's file with a global SysEx on port B, which moves to port A because no note is sent on port B.
+// The RX PORT message is a part message from port B, which is above the song's channels, so it isn't sent
 {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -2615,8 +2614,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     const rxPort = portOf([0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11]);
     const volume = portOf([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04]);
     check(
-        "36. the RX PORT message stays on port B, the master volume goes out on port A",
-        rxPort === 1 && volume === 0,
+        "36. the RX PORT message isn't sent, the master volume goes out on port A",
+        rxPort === undefined && volume === 0,
         `${rxPort} / ${volume}`
     );
 }
@@ -2866,42 +2865,6 @@ const seekSong = (name: string) => {
     check("55. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
 }
 
-// 56. External seek: the CC 84 of a part's note goes on the channel the part receives at the end.
-// Parts 1 and 2 swap their channels after the note on channel 0
-{
-    const m = seekSong("portamento note after an rx swap");
-    m.systemExclusive(600, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x01]));
-    m.systemExclusive(610, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.controllerChange(620, 1, 1, MIDIControllers.portamentoOnOff, 127);
-    const r = externalSeek(m);
-    check(
-        "56. CC 84 = 60 goes on channel 1, nothing on channel 0",
-        r.count([0xb1, 84, 60]) === 1 && r.count([0xb0, 84]) === 0,
-        r.dump()
-    );
-}
-
-// 57. External seek: two parts that receive one channel get one CC 84 when both hold the same note
-// With portamento on. When only one has portamento on, neither gets it (it would make the other glide)
-{
-    const same = seekSong("portamento note on a layer");
-    same.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    same.controllerChange(10, 1, 0, MIDIControllers.portamentoOnOff, 127);
-    const a = externalSeek(same);
-    const mixed = seekSong("portamento on for one layered part");
-    mixed.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
-    mixed.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    const b = externalSeek(mixed);
-    check(
-        "57. one CC 84 for the layered parts with the same note, none when one has portamento off",
-        a.count([0xb0, 84, 60]) === 1 &&
-            a.count([0xb1, 84]) === 0 &&
-            b.count([0xb0, 84]) === 0 &&
-            b.count([0xb1, 84]) === 0,
-        `${a.dump()} || ${b.dump()}`
-    );
-}
-
 // 58. External seek: a global value written in two forms, the later one comes last.
 // GS master volume, then the universal master volume
 {
@@ -3124,37 +3087,6 @@ const seekSong = (name: string) => {
     m.controllerChange(10, 1, 0, MIDIControllers.dataIncrement, 0);
     const r = externalSeek(m);
     check("70. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
-}
-
-// 71. External seek: a data entry that writes a controller on only one of two parts on a channel doesn't
-// Replace the kept controller for the other part. Part 1 selects the NRPN vibrato rate before part 2 joins channel 0
-{
-    const m = seekSong("data entry on one layered part");
-    m.controllerChange(
-        0,
-        1,
-        0,
-        MIDIControllers.nonRegisteredParameterMSB,
-        0x01
-    );
-    m.controllerChange(
-        0,
-        1,
-        0,
-        MIDIControllers.nonRegisteredParameterLSB,
-        0x08
-    );
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.controllerChange(20, 1, 0, MIDIControllers.vibratoRate, 50);
-    m.controllerChange(30, 1, 0, MIDIControllers.dataEntryMSB, 0x30);
-    const r = externalSeek(m);
-    const cc = r.position([0xb0, 76, 50]);
-    const data = r.lastPosition([0xb0, 6, 0x30]);
-    check(
-        "71. CC 76 goes out before the data entry",
-        cc !== -1 && data !== -1 && cc < data,
-        r.dump()
-    );
 }
 
 // 72. External seek: a pending CC 84 (the next note didn't glide, portamento time 0) is sent with the last note
@@ -3389,61 +3321,6 @@ const seekSong = (name: string) => {
     m.addEvent(0, 1, MIDIMessageTypes.controllerChange, [0x54, 0x85]);
     const r = externalSeek(m, 400);
     check("86. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
-}
-
-// 87. External seek: the receive switches keep their place in the file, the NRPN data entry and the bank select
-// After them go out after them. They don't send the kept values first: the kept volume goes out at the end
-{
-    const m = seekSong("receive switches");
-    m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
-    m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [0x01]));
-    m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x00, 0x40, [0x01]));
-    m.nonRegisteredParameter(20, 1, 0, (1 << 7) | 0x20, 100 << 7);
-    m.controllerChange(30, 1, 0, MIDIControllers.bankSelect, 8);
-    m.programChange(30, 1, 0, 1);
-    const r = externalSeek(m);
-    const nrpnSwitch = r.position([
-        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x0a
-    ]);
-    const bankSwitch = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x40]);
-    const dataEntry = r.position([0xb0, 6, 100]);
-    const bank = r.position([0xb0, 0, 8]);
-    const volume = r.position([0xb0, 7, 50]);
-    check(
-        "87. Rx.NRPN and Rcv BANK SELECT go out before the data entry and the bank select, the volume at the end",
-        nrpnSwitch !== -1 &&
-            bankSwitch !== -1 &&
-            nrpnSwitch < dataEntry &&
-            bankSwitch < bank &&
-            volume > bank,
-        r.dump()
-    );
-}
-
-// 88. External seek: a receive switch is not a value, every copy keeps its place.
-// Rx.NRPN OFF, an ignored data entry, Rx.NRPN ON and a received one: both switches go out, in that order
-{
-    const m = seekSong("receive switch copies");
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [0x00]));
-    m.nonRegisteredParameter(20, 1, 0, (1 << 7) | 0x20, 100 << 7);
-    m.systemExclusive(30, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [0x01]));
-    m.nonRegisteredParameter(40, 1, 0, (1 << 7) | 0x20, 90 << 7);
-    const r = externalSeek(m);
-    const off = r.position([
-        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x0a, 0x00
-    ]);
-    const on = r.position([
-        0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x0a, 0x01
-    ]);
-    check(
-        "88. Rx.NRPN OFF goes out before the first data entry, Rx.NRPN ON before the second",
-        off !== -1 &&
-            off < r.position([0xb0, 6, 100]) &&
-            r.position([0xb0, 6, 100]) < on &&
-            on < r.position([0xb0, 6, 90]),
-        r.dump()
-    );
 }
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

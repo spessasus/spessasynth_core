@@ -29,7 +29,9 @@ interface UserDrumSetState {
 /**
  * Gets the used programs and keys for this MIDI file with a given sound bank.
  * The file is followed like the synthesizer plays it (see {@link MIDIStateTracker}): every note on counts
- * for each part that receives it, with the part's preset and key shift.
+ * for the part of its channel, with the part's preset and key shift.
+ * Rx is not followed here yet: part N plays the notes of channel N, so a file that moves parts with Rx or RX PORT
+ * gets the presets of the parts on the notes' own channels.
  * @param mid The MIDI file to analyze.
  * @param soundBank the sound bank/sound bank manager. Anything that implements the `getPreset` method of `BasicSoundBank`.
  * @returns  Map<patch, Map<midiNote, Set<velocity>>>
@@ -155,43 +157,41 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
             continue;
         }
 
-        if (result.receivers.length === 0 || !isNoteOn(e)) continue;
+        if (result.channel < 0 || !isNoteOn(e)) continue;
         const midiNote = e.data[0];
         if (midiNote > 127) continue;
         const velocity = e.data[1];
-        for (const p of result.receivers) {
-            const part = tracker.parts[p];
-            // A part without a preset plays nothing
-            if (!part.preset) continue;
-            // The key the synthesizer takes from the preset, drum parts ignore the key shift
-            const key =
-                midiNote +
-                Math.trunc(
-                    partMIDIKeyShift(
-                        part.drumFlag,
-                        tracker.masterKeyShift,
-                        part.keyShift
-                    )
-                );
-            if (key > 127 || key < 0) continue;
-            if (part.userDrumSet < 0) {
-                addKey(part.preset as T, key, velocity);
-                continue;
-            }
-
-            const binding =
-                userDrumSets[part.userDrumSet].activeParams.get(key) ??
-                DrumParameterUtils.DEFAULT_USER_DATA[key];
-            bindingPatch.bankLSB = binding.sourceDrumSet;
-            bindingPatch.program = binding.program;
-            let preset = sourcePreset(tracker.system);
-            if (!preset) {
-                bindingPatch.bankLSB = 0;
-                bindingPatch.program = 0;
-                preset = sourcePreset(tracker.system);
-            }
-            if (preset) addKey(preset, binding.sourceNoteNumber, velocity);
+        const part = tracker.parts[result.channel];
+        // A part without a preset plays nothing
+        if (!part.preset) continue;
+        // The key the synthesizer takes from the preset, drum parts ignore the key shift
+        const key =
+            midiNote +
+            Math.trunc(
+                partMIDIKeyShift(
+                    part.drumFlag,
+                    tracker.masterKeyShift,
+                    part.keyShift
+                )
+            );
+        if (key > 127 || key < 0) continue;
+        if (part.userDrumSet < 0) {
+            addKey(part.preset as T, key, velocity);
+            continue;
         }
+
+        const binding =
+            userDrumSets[part.userDrumSet].activeParams.get(key) ??
+            DrumParameterUtils.DEFAULT_USER_DATA[key];
+        bindingPatch.bankLSB = binding.sourceDrumSet;
+        bindingPatch.program = binding.program;
+        let preset = sourcePreset(tracker.system);
+        if (!preset) {
+            bindingPatch.bankLSB = 0;
+            bindingPatch.program = 0;
+            preset = sourcePreset(tracker.system);
+        }
+        if (preset) addKey(preset, binding.sourceNoteNumber, velocity);
     }
 
     SpessaLog.groupEnd();

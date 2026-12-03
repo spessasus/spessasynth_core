@@ -107,45 +107,52 @@ function rxPortLayerFile() {
 
 // Step 1: unit checks
 
-// Receivers follow Rx
+// Tracking ignores Rx: part 2 listens to channel 0 in the synth, but the tracker routes channel 0 to part 1 only
 {
     const m = new MIDIBuilder({ name: "rx", format: 1 });
     m.addTrack("A", 0);
     sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
-    sysex(m, 10, 1, resetOf("gs"));
+    m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
+    m.programChange(6, 1, 0, 16);
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(480, 1, 0, 60);
     const midi = parse(m);
     const tracker = new MIDIStateTracker(midi);
     const rx = indexOfSysEx(midi, [0x41, 0x10, 0x42, 0x12, 0x40, 0x12]);
-    walk(tracker, midi, rx + 1);
-    const before = [...tracker.receivers(0, 0)];
+    const result = walkTo(tracker, midi, rx);
+    const routing = result.routingChanged;
+    const reached = [...result.parts];
     walk(tracker, midi);
     check(
-        "receivers follow Rx",
-        same(before, [0, 1]) && same(tracker.receivers(0, 0), [0]),
-        `${before.join(",")} / ${tracker.receivers(0, 0).join(",")}`
+        "tracking ignores Rx",
+        routing &&
+            same(reached, [1]) &&
+            tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
+                50 << 7 &&
+            tracker.parts[0].patch.program === 16 &&
+            tracker.parts[1].controllers[MIDIControllers.mainVolume] ===
+                100 << 7 &&
+            tracker.parts[1].patch.program === 0,
+        `${routing} ${reached.join(",")} ${tracker.parts[1].patch.program}`
     );
 }
 
-// RX PORT layer
+// RX PORT is ignored too: the file needs port A only, part N is channel N
 {
     const midi = rxPortLayerFile();
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
-        "RX PORT layer",
-        tracker.parts.length === 32 &&
-            tracker.parts[16].rxPort === 0 &&
-            same(tracker.receivers(0, 0), [0, 16]) &&
-            tracker.soleChannelOf(16) === undefined &&
-            tracker.soleChannelOf(0) === undefined &&
-            tracker.soleChannelOf(17) === 17,
-        `${tracker.parts[16]?.rxPort} ${tracker.receivers(0, 0).join(",")} ${tracker.soleChannelOf(16)} ${tracker.soleChannelOf(0)} ${tracker.soleChannelOf(17)}`
+        "RX PORT ignored",
+        tracker.parts.length === 16 &&
+            tracker.parts[0].patch.program === 21 &&
+            tracker.soleChannelOf(0) === 0 &&
+            tracker.soleChannelOf(16) === undefined,
+        `${tracker.parts.length} ${tracker.soleChannelOf(0)} ${tracker.soleChannelOf(16)}`
     );
 }
 
-// GM receives GS and XG part messages, it only turns the bank select and NRPN reception off
+// GM receives GS and XG part messages, it only ignores the channel bank selects and NRPN
 {
     const m = new MIDIBuilder({ name: "gm sysex", format: 1 });
     m.addTrack("A", 0);
@@ -161,23 +168,16 @@ function rxPortLayerFile() {
     const action = result.sysExAction;
     const parts = result.parts.length;
     const analyzed = result.analyzed.length;
-    const rxInGM = tracker.parts[1].rxChannel;
     const gmSystem = tracker.system;
-    const switchesInGM =
-        !tracker.parts[1].rxBankSelect && !tracker.parts[1].rxNRPN;
     walk(tracker, midi);
     check(
         "gm sysex",
         gmSystem === "gm" &&
             action === "apply" &&
             parts === 1 &&
-            rxInGM === 0 &&
-            switchesInGM &&
             analyzed === 1 &&
-            tracker.system === "gs" &&
-            tracker.parts[1].rxBankSelect &&
-            tracker.parts[1].rxNRPN,
-        `${gmSystem} ${action} ${parts} ${rxInGM} ${switchesInGM} ${tracker.system}`
+            tracker.system === "gs",
+        `${gmSystem} ${action} ${parts} ${tracker.system}`
     );
 }
 
@@ -369,20 +369,19 @@ function rxPortLayerFile() {
         const r = tracker.process(e, tr);
         if (e.statusByte === MIDIMessageTypes.systemExclusive)
             seen.push(`${r.kind} ${r.sysExAction} ${r.analyzed.length}`);
-        if (tr === 2 && r.kind === "voice")
-            seen.push(`voice ${r.receivers.length}`);
+        if (tr === 2 && r.kind === "voice") seen.push(`voice ${r.channel}`);
     }
     check(
         "dropped",
         midi.midiChannelCount === 16 &&
-            seen.join(",") === "sysex ignore 0,voice 0" &&
+            seen.join(",") === "sysex ignore 0,voice -1" &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
                 100 << 7,
         seen.join(",")
     );
 }
 
-// Channel: a dropped voice message has channel -1, one that no part listens to keeps its channel
+// Channel: a dropped voice message has channel -1, a part with Rx OFF still gets its channel (Rx is ignored)
 {
     const m = new MIDIBuilder({ name: "channel", format: 1 });
     m.addTrack("A", 0);
@@ -400,33 +399,39 @@ function rxPortLayerFile() {
         const e = midi.tracks[tr].events[ev];
         const r = tracker.process(e, tr);
         if (r.kind === "voice" && e.statusByte >> 4 === 0xb)
-            seen.push(`${r.channel}:${r.receivers.length}`);
+            seen.push(String(r.channel));
     }
     check(
         "voice channel",
-        midi.midiChannelCount === 16 && seen.join(",") === "0:0,-1:0",
+        midi.midiChannelCount === 16 &&
+            seen.join(",") === "0,-1" &&
+            tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
+                50 << 7,
         seen.join(",")
     );
 }
 
-// Sole channel: a channel on a device port that no file port addresses can't be written
+// Sole channel: a part's own channel, unless it is on a device port that no file port addresses.
+// Notes on ports 0 and 2 keep port 2 on C, so B is in the song's channels without a port of the file
 {
     const m = new MIDIBuilder({ name: "sole", format: 1 });
     m.addTrack("A", 0);
-    // B01 (channel 16) listens to port A, sent from port A: the file only names port 0
-    sysex(m, 0, 1, MIDIUtils.gs(0x00, 0x01, 0x11, [0]));
+    m.addTrack("C", 2);
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(480, 1, 0, 60);
+    m.noteOn(20, 2, 0, 60, 100);
+    m.noteOff(480, 2, 0, 60);
     const midi = parse(m);
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
         "sole channel on an unnamed port",
-        midi.midiChannelCount === 32 &&
+        midi.midiChannelCount === 48 &&
             tracker.soleChannelOf(1) === 1 &&
-            tracker.soleChannelOf(16) === undefined &&
-            tracker.soleChannelOf(17) === undefined,
-        `${midi.midiChannelCount} ${tracker.soleChannelOf(1)} ${tracker.soleChannelOf(17)}`
+            tracker.soleChannelOf(17) === undefined &&
+            tracker.soleChannelOf(33) === 33 &&
+            tracker.soleChannelOf(48) === undefined,
+        `${midi.midiChannelCount} ${tracker.soleChannelOf(1)} ${tracker.soleChannelOf(17)} ${tracker.soleChannelOf(33)}`
     );
 }
 
@@ -519,8 +524,7 @@ function synthDiffs(
     walk(tracker, midi, stop);
     // A seek that reaches the end lets go of the sustain on every channel the synth has (sendMIDIAllOff)
     for (const p of tracker.parts)
-        if (p.rxChannel >= 0 && p.rxChannel < synth.midiChannels.length)
-            p.controllers[MIDIControllers.sustainPedal] = 0;
+        p.controllers[MIDIControllers.sustainPedal] = 0;
     return compareStates(tracker, synth, midi.midiChannelCount);
 }
 
@@ -555,8 +559,6 @@ function compareStates(
         diff(`${p} GM/GS drum`, t.patch.isGMGSDrum, ch.patch.isGMGSDrum);
         diff(`${p} drum flag`, t.drumFlag, ch.drumChannel);
         diff(`${p} drum map`, t.drumMap, ch.midiParameters.drumMap);
-        diff(`${p} rx channel`, t.rxChannel, ch.midiParameters.rxChannel);
-        diff(`${p} rx port`, t.rxPort, ch.rxPort);
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
         diff(`${p} pitch wheel`, t.pitchWheel, ch.midiParameters.pitchWheel);
         diff(`${p} pressure`, t.pressure, ch.midiParameters.pressure);
@@ -580,12 +582,6 @@ function compareStates(
         diff(`${p} user drum set`, t.userDrumSet, userDrum);
         diff(`${p} has preset`, t.hasPreset, ch.preset !== undefined);
         diff(`${p} poly mode`, t.polyMode, ch.midiParameters.polyMode);
-        diff(
-            `${p} rx bank select`,
-            t.rxBankSelect,
-            ch.midiParameters.rxBankSelect
-        );
-        diff(`${p} rx NRPN`, t.rxNRPN, ch.midiParameters.rxNRPN);
         diff(`${p} mono note`, t.lastMonoNote, hidden.lastMonoNote);
     }
     return diffs;
@@ -598,34 +594,14 @@ const bankOptions: Partial<MIDIStateTrackerOptions> = {
 
 const cases: [string, () => BasicMIDI][] = [
     [
-        "rx after reset",
-        () => {
-            const m = new MIDIBuilder({ name: "rx after reset", format: 1 });
-            m.addTrack("A", 0);
-            // Part 2 (channel 1) listens to channel 0, part 3 (channel 2) to nothing
-            sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
-            sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0x10]));
-            m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
-            m.programChange(6, 1, 0, 16);
-            sysex(m, 10, 1, resetOf("gs"));
-            m.controllerChange(15, 1, 0, MIDIControllers.pan, 20);
-            m.programChange(16, 1, 1, 16);
-            sysex(m, 17, 1, MIDIUtils.gs(0x40, 0x14, 0x02, [0x01]));
-            m.controllerChange(18, 1, 1, MIDIControllers.expression, 90);
-            m.noteOn(20, 1, 0, 60, 100);
-            m.noteOff(480, 1, 0, 60);
-            return parse(m);
-        }
-    ],
-    [
         "gm sysex",
         () => {
             const m = new MIDIBuilder({ name: "gm sysex", format: 1 });
             m.addTrack("A", 0);
             sysex(m, 0, 1, GM_ON);
-            // GM receives the GS and XG part messages
-            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
-            sysex(m, 2, 1, MIDIUtils.xg(0x08, 0x03, 0x04, [0x00]));
+            // GM receives the GS and XG part messages: a part key shift, an XG part volume
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x12, 0x16, [0x45]));
+            sysex(m, 2, 1, MIDIUtils.xg(0x08, 0x03, 0x0b, [30]));
             sysex(m, 3, 1, MIDIUtils.gs(0x40, 0x11, 0x19, [30]));
             // GM ignores bank selects
             m.controllerChange(4, 1, 0, MIDIControllers.bankSelect, 8);
@@ -634,7 +610,7 @@ const cases: [string, () => BasicMIDI][] = [
             sysex(m, 10, 1, GM_OFF);
             m.controllerChange(11, 1, 0, MIDIControllers.bankSelect, 8);
             m.programChange(12, 1, 0, 0);
-            sysex(m, 13, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+            sysex(m, 13, 1, MIDIUtils.gs(0x40, 0x13, 0x16, [0x3e]));
             sysex(m, 14, 1, GM_ON);
             sysex(m, 15, 1, MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00]));
             m.noteOn(20, 1, 0, 60, 100);
@@ -825,33 +801,6 @@ const cases: [string, () => BasicMIDI][] = [
         }
     ],
     [
-        "rx port",
-        () => {
-            const m = new MIDIBuilder({ name: "rx port", format: 1 });
-            m.addTrack("A", 0);
-            m.addTrack("B", 1);
-            // B01 listens to port A from port B, B02 to port D (value 3) of the group
-            sysex(m, 0, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [0]));
-            sysex(m, 0, 2, MIDIUtils.gs(0x00, 0x01, 0x12, [3]));
-            // A value above 3 is ignored
-            sysex(m, 0, 2, MIDIUtils.gs(0x00, 0x01, 0x13, [4]));
-            // Rx of B01 on the port it listens to (block A from port B)
-            sysex(m, 1, 2, MIDIUtils.gs(0x40, 0x11, 0x02, [0x05]));
-            m.programChange(10, 1, 5, 16);
-            m.controllerChange(11, 1, 5, MIDIControllers.mainVolume, 77);
-            m.noteOn(20, 1, 5, 60, 100);
-            m.noteOn(20, 2, 2, 60, 100);
-            m.noteOff(480, 1, 5, 60);
-            m.noteOff(480, 2, 2, 60);
-            // A GS reset puts everything back
-            sysex(m, 500, 1, resetOf("gs"));
-            sysex(m, 510, 2, MIDIUtils.gs(0x00, 0x01, 0x14, [0]));
-            m.noteOn(520, 1, 0, 60, 100);
-            m.noteOff(600, 1, 0, 60);
-            return parse(m);
-        }
-    ],
-    [
         "per group",
         () => {
             const m = new MIDIBuilder({ name: "per group", format: 1 });
@@ -860,7 +809,7 @@ const cases: [string, () => BasicMIDI][] = [
             sysex(m, 0, 1, resetOf("xg"));
             // XG part 0x11 from port 5 is the second port of its group
             sysex(m, 1, 2, MIDIUtils.xg(0x08, 0x11, 0x03, [16]));
-            sysex(m, 1, 2, MIDIUtils.xg(0x08, 0x12, 0x04, [0x01]));
+            sysex(m, 1, 2, MIDIUtils.xg(0x08, 0x12, 0x0b, [50]));
             sysex(m, 2, 2, MIDIUtils.xg(0x08, 0x13, 0x08, [0x3a]));
             // GS block B from port 5 (position B of its pair) reaches the port before it
             sysex(m, 3, 2, MIDIUtils.gs(0x50, 0x11, 0x19, [33]));
@@ -888,20 +837,18 @@ const cases: [string, () => BasicMIDI][] = [
         }
     ],
     [
-        "receive switches",
+        "bank select and nrpn in gm",
         () => {
-            const m = new MIDIBuilder({ name: "receive switches", format: 1 });
+            const m = new MIDIBuilder({ name: "gm banks", format: 1 });
             m.addTrack("A", 0);
-            m.addTrack("B", 1);
             sysex(m, 0, 1, GM_ON);
-            // GS Rx.NRPN and Rx.BANK SELECT on for part 1, XG Rcv NRPN and Rcv BANK SELECT on for part 3
+            // The receive switch messages are ignored: GS Rx.NRPN and Rx.BANK SELECT on part 1,
+            // XG Rcv NRPN and Rcv BANK SELECT on part 3. GM still ignores their NRPN and bank selects
             sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [1]));
             sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x11, 0x23, [1]));
             sysex(m, 1, 1, MIDIUtils.xg(0x08, 0x02, 0x37, [1]));
             sysex(m, 1, 1, MIDIUtils.xg(0x08, 0x02, 0x40, [1]));
-            // Block B from port A: part B02 (channel 17)
-            sysex(m, 1, 1, MIDIUtils.gs(0x50, 0x12, 0x23, [1]));
-            for (const channel of [0, 1, 2, 3]) {
+            for (const channel of [0, 1, 2]) {
                 m.nonRegisteredParameter(
                     2,
                     1,
@@ -925,36 +872,20 @@ const cases: [string, () => BasicMIDI][] = [
                 );
                 m.programChange(4, 1, channel, 16);
             }
-            m.controllerChange(3, 2, 1, MIDIControllers.bankSelect, 8);
-            m.programChange(4, 2, 1, 16);
-            // GM2 System On: bank select on, NRPN off
+            // The bank SysEx are written in GM: XG bank select MSB and LSB on part 7,
+            // The GS tone number and tone map on part 8, a program change keeps the stored bank
+            sysex(m, 5, 1, MIDIUtils.xg(0x08, 0x06, 0x01, [8]));
+            sysex(m, 5, 1, MIDIUtils.xg(0x08, 0x06, 0x02, [1]));
+            m.programChange(6, 1, 6, 16);
+            sysex(m, 7, 1, MIDIUtils.gs(0x40, 0x18, 0x00, [8, 16]));
+            sysex(m, 7, 1, MIDIUtils.gs(0x40, 0x48, 0x00, [1]));
+            m.controllerChange(8, 1, 7, MIDIControllers.bankSelect, 0);
+            m.programChange(8, 1, 7, 0);
+            // GM2 System On: bank select and NRPN are received
             sysex(m, 10, 1, GM2_ON);
             m.nonRegisteredParameter(11, 1, 4, (1 << 7) | 0x20, 30 << 7);
             m.controllerChange(12, 1, 4, MIDIControllers.bankSelect, 121);
             m.programChange(13, 1, 4, 16);
-            // GS reset, then the switches off in GS: a value other than 1 is off
-            sysex(m, 20, 1, resetOf("gs"));
-            sysex(m, 21, 1, MIDIUtils.gs(0x40, 0x16, 0x0a, [2]));
-            sysex(m, 21, 1, MIDIUtils.gs(0x40, 0x16, 0x23, [0]));
-            m.nonRegisteredParameter(22, 1, 5, (1 << 7) | 0x20, 20 << 7);
-            m.controllerChange(23, 1, 5, MIDIControllers.bankSelect, 8);
-            m.programChange(24, 1, 5, 0);
-            // XG System On, then Rcv BANK SELECT off on the protected drum part
-            sysex(m, 30, 1, resetOf("xg"));
-            sysex(m, 31, 1, MIDIUtils.xg(0x08, 0x09, 0x40, [0]));
-            m.controllerChange(32, 1, 9, MIDIControllers.bankSelect, 126);
-            m.programChange(33, 1, 9, 0);
-            // The bank SysEx are written with the switch off: XG bank select MSB and LSB on part 7,
-            // Then GM and the GS tone number and tone map on part 8, a program change keeps the stored bank
-            sysex(m, 34, 1, MIDIUtils.xg(0x08, 0x06, 0x40, [0]));
-            sysex(m, 34, 1, MIDIUtils.xg(0x08, 0x06, 0x01, [8]));
-            sysex(m, 34, 1, MIDIUtils.xg(0x08, 0x06, 0x02, [1]));
-            m.programChange(35, 1, 6, 16);
-            sysex(m, 36, 1, GM_ON);
-            sysex(m, 37, 1, MIDIUtils.gs(0x40, 0x18, 0x00, [8, 16]));
-            sysex(m, 37, 1, MIDIUtils.gs(0x40, 0x48, 0x00, [1]));
-            m.controllerChange(38, 1, 7, MIDIControllers.bankSelect, 0);
-            m.programChange(38, 1, 7, 0);
             m.noteOn(40, 1, 0, 60, 100);
             m.noteOff(480, 1, 0, 60);
             return parse(m);
@@ -965,7 +896,7 @@ const cases: [string, () => BasicMIDI][] = [
         () => {
             const m = new MIDIBuilder({ name: "gs exit", format: 1 });
             m.addTrack("A", 0);
-            // GM, then GS exit: a GS reset that turns the switches on again
+            // GM, then GS exit: a GS reset, so the bank select is received again
             sysex(m, 0, 1, GM_ON);
             sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x00, 0x7f, [0x7f]));
             m.controllerChange(2, 1, 0, MIDIControllers.bankSelect, 8);
@@ -1057,7 +988,7 @@ for (const [name, make] of cases) {
 }
 
 // Written: every part value an event changes is in the event's written list (the external seek relies on it).
-// The routing values (Rx, RX PORT, drum map) are left out, a change of them is a routing change.
+// The routing values (drum map) are left out, a change of them is a routing change.
 // Random pan and the poly pressure aren't tracked, only reported, so there is no value to compare
 function writtenGaps(
     midi: BasicMIDI,

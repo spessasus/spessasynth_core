@@ -35,10 +35,7 @@ export function createChannelStatus(
         currentKeyShift: 0,
         noteShifts: new Int16Array(128),
         pendingParam: undefined,
-        bankMSB: 0,
-        // The receive switches of the part in the written file, GS (like the synth) before the first reset
-        rxBankSelect: true,
-        rxNRPN: true
+        bankMSB: 0
     };
 }
 

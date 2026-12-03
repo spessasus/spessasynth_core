@@ -1802,18 +1802,8 @@ function playHalf(midi: BasicMIDI) {
     seq.currentTime = midi.duration / 2;
     return synth;
 }
-const partSwitch = (midi: BasicMIDI, parameter: string, value: boolean) =>
-    sysExResults(midi).filter(({ results }) =>
-        results.some(
-            (r) =>
-                r.type === "Channel MIDI Param" &&
-                r.parameter === parameter &&
-                r.value === value
-        )
-    ).length;
-
-// 44. GM2 System On turns Rx.NRPN on, and a GM System On is replaced with GS, which turns it on too:
-// The drum parameters the editor writes with NRPN need no Rx.NRPN ON
+// 44. GM2 receives NRPN, and a GM System On is replaced with GS, which receives it too:
+// The drum parameters the editor writes with NRPN take effect
 for (const system of ["gm2", "gm"] as const) {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -1825,37 +1815,15 @@ for (const system of ["gm2", "gm"] as const) {
         channels: new Map([[9, { drumParams: new Map([[38, { level: 50 }]]) }]])
     });
     const level = playHalf(midi).midiChannels[9].drumParams[38].level;
-    const on = partSwitch(midi, "rxNRPN", true);
     check(
-        `44. ${system}: the drum level edit takes effect without Rx.NRPN ON`,
-        level === 50 && on === 0,
-        `level ${level}, ${on} Rx.NRPN ON`
-    );
-}
-
-// 45. The file turns Rx.NRPN off on part 10: the message stays, and the editor turns it on
-// Only for its own drum NRPN
-{
-    const midi = newFile();
-    midi.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x10, 0x0a, [0]));
-    midi.noteOn(10, 1, 9, 38, 100);
-    midi.noteOff(1000, 1, 9, 38);
-    midi.flush();
-    midi.modify({
-        channels: new Map([[9, { drumParams: new Map([[38, { level: 50 }]]) }]])
-    });
-    const level = playHalf(midi).midiChannels[9].drumParams[38].level;
-    check(
-        "45. the file's Rx.NRPN OFF stays and the drum edit still takes effect, the switch goes off again after it",
-        level === 50 &&
-            partSwitch(midi, "rxNRPN", false) === 2 &&
-            partSwitch(midi, "rxNRPN", true) === 1,
+        `44. ${system}: the drum level edit takes effect`,
+        level === 50,
         `level ${level}`
     );
 }
 
-// 46. A locked patch selects its bank: in a GM span (the GM System On becomes GS) and in a GS file that turns
-// Rx.BANK SELECT off for the part (the editor turns it on again before its bank select).
+// 46. A locked patch selects its bank: in a GM span (the GM System On becomes GS) and in a GS file that sends
+// Rx.BANK SELECT OFF for the part (the switch is not modeled, the message is ignored).
 // A locked bank select controller gets it too
 for (const [name, setup] of [
     ["gm span", [MIDIUtils.reset(0, "gm").data]],
@@ -1898,277 +1866,10 @@ for (const [name, setup] of [
         const patch = playHalf(midi).midiChannels[0].patch;
         check(
             `46. ${name}: the locked ${viaController ? "bank select controller" : "patch"} selects bank 8`,
-            patch.bankMSB === 8 &&
-                (viaController || patch.program === 25) &&
-                partSwitch(midi, "rxBankSelect", true) ===
-                    (name === "gm span" ? 0 : 1),
-            `${patch.bankMSB}:${patch.program}, ${partSwitch(midi, "rxBankSelect", true)} Rx.BANK SELECT ON`
+            patch.bankMSB === 8 && (viaController || patch.program === 25),
+            `${patch.bankMSB}:${patch.program}`
         );
     }
-}
-
-// 48. The editor turns a receive switch on only for its own writes: right after them it goes off again,
-// So the file's later NRPN and bank selects the part ignored stay ignored.
-// Part 10 with Rx.NRPN off gets a drum level edit, the file's later vibrato rate NRPN still does nothing
-{
-    const midi = newFile();
-    midi.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x10, 0x0a, [0]));
-    midi.noteOn(10, 1, 9, 38, 100);
-    midi.nonRegisteredParameter(20, 1, 9, (1 << 7) | 0x08, 100 << 7);
-    midi.noteOff(1000, 1, 9, 38);
-    midi.flush();
-    midi.modify({
-        channels: new Map([[9, { drumParams: new Map([[38, { level: 50 }]]) }]])
-    });
-    const ten = playHalf(midi).midiChannels[9];
-    const rate = ten.midiControllers[MIDIControllers.vibratoRate] >> 7;
-    check(
-        "48. the drum edit applies, the file's later NRPN still has no effect",
-        ten.drumParams[38].level === 50 &&
-            rate === 64 &&
-            !ten.midiParameters.rxNRPN,
-        `level ${ten.drumParams[38].level}, vibrato rate ${rate}, Rx.NRPN ${ten.midiParameters.rxNRPN}`
-    );
-}
-// The same for Rx.BANK SELECT: a locked CC 32 goes through, the file's later CC 0 is still blocked
-{
-    const midi = newFile();
-    midi.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x11, 0x23, [0]));
-    midi.noteOn(10, 1, 0, 60, 100);
-    midi.controllerChange(20, 1, 0, MIDIControllers.bankSelect, 16);
-    midi.programChange(20, 1, 0, 5);
-    midi.noteOff(1000, 1, 0, 60);
-    midi.flush();
-    midi.modify({
-        channels: new Map([
-            [0, { controllers: new Map([[MIDIControllers.bankSelectLSB, 1]]) }]
-        ])
-    });
-    const one = playHalf(midi).midiChannels[0];
-    check(
-        "48. the locked CC 32 applies, the file's later CC 0 is still blocked",
-        one.patch.bankLSB === 1 &&
-            one.patch.bankMSB === 0 &&
-            one.patch.program === 5 &&
-            !one.midiParameters.rxBankSelect,
-        `${one.patch.bankMSB}:${one.patch.bankLSB}:${one.patch.program}`
-    );
-}
-
-// 49. A channel CC 0 the part ignores (Rcv BANK SELECT off) doesn't count for the XG drum setup:
-// The program change after it keeps the part melodic, so the locked drum map needs no second write
-{
-    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-    midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
-    midi.systemExclusive(1, 1, MIDIUtils.xg(0x08, 0x03, 0x40, [0]));
-    midi.noteOn(10, 1, 3, 60, 100);
-    midi.noteOff(240, 1, 3, 60);
-    midi.controllerChange(480, 1, 3, MIDIControllers.bankSelect, 127);
-    midi.programChange(480, 1, 3, 0);
-    midi.noteOn(600, 1, 3, 38, 100);
-    midi.noteOff(720, 1, 3, 38);
-    midi.flush();
-    midi.modify({
-        channels: new Map([[3, { midiParams: { drumMap: 0 } }]])
-    });
-    const drumMapWrites = sysExResults(midi).filter(({ results }) =>
-        results.some(
-            (r) => r.type === "Channel MIDI Param" && r.parameter === "drumMap"
-        )
-    ).length;
-    check(
-        "49. no second drum map write after the ignored CC 0",
-        drumMapWrites === 1,
-        `${drumMapWrites} drum map writes`
-    );
-}
-
-// 50. A locked Rx.NRPN OFF with drum parameters: the drum parameters go first, then the locked switch
-{
-    const midi = newFile();
-    midi.noteOn(10, 1, 9, 38, 100);
-    midi.noteOff(1000, 1, 9, 38);
-    midi.flush();
-    midi.modify({
-        channels: new Map([
-            [
-                9,
-                {
-                    drumParams: new Map([[38, { level: 50 }]]),
-                    midiParams: { rxNRPN: false }
-                }
-            ]
-        ])
-    });
-    const ten = playHalf(midi).midiChannels[9];
-    check(
-        "50. the drum edit applies and the part ends with the locked Rx.NRPN OFF",
-        ten.drumParams[38].level === 50 && !ten.midiParameters.rxNRPN,
-        `level ${ten.drumParams[38].level}, Rx.NRPN ${ten.midiParameters.rxNRPN}`
-    );
-}
-
-// 51. A locked Rx.BANK SELECT OFF or Rx.NRPN OFF also blocks the file's bank select and NRPN
-// Before the part's first note: the editor removes them
-{
-    const midi = newFile();
-    midi.controllerChange(0, 1, 0, MIDIControllers.bankSelect, 8);
-    midi.programChange(0, 1, 0, 5);
-    midi.nonRegisteredParameter(0, 1, 1, (1 << 7) | 0x08, 100 << 7);
-    midi.noteOn(480, 1, 0, 60, 100);
-    midi.noteOn(480, 1, 1, 60, 100);
-    midi.noteOff(1000, 1, 0, 60);
-    midi.noteOff(1000, 1, 1, 60);
-    midi.flush();
-    midi.modify({
-        channels: new Map([
-            [0, { midiParams: { rxBankSelect: false } }],
-            [1, { midiParams: { rxNRPN: false } }]
-        ])
-    });
-    const synth = playHalf(midi);
-    const one = synth.midiChannels[0];
-    const rate =
-        synth.midiChannels[1].midiControllers[MIDIControllers.vibratoRate] >> 7;
-    check(
-        "51. the locked switches are on from the reset: bank 0 program 5, no vibrato rate change",
-        one.patch.bankMSB === 0 && one.patch.program === 5 && rate === 64,
-        `${one.patch.bankMSB}:${one.patch.program}, vibrato rate ${rate}`
-    );
-}
-// The same through a synth snapshot with a locked Rx.BANK SELECT OFF
-{
-    const synth = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x23, [0]));
-    synth.midiChannels[0].lockMIDIParameter("rxBankSelect", true);
-    const midi = newFile();
-    midi.controllerChange(0, 1, 0, MIDIControllers.bankSelect, 8);
-    midi.programChange(0, 1, 0, 5);
-    midi.noteOn(480, 1, 0, 60, 100);
-    midi.noteOff(1000, 1, 0, 60);
-    midi.flush();
-    midi.applySnapshot(synth.getSnapshot());
-    const one = playHalf(midi).midiChannels[0];
-    check(
-        "51. a snapshot with a locked Rx.BANK SELECT OFF plays bank 0 program 5",
-        one.patch.bankMSB === 0 && one.patch.program === 5,
-        `${one.patch.bankMSB}:${one.patch.program}`
-    );
-}
-// Without a reset (the system cleared), the locked switch is written once, at the first note,
-// And the file's CC 0 before it goes
-{
-    const midi = newFile();
-    midi.controllerChange(0, 1, 0, MIDIControllers.bankSelect, 8);
-    midi.programChange(0, 1, 0, 5);
-    midi.noteOn(480, 1, 0, 60, 100);
-    midi.noteOff(1000, 1, 0, 60);
-    midi.flush();
-    midi.modify({
-        midiParams: { system: "clear" },
-        channels: new Map([[0, { midiParams: { rxBankSelect: false } }]])
-    });
-    const patch = playHalf(midi).midiChannels[0].patch;
-    check(
-        "51. with the system cleared: one locked Rx.BANK SELECT OFF, bank 0 program 5",
-        partSwitch(midi, "rxBankSelect", false) === 1 &&
-            patch.bankMSB === 0 &&
-            patch.program === 5,
-        `${partSwitch(midi, "rxBankSelect", false)} Rx.BANK SELECT OFF, ${patch.bankMSB}:${patch.program}`
-    );
-}
-
-// 52. A locked OFF switch removes what it blocks: the file's channel CC 0 and NRPN data entries on its channel go,
-// Wherever they are (no reset in the file, a part on another port, before the file's first reset)
-for (const [name, build, channel] of [
-    [
-        "no reset",
-        () => {
-            const m = new MIDIBuilder({ name: "fixes", format: 1 });
-            m.addTrack("track 1");
-            m.controllerChange(0, 1, 0, MIDIControllers.bankSelect, 8);
-            m.programChange(0, 1, 0, 48);
-            m.noteOn(10, 1, 0, 60, 100);
-            m.noteOff(1000, 1, 0, 60);
-            return m;
-        },
-        0
-    ],
-    [
-        "part on port B, the reset on a port A track without a port event",
-        () => {
-            const m = new MIDIBuilder({ name: "fixes", format: 1 });
-            m.addTrack("A", 0);
-            m.addTrack("B", 1);
-            m.addTrack("C", 0);
-            m.noteOn(5, 3, 1, 60, 100);
-            m.noteOff(1000, 3, 1, 60);
-            m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-            m.noteOn(5, 1, 0, 60, 100);
-            m.noteOff(1000, 1, 0, 60);
-            m.controllerChange(5, 2, 0, MIDIControllers.bankSelect, 8);
-            m.programChange(5, 2, 0, 48);
-            m.noteOn(10, 2, 0, 62, 100);
-            m.noteOff(1000, 2, 0, 62);
-            const a = m.tracks[1];
-            a.deleteEvent(
-                a.events.findIndex(
-                    (e) => e.statusByte === MIDIMessageTypes.midiPort
-                )
-            );
-            return m;
-        },
-        16
-    ],
-    [
-        "the first reset after the part's first CC 0",
-        () => {
-            const m = new MIDIBuilder({ name: "fixes", format: 1 });
-            m.addTrack("track 1");
-            m.controllerChange(0, 1, 0, MIDIControllers.bankSelect, 8);
-            m.programChange(0, 1, 0, 48);
-            m.noteOn(10, 1, 0, 60, 100);
-            m.noteOff(500, 1, 0, 60);
-            m.systemExclusive(2000, 1, [...MIDIUtils.reset(0, "gs").data]);
-            m.noteOn(2010, 1, 0, 60, 100);
-            m.noteOff(2100, 1, 0, 60);
-            return m;
-        },
-        0
-    ]
-] as const) {
-    const midi = build();
-    midi.flush();
-    midi.modify({
-        channels: new Map([[channel, { midiParams: { rxBankSelect: false } }]])
-    });
-    const patch = playHalf(midi).midiChannels[channel].patch;
-    check(
-        `52. ${name}: the locked Rx.BANK SELECT OFF blocks the file's CC 0 (bank 0 program 48)`,
-        patch.bankMSB === 0 && patch.program === 48,
-        `${patch.bankMSB}:${patch.program}`
-    );
-}
-{
-    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-    midi.addTrack("track 1");
-    midi.nonRegisteredParameter(0, 1, 0, (1 << 7) | 0x08, 100 << 7);
-    midi.noteOn(10, 1, 0, 60, 100);
-    midi.noteOff(1000, 1, 0, 60);
-    midi.flush();
-    midi.modify({
-        channels: new Map([[0, { midiParams: { rxNRPN: false } }]])
-    });
-    const rate =
-        playHalf(midi).midiChannels[0].midiControllers[
-            MIDIControllers.vibratoRate
-        ] >> 7;
-    check(
-        "52. no reset: the locked Rx.NRPN OFF blocks the file's NRPN",
-        rate === 64,
-        `vibrato rate ${rate}`
-    );
 }
 
 // 47. With GS requested, a GS exit (40 00 7F 7F, a GS reset here) becomes a real GS reset (40 00 7F 00):

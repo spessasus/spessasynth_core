@@ -1,4 +1,3 @@
-import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
 import type { MIDIMessage } from "../midi/midi_message";
 import { MIDIMessageTypes } from "../midi/enums";
 import {
@@ -48,12 +47,12 @@ interface KeptSysEx {
  * wins whichever form it came in.
  * A message sent at once first sends every kept value up to the newest kept write of a part parameter it writes
  * (a prefix of the write order, which keeps the order). In that prefix a channel value is left out (superseded)
- * when the message writes its parameter on every part the value reached. A poly pressure never is, its parameter
+ * when the message writes its parameter on the channel's part. A poly pressure never is, its parameter
  * covers every key.
+ * Rx is not followed here yet: a channel value counts for the part with the channel's number, like in the tracker.
  * @internal
  */
 export class KeptValues {
-    private readonly tracker;
     private readonly send;
     private readonly values;
     private readonly counters;
@@ -84,16 +83,14 @@ export class KeptValues {
     private forgottenThrough = 0;
 
     /**
-     * @param tracker The seek's state tracker: its parts decide the sizes, its receivers who a channel value reaches.
+     * @param count The song's channel count (the seek's state tracker has as many parts).
      * @param send Sends a message on a device port.
      */
     public constructor(
-        tracker: MIDIStateTracker,
+        count: number,
         send: (message: number[], port: number) => void
     ) {
-        this.tracker = tracker;
         this.send = send;
-        const count = tracker.parts.length;
         this.values = new Uint16Array(count * SLOTS_PER_CHANNEL);
         this.counters = new Uint32Array(count * SLOTS_PER_CHANNEL);
         this.lastWrite = new Uint32Array(count * PART_PARAMETER_COUNT);
@@ -133,7 +130,7 @@ export class KeptValues {
     /**
      * Before a message that goes out at once: sends the kept values up to the newest kept write of a part
      * parameter the message writes. A channel value in there is left out when the message writes its parameter
-     * on every part the value reaches, the message replaces it.
+     * on the channel's part, the message replaces it.
      * @param written The part parameters the message writes (the tracker's result).
      */
     public flushFor(written: readonly number[]) {
@@ -201,8 +198,8 @@ export class KeptValues {
     /**
      * Sends the values written at or before a counter in write order.
      * @param through The counter of the last value to send.
-     * @param skipSuperseded If a channel value whose parameter the message being sent writes on every part
-     * the value reaches is left out (see {@link flushFor}).
+     * @param skipSuperseded If a channel value whose parameter the message being sent writes on the channel's part
+     * is left out (see {@link flushFor}).
      */
     private flush(through: number, skipSuperseded = false) {
         const refs = this.orderRefs;
@@ -226,7 +223,7 @@ export class KeptValues {
     }
 
     /**
-     * If the message being sent writes a channel value's parameter on every part the value reaches.
+     * If the message being sent writes a channel value's parameter on the channel's part.
      * @param ref The channel slot.
      */
     private isSuperseded(ref: number) {
@@ -238,13 +235,9 @@ export class KeptValues {
         else if (slot === KEPT_CHANNEL_PRESSURE) parameter = PRESSURE_PARAMETER;
         // The poly pressure is one parameter for every key, a message can't tell which key it replaces
         else return false;
-        const receivers = this.tracker.receivers(channel >> 4, channel & 0x0f);
-        // Reaching no part it changes nothing, it still goes out like playback sends it
-        if (receivers.length === 0) return false;
-        for (const p of receivers)
-            if (this.superseded[p * PART_PARAMETER_COUNT + parameter] === 0)
-                return false;
-        return true;
+        return (
+            this.superseded[channel * PART_PARAMETER_COUNT + parameter] !== 0
+        );
     }
 
     private push(ref: number, counter: number, written: readonly number[]) {

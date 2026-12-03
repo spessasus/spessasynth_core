@@ -251,29 +251,24 @@ The full selection algorithm is in section 11.2 of the [SFe specification](https
 
 General MIDI (Level 1).
 
-GM System On turns off the bank select and NRPN reception of every channel
-(the Channel MIDI Parameters {@link ChannelMIDIParameter.rxBankSelect `rxBankSelect`} and
-{@link ChannelMIDIParameter.rxNRPN `rxNRPN`}), so Bank Select (CC#0 and CC#32) and NRPN are ignored,
-as the General MIDI specification asks. GS and XG System Exclusives are still received, like on every Sound Canvas
-and XG device it was checked on. They can also turn the two switches back on for one channel
-(GS Rx.BANK SELECT and Rx.NRPN, XG Rcv BANK SELECT and Rcv NRPN), which then receives bank selects or NRPN in GM mode.
-A GS reset, GS exit (MODE SET `7F`), GM System Off, XG System On or GM2 System On turns both on for every channel.
+Bank Select (CC#0 and CC#32) and NRPN are ignored, as the General MIDI specification asks.
+GM2, GS and XG receive them. GS and XG System Exclusives are still received, like on every Sound Canvas
+and XG device it was checked on. The bank parameters of a part System Exclusive
+(GS TONE NUMBER and TONE MAP NUMBER, XG BANK SELECT MSB and LSB) are written directly in GM too.
+A program change uses the bank the channel already has, like the Yamaha devices.
 Everything else works like GS.
-
-The switch only blocks the channel messages. The bank parameters of a part System Exclusive
-(GS TONE NUMBER and TONE MAP NUMBER, XG BANK SELECT MSB and LSB) are written directly, also with the switch off.
-A program change with the switch off uses the bank the channel already has, like the Yamaha devices.
 
 > **Note**
 >
 > Limits, where the devices differ from each other and the model follows one of them (verified on hardware):
 >
-> - One switch covers CC#0 and CC#32, like the SC-88 and SC-88Pro. The SC-8850 and SC-VA have a separate
->   RX BANK SELECT LSB (`40 1x 24`), which GM System On turns off too. It is not modeled.
-> - With the switch off, the SC-88Pro drops the bank byte of a TONE NUMBER message. Here it is written.
+> - The hardware does this with per-part receive switches: GM System On turns off Rx.BANK SELECT and Rx.NRPN
+>   (XG: Rcv BANK SELECT and Rcv NRPN) on every part, the other resets turn them on, and GS and XG System Exclusives
+>   can set them per part in any mode. The switches are not modeled, their messages are ignored, so a GM file
+>   that turns them back on for a part still has its bank selects and NRPN ignored there.
 > - On the SC-8850 and SC-VA a TONE NUMBER message doesn't change the bank a later program change uses.
 >   Here it does, like on the SC-88, SC-88Pro and SC-55mkII.
-> - With the switch off, a program change on a Roland device plays the capital tone (bank 0).
+> - In GM, a program change on a Roland device plays the capital tone (bank 0).
 >   Here it keeps the stored bank, like on the Yamaha devices.
 > - GM2 System On turns NRPN off on the SC-8850 and SC-VA. Here it stays on, like on the Yamaha devices.
 > - GS exit is ignored by the SC-55, SC-55mkII, SC-8850 and SC-VA. Here it is a GS reset, like on the SC-88 and SC-88Pro.
@@ -284,7 +279,7 @@ A program change with the switch off uses the bank the channel already has, like
 >
 > The MIDI editor turns a GM file into a GS one, where bank selects and NRPN that GM ignored are received,
 > so such a file can sound different after it was edited. The RMIDI writer also turns GM into GS,
-> but it corrects the bank selects and removes or blocks the NRPN GM ignored, so the file sounds the same.
+> but it corrects the bank selects and removes the NRPN data entries GM ignored, so the file sounds the same.
 
 ### GS
 
@@ -447,9 +442,8 @@ Part (channel) parameters set a specific parameter for a specific channel.
 
 | Name                              | Description                                                                                                                                           |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TONE NUMBER                       | Bank MSB and Program Change in one message. The bank is written even when Rx. BANK SELECT is off.                                                     |
+| TONE NUMBER                       | Bank MSB and Program Change in one message. The bank is written in GM mode too.                                                                       |
 | Rx. CHANNEL                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxChannel `rxChannel`}.                                                                   |
-| Rx. NRPN                          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxNRPN `rxNRPN`}, on for `1`. Received in GM mode too.                                    |
 | MONO/POLY MODE                    | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.polyMode `polyMode`}. See [poly/mono implementation](#polymono-implementation).           |
 | ASSIGN MODE                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.assignMode `assignMode`}.                                                                 |
 | USE FOR RHYTHM PART               | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`} and turns any channel into a drum channel if the value is not `0`.[^3] |
@@ -462,7 +456,6 @@ Part (channel) parameters set a specific parameter for a specific channel.
 | CC2 CONTROLLER NUMBER             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc2 `cc2`}.                                                                               |
 | CHORUS SEND LEVEL                 | Aliased to MIDI CC#93 (Chorus Depth).                                                                                                                 |
 | REVERB SEND LEVEL                 | Aliased to MIDI CC#91 (Reverb Depth).                                                                                                                 |
-| Rx. BANK SELECT                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxBankSelect `rxBankSelect`}, on for `1`. It covers CC#32 too. Received in GM mode too.   |
 | PITCH FINE TUNE                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.fineTune `fineTune`}.                                                                     |
 | DELAY SEND LEVEL                  | Aliased to MIDI CC#94 (Variation Depth).                                                                                                              |
 | TONE MODIFY1 (Vibrato rate)       | Aliased to MIDI CC#76 (Vibrato Rate).                                                                                                                 |
@@ -475,7 +468,7 @@ Part (channel) parameters set a specific parameter for a specific channel.
 | TONE MODIFY8 (Vibrato delay)      | Aliased to MIDI CC#78 (Vibrato Delay).                                                                                                                |
 | SCALE TUNING                      | Treated like MTS octave tuning, tunes an octave in cents. Tuning is repeated for all octaves.                                                         |
 | \* CONTROL                        | See [Patch Part Parameters (Controllers)](#patch-part-parameters-controllers) for more details.                                                       |
-| TONE MAP NUMBER                   | Aliased to MIDI CC#32 (Bank Select LSB), but written even when Rx. BANK SELECT is off.                                                                |
+| TONE MAP NUMBER                   | Aliased to MIDI CC#32 (Bank Select LSB), but written in GM mode too.                                                                                  |
 | EQ ON/OFF                         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.eqEnabled `eqEnabled`}.                                                                   |
 | PART EFX ASSIGN                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.efxAssign `efxAssign`}.                                                                   |
 
@@ -625,8 +618,8 @@ Part (channel) parameters set a specific parameter for a specific channel.
 
 | Name                           | Description                                                                                                                                           |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| BANK SELECT MSB                | Aliased to MIDI CC#0 (Bank Select), but written even when Rcv BANK SELECT is off.                                                                     |
-| BANK SELECT LSB                | Aliased to MIDI CC#32 (Bank Select LSB), but written even when Rcv BANK SELECT is off.                                                                |
+| BANK SELECT MSB                | Aliased to MIDI CC#0 (Bank Select), but written in GM mode too.                                                                                       |
+| BANK SELECT LSB                | Aliased to MIDI CC#32 (Bank Select LSB), but written in GM mode too.                                                                                  |
 | PROGRAM CHANGE                 | Same as a MIDI Program Change on that part's channel.                                                                                                 |
 | RECEIVE CHANNEL NUMBER         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxChannel `rxChannel`}.                                                                   |
 | POLY/MONO MODE                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.polyMode `polyMode`}. See [poly/mono implementation](#polymono-implementation).           |
@@ -648,8 +641,6 @@ Part (channel) parameters set a specific parameter for a specific channel.
 | EG ATTACK TIME                 | Aliased to MIDI CC#73 (Attack Time).                                                                                                                  |
 | EG DECAY TIME                  | Aliased to MIDI CC#75 (Decay Time).                                                                                                                   |
 | EG RELEASE TIME                | Aliased to MIDI CC#72 (Release Time).                                                                                                                 |
-| Rcv NRPN                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxNRPN `rxNRPN`}, on for `1`. Received in GM mode too.                                    |
-| Rcv BANK SELECT                | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxBankSelect `rxBankSelect`}, on for `1`. Received in GM mode too.                        |
 | AC1 CONTROLLER NUMBER          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc1 `cc1`}.                                                                               |
 | AC2 CONTROLLER NUMBER          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc2 `cc2`}.                                                                               |
 | PORTAMENTO SWITCH              | Aliased to MIDI CC#65 (Portamento On/Off), as a switch. ON is 127, OFF is 0.                                                                          |

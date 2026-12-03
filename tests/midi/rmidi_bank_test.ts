@@ -11,6 +11,7 @@ import {
     MIDIBuilder,
     MIDIControllers,
     type MIDIMessage,
+    MIDIMessageTypes,
     MIDIUtils,
     SpessaLog,
     SpessaSynthProcessor,
@@ -92,8 +93,6 @@ function writeAndRead(
 // The presets the notes play, as "part:preset" in playing order.
 // With the state, also the part's drum flag, MIDI parameters, the sound controllers (70-79, where the NRPN part
 // Parameters land) and the drum parameters of the key.
-// The receive switches are left out: a GM span that becomes GS receives the bank selects on purpose, and turns
-// Rx.NRPN off only before the first NRPN data entry. What they decide shows in the presets and the other values
 function playedPresets(
     mid: BasicMIDI,
     main: BasicSoundBank,
@@ -113,9 +112,7 @@ function playedPresets(
             played.push(name);
             return original(channel, midiNote, velocity);
         }
-        const { rxBankSelect, rxNRPN, ...parameters } = part.midiParameters;
-        void rxBankSelect;
-        void rxNRPN;
+        const parameters = part.midiParameters;
         const sound = Array.from(
             part.midiControllers.slice(70, 80),
             (v) => v >> 7
@@ -289,27 +286,28 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
 }
 
 // Multi-entry: the GS tone number (bank and program in one message, the analyzer's multi-entry part message)
-// For a part without a channel of its own: part 2 (channel 1) also receives channel 0.
-// Both entries stay in the SysEx, each corrected, and the checksum follows. Both parts still play their reset patch
-// Before the Rx move, so they get their selection on their own channels before it (no channel program 16)
+// For a part without a channel on the track's port: block B from port B reaches parts 1 and 2 of port A.
+// Both entries stay in the SysEx, each corrected, and the checksum follows (no channel program 16)
 {
     const m = new MIDIBuilder({ name: "multi-entry", format: 1 });
     m.addTrack("A", 0);
+    m.addTrack("B", 1);
     m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x11, 0x00, [8, 16]));
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x00, [0, 0]));
+    m.systemExclusive(10, 2, MIDIUtils.gs(0x50, 0x11, 0x00, [8, 16]));
+    m.systemExclusive(10, 2, MIDIUtils.gs(0x50, 0x12, 0x00, [0, 0]));
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(100, 1, 0, 60);
+    m.noteOn(20, 2, 5, 60, 100);
+    m.noteOff(100, 2, 5, 60);
     const out = writeAndRead(m);
-    const events = eventsOf(out, 1);
-    const tone1 = events.find((e) => e.startsWith("syx 41 10 42 12 40 11 00"));
-    const tone2 = events.find((e) => e.startsWith("syx 41 10 42 12 40 12 00"));
-    const sysex = out.tracks[1].events.filter((e) => e.statusByte === 0xf0);
+    const events = [...eventsOf(out, 1), ...eventsOf(out, 2)];
+    const tone1 = events.find((e) => e.startsWith("syx 41 10 42 12 50 11 00"));
+    const tone2 = events.find((e) => e.startsWith("syx 41 10 42 12 50 12 00"));
+    const sysex = out.tracks[2].events.filter((e) => e.statusByte === 0xf0);
     check(
         "multi-entry: both entries kept and corrected",
-        tone1?.startsWith("syx 41 10 42 12 40 11 00 01 10 ") === true &&
-            tone2?.startsWith("syx 41 10 42 12 40 12 00 01 00 ") === true &&
+        tone1?.startsWith("syx 41 10 42 12 50 11 00 01 10 ") === true &&
+            tone2?.startsWith("syx 41 10 42 12 50 12 00 01 00 ") === true &&
             events.every((e) => e !== "pc ch0=16"),
         events.join(", ")
     );
@@ -318,27 +316,6 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         sysex.every((e) => e.data[0] !== 0x41 || isGSChecksumValid(e.data))
     );
     checkPlays("multi-entry", m, out);
-}
-
-// Rx layer: part 16 listens to channel 0 by RX PORT, a GS volume for part 16 has no channel of its own
-{
-    const m = new MIDIBuilder({ name: "rx layer", format: 1 });
-    m.addTrack("A", 0);
-    m.addTrack("B", 1);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.systemExclusive(10, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [0]));
-    m.systemExclusive(15, 2, MIDIUtils.gs(0x40, 0x11, 0x19, [90]));
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    const out = writeAndRead(m);
-    const b = eventsOf(out, 2);
-    check(
-        "rx layer: the part 16 volume stays a SysEx",
-        b.some((e) => e.startsWith("syx 41 10 42 12 40 11 19 5a")) &&
-            b.every((e) => !e.startsWith("cc7")),
-        b.join(", ")
-    );
-    checkPlays("rx layer", m, out);
 }
 
 // GM file: the GM System On becomes a GS reset, so the banks work. GM ignores the bank select,
@@ -425,57 +402,6 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("reset", m, writeAndRead(m));
 }
 
-// A program change two parts receive (part 16 by RX PORT) that needs different banks keeps the file's bank.
-// Each part then gets its selection from a part SysEx after it
-{
-    const m = new MIDIBuilder({ name: "layer conflict", format: 1 });
-    m.addTrack("A", 0);
-    m.addTrack("B", 1);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.systemExclusive(10, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [0]));
-    // Part 16 is a drum part, part 0 melodic: bank 8 program 0 is 8:0:0 for one (bank 9), the kit 0 for the other (bank 1)
-    m.systemExclusive(12, 2, MIDIUtils.gs(0x40, 0x11, 0x15, [1]));
-    m.controllerChange(20, 1, 0, MIDIControllers.bankSelect, 8);
-    m.programChange(20, 1, 0, 0);
-    m.noteOn(30, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    const out = writeAndRead(m);
-    const a = eventsOf(out, 1).join(", ");
-    check(
-        "layer conflict: the file's bank select and program stay",
-        a.includes("cc0 ch0=8, pc ch0=0"),
-        a
-    );
-    checkPlays("layer conflict", m, out);
-}
-
-// A part still at its reset patch is layered by Rx with a part that has its own program.
-// It gets its selection on its own channel before the Rx message
-{
-    const m = new MIDIBuilder({ name: "rx layer after program", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.programChange(5, 1, 0, 16);
-    // Part 2 (channel 1) receives channel 0
-    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    checkPlays("rx layer after program", m, writeAndRead(m));
-}
-
-// A layer whose parts need different presets at a note: part 2 turns into a drum part after the layer exists
-{
-    const m = new MIDIBuilder({ name: "note conflict", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.programChange(10, 1, 0, 16);
-    m.systemExclusive(15, 1, MIDIUtils.gs(0x40, 0x12, 0x15, [1]));
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    checkPlays("note conflict", m, writeAndRead(m));
-}
-
 // A GM span before a GS reset: with a bank offset every GM System On becomes a GS reset,
 // So the program changes in the GM span reach the embedded bank too
 {
@@ -526,7 +452,7 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("pending bank", m, writeAndRead(m, 8));
 }
 
-// XG drums from a part mode that fall back to a GS kit keep the drum bank (part 3 shares channel 3 with part 4)
+// XG drums from a part mode that fall back to a GS kit keep the drum bank
 {
     const kitOnly = makeBank("", [
         [0, 0, 0, false],
@@ -535,7 +461,6 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const m = new MIDIBuilder({ name: "xg part mode fallback", format: 1 });
     m.addTrack("A", 0);
     m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "xg").data]);
-    m.systemExclusive(5, 1, MIDIUtils.xg(0x08, 0x04, 0x04, [0x03]));
     m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [0x02]));
     m.noteOn(20, 1, 3, 60, 100);
     m.noteOff(100, 1, 3, 60);
@@ -631,30 +556,30 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
 }
 
-// GM receives GS messages too, so a GS Rx inside a GM span applies in the source and in the written file:
-// It stays. Part 2 (channel 1) receives channel 0, so the program change and the note reach both parts
+// GM receives GS messages too, so a GS part message inside a GM span applies in the source and in the written file:
+// It stays. Part 1 (channel 0) gets a key shift of +5
 {
     const m = new MIDIBuilder({ name: "gm span sysex", format: 1 });
     m.addTrack("A", 0);
     m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
-    const rx = MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]);
-    m.systemExclusive(5, 1, rx);
+    const keyShift = MIDIUtils.gs(0x40, 0x11, 0x16, [0x45]);
+    m.systemExclusive(5, 1, keyShift);
     m.programChange(10, 1, 0, 16);
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(100, 1, 0, 60);
     const out = writeAndRead(m);
     const all = out.tracks.flatMap((_, i) => eventsOf(out, i));
-    const rxEvent = `syx ${rx.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
+    const keyShiftEvent = `syx ${keyShift.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
     check(
-        "gm span sysex: the GS Rx stays",
-        all.filter((e) => e === rxEvent).length === 1,
+        "gm span sysex: the GS key shift stays",
+        all.filter((e) => e === keyShiftEvent).length === 1,
         all.join(", ")
     );
     checkPlays("gm span sysex", m, out);
 }
 
-// GM ignores NRPN data entries (Rx.NRPN is off), the GS file would read them. Every part that receives them
-// Ignores them, so they go and the RPN ones stay, no Rx.NRPN OFF goes in
+// GM ignores NRPN data entries, the GS file would read them. So they go and the RPN ones stay,
+// No receive switch message goes in
 {
     const m = new MIDIBuilder({ name: "gm span nrpn", format: 1 });
     m.addTrack("A", 0);
@@ -684,7 +609,7 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         .map((e) => describeEvent(e));
     const all = eventsOf(out, 1);
     check(
-        "gm span nrpn: the NRPN data entries go, the RPN ones stay, no Rx.NRPN OFF",
+        "gm span nrpn: the NRPN data entries go, the RPN ones stay, no Rx.NRPN message",
         span.filter((e) => e.startsWith("cc6 ")).join(", ") ===
             "cc6 ch0=12, cc6 ch0=7" &&
             all.every((e) => !e.startsWith("syx 41 10 42 12 40 11 0a")),
@@ -693,94 +618,26 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("gm span nrpn", m, out);
 }
 
-// A GM span where part 1 turns its receive switches on and part 2 receives channel 0 with them off:
-// Part 1 selects bank 8 and reads the NRPN in the source too, part 2 ignores both.
-// The parts disagree, so the data entries stay and only part 2 gets Rx.NRPN OFF (once). The parts get their own banks
+// GM2 receives NRPN, so the data entries of a GM2 file stay
 {
-    const m = new MIDIBuilder({ name: "gm span switches", format: 1 });
+    const m = new MIDIBuilder({ name: "gm2 nrpn", format: 1 });
     m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
-    m.systemExclusive(1, 1, MIDIUtils.gs(0x40, 0x11, 0x23, [1]));
-    m.systemExclusive(1, 1, MIDIUtils.gs(0x40, 0x11, 0x0a, [1]));
-    m.systemExclusive(1, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.controllerChange(2, 1, 0, MIDIControllers.bankSelect, 8);
-    m.programChange(2, 1, 0, 0);
+    m.systemExclusive(0, 1, [0x7e, 0x7f, 0x09, 0x03, 0xf7]);
     // NRPN vibrato rate (01 08) = 100
-    m.controllerChange(3, 1, 0, MIDIControllers.nonRegisteredParameterMSB, 1);
-    m.controllerChange(3, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
-    m.controllerChange(3, 1, 0, MIDIControllers.dataEntryMSB, 100);
-    m.controllerChange(4, 1, 0, MIDIControllers.dataEntryMSB, 110);
+    m.controllerChange(2, 1, 0, MIDIControllers.nonRegisteredParameterMSB, 1);
+    m.controllerChange(2, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
+    m.controllerChange(2, 1, 0, MIDIControllers.dataEntryMSB, 100);
+    m.programChange(10, 1, 0, 16);
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(100, 1, 0, 60);
     const out = writeAndRead(m);
     const all = eventsOf(out, 1);
-    const off = (part: number) =>
-        `syx ${MIDIUtils.gs(0x40, part, 0x0a, [0])
-            .map((b) => b.toString(16).padStart(2, "0"))
-            .join(" ")}`;
     check(
-        "gm span switches: the data entries stay, Rx.NRPN OFF for part 2 only, once, before the first one",
-        all.filter((e) => e === off(0x12)).length === 1 &&
-            !all.includes(off(0x11)) &&
-            all.indexOf(off(0x12)) === all.indexOf("cc6 ch0=100") - 1 &&
-            all.includes("cc6 ch0=110"),
+        "gm2 nrpn: the NRPN data entry stays",
+        all.includes("cc6 ch0=100"),
         all.join(", ")
     );
-    checkPlays("gm span switches", m, out);
-}
-
-// A GM span where a data entry reaches two parts: part 1 with an NRPN selected (ignored, Rx.NRPN is off),
-// Part 2 with an RPN selected (the pitch bend range, received). The data entry stays for part 2,
-// Only part 1 gets Rx.NRPN OFF
-{
-    const m = new MIDIBuilder({ name: "gm span rpn and nrpn", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
-    // NRPN vibrato rate (01 08) on part 1, RPN 0 (pitch bend range) on part 2
-    m.controllerChange(1, 1, 0, MIDIControllers.nonRegisteredParameterMSB, 1);
-    m.controllerChange(1, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
-    m.controllerChange(1, 1, 1, MIDIControllers.registeredParameterMSB, 0);
-    m.controllerChange(1, 1, 1, MIDIControllers.registeredParameterLSB, 0);
-    // Part 2 receives channel 0 too
-    m.systemExclusive(2, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
-    m.controllerChange(3, 1, 0, MIDIControllers.dataEntryMSB, 12);
-    m.programChange(4, 1, 0, 16);
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    const out = writeAndRead(m);
-    const all = eventsOf(out, 1);
-    const off = (part: number) =>
-        `syx ${MIDIUtils.gs(0x40, part, 0x0a, [0])
-            .map((b) => b.toString(16).padStart(2, "0"))
-            .join(" ")}`;
-    check(
-        "gm span rpn and nrpn: the data entry stays, Rx.NRPN OFF for part 1 only",
-        all.includes("cc6 ch0=12") &&
-            all.filter((e) => e === off(0x11)).length === 1 &&
-            !all.includes(off(0x12)),
-        all.join(", ")
-    );
-    checkPlays("gm span rpn and nrpn", m, out);
-}
-
-// A part with Rcv BANK SELECT off: its XG bank select SysEx is written directly, a channel CC 0 would be blocked,
-// So the SysEx is not turned into channel messages. The bank of such a part stays as the file has it (a known limit)
-{
-    const m = new MIDIBuilder({ name: "sysex bank switch off", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "xg").data]);
-    m.systemExclusive(1, 1, MIDIUtils.xg(0x08, 0x00, 0x40, [0]));
-    m.systemExclusive(2, 1, MIDIUtils.xg(0x08, 0x00, 0x01, [8]));
-    m.programChange(3, 1, 0, 0);
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    const all = eventsOf(writeAndRead(m), 1);
-    check(
-        "sysex bank switch off: the XG bank select SysEx stays a SysEx",
-        all.includes("syx 43 10 4c 08 00 01 08 f7") &&
-            all.every((e) => !e.startsWith("cc0 ")),
-        all.join(", ")
-    );
+    checkPlays("gm2 nrpn", m, out);
 }
 
 // Writing the RMIDI twice on the same file: the second write starts from the first one's offset
@@ -807,25 +664,28 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
 }
 
-// Part System Exclusives that go in use the file's own GS device ID
+// Part System Exclusives that go in use the file's own GS device ID: a part mode change from port B (block B)
+// For part 2 of port A, whose selection then goes in from port B
 {
     const m = new MIDIBuilder({ name: "device id", format: 1 });
     m.addTrack("A", 0);
+    m.addTrack("B", 1);
     m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00], 0x11));
-    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00], 0x11));
-    m.programChange(10, 1, 0, 16);
-    m.systemExclusive(15, 1, MIDIUtils.gs(0x40, 0x12, 0x15, [1], 0x11));
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
+    m.programChange(10, 1, 1, 16);
+    m.systemExclusive(15, 2, MIDIUtils.gs(0x50, 0x12, 0x15, [1], 0x11));
+    m.noteOn(20, 1, 1, 60, 100);
+    m.noteOff(100, 1, 1, 60);
+    m.noteOn(20, 2, 5, 60, 100);
+    m.noteOff(100, 2, 5, 60);
     const out = writeAndRead(m);
-    const inserted = eventsOf(out, 1).filter(
-        (e) => e.startsWith("syx 41 ") && e.includes(" 42 12 40 12 00 ")
+    const inserted = eventsOf(out, 2).filter(
+        (e) => e.startsWith("syx 41 ") && e.includes(" 42 12 50 12 00 ")
     );
     check(
         "device id: the inserted tone number uses device 11",
         inserted.length > 0 &&
             inserted.every((e) => e.startsWith("syx 41 11 ")),
-        eventsOf(out, 1).join(", ")
+        eventsOf(out, 2).join(", ")
     );
     checkPlays("device id", m, out);
 }
@@ -952,26 +812,6 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("unaddressable drum setup", m, writeAndRead(m));
 }
 
-// The parts of a layered program change get part System Exclusives after it. Once part 16 has gone back to
-// Port B, part 0's program change without a bank select must not rewrite them
-{
-    const m = new MIDIBuilder({ name: "layer then alone", format: 1 });
-    m.addTrack("A", 0);
-    m.addTrack("B", 1);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.systemExclusive(10, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [0]));
-    m.systemExclusive(12, 2, MIDIUtils.gs(0x40, 0x11, 0x15, [1]));
-    m.controllerChange(20, 1, 0, MIDIControllers.bankSelect, 8);
-    m.programChange(20, 1, 0, 0);
-    m.noteOn(30, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    m.systemExclusive(200, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [1]));
-    m.programChange(300, 1, 0, 16);
-    m.noteOn(310, 1, 0, 60, 100);
-    m.noteOff(400, 1, 0, 60);
-    checkPlays("layer then alone", m, writeAndRead(m));
-}
-
 // The note scan follows the same selections as the main walk: an XG part on a drum bank whose kit falls back
 // To a melodic preset is not a drum part, so its part mode change selects program 0 (a selection point)
 {
@@ -996,6 +836,113 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         melodicOnly,
         makeBank("decoy ", patches)
     );
+}
+
+// The writer doesn't follow Rx yet: a program change on channel 1 gets its corrected bank on channel 1,
+// Even after a GS Rx message makes part 2 (channel 1) listen to channel 0.
+// Only the written events are checked, the synthesizer follows Rx and plays something else
+{
+    const m = new MIDIBuilder({ name: "ignores rx", format: 1 });
+    m.addTrack("A", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+    m.programChange(10, 1, 1, 16);
+    m.noteOn(20, 1, 1, 60, 100);
+    m.noteOff(100, 1, 1, 60);
+    const out = writeAndRead(m);
+    const events = eventsOf(out, 1);
+    const bank = events.indexOf("cc0 ch1=1");
+    check(
+        "ignores rx: the corrected bank goes on channel 1 before its program change",
+        bank !== -1 && bank < events.indexOf("pc ch1=16"),
+        events.join(", ")
+    );
+}
+
+// A file that moves parts with Rx keeps its part System Exclusives: the synthesizer follows Rx, so the reverb send
+// Of part 2 (channel 1, now listening to channel 0) as CC 91 on channel 1 would reach no part.
+// Only the written events are checked: the corrections follow the channels, so part 2 doesn't get its own
+{
+    const m = new MIDIBuilder({ name: "rx keeps sysex", format: 1 });
+    m.addTrack("A", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+    m.systemExclusive(6, 1, MIDIUtils.gs(0x40, 0x12, 0x22, [100]));
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(100, 1, 0, 60);
+    const out = writeAndRead(m);
+    const events = eventsOf(out, 1);
+    check(
+        "rx keeps sysex: the reverb send stays a part System Exclusive",
+        events.some((e) => e.startsWith("syx 41 10 42 12 40 12 22 64 ")) &&
+            events.every((e) => !e.startsWith("cc91 ")),
+        events.join(", ")
+    );
+}
+
+// A selection no track can carry at the reset waits for the first event that reaches the part:
+// The reset comes from port A, part 0 of port E (another group of 4 ports) is only reached later,
+// When track B switches to port E. The corrected selection goes on channel 0 right before that note
+{
+    const m = new MIDIBuilder({ name: "pending selection", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(100, 1, 0, 60);
+    m.addEvent(10, 2, MIDIMessageTypes.midiPort, [4]);
+    m.noteOn(20, 2, 0, 60, 100);
+    m.noteOff(100, 2, 0, 60);
+    const out = writeAndRead(m);
+    const events = eventsOf(out, 2);
+    const bank = events.indexOf("cc0 ch0=1");
+    check(
+        "pending selection: the corrected bank goes in on track B before its note",
+        out.midiChannelCount === 80 &&
+            bank !== -1 &&
+            bank < events.indexOf("on ch0"),
+        `${out.midiChannelCount} channels: ${events.join(", ")}`
+    );
+    checkPlays("pending selection", m, out);
+}
+
+// The same in a file that moves parts with Rx: the waiting selection goes in as part System Exclusives from port E,
+// A channel message could reach other parts there. The Rx message here moves part 2 to channel 2, which has no
+// Notes (it only makes this a file that moves parts). Setting a part to its own channel moves nothing,
+// So that file still gets the channel selection
+for (const rx of [2, 1]) {
+    const m = new MIDIBuilder({ name: "pending selection rx", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [rx]));
+    m.noteOn(10, 1, 0, 60, 100);
+    m.noteOff(100, 1, 0, 60);
+    m.addEvent(10, 2, MIDIMessageTypes.midiPort, [4]);
+    m.noteOn(20, 2, 0, 60, 100);
+    m.noteOff(100, 2, 0, 60);
+    const out = writeAndRead(m);
+    const events = eventsOf(out, 2);
+    const tone = events.findIndex((e) =>
+        e.startsWith("syx 41 10 42 12 40 11 00 01 00 ")
+    );
+    if (rx === 2)
+        check(
+            "pending selection rx: a part tone number goes in on track B before its note, no channel selection",
+            tone !== -1 &&
+                tone < events.indexOf("on ch0") &&
+                events.every(
+                    (e) => !e.startsWith("cc0 ") && !e.startsWith("pc ")
+                ),
+            events.join(", ")
+        );
+    else
+        check(
+            "pending selection rx: Rx set to the part's own channel keeps the channel selection",
+            tone === -1 && events.includes("cc0 ch0=1"),
+            events.join(", ")
+        );
+    checkPlays(`pending selection rx ${rx}`, m, out);
 }
 
 // A leading GS reset goes before a track name that comes after tick 0, so it stays at tick 0 first

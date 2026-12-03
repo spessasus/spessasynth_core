@@ -65,13 +65,16 @@ export function isProtectedDrumPart(system: MIDISystem, channel: number) {
 
 /**
  * Decides if a bank select MSB (CC 0) is received.
- * A part with Rx.BANK SELECT off (GM System On turns it off) ignores the channel message.
- * A bank from a part SysEx (GS tone number, XG bank select MSB) is a direct parameter write the switch
- * doesn't block (verified on hardware).
+ * GM ignores the channel message, GM2, GS and XG receive it.
+ * A bank from a part SysEx (GS tone number, XG bank select MSB) is a direct parameter write that GM receives too
+ * (verified on hardware).
  * A protected XG drum part only receives the drum banks 120, 126 and 127
  * (120 is the GM2 drum bank, SFe 4.0, section 11.2.2 accepts it too).
+ * The per-part receive switches (GS Rx.BANK SELECT, XG Rcv BANK SELECT) are not modeled, GM System On turns
+ * them off on the hardware and the other resets turn them on, which this rule follows.
+ * The original SC-55 is not modeled either: versions 1.00 to 1.21 keep receiving bank selects in GM mode,
+ * and so does 2.00.
  * Testcase: Dave-Rodgers-D-j-Vu-Anonymous-20200419154845-nonstop2k.com.mid
- * @param rxBankSelect The part's Rx.BANK SELECT switch.
  * @param fromSysEx If the bank comes from a part SysEx, not a channel message.
  * @param system The MIDI system.
  * @param channel The absolute channel number.
@@ -79,52 +82,28 @@ export function isProtectedDrumPart(system: MIDISystem, channel: number) {
  * @internal
  */
 export function acceptsBankMSB(
-    rxBankSelect: boolean,
     fromSysEx: boolean,
     system: MIDISystem,
     channel: number,
     value: number
 ) {
     return (
-        (rxBankSelect || fromSysEx) &&
+        (fromSysEx || system !== "gm") &&
         (!isProtectedDrumPart(system, channel) ||
             BankSelectHacks.selectsXGDrumKit(value))
     );
 }
 
 /**
- * Decides if a bank select LSB (CC 32) is received. One switch covers both bank selects, like on the SC-88 and
- * SC-88Pro and the XG devices. A bank from a part SysEx (GS tone map, XG bank select LSB) is a direct parameter
- * write the switch doesn't block (verified on hardware).
- * @param rxBankSelect The part's Rx.BANK SELECT switch.
+ * Decides if a bank select LSB (CC 32) is received. GM ignores the channel message, like CC 0.
+ * A bank from a part SysEx (GS tone map, XG bank select LSB) is a direct parameter write that GM receives too
+ * (verified on hardware). The SC-55 ignoring CC 32 in every mode is not modeled.
  * @param fromSysEx If the bank comes from a part SysEx, not a channel message.
+ * @param system The MIDI system.
  * @internal
  */
-export function acceptsBankLSB(rxBankSelect: boolean, fromSysEx: boolean) {
-    return rxBankSelect || fromSysEx;
-}
-
-/**
- * The Rx.BANK SELECT switch (XG: Rcv BANK SELECT) a part reset sets: GM System On turns it off on every part,
- * GS reset, XG System On and GM2 System On turn it on. Verified on hardware.
- * The original SC-55 is not modeled: versions 1.00 to 1.21 keep receiving bank selects in GM mode, and so does 2.00.
- * Neither is the SC-55 ignoring CC 32 in every mode.
- * @param system The MIDI system after the reset.
- * @internal
- */
-export function defaultRxBankSelect(system: MIDISystem) {
-    return system !== "gm";
-}
-
-/**
- * The Rx.NRPN switch (XG: Rcv NRPN) a part reset sets: GM System On turns it off on every part,
- * GS reset, XG System On and GM2 System On turn it on. GM2 follows the Yamaha devices, the SC-8850 turns it off there.
- * Verified on hardware. The original SC-55 1.00 to 1.21 keeps receiving NRPN in GM mode, which is not modeled.
- * @param system The MIDI system after the reset.
- * @internal
- */
-export function defaultRxNRPN(system: MIDISystem) {
-    return system !== "gm";
+export function acceptsBankLSB(fromSysEx: boolean, system: MIDISystem) {
+    return fromSysEx || system !== "gm";
 }
 
 /**
@@ -369,25 +348,24 @@ export function drumFlagAfterPreset(current: boolean, presetIsDrum = current) {
  * a channel message there acts on the selected parameter or the playing keys.
  * The pan entry relies on the controller handler turning random pan off on CC 10, as the SysEx path does,
  * so the two must stay in sync.
- * A bank select has a channel form only while the part receives bank selects: Rx.BANK SELECT blocks the channel
- * message, not the SysEx.
+ * A bank select has a channel form only outside GM: GM ignores the channel message, not the SysEx.
  * Everything else can't either, even with a channel form: poly/mono mode (CC 126 and 127 also release the keys),
  * the RPN forms of the tuning, pitch wheel range and modulation depth (they change the parameter selection)
  * and random pan (its channel form, a centered pan, also moves the pan).
  * @param entry The analyzed entry.
- * @param rxBankSelect The Rx.BANK SELECT switch of the entry's part.
+ * @param system The MIDI system.
  * @internal
  */
 export function hasEquivalentChannelForm(
     entry: AnalyzedMessage.SysEx,
-    rxBankSelect: boolean
+    system: MIDISystem
 ): entry is AnalyzedMessage.ControllerChange | AnalyzedMessage.ProgramChange {
     switch (entry.type) {
         case "Controller Change": {
             const controller = entry.controller;
             return (
                 isDataByte(controller) &&
-                (rxBankSelect ||
+                (system !== "gm" ||
                     (controller !== MIDIControllers.bankSelect &&
                         controller !== MIDIControllers.bankSelectLSB)) &&
                 isDataByte(entry.value) &&
@@ -430,14 +408,17 @@ export function drumSetupReaches(partDrumMap: number, setupMap: number) {
 }
 
 /**
- * Decides if a data entry applies the selected NRPN. A part with Rx.NRPN off (GM System On turns it off)
- * ignores NRPNs, and the NRPN NULL (7F 7F) never applies, so it doesn't reach the AWE32 NRPN handling.
- * @param rxNRPN The part's Rx.NRPN switch.
+ * Decides if a data entry applies the selected NRPN. GM ignores NRPNs, GM2, GS and XG receive them.
+ * The NRPN NULL (7F 7F) never applies, so it doesn't reach the AWE32 NRPN handling.
+ * The per-part receive switches (GS Rx.NRPN, XG Rcv NRPN) are not modeled, GM System On turns them off
+ * on the hardware and the other resets turn them on, which this rule follows.
+ * The original SC-55 1.00 to 1.21 keeps receiving NRPN in GM mode, which is not modeled.
+ * @param system The MIDI system.
  * @param nrpn The selected 14-bit NRPN number.
  * @internal
  */
-export function acceptsNRPNDataEntry(rxNRPN: boolean, nrpn: number) {
-    return rxNRPN && nrpn !== 0x3f_ff;
+export function acceptsNRPNDataEntry(system: MIDISystem, nrpn: number) {
+    return system !== "gm" && nrpn !== 0x3f_ff;
 }
 
 /**
@@ -462,8 +443,6 @@ export function resetBankMSB(system: MIDISystem) {
 /**
  * The channel MIDI parameters a part reset restores to their defaults, in the order the synthesizer resets them.
  * The port a part listens to is restored with the receive channel (see defaultRxPort).
- * The receive switches take the value of the system after the reset (see defaultRxBankSelect and defaultRxNRPN).
- * The system only changes with a reset, so the switches always follow the current system until a message sets them.
  * @internal
  */
 export const PART_RESET_PARAMETERS: readonly (keyof ChannelMIDIParameter)[] = [
@@ -484,9 +463,7 @@ export const PART_RESET_PARAMETERS: readonly (keyof ChannelMIDIParameter)[] = [
     "drumMap",
     "velocitySenseOffset",
     "velocitySenseDepth",
-    "dryLevel",
-    "rxBankSelect",
-    "rxNRPN"
+    "dryLevel"
 ];
 
 /**

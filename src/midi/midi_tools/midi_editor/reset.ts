@@ -12,10 +12,6 @@ import {
 import type { EditContext } from "./types";
 import { deleteCurrentEvent } from "./delete_event";
 import { clearedSelection, unmodifiedSelection } from "./channel_status";
-import {
-    defaultRxBankSelect,
-    defaultRxNRPN
-} from "../state_tracker/part_rules";
 
 /**
  * Handles a system reset in the file: deletes it when the system is cleared,
@@ -126,10 +122,5 @@ export function trackReset(
         // Reset means that new "first notes" are here to have the setups inserted
         ch.isFirstNoteOn = true;
         ch.bankMSB = 0;
-        // The written reset sets the switches. A GM reset that stays GM has no notes after it,
-        // So the editor writes nothing there. A locked switch is written at the first note on, until then
-        // The editor removes what a locked OFF blocks (see handleControllerChange)
-        ch.rxBankSelect = defaultRxBankSelect(effectiveSystem);
-        ch.rxNRPN = defaultRxNRPN(effectiveSystem);
     }
 }

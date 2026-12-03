@@ -10,7 +10,6 @@ import { MIDIMessageTypes } from "../../enums";
 import { PortTracker } from "../port_tracker";
 import { fillWithDefaults } from "../../../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
-import { buildReceiveTable } from "./receive_rules";
 import type { SysExAction } from "./system_rules";
 import { TrackedPart } from "./tracked_part";
 import { PART_PARAMETER_COUNT } from "./part_parameters";
@@ -28,8 +27,7 @@ import {
     resetRP15,
     resetSystem,
     setDrums,
-    setPartMode,
-    setRxPort
+    setPartMode
 } from "./tracker_reset";
 
 /**
@@ -98,14 +96,11 @@ export interface TrackerResult {
      */
     kind: TrackerEventKind;
     /**
-     * A voice message: its absolute channel (the device port's offset plus the channel),
-     * -1 when it is dropped (a port at or above the song's channels). -1 for everything else.
+     * A voice message: its absolute channel (the device port's offset plus the channel), which is also the part
+     * that receives it (Rx is not followed in tracking yet). -1 when it is dropped (a port at or above the song's
+     * channels). -1 for everything else.
      */
     channel: number;
-    /**
-     * A voice message: the parts that receive it, empty when it is dropped or no part listens to its channel.
-     */
-    receivers: readonly number[];
     /**
      * A System Exclusive: the parts its applied entries reached, a drum setup reaches every part that uses its map.
      */
@@ -133,6 +128,7 @@ export interface TrackerResult {
     /**
      * If a System Exclusive changed the routing: Rx, RX PORT, a part mode (drum map) message, the EFX assign,
      * the GS insertion type and control sources, or the XG insertion and variation part numbers and connection.
+     * Rx and RX PORT count although the tracker doesn't follow them, so a replay keeps them in file order.
      * A drum flag a program change or bank select switches is not counted, those keep their place in any replay.
      */
     routingChanged: boolean;
@@ -147,6 +143,8 @@ const NO_ENTRIES: readonly AnalyzedMessage.SysEx[] = [];
  * Every value it sets comes from the shared state rules and the SysEx analyzer, the reset and part mode
  * sequences mirror the order of the synthesizer's calls.
  * The caller walks the file and passes every event to {@link process}, events it inserts included.
+ * Rx is not followed yet: part N receives channel N, and the Rx CHANNEL and RX PORT messages change nothing.
+ * The synthesizer does follow them, so for a file that moves parts the tracker differs from it.
  * The parts are fixed when the tracker is created: after a flush that changes the song's channel count
  * (or its port map), create a new tracker.
  *
@@ -183,23 +181,12 @@ export class MIDIStateTracker {
      */
     protected readonly ports;
     /**
-     * The receive table: which parts receive each absolute channel.
-     * @internal
-     */
-    protected readonly receiveTable = new Array<number[]>();
-    /**
-     * If the receive table must be rebuilt before it is read (after a receive channel changed).
-     * @internal
-     */
-    protected receiversDirty = true;
-    /**
      * The result of the last event.
      * @internal
      */
     protected readonly result: TrackerResult = {
         kind: "other",
         channel: -1,
-        receivers: NO_PARTS,
         parts: NO_PARTS,
         partModeParts: NO_PARTS,
         sysExAction: undefined,
@@ -253,7 +240,7 @@ export class MIDIStateTracker {
      */
     protected readonly noteOff = noteOff.bind(this);
     /**
-     * Routes a voice message to its receiving parts.
+     * Routes a voice message to the part of its channel.
      * @internal
      */
     protected readonly voiceMessage = voiceMessage.bind(this);
@@ -287,16 +274,6 @@ export class MIDIStateTracker {
      * @internal
      */
     protected readonly setPartMode = setPartMode.bind(this);
-    /**
-     * Mirrors MIDIChannel.setRxPort.
-     * @internal
-     */
-    protected readonly setRxPort = setRxPort.bind(this);
-    /**
-     * Every part index, the list the receive table is built from.
-     */
-    private readonly partIndexes;
-    private readonly rxChannelOf = (part: number) => this.parts[part].rxChannel;
 
     /**
      * Creates a tracker at the start of the song.
@@ -317,7 +294,6 @@ export class MIDIStateTracker {
             { length: count },
             (_, i) => new TrackedPart(i)
         );
-        this.partIndexes = Array.from({ length: count }, (_, i) => i);
         this.reset();
     }
 
@@ -330,8 +306,6 @@ export class MIDIStateTracker {
         this.writtenParameters.length = 0;
         this.ports.reset();
         for (const part of this.parts) part.initialize();
-        // The parts start over on their own channels, whatever the table held before
-        this.receiversDirty = true;
         this.resetSystem(this.replace(this.options.system));
     }
 
@@ -349,7 +323,6 @@ export class MIDIStateTracker {
     ) {
         const result = this.result;
         result.channel = -1;
-        result.receivers = NO_PARTS;
         result.parts = NO_PARTS;
         result.partModeParts = NO_PARTS;
         result.sysExAction = undefined;
@@ -389,41 +362,23 @@ export class MIDIStateTracker {
     }
 
     /**
-     * The parts that receive a voice message.
-     * @param devicePort The device port of the message.
-     * @param channel The channel of the message (0-15).
-     * @returns The receiving parts, empty when the song has no channels on the port.
-     */
-    public receivers(devicePort: number, channel: number) {
-        const offset = devicePort * 16;
-        return offset >= 0 && offset < this.parts.length
-            ? this.receiversOf(offset + channel)
-            : NO_PARTS;
-    }
-
-    /**
      * The absolute channel that reaches exactly one part, the given one.
+     * Rx is not followed in tracking yet, so that is the part's own channel number.
      * The channel must be on a device port a port of the file addresses, so the file can send it.
      * @param part The part index.
-     * @returns The channel, or undefined if no channel the song can send reaches the part alone.
+     * @returns The channel, or undefined if the song has no such part or can't send on its channel.
      */
     public soleChannelOf(part: number) {
-        const rx = this.parts[part]?.rxChannel;
-        if (
-            rx === undefined ||
-            rx < 0 ||
-            rx >= this.parts.length ||
-            // The song's channels can cover a device port that only Rx or RX PORT reaches
-            !this.channelHasFilePort(rx)
-        )
-            return undefined;
-        const receivers = this.receiversOf(rx);
-        return receivers.length === 1 && receivers[0] === part ? rx : undefined;
+        return part >= 0 &&
+            part < this.parts.length &&
+            this.channelHasFilePort(part)
+            ? part
+            : undefined;
     }
 
     /**
      * If a port the file names has the channel's device port, so the file can send on the channel.
-     * The song's channels can cover a device port that only Rx or RX PORT reaches.
+     * The song's channels can cover a device port that no port of the file names (a gap between named ports).
      * @param channel The absolute channel.
      */
     public channelHasFilePort(channel: number) {
@@ -436,23 +391,6 @@ export class MIDIStateTracker {
      */
     public devicePort(track: number) {
         return this.ports.devicePort(track);
-    }
-
-    /**
-     * The parts that receive an absolute channel, from the receive table.
-     * @param channel The absolute channel.
-     * @internal
-     */
-    protected receiversOf(channel: number) {
-        if (this.receiversDirty) {
-            this.receiversDirty = false;
-            buildReceiveTable(
-                this.partIndexes,
-                this.rxChannelOf,
-                this.receiveTable
-            );
-        }
-        return this.receiveTable[channel] ?? NO_PARTS;
     }
 
     /**

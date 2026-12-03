@@ -760,11 +760,11 @@ export function rolandSystemExclusive(
                         switch (a3) {
                             default: {
                                 // This is some other GS sysex...
-                                // Rx. Program Change (05) and Rx. Bank Select LSB (24) land here too.
-                                // The synth always receives program changes, so a file that turns them off for a part
-                                // Plays its later program changes anyway. Hardware would ignore them,
-                                // But these switches are rare and spessasynth is the target.
-                                // CC 32 follows Rx.BANK SELECT (23) instead, like on the SC-88 and SC-88Pro
+                                // Rx. Program Change (05), Rx. NRPN (0A), Rx. Bank Select (23)
+                                // And Rx. Bank Select LSB (24) land here too.
+                                // The synth always receives program changes, and bank selects and NRPN everywhere
+                                // But GM, so a file that turns them off for a part plays its later messages anyway.
+                                // Hardware would ignore them, but these switches are rare and spessasynth is the target.
                                 SpessaLog.gsFail(
                                     `Patch Part Parameter for ${channel}`,
                                     [a3]
@@ -774,9 +774,7 @@ export function rolandSystemExclusive(
 
                             case 0x00: {
                                 // Tone number (program change).
-                                // The bank is a direct parameter write, Rx.BANK SELECT doesn't block it
-                                // (verified on hardware). The SC-88Pro drops it when the switch is off,
-                                // That is not modeled
+                                // The bank is a direct parameter write that GM receives too (verified on hardware)
                                 ch.controllerChange(
                                     MIDIControllers.bankSelect,
                                     data,
@@ -800,17 +798,6 @@ export function rolandSystemExclusive(
                                 SpessaLog.gsInfo(
                                     `Rx. Channel on ${channel}`,
                                     rxChannel
-                                );
-                                break;
-                            }
-
-                            case 0x0a: {
-                                // Rx.NRPN, received in any mode (verified on hardware)
-                                const rx = data === 1;
-                                ch.setMIDIParameter("rxNRPN", rx);
-                                SpessaLog.gsInfo(
-                                    `Rx. NRPN on ${channel}`,
-                                    rx ? "ON" : "OFF"
                                 );
                                 break;
                             }
@@ -949,17 +936,6 @@ export function rolandSystemExclusive(
                                 ch.controllerChange(
                                     MIDIControllers.reverbDepth,
                                     data
-                                );
-                                break;
-                            }
-
-                            case 0x23: {
-                                // Rx.BANK SELECT, received in any mode (verified on hardware)
-                                const rx = data === 1;
-                                ch.setMIDIParameter("rxBankSelect", rx);
-                                SpessaLog.gsInfo(
-                                    `Rx. Bank Select on ${channel}`,
-                                    rx ? "ON" : "OFF"
                                 );
                                 break;
                             }

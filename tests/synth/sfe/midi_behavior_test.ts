@@ -1,7 +1,7 @@
 // MIDI behavior tests
 // Covers the Modulation Depth Range source and the SF2 conversion of the mod wheel vibrato
 // Also preset modulators to instrument-only generators, CC 10 of 0 and start on release with ignoreNoteOff
-// Also the GM mode, the bank select and NRPN receive switches, GM2 channel 10, the XG drum part protect and All Notes Off
+// Also the GM mode, bank select and NRPN in GM, GM2 channel 10, the XG drum part protect and All Notes Off
 // Also the XG and GS alias fixes, the XG MW LFO PMOD DEPTH cap and the default controller values
 // Also the part mode messages, XG channel 10 with the bank MSB 126, the GS system mode set and the depth aliases
 import { readFileSync } from "node:fs";
@@ -673,23 +673,12 @@ console.info(
     );
 }
 
-console.info("Receive switches for bank select and NRPN:");
+console.info("Bank select and NRPN in GM:");
 {
     const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
         effectsEnabled: false
     });
     await synth.ready;
-    const events = new Array<string>();
-    synth.onEventCall = (e) => {
-        if (
-            e.type === "channelParamChange" &&
-            (e.data.parameter === "rxBankSelect" ||
-                e.data.parameter === "rxNRPN")
-        )
-            events.push(
-                `${e.data.channel} ${e.data.parameter} ${e.data.value}`
-            );
-    };
     const gmOn = () => synth.systemExclusive([0x7e, 0x7f, 0x09, 0x01, 0xf7]);
     const one = synth.midiChannels[0];
     const two = synth.midiChannels[1];
@@ -711,36 +700,18 @@ console.info("Receive switches for bank select and NRPN:");
         synth.controllerChange(c, MIDIControllers.bankSelectLSB, 3);
     };
 
-    check(
-        one.midiParameters.rxBankSelect && one.midiParameters.rxNRPN,
-        "a new channel receives bank select and NRPN (GS)"
-    );
-
-    // GS: NRPN and bank select on part 1 until GM System On
+    // GM ignores NRPN and bank selects. The receive switch messages (GS Rx.NRPN and Rx.BANK SELECT,
+    // XG Rcv NRPN and Rcv BANK SELECT) are not modeled, they don't turn the reception back on
     gmOn();
-    check(
-        !one.midiParameters.rxBankSelect &&
-            !one.midiParameters.rxNRPN &&
-            !two.midiParameters.rxBankSelect &&
-            !two.midiParameters.rxNRPN,
-        "GM System On turns Rx.BANK SELECT and Rx.NRPN off on every part"
-    );
-    events.length = 0;
     cutoff(0, 100);
     check(brightness(one) === 64, `GM ignores NRPN (${brightness(one)})`);
     synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x0a, [1]));
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x01, 0x37, [1]));
     cutoff(0, 100);
     cutoff(1, 100);
     check(
-        brightness(one) === 100 &&
-            brightness(two) === 64 &&
-            one.midiParameters.rxNRPN &&
-            !two.midiParameters.rxNRPN,
-        `GS Rx.NRPN ON (40 11 0A 01) lets part 1 receive NRPN in GM, part 2 still ignores it (${brightness(one)}, ${brightness(two)})`
-    );
-    check(
-        events.join(", ") === "0 rxNRPN true",
-        `Rx.NRPN sends a channel parameter event (${events.join(", ")})`
+        brightness(one) === 64 && brightness(two) === 64,
+        `GS Rx.NRPN and XG Rcv NRPN are ignored, GM still ignores NRPN (${brightness(one)}, ${brightness(two)})`
     );
     bank(0);
     check(
@@ -748,91 +719,41 @@ console.info("Receive switches for bank select and NRPN:");
         `GM ignores bank selects (${one.patch.bankMSB}:${one.patch.bankLSB})`
     );
     synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x23, [1]));
-    bank(0);
-    bank(1);
-    check(
-        one.patch.bankMSB === 8 &&
-            one.patch.bankLSB === 3 &&
-            two.patch.bankMSB === 0 &&
-            two.patch.bankLSB === 0,
-        `GS Rx.BANK SELECT ON (40 11 23 01) lets part 1 receive CC 0 and CC 32 in GM (${one.patch.bankMSB}:${one.patch.bankLSB}, ${two.patch.bankMSB}:${two.patch.bankLSB})`
-    );
-
-    // XG: the same with Rcv NRPN (08 nn 37) and Rcv BANK SELECT (08 nn 40)
-    gmOn();
-    synth.systemExclusive(MIDIUtils.xg(0x08, 0x01, 0x37, [1]));
-    cutoff(0, 90);
-    cutoff(1, 90);
-    check(
-        brightness(one) === 64 && brightness(two) === 90,
-        `XG Rcv NRPN ON (08 01 37 01) lets part 2 receive NRPN in GM (${brightness(one)}, ${brightness(two)})`
-    );
     synth.systemExclusive(MIDIUtils.xg(0x08, 0x01, 0x40, [1]));
     bank(0);
     bank(1);
     check(
         one.patch.bankMSB === 0 &&
-            two.patch.bankMSB === 8 &&
-            two.patch.bankLSB === 3,
-        `XG Rcv BANK SELECT ON (08 01 40 01) lets part 2 receive bank selects in GM (${one.patch.bankMSB}, ${two.patch.bankMSB}:${two.patch.bankLSB})`
+            one.patch.bankLSB === 0 &&
+            two.patch.bankMSB === 0 &&
+            two.patch.bankLSB === 0,
+        `GS Rx.BANK SELECT and XG Rcv BANK SELECT are ignored, GM still ignores CC 0 and CC 32 (${one.patch.bankMSB}:${one.patch.bankLSB}, ${two.patch.bankMSB}:${two.patch.bankLSB})`
     );
 
-    // GS reset and XG System On turn both on again, the switches also work outside GM
-    gmOn();
-    synth.systemExclusive(MIDIUtils.reset(0, "gs").data);
-    check(
-        one.midiParameters.rxBankSelect && one.midiParameters.rxNRPN,
-        "GS reset turns both switches on"
-    );
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x0a, [0]));
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x23, [0]));
-    cutoff(0, 30);
-    bank(0);
-    check(
-        brightness(one) === 64 && one.patch.bankMSB === 0,
-        `GS Rx.NRPN OFF and Rx.BANK SELECT OFF work in GS (${brightness(one)}, ${one.patch.bankMSB})`
-    );
-    gmOn();
-    synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
-    check(
-        one.midiParameters.rxBankSelect && one.midiParameters.rxNRPN,
-        "XG System On turns both switches on"
-    );
-    synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x37, [0]));
-    synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x40, [0]));
-    cutoff(0, 30);
-    bank(0);
-    check(
-        brightness(one) === 64 && one.patch.bankMSB === 0,
-        `XG Rcv NRPN OFF and Rcv BANK SELECT OFF work in XG (${brightness(one)}, ${one.patch.bankMSB})`
-    );
-
-    // GM2 System On turns both switches on, like the Yamaha devices (verified on hardware)
-    synth.systemExclusive([0x7e, 0x7f, 0x09, 0x03, 0xf7]);
-    cutoff(0, 30);
-    bank(0);
-    check(
-        one.midiParameters.rxBankSelect &&
-            one.midiParameters.rxNRPN &&
+    // GS, XG and GM2 receive both, the switch messages don't turn them off
+    for (const [name, reset] of [
+        ["GS", MIDIUtils.reset(0, "gs").data],
+        ["XG", MIDIUtils.reset(0, "xg").data],
+        ["GM2", new Uint8Array([0x7e, 0x7f, 0x09, 0x03, 0xf7])]
+    ] as const) {
+        synth.systemExclusive(reset);
+        synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x0a, [0]));
+        synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x23, [0]));
+        synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x37, [0]));
+        synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x40, [0]));
+        cutoff(0, 30);
+        synth.controllerChange(0, MIDIControllers.bankSelect, 16);
+        synth.controllerChange(0, MIDIControllers.bankSelectLSB, 3);
+        check(
             brightness(one) === 30 &&
-            one.patch.bankMSB === 8,
-        `GM2 System On receives bank select and NRPN (${brightness(one)}, ${one.patch.bankMSB})`
-    );
+                one.patch.bankMSB === 16 &&
+                one.patch.bankLSB === 3,
+            `${name} receives bank select and NRPN (${brightness(one)}, ${one.patch.bankMSB}:${one.patch.bankLSB})`
+        );
+    }
 
-    // A bank stored before Rx.BANK SELECT OFF stays for the next program change (the Yamaha behavior,
-    // Roland devices play the capital tone there)
-    synth.systemExclusive(MIDIUtils.reset(0, "gs").data);
-    synth.controllerChange(0, MIDIControllers.bankSelect, 8);
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x23, [0]));
-    synth.programChange(0, 48);
-    check(
-        one.patch.bankMSB === 8 && one.patch.program === 48,
-        `a program change with Rx.BANK SELECT off uses the stored bank (${one.patch.bankMSB}:${one.patch.program})`
-    );
-
-    // The bank SysEx are direct parameter writes, Rx.BANK SELECT blocks only CC 0 and CC 32 (verified on hardware)
-    synth.systemExclusive(MIDIUtils.reset(0, "gs").data);
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x23, [0]));
+    // The bank SysEx are direct parameter writes that GM receives (verified on hardware)
+    gmOn();
     // GS tone number (bank MSB 8, program 48) and tone map (bank LSB 3)
     synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x00, [8, 48]));
     synth.systemExclusive(MIDIUtils.gs(0x40, 0x41, 0x00, [3]));
@@ -841,63 +762,33 @@ console.info("Receive switches for bank select and NRPN:");
             one.patch.bankLSB === 3 &&
             one.patch.program === 48 &&
             one.midiControllers[MIDIControllers.bankSelect] >> 7 === 8,
-        `GS tone number and tone map set the bank with Rx.BANK SELECT off (${one.patch.bankMSB}:${one.patch.bankLSB}:${one.patch.program})`
+        `GM receives the GS tone number and tone map banks (${one.patch.bankMSB}:${one.patch.bankLSB}:${one.patch.program})`
     );
-    // A program change with the switch off uses the stored bank (the Yamaha behavior)
+    // A program change uses the stored bank (the Yamaha behavior)
     synth.controllerChange(0, MIDIControllers.bankSelect, 16);
     synth.programChange(0, 49);
     check(
         one.patch.bankMSB === 8 &&
             one.patch.bankLSB === 3 &&
             one.patch.program === 49,
-        `CC 0 is blocked and a program change keeps the stored bank (${one.patch.bankMSB}:${one.patch.bankLSB}:${one.patch.program})`
+        `CC 0 is ignored in GM and a program change keeps the stored bank (${one.patch.bankMSB}:${one.patch.bankLSB}:${one.patch.program})`
     );
-    gmOn();
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x12, 0x00, [8, 48]));
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x01, 0x01, [64]));
+    synth.systemExclusive(MIDIUtils.xg(0x08, 0x01, 0x02, [28]));
+    synth.controllerChange(1, MIDIControllers.bankSelect, 0);
+    synth.programChange(1, 0);
     check(
-        two.patch.bankMSB === 8 && two.patch.program === 48,
-        `GM receives the GS tone number bank too (${two.patch.bankMSB}:${two.patch.program})`
-    );
-    synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
-    synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x40, [0]));
-    synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x01, [64]));
-    synth.systemExclusive(MIDIUtils.xg(0x08, 0x00, 0x02, [28]));
-    synth.controllerChange(0, MIDIControllers.bankSelect, 0);
-    synth.programChange(0, 0);
-    check(
-        one.patch.bankMSB === 64 && one.patch.bankLSB === 28,
-        `XG bank select SysEx are stored with Rcv BANK SELECT off, CC 0 is blocked (${one.patch.bankMSB}:${one.patch.bankLSB})`
+        two.patch.bankMSB === 64 && two.patch.bankLSB === 28,
+        `GM receives the XG bank select SysEx, CC 0 is ignored (${two.patch.bankMSB}:${two.patch.bankLSB})`
     );
 
     // GS exit (40 00 7F 7F) is a GS reset, not GM (verified on hardware)
     gmOn();
     synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x7f]));
+    bank(0);
     check(
-        synth.midiParameters.system === "gs" &&
-            one.midiParameters.rxBankSelect &&
-            one.midiParameters.rxNRPN,
-        `GS exit resets to GS and turns the switches on (${synth.midiParameters.system})`
-    );
-
-    // A locked switch stays through the resets
-    synth.systemExclusive(MIDIUtils.reset(0, "gs").data);
-    one.lockMIDIParameter("rxNRPN", true);
-    gmOn();
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x0a, [0]));
-    cutoff(0, 110);
-    check(
-        one.midiParameters.rxNRPN &&
-            !two.midiParameters.rxNRPN &&
-            brightness(one) === 110,
-        `a locked Rx.NRPN stays on through GM System On and Rx.NRPN OFF (${brightness(one)})`
-    );
-    one.lockMIDIParameter("rxNRPN", false);
-    const snapshot = synth.getSnapshot();
-    synth.systemExclusive(MIDIUtils.reset(0, "gs").data);
-    synth.applySnapshot(snapshot);
-    check(
-        one.midiParameters.rxNRPN && !two.midiParameters.rxNRPN,
-        "a snapshot keeps the switches"
+        synth.midiParameters.system === "gs" && one.patch.bankMSB === 8,
+        `GS exit resets to GS, bank selects are received again (${synth.midiParameters.system}, ${one.patch.bankMSB})`
     );
 }
 

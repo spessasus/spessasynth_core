@@ -18,6 +18,8 @@ import { addMissingReset, trackIndexAt } from "./missing_reset";
  * A single-use class for editing a MIDI file.
  * It parses the options and runs the steps of {@link apply},
  * the event handlers are plain functions that get the {@link EditContext}.
+ * Rx is not followed here yet: the editor treats part N as channel N, so a channel modification applies to the
+ * messages of that channel even when the file moves the part with Rx or RX PORT.
  * @internal
  */
 export class MIDIEditor {

@@ -4,14 +4,11 @@ import type {
 } from "../../../soundbank/basic_soundbank/midi_patch";
 import { CONTROLLER_TABLE_SIZE } from "../../../synthesizer/audio_engine/synth_constants";
 import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../../synthesizer/audio_engine/channel/parameters/midi";
-import {
-    defaultRxChannel,
-    defaultRxPort,
-    isDefaultDrumPart
-} from "./part_rules";
+import { isDefaultDrumPart } from "./part_rules";
 
 /**
  * The state the MIDI state tracker keeps for one part, named after the fields of the synthesizer's MIDIChannel.
+ * The receive channel and port are not kept: Rx is not followed in tracking yet, part N always receives channel N.
  * @internal
  */
 export class TrackedPart {
@@ -70,22 +67,6 @@ export class TrackedPart {
      */
     public keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
     /**
-     * The absolute channel the part receives, -1 is OFF.
-     */
-    public rxChannel;
-    /**
-     * The port the part listens to (GS CHANNEL MSG RX PORT).
-     */
-    public rxPort;
-    /**
-     * If the part receives bank selects (midiParameters.rxBankSelect).
-     */
-    public rxBankSelect = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxBankSelect;
-    /**
-     * If the part receives NRPN data entries (midiParameters.rxNRPN).
-     */
-    public rxNRPN = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxNRPN;
-    /**
      * The last note for portamento, MIDIChannel.lastPortamentoNote. -1 is none.
      */
     public portamentoNote = -1;
@@ -115,8 +96,6 @@ export class TrackedPart {
      */
     public constructor(channel: number) {
         this.channel = channel;
-        this.rxChannel = defaultRxChannel(channel);
-        this.rxPort = defaultRxPort(channel);
         this.initialize();
     }
 
@@ -140,10 +119,6 @@ export class TrackedPart {
         this.pitchWheel = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchWheel;
         this.pressure = DEFAULT_CHANNEL_MIDI_PARAMETERS.pressure;
         this.keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
-        this.rxChannel = defaultRxChannel(this.channel);
-        this.rxPort = defaultRxPort(this.channel);
-        this.rxBankSelect = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxBankSelect;
-        this.rxNRPN = DEFAULT_CHANNEL_MIDI_PARAMETERS.rxNRPN;
         this.portamentoNote = -1;
         this.portamentoNoteFromNote = false;
         this.portamentoForce = false;

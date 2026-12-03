@@ -1,7 +1,7 @@
 import type { MIDIStateTracker } from "./midi_state_tracker";
 import type { SysExAcceptedArray } from "../../types";
 import type * as AnalyzedMessage from "../analyzed_message";
-import { analyzeSysEx, gsRxAddress } from "../midi_utils";
+import { analyzeSysEx } from "../midi_utils";
 import { sysExAction } from "./system_rules";
 import { channelParameterId } from "./part_parameters";
 import { drumSetupReaches } from "./part_rules";
@@ -81,7 +81,8 @@ export function systemExclusive(
                 const part = this.partAt(entry.channel);
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
-                // The synthesizer sends it to the addressed part through its controller handler
+                // The synthesizer sends it to the addressed part through its controller handler.
+                // A bank select from a SysEx is received in GM too
                 this.controllerChange(
                     part,
                     entry.controller,
@@ -101,6 +102,9 @@ export function systemExclusive(
 
             case "Channel MIDI Param": {
                 const parameter = entry.parameter;
+                // Rx and RX PORT still count as a routing change, so a replay keeps them in file order
+                // Against the values around them. That is only about the order of the messages, the tracker
+                // Doesn't follow them (see below)
                 if (
                     parameter === "rxChannel" ||
                     parameter === "rxPort" ||
@@ -112,25 +116,9 @@ export function systemExclusive(
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
                 this.wrote(part, channelParameterId(parameter));
+                // Rx and RX PORT change nothing here: Rx is not followed in tracking yet,
+                // Part N keeps receiving channel N whatever the file sends
                 switch (parameter) {
-                    case "rxChannel": {
-                        // The analyzer gives the GS value as a channel on the port the part listens to
-                        // And the XG value as an absolute channel
-                        const rx =
-                            syx[0] === 0x41 && entry.value >= 0
-                                ? gsRxAddress(entry.value, part.rxPort)
-                                : entry.value;
-                        // The synthesizer rebuilds its receive table only when the channel changes
-                        if (rx !== part.rxChannel) this.receiversDirty = true;
-                        part.rxChannel = rx;
-                        break;
-                    }
-
-                    case "rxPort": {
-                        this.setRxPort(part, entry.value);
-                        break;
-                    }
-
                     case "drumMap": {
                         if (this.setPartMode(part, entry.value))
                             this.partModeParts.push(part.channel);
@@ -144,16 +132,6 @@ export function systemExclusive(
 
                     case "polyMode": {
                         part.setPolyMode(entry.value);
-                        break;
-                    }
-
-                    case "rxBankSelect": {
-                        part.rxBankSelect = entry.value;
-                        break;
-                    }
-
-                    case "rxNRPN": {
-                        part.rxNRPN = entry.value;
                         break;
                     }
                 }

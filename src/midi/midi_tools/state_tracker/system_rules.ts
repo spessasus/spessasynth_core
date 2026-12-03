@@ -126,8 +126,8 @@ export type SysExAction = "ignore" | "apply" | MIDISystem;
  * Decides what happens to a System Exclusive, in the synthesizer's order: a port select (F5, live input only)
  * and a message for another device are ignored, GS block B from position C or D of a group reaches nothing,
  * then a reset message resets, everything else applies.
- * GM mode receives GS and XG messages too, like every device verified on hardware. What GM System On turns off is
- * the bank select and NRPN reception of each part (the receive switches, see defaultRxBankSelect).
+ * GM mode receives GS and XG messages too, like every device verified on hardware. What GM ignores is
+ * the channel bank selects and NRPN (see acceptsBankMSB and acceptsNRPNDataEntry).
  * @param syx The message without the F0 byte.
  * @param port The port the message arrives on, -1 for none.
  * @param deviceID The device ID of the synth, -1 accepts every ID.

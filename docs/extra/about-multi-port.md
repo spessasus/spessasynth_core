@@ -72,9 +72,9 @@ It seems to work with various multi-port files and might be helpful for others i
     - A file numbered from 1 on ports `1` and `2` plays on B and C (channels `16-47`).
     - Ports `0` and `15` give A and the second group's D (channels `112-127`).
     - Ports detected from track names keep their letter (`C01` is always C).
-6. The file needs the channels up to the highest device port where a part can play: a port with notes, or a silent
-   port with a part that a receive channel message (Rx) makes receive a channel with notes.
-   The order of the messages doesn't matter for this.
+6. The file needs the channels up to the highest device port with notes. Receive channel messages (Rx and RX PORT)
+   are not followed for this yet: a part that would only play through them, on a port without notes, gets no channel,
+   and external playback drops that port's part messages.
 7. On encountering a port event, switch the track to the specified port.
 8. For voice and system exclusive messages, the port's device port decides the channel (part) the message reaches.
    Part messages resolve per group of 4 device ports, like a device with 4 ports does: GS block A (`40`) reaches

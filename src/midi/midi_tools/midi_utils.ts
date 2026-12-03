@@ -864,19 +864,6 @@ function encodeSysEx(
                     });
                 }
 
-                case "rxBankSelect":
-                case "rxNRPN": {
-                    const address = PartParamAddressMap[msg.parameter];
-                    const v = msg.value ? 1 : 0;
-                    return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 1, address.gs, [v]),
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), address.xg, [
-                                v
-                            ])
-                    });
-                }
-
                 case "assignMode":
                 case "drumMap":
                 case "velocitySenseDepth":
@@ -2539,30 +2526,6 @@ function analyzeXG(
                 ];
             }
 
-            case 0x37: {
-                // Rcv NRPN
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        channel,
-                        parameter: "rxNRPN",
-                        value: value === 1
-                    }
-                ];
-            }
-
-            case 0x40: {
-                // Rcv BANK SELECT
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        channel,
-                        parameter: "rxBankSelect",
-                        value: value === 1
-                    }
-                ];
-            }
-
             case 0x59: {
                 // AC1 controller number
                 return [
@@ -3398,30 +3361,6 @@ function analyzeGS(
                             type: "Program Change",
                             channel,
                             value: syx[8]
-                        }
-                    ];
-                }
-
-                case 0x0a: {
-                    // Rx.NRPN
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            channel,
-                            parameter: "rxNRPN",
-                            value: value === 1
-                        }
-                    ];
-                }
-
-                case 0x23: {
-                    // Rx.BANK SELECT (CC 0 and CC 32)
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            channel,
-                            parameter: "rxBankSelect",
-                            value: value === 1
                         }
                     ];
                 }

@@ -60,8 +60,6 @@ export interface ChannelModification {
      * > Program changes include bank selects.
      * > A {@link MIDIPatch} also replaces the file's drum mode changes
      * > (the `drumMap` MIDI parameter, like GS Use For Rhythm Part).
-     * > When the part ignores bank selects there (`rxBankSelect` off), the bank select receive switch is turned on
-     * > right before the locked bank select and off again right after it, so the file's later bank selects stay ignored.
      * > Set `midiParams.drumMap` to choose a specific drum map.
      */
     patch?: ClearableParameter<MIDIPatch>;
@@ -118,9 +116,6 @@ export interface ChannelModification {
      * > `assignGroup`, `rxNoteOn` and `rxNoteOff` are SysEx-only:
      * > `"clear"` removes them from the file, but they can not be set
      * > and will throw an error if a value is provided.
-     * > When the part ignores NRPN there (`rxNRPN` off, the file turned it off),
-     * > the NRPN receive switch is turned on right before the drum parameters and off again right after them,
-     * > so the file's later NRPN stay ignored.
      */
     drumParams?: ClearableParameter<ChannelDrumModification>;
 }
@@ -218,7 +213,7 @@ export interface ModifyMIDIOptions {
      * >
      * > A meaningful GM reset (one with notes after it, or the last reset of a file without notes)
      * > is **always** replaced with a GS reset (or `fallbackReset`, if set, or XG if only XG setups are requested).
-     * > GM System On turns off the bank select and NRPN reception of every channel,
+     * > GM ignores bank selects and NRPN,
      * > so the locked patches and drum setups would not work in GM mode.
      */
     midiParams?: {
@@ -388,16 +383,6 @@ export interface ChannelStatus {
      * The file's last bank select MSB, for the XG drum setup of a program change.
      */
     bankMSB: number;
-
-    /**
-     * If the part receives bank selects in the written file (Rx.BANK SELECT), set by the resets and the file's messages.
-     */
-    rxBankSelect: boolean;
-
-    /**
-     * If the part receives NRPN in the written file (Rx.NRPN), set by the resets and the file's messages.
-     */
-    rxNRPN: boolean;
 
     /**
      * Direct copy of channelModification.keyShift.

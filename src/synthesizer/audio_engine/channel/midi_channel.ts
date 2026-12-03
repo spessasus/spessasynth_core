@@ -15,9 +15,7 @@ import {
     applyGSPartMode,
     applySetDrums,
     defaultDrumMap,
-    defaultRxBankSelect,
     defaultRxChannel,
-    defaultRxNRPN,
     defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
@@ -613,7 +611,7 @@ export class MIDIChannel {
      * @param controller The MIDI controller number (0-127).
      * @param value The value of the controller (0-127).
      * @param sendEvent If an event should be emitted.
-     * @param fromSysEx If the controller comes from a part SysEx (its bank select ignores Rx.BANK SELECT).
+     * @param fromSysEx If the controller comes from a part SysEx (its bank select is received in GM too).
      * @remarks
      * This function processes MIDI controller changes, updating the channel's
      * midiControllers table and handling special cases like bank select,
@@ -1130,22 +1128,6 @@ export class MIDIChannel {
                 this.setMIDIParameter(
                     "drumMap",
                     defaultDrumMap(this.channelSystem, this.channel)
-                );
-                break;
-            }
-
-            case "rxBankSelect": {
-                this.setMIDIParameter(
-                    "rxBankSelect",
-                    defaultRxBankSelect(this.channelSystem)
-                );
-                break;
-            }
-
-            case "rxNRPN": {
-                this.setMIDIParameter(
-                    "rxNRPN",
-                    defaultRxNRPN(this.channelSystem)
                 );
                 break;
             }

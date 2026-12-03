@@ -22,17 +22,12 @@ import {
     applySetDrums,
     defaultDrumMap,
     defaultPortamentoNote,
-    defaultRxBankSelect,
-    defaultRxChannel,
-    defaultRxNRPN,
-    defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     PART_MODE_REFUSED,
     PART_MODE_SET_DRUMS_PROGRAM_0,
     PART_RESET_PARAMETERS,
     resetBankMSB,
-    rxChannelAfterRxPort,
     SET_DRUMS_COMMIT,
     xgPartModeAction
 } from "./part_rules";
@@ -57,6 +52,8 @@ export function resetSystem(this: MIDIStateTracker, system: MIDISystem) {
 /**
  * Mirrors resetChannelInternal (channel/reset.ts) for the tracked state, in the same order.
  * The controllers replay through the controller handler, so a data entry LSB still applies the selected parameter.
+ * The receive channel and port are left out: Rx is not followed in tracking yet, the part always receives
+ * its own channel.
  * @param part The part.
  */
 export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
@@ -76,7 +73,6 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
         this.controllerChange(part, cc as MIDIController, resetValue >> 7);
     }
 
-    part.rxPort = defaultRxPort(part.channel);
     for (const parameter of PART_RESET_PARAMETERS) {
         switch (parameter) {
             case "pressure": {
@@ -86,13 +82,6 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
 
             case "pitchWheel": {
                 part.pitchWheel = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchWheel;
-                break;
-            }
-
-            case "rxChannel": {
-                const rx = defaultRxChannel(part.channel);
-                if (rx !== part.rxChannel) this.receiversDirty = true;
-                part.rxChannel = rx;
                 break;
             }
 
@@ -108,16 +97,6 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
 
             case "drumMap": {
                 part.drumMap = defaultDrumMap(this.system, part.channel);
-                break;
-            }
-
-            case "rxBankSelect": {
-                part.rxBankSelect = defaultRxBankSelect(this.system);
-                break;
-            }
-
-            case "rxNRPN": {
-                part.rxNRPN = defaultRxNRPN(this.system);
                 break;
             }
         }
@@ -210,21 +189,4 @@ export function setPartMode(
     // Without any preset the drum flag takes the request, like setDrums
     if (!part.hasPreset) part.setDrumFlag(isDrum);
     return true;
-}
-
-/**
- * Mirrors MIDIChannel.setRxPort (midi_channel.ts): the part listens to another port, on the same channel number.
- * @param part The part.
- * @param rxPort The new port.
- */
-export function setRxPort(
-    this: MIDIStateTracker,
-    part: TrackedPart,
-    rxPort: number
-) {
-    part.rxPort = rxPort;
-    const rx = rxChannelAfterRxPort(part.rxChannel, rxPort);
-    // The receive table only depends on the receive channels
-    if (rx !== part.rxChannel) this.receiversDirty = true;
-    part.rxChannel = rx;
 }
