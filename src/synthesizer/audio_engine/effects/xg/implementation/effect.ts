@@ -1,8 +1,7 @@
-import type {
-    DefaultXGEffectProcessor,
-    DefaultXGEffectProcessorConstructor
-} from "./dsp/effect_processor";
-import { getMemorySize } from "./dsp/xg_dsp_program";
+import { DelayMemory } from "../../dsp/delay_memory";
+import { XG_EFFECT_TYPES } from "./dsp/effect_list";
+import { XGBlocks } from "./dsp/enums";
+import type { XGEffect } from "./dsp/xg_effect";
 import type {
     XGEffectBlock,
     XGEffectBlockSnapshot
@@ -19,82 +18,65 @@ import type {
  */
 export abstract class DefaultXGEffect implements XGEffectBlock {
     /**
-     * The currently used processor.
-     * Hidden from the docs as the processor types are internal.
-     * @hidden
+     * The output of the current type, filled by {@link run}.
      */
-    protected processor: DefaultXGEffectProcessor;
     protected readonly outputLeft;
     protected readonly outputRight;
     /**
-     * The list of effects available in this block.
+     * The types of this block.
      * Effect type: processor.
      */
-    private readonly effectMap = new Map<number, DefaultXGEffectProcessor>();
-    private readonly fallbackProcessor: DefaultXGEffectProcessor;
+    private readonly effects = new Map<number, XGEffect>();
+    /**
+     * The type that runs if the selected one and its basic type (LSB 0) are missing.
+     */
+    private readonly fallback;
+    private effect;
     private readonly defaultType;
     private type;
+    /**
+     * If a parameter was changed since the type was loaded.
+     */
+    private edited = false;
 
     /**
      * Initializes the new XG effect block.
-     * @param effectMap The map of all effect constructors to initialize.
-     * @param fallbackProcessor The fallback processor in case the real processor is missing.
+     * @param block The kind of this block.
      * @param defaultType The default effect type.
+     * @param fallbackType The type that runs in case the selected one is missing.
      * @param sampleRate The sample rate, in Hertz.
      * @param maxBufferSize The maximum buffer size the synthesizer can render at once.
      * Processing more samples than this is not supported and produces undefined output.
-     * @param variation True for the variation and insertion blocks.
      * @hidden
      */
     protected constructor(
-        effectMap: Map<number, DefaultXGEffectProcessorConstructor>,
-        fallbackProcessor: DefaultXGEffectProcessorConstructor,
+        block: "reverb" | "chorus" | "variation" | "insertion",
         defaultType: number,
+        fallbackType: number,
         sampleRate: number,
-        maxBufferSize: number,
-        variation: boolean
+        maxBufferSize: number
     ) {
-        // Only one processor runs at a time,
-        // So they all share one delay memory.
-        let memoryLength = getMemorySize(
-            sampleRate,
-            fallbackProcessor.memorySize
-        );
-        for (const constructor of effectMap.values()) {
-            memoryLength = Math.max(
-                memoryLength,
-                getMemorySize(sampleRate, constructor.memorySize)
+        // Only one type runs at a time, so they all share one delay memory
+        const memory = new DelayMemory();
+        const types = XG_EFFECT_TYPES[block];
+        for (const [type, Constructor] of types) {
+            this.effects.set(
+                type,
+                new Constructor(sampleRate, memory, XGBlocks[block])
             );
         }
-        const memory = new Float32Array(memoryLength);
-        for (const [key, value] of effectMap) {
-            this.effectMap.set(
-                key,
-                new value(sampleRate, maxBufferSize, memory, variation)
-            );
-        }
-        this.fallbackProcessor = new fallbackProcessor(
-            sampleRate,
-            maxBufferSize,
-            memory,
-            variation
-        );
-        this.processor =
-            this.effectMap.get(defaultType) ?? this.fallbackProcessor;
+        this.fallback = this.effects.get(fallbackType)!;
+        this.effect = this.effects.get(defaultType)!;
         this.defaultType = defaultType;
         this.type = defaultType;
-
         this.outputLeft = new Float32Array(maxBufferSize);
         this.outputRight = new Float32Array(maxBufferSize);
     }
 
     public setType(type: number) {
-        this.type = type;
-        this.processor =
-            this.effectMap.get(type) ??
-            this.effectMap.get(type & 0xff_00) ??
-            this.fallbackProcessor;
-        this.processor.reset();
+        // The MU2000 ignores a select of the type it already has, unless its parameters were edited
+        if (type === this.type && !this.edited) return;
+        this.load(type);
     }
 
     public getType() {
@@ -102,24 +84,92 @@ export abstract class DefaultXGEffect implements XGEffectBlock {
     }
 
     public reset() {
-        this.setType(this.defaultType);
-    }
-    public setParameter(param: number, value: number) {
-        this.processor.setParameter(param, value);
+        this.load(this.defaultType);
     }
 
-    public getSnapshot() {
+    public setParameter(param: number, value: number) {
+        // The MU2000 does not count writing the current value as an edit
+        if (this.effect.setParameter(param, value)) this.edited = true;
+    }
+
+    public getSnapshot(): XGEffectBlockSnapshot {
         return {
             type: this.type,
-            params: this.processor.getSnapshot()
+            params: this.effect.getSnapshot()
         };
     }
 
     public applySnapshot(snapshot: XGEffectBlockSnapshot) {
-        this.setType(snapshot.type);
+        this.load(snapshot.type);
         const params = snapshot.params;
         for (let i = 0; i < 16 && i < params.length; i++) {
             this.setParameter(i, params[i]);
         }
+    }
+
+    /**
+     * Clears what the current type was playing, its parameters stay.
+     */
+    protected clear() {
+        this.effect.clear();
+    }
+
+    /**
+     * Runs the current type into the output buffers of this block.
+     * @param inputLeft The left input. It always starts at index 0.
+     * @param inputRight The right input. It always starts at index 0.
+     * @param sampleCount The amount of samples to process.
+     * @param insertionConnection True if the output is the dry and the wet signal (the Dry/Wet parameter),
+     * false if it is the wet signal only.
+     */
+    protected run(
+        inputLeft: Float32Array,
+        inputRight: Float32Array,
+        sampleCount: number,
+        insertionConnection: boolean
+    ) {
+        this.effect.process(
+            inputLeft,
+            inputRight,
+            this.outputLeft,
+            this.outputRight,
+            sampleCount,
+            insertionConnection
+        );
+    }
+
+    /**
+     * Runs the current type in the insertion connection, replacing the input with its output.
+     * @param inputLeft The left input. It always starts at index 0.
+     * @param inputRight The right input. It always starts at index 0.
+     * @param sampleCount The amount of samples to process.
+     */
+    protected insert(
+        inputLeft: Float32Array,
+        inputRight: Float32Array,
+        sampleCount: number
+    ) {
+        this.run(inputLeft, inputRight, sampleCount, true);
+        // Copy without creating subarray views on the audio thread
+        const { outputLeft, outputRight } = this;
+        for (let i = 0; i < sampleCount; i++) {
+            inputLeft[i] = outputLeft[i];
+            inputRight[i] = outputRight[i];
+        }
+    }
+
+    /**
+     * Switches to a type with its defaults and an empty memory.
+     * @param type The 16-bit type.
+     */
+    private load(type: number) {
+        this.type = type;
+        // Per the XG spec, a missing type uses its basic one (LSB 0)
+        this.effect =
+            this.effects.get(type) ??
+            this.effects.get(type & 0xff_00) ??
+            this.fallback;
+        this.effect.reset();
+        this.edited = false;
     }
 }

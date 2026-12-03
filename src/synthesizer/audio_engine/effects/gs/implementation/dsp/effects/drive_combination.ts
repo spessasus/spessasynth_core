@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { OutputLag } from "../blocks/output_lag";
 import { GSEffect } from "../gs_effect";
 import {

@@ -2,11 +2,12 @@ import { GSEffect } from "../gs_effect";
 import { levelGain, MONO_INPUT, shelfGain, STAGE_OUTPUT } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Drive, HUMANIZER_DRIVE } from "../blocks/drive";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "../blocks/first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { FormantFilter } from "../blocks/formant_filter";
 import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 import { slewTime } from "../conversion";
+import { DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * Humanizer (`01 03`): `L+R -> drive (switchable) -> formant filter -> EQ -> pan`.

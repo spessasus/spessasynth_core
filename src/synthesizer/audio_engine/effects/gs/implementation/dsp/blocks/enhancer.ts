@@ -1,4 +1,5 @@
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The corners of the two high passes in the wet path.

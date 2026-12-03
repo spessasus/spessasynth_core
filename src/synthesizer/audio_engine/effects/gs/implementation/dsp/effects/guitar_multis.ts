@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { levelGain, MONO_INPUT, panLeft, STAGE_OUTPUT } from "../glue";
 import { GUITAR_DISTORTION_HIGH_PASS, GUITAR_OVERDRIVE } from "../blocks/drive";
 import { AmpSimulator } from "../blocks/amp_simulator";

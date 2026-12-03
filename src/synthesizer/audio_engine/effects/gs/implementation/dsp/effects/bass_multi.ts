@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { BASS_DISTORTION, BASS_OVERDRIVE } from "../blocks/drive";
 import { BassAmpSimulator } from "../blocks/bass_amp_simulator";
 import { GSDriveEQMulti } from "./guitar_multis";

@@ -1,9 +1,12 @@
-import type { DelayMemory } from "./delay_memory";
-import type { DelayLine } from "./delay_line";
-import { Biquad } from "./biquad";
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import type { DelayLine } from "../../../../dsp/delay_line";
+import { SVFSection } from "../../../../dsp/svf_section";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { FixedRead } from "../../../../dsp/fixed_read";
+import { GridRead } from "../../../../dsp/grid_read";
+import { wrapPhase } from "../../../../dsp/lfo";
 import { tremoloRest } from "./tremolo";
-import { HARDWARE_RATE } from "../hardware";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The horn crossover, the hardware's 32 kHz biquad `b0 (1 - z^-1)^2 / (1 - a1 z^-1 - a2 z^-2)`, on the analog side
@@ -54,6 +57,8 @@ const DRUM_TAP_RIGHT = 1188;
  *
  * The rotors run at the slow or fast rate and ramp between them with their own time constants. The right output
  * comes one 32 kHz sample after the left one, as from the shared stage, so its reads are one sample later.
+ * The Doppler reads are linear between 32 kHz samples like the hardware's (`GridRead`), the fixed taps whole 32 kHz
+ * samples.
  * @internal
  */
 export class Rotary {
@@ -62,13 +67,23 @@ export class Rotary {
     private readonly hornLine: DelayLine;
     private readonly drumLine: DelayLine;
     private readonly dcBlocker: FirstOrderFilter;
-    private readonly hornCrossover: Biquad;
+    private readonly hornCrossover;
     private readonly drumCrossover: FirstOrderFilter;
     private readonly sampleRate: number;
     /**
-     * One 32 kHz sample in host samples.
+     * The Doppler reads: the horn's for each microphone, the drum's for each side.
      */
-    private readonly step: number;
+    private readonly hornLeft;
+    private readonly hornRight;
+    private readonly drumLeft;
+    private readonly drumRight;
+    /**
+     * The fixed taps, in the same order.
+     */
+    private readonly hornTapLeft = new FixedRead();
+    private readonly hornTapRight = new FixedRead();
+    private readonly drumTapLeft = new FixedRead();
+    private readonly drumTapRight = new FixedRead();
     private hornGain = 0;
     private drumGain = 0;
     private depth = 0;
@@ -88,29 +103,31 @@ export class Rotary {
      */
     public constructor(sampleRate: number, memory: DelayMemory) {
         this.sampleRate = sampleRate;
-        this.step = sampleRate / HARDWARE_RATE;
+        // One 32 kHz sample in host samples
+        const step = sampleRate / HARDWARE_RATE;
         // Two more 32 kHz samples for the right side's lag and the interpolation
-        this.hornLine = memory.line(
-            Math.ceil((HORN_TAP_RIGHT + 2) * this.step)
-        );
-        this.drumLine = memory.line(
-            Math.ceil((DRUM_TAP_RIGHT + 2) * this.step)
-        );
+        this.hornLine = memory.line(Math.ceil((HORN_TAP_RIGHT + 2) * step));
+        this.drumLine = memory.line(Math.ceil((DRUM_TAP_RIGHT + 2) * step));
+        this.hornLeft = new GridRead(step, 0);
+        this.hornRight = new GridRead(step, 0);
+        this.drumLeft = new GridRead(step, 0);
+        this.drumRight = new GridRead(step, 0);
+        // The right side runs a 32 kHz sample behind
+        this.hornLeft.set(0, HORN_SWING);
+        this.hornRight.set(1, HORN_SWING);
+        this.drumLeft.set(0, DRUM_SWING);
+        this.drumRight.set(1, DRUM_SWING);
+        this.hornTapLeft.set(HORN_TAP_LEFT * step);
+        this.hornTapRight.set((HORN_TAP_RIGHT + 1) * step);
+        this.drumTapLeft.set(DRUM_TAP_LEFT * step);
+        this.drumTapRight.set((DRUM_TAP_RIGHT + 1) * step);
         this.dcBlocker = new FirstOrderFilter(sampleRate);
         this.dcBlocker.setHighPass(DC_BLOCKER_HZ);
-        this.hornCrossover = new Biquad(sampleRate);
+        this.hornCrossover = new SVFSection(sampleRate);
         const w = this.hornCrossover.prewarp(HORN_HZ);
         this.hornCrossover.setAnalog(HORN_GAIN, 0, 0, 1, w / HORN_Q, w * w);
         this.drumCrossover = new FirstOrderFilter(sampleRate);
         this.drumCrossover.setLowPass(DRUM_HZ);
-    }
-
-    /**
-     * Wraps a rotor phase to -1 to 1 (a turn is 2).
-     * @param phase The phase.
-     */
-    private static wrap(phase: number) {
-        return phase >= 1 ? phase - 2 : phase < -1 ? phase + 2 : phase;
     }
 
     /**
@@ -159,53 +176,45 @@ export class Rotary {
     }
 
     public process(x: number) {
-        const { hornLine, drumLine, step } = this;
+        const { hornLine, drumLine } = this;
         const u = 0.5 * this.dcBlocker.process(x);
         hornLine.write(this.hornGain * this.hornCrossover.process(u));
         drumLine.write(this.drumGain * this.drumCrossover.process(u));
 
         this.hornSpeed += this.hornRamp * (this.hornTarget - this.hornSpeed);
         this.drumSpeed += this.drumRamp * (this.drumTarget - this.drumSpeed);
-        const hornPhase = (this.hornPhase = Rotary.wrap(
+        const hornPhase = (this.hornPhase = wrapPhase(
             this.hornPhase + (2 * this.hornSpeed) / this.sampleRate
         ));
-        const drumPhase = (this.drumPhase = Rotary.wrap(
+        const drumPhase = (this.drumPhase = wrapPhase(
             this.drumPhase + (2 * this.drumSpeed) / this.sampleRate
         ));
-        // The right side runs a 32 kHz sample behind: the phases of then, every read one sample later
-        const p = Rotary.wrap(hornPhase - this.hornSpeed / 16_000);
-        const d = Rotary.wrap(drumPhase - this.drumSpeed / 16_000);
+        // The right side's phases a 32 kHz sample ago
+        const p = wrapPhase(hornPhase - this.hornSpeed / 16_000);
+        const d = wrapPhase(drumPhase - this.drumSpeed / 16_000);
 
         // Microphone 1 hears the horn as the rotor phase says, microphone 2 half a turn later
-        const left = Rotary.wrap(hornPhase + 0.5);
+        const left = wrapPhase(hornPhase + 0.5);
         const mic1 =
             (this.rest + this.depth * Math.abs(left)) *
             0.5 *
-            (hornLine.readGrid(HORN_SWING * hornPhase * hornPhase, step, 0) +
-                hornLine.readGrid(HORN_TAP_LEFT, step, 0));
-        const later = Rotary.wrap(p + 1);
+            (this.hornLeft.read(hornLine, hornPhase * hornPhase) +
+                this.hornTapLeft.read(hornLine));
+        const later = wrapPhase(p + 1);
         const mic2 =
-            (this.rest + this.depth * (1 - Math.abs(Rotary.wrap(p + 0.5)))) *
+            (this.rest + this.depth * (1 - Math.abs(wrapPhase(p + 0.5)))) *
             0.5 *
-            (hornLine.readGrid(HORN_SWING * later * later + 1, step, 0) +
-                hornLine.readGrid(HORN_TAP_RIGHT + 1, step, 0));
-        const drumLeft = drumLine.readGrid(
-            DRUM_SWING * Math.abs(drumPhase),
-            step,
-            0
-        );
-        const drumRight = drumLine.readGrid(
-            DRUM_SWING * Math.abs(d) + 1,
-            step,
-            0
-        );
+            (this.hornRight.read(hornLine, later * later) +
+                this.hornTapRight.read(hornLine));
+        const drumLeft = this.drumLeft.read(drumLine, Math.abs(drumPhase));
+        const drumRight = this.drumRight.read(drumLine, Math.abs(d));
         this.left =
             (127 / 32) * mic1 -
-            drumLine.readGrid(DRUM_TAP_LEFT, step, 0) -
+            this.drumTapLeft.read(drumLine) -
             1.5 * drumLeft;
         this.right =
             (127 / 32) * mic2 -
-            drumLine.readGrid(DRUM_TAP_RIGHT + 1, step, 0) -
+            this.drumTapRight.read(drumLine) -
             1.5 * drumRight;
     }
 

@@ -1,6 +1,6 @@
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { DelayLine } from "./delay_line";
-import { HARDWARE_RATE } from "../hardware";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { DelayLine } from "../../../../dsp/delay_line";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * Lo-Fi 1's types (0-8) as three resolutions by three hold rates.

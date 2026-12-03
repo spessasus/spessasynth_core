@@ -1,4 +1,5 @@
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { DC_BLOCKER_HZ, HARDWARE_RATE } from "../hardware";
 
 /**
  * The system effects' LEVEL is a gain over 64, so 64 is unity and 127 almost doubles.
@@ -33,7 +34,7 @@ export class SendInput {
      */
     public setPreLowPass(value: number) {
         if (value <= 0) this.lowPass.setOff();
-        else this.lowPass.setDampPole(Math.min(value, 7) / 8);
+        else this.lowPass.setDampPole(Math.min(value, 7) / 8, HARDWARE_RATE);
     }
 
     public process(x: number) {

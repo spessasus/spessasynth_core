@@ -1740,6 +1740,8 @@ export class SpessaSynthProcessor {
         }
 
         // Process effects
+        // An effect that does not run stands still, so what was left in it plays on once it runs again
+        // This happens while the effects are disabled, and to a locked effect while the other system is selected
         if (fx) {
             const {
                 gsChorusInput,

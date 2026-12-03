@@ -1,8 +1,8 @@
-import { DC_BLOCKER_HZ, FirstOrderFilter } from "./first_order_filter";
-import { DelayLine } from "./delay_line";
+import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { DelayLine } from "../../../../dsp/delay_line";
 import { MonoMix } from "./mono_mix";
 import { saturate } from "../glue";
-import { HARDWARE_RATE } from "../hardware";
+import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
 /**
  * The detector level above which the gain comes down, the same for both modes.

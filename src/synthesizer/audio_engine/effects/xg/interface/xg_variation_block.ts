@@ -39,7 +39,7 @@ export interface XGVariationParameter
     /**
      * The amount of variation being sent to the reverb effect.
      *
-     * 0 is none, 64 is 100% and 127 is 200%.
+     * 0 is none, 64 is -3 dB and 127 is about +3 dB.
      *
      * > **Note**
      * >
@@ -50,7 +50,7 @@ export interface XGVariationParameter
     /**
      * The amount of variation being sent to the chorus effect.
      *
-     * 0 is none, 64 is 100% and 127 is 200%.
+     * 0 is none, 64 is -3 dB and 127 is about +3 dB.
      *
      * > **Note**
      * >

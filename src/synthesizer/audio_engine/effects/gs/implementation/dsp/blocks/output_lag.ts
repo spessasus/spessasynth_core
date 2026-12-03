@@ -1,5 +1,5 @@
-import { DelayLine } from "./delay_line";
-import { FLUSH } from "./first_order_filter";
+import { DelayLine } from "../../../../dsp/delay_line";
+import { FLUSH } from "../../../../dsp/first_order_filter";
 import { HARDWARE_RATE } from "../hardware";
 
 /**

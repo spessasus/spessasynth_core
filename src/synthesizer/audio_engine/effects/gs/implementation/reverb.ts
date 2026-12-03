@@ -3,8 +3,8 @@ import type {
     GSReverbProcessor
 } from "../interface/gs_reverb_processor";
 import { DattorroReverb } from "./dsp/dattorro";
-import { DelayLine } from "./dsp/blocks/delay_line";
-import { FirstOrderFilter } from "./dsp/blocks/first_order_filter";
+import { DelayLine } from "../../dsp/delay_line";
+import { FirstOrderFilter } from "../../dsp/first_order_filter";
 import { LEVEL_UNITY, SendInput } from "./dsp/blocks/send_input";
 import { HARDWARE_RATE } from "./dsp/hardware";
 import { GS_SENDS_GAIN } from "../../../synth_constants";
@@ -373,7 +373,7 @@ class ReverbTank {
         this.delay1Length = toHostSamples(tank.delay1, step);
         this.allpass2.setLength(toHostSamples(tank.allpass2, step));
         this.delay2Length = toHostSamples(tank.delay2, step);
-        this.damping.setDampPole(tank.damping);
+        this.damping.setDampPole(tank.damping, HARDWARE_RATE);
     }
 
     /**

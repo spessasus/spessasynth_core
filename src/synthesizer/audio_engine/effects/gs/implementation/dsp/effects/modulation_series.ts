@@ -1,6 +1,6 @@
 import { GSEffect } from "../gs_effect";
 import { balanceDry, balanceWet, levelGain, STAGE_GAIN } from "../glue";
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { MonoMix } from "../blocks/mono_mix";
 import { StereoOutput } from "../blocks/stereo_output";
 import {

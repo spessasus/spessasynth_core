@@ -5,7 +5,7 @@ import type {
 import type { DefaultGSInsertionProcessor } from "./dsp/insertion_processor";
 import { GSThru } from "./dsp/effects/thru";
 import { GS_EFFECT_LIST } from "./dsp/effect_list";
-import { DelayMemory } from "./dsp/blocks/delay_memory";
+import { DelayMemory } from "../../dsp/delay_memory";
 import { EFX_SENDS_GAIN_CORRECTION } from "../../../synth_constants";
 import { SpessaLog } from "../../../../../utils/loggin";
 import { GSInsertionControlSources } from "../../../../enums";

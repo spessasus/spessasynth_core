@@ -1,6 +1,6 @@
 import { GSEffect } from "../gs_effect";
 import { levelGain, LINE_INPUT, panLeft, panRight, STAGE_GAIN } from "../glue";
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { Delay } from "../blocks/delay";
 import { MonoMix } from "../blocks/mono_mix";
 import { StereoOutput } from "../blocks/stereo_output";
@@ -41,8 +41,7 @@ export class GSTimeControlDelay extends GSEffect {
     public constructor(sampleRate: number, memory: DelayMemory) {
         super(sampleRate, memory);
         this.mix = new MonoMix(sampleRate);
-        this.delay = new Delay(sampleRate, memory, 2, 1000);
-        this.delay.setFeedbackTap(1);
+        this.delay = new Delay(sampleRate, memory, 2, 1000, 1);
         this.delay.setDampTaps(true);
         // The time slews by itself
         this.delay.setCrossfade(false);

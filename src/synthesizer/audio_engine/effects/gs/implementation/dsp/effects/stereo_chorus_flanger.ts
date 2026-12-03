@@ -35,7 +35,7 @@ export abstract class GSStereoChorusFlanger extends GSStereoModulatedDelay {
             delay.setFeedback(feedback);
             // Off is one more 127/128
             if (p[0] === 0) delay.tone.setGain(LINE_GAIN * (127 / 128));
-            else delay.tone.setTone(p[0] === 2, cutoff(p[1]), LINE_GAIN);
+            else delay.setTone(p[0] === 2, cutoff(p[1]), LINE_GAIN);
         }
         this.delayR.setPhase(0, chorusPhase(p[6]));
         this.setOutput(

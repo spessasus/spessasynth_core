@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { panLeft, panRight } from "../glue";
 import { feedbackGain, pitchRatio, pitchWindow, preDelay } from "../conversion";
 import { GSPitchShifterEffect } from "./pitch_shifter_effect";

@@ -1,5 +1,5 @@
-import type { DelayMemory } from "../blocks/delay_memory";
-import { LFO } from "../blocks/lfo";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
+import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
 import { modulationDepth, preDelay, rate1, SWING_MS } from "../conversion";
 import { GSThreeDStageEffect } from "./three_d_stage_effect";

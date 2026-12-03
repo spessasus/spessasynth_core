@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { levelGain } from "../glue";
 import { Delay } from "../blocks/delay";
 import { delay3, feedbackGain, hfDamp, STEP_MS } from "../conversion";
@@ -35,8 +35,7 @@ export class GSThreeDDelay extends GSThreeDStageEffect {
 
     public constructor(sampleRate: number, memory: DelayMemory) {
         super(sampleRate, memory);
-        this.delay = new Delay(sampleRate, memory, 6, 501);
-        this.delay.setFeedbackTap(CENTER);
+        this.delay = new Delay(sampleRate, memory, 6, 501, CENTER);
         this.delay.setDampTaps(true);
         this.reset();
     }

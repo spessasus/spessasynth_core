@@ -1,4 +1,4 @@
-import type { DelayMemory } from "../blocks/delay_memory";
+import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { GUITAR_DISTORTION_HIGH_PASS, GUITAR_OVERDRIVE } from "../blocks/drive";
 import { GSDriveCombination } from "./drive_combination";
 import { CombinationStages } from "../enums";
