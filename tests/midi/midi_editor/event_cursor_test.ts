@@ -44,8 +44,7 @@ const values = (midi: MIDIBuilder, track = 0) =>
 
 /**
  * Runs the cursor over the file, calling the edit for every marker.
- * @returns The visited marker values, the deletes and the inserts the callbacks saw,
- * and the events passed on in file order (non-marker events as "port n" or their status byte).
+ * @returns The visited marker values, the deletes and the inserts the callbacks saw.
  */
 function run(
     midi: MIDIBuilder,
@@ -54,7 +53,6 @@ function run(
     const visited = new Array<number>();
     const deletes = new Array<[number, number]>();
     const inserts = new Array<[number | undefined, number]>();
-    const output = new Array<string>();
     const cursor = new EventCursor(
         midi,
         (track, index) => {
@@ -62,47 +60,28 @@ function run(
         },
         (e, track) => {
             inserts.push([value(e), track]);
-        },
-        (e, track, port) => {
-            void track;
-            const v = value(e);
-            // The markers only, with the port of a port wrap
-            if (v !== undefined)
-                output.push(port === undefined ? String(v) : `${v}@${port}`);
         }
     );
     midi.iterate((e, track, eventIndexes) => {
         cursor.begin(track, eventIndexes);
         const v = value(e);
-        if (v !== undefined) {
-            visited.push(v);
-            edit(cursor, v, track);
-        }
-        cursor.finishStep();
+        if (v === undefined) return;
+        visited.push(v);
+        edit(cursor, v, track);
     });
-    return { visited, deletes, inserts, output };
+    return { visited, deletes, inserts };
 }
 
 // 1. Inserted events land around the current one and are not visited
 {
     const midi = newFile([0, 1, 2, 3]);
-    const { visited, inserts, output } = run(midi, (cursor, v) => {
+    const { visited, inserts } = run(midi, (cursor, v) => {
         if (v !== 1) return;
         cursor.insertBefore(marker(20, 100), marker(20, 101));
         cursor.insertAfter(marker(20, 102), marker(20, 103));
     });
     check("1. visited", visited, [0, 1, 2, 3]);
     check("1. order", values(midi), [0, 100, 101, 1, 102, 103, 2, 3]);
-    check("1. passed on in file order", output, [
-        "0",
-        "100",
-        "101",
-        "1",
-        "102",
-        "103",
-        "2",
-        "3"
-    ]);
     check("1. onInsert", inserts, [
         [100, 0],
         [101, 0],
@@ -116,7 +95,7 @@ function run(
 {
     const midi = newFile([0, 1, 2, 3]);
     let afterDelete: number | undefined;
-    const { visited, deletes, output } = run(midi, (cursor, v) => {
+    const { visited, deletes } = run(midi, (cursor, v) => {
         if (v !== 2) return;
         const index = cursor.index;
         cursor.deleteCurrent();
@@ -125,18 +104,10 @@ function run(
         check("2. deleted flag", cursor.deleted, true);
         check("2. index moved back", cursor.index, index - 1);
         cursor.insertBefore(marker(30, 100));
-        cursor.insertAfter(marker(30, 101));
     });
     check("2. visited", visited, [0, 1, 2, 3]);
     check("2. points at the previous event", afterDelete, 1);
-    check("2. order", values(midi), [0, 1, 100, 101, 3]);
-    check("2. the deleted event is not passed on", output, [
-        "0",
-        "1",
-        "100",
-        "101",
-        "3"
-    ]);
+    check("2. order", values(midi), [0, 1, 100, 3]);
     check("2. one delete", deletes.length, 1);
 }
 
@@ -169,12 +140,11 @@ function run(
 // 5. Replacing the current event
 {
     const midi = newFile([0, 1, 2]);
-    const { visited, output } = run(midi, (cursor, v) => {
+    const { visited } = run(midi, (cursor, v) => {
         if (v === 1) cursor.replaceCurrent(marker(20, 50));
     });
     check("5. visited", visited, [0, 1, 2]);
     check("5. order", values(midi), [0, 50, 2]);
-    check("5. the replacement is passed on", output, ["0", "50", "2"]);
 }
 
 // 6. Edits on one track do not move another track's position
@@ -223,22 +193,6 @@ function run(
         }
     });
     check("8. throws", errors, ["event", "replaceCurrent"]);
-}
-
-// 9. Two port wraps in a row join. The wrapped markers are passed on with their port, the MIDI Port events
-// (including the closing one the join deletes) are not
-{
-    const midi = newFile([0, 1, 2, 3]);
-    const { output } = run(midi, (cursor, v) => {
-        if (v !== 1 && v !== 2) return;
-        cursor.deleteCurrent();
-        cursor.insertBeforeOnPort(1, 0, marker(v * 10 + 10, v + 100));
-    });
-    const ports = midi.tracks[0].events
-        .filter((e) => e.statusByte === MIDIMessageTypes.midiPort)
-        .map((e) => e.data[0]);
-    check("9. one joined wrap", ports, [0, 1, 0]);
-    check("9. passed on with their port", output, ["0", "101@1", "102@1", "3"]);
 }
 
 if (failed > 0) {

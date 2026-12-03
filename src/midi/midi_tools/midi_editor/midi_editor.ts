@@ -6,14 +6,13 @@ import { isNoteOn } from "../../midi_message";
 import * as MIDIUtils from "../midi_utils";
 import { PortTracker } from "../port_tracker";
 import type { EditContext, ModifyMIDIOptions, ResetPosition } from "./types";
-import { EventCursor, portEvent } from "./event_cursor";
+import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { trackInsertedSelection } from "./controller_change";
 import { generateSetup } from "./generate_setup";
 import { parseEditOptions } from "./edit_options";
 import { createChannelStatus } from "./channel_status";
 import { addMissingReset, trackIndexAt } from "./missing_reset";
-import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 
 /**
  * A single-use class for editing a MIDI file.
@@ -51,25 +50,6 @@ export class MIDIEditor {
         );
 
         const ports = new PortTracker(midi);
-        // The tracker follows the output. The cursor passes it every event in the order it ends up in the file,
-        // Inserted events included.
-        // A GM reset counts as its replacement, like the editor's system.
-        // A requested system needs no mapping, the editor replaces every reset of the file with it in place.
-        // Mapping it would also change the starting system and the system reset event (FF), which stay GS.
-        //
-        // What the tracker can't see:
-        // - The setups that go in after the walk, after each meaningful reset and for a cleared system.
-        //   They only hold global parameters, effects and User Drum Sets, so the part state stays right.
-        //   Only the master key shift misses a locked value.
-        // - A GM reset that stays GM in the file (no note comes after it) counts as its replacement.
-        //   Nothing plays until the next reset.
-        // - A cleared N/RPN parameter deletes its selection controllers, which the tracker has already seen.
-        //   The tracker keeps that selection until the next one.
-        //   The editor follows the output's selection with its own parameter trackers instead.
-        const tracker = new MIDIStateTracker(midi, {
-            replaceSystem: (system) =>
-                system === "gm" ? options.gmReplacement : system
-        });
         const cursor = new EventCursor(
             midi,
             // Keep the cached N/RPN indexes of every channel valid
@@ -85,18 +65,7 @@ export class MIDIEditor {
                     port === undefined
                         ? ports.offset(track)
                         : midi.getPortOffset(port)
-                ),
-            (e, track, port) => {
-                if (port === undefined) {
-                    tracker.process(e, track);
-                    return;
-                }
-                // A message in a port wrap goes to the tracker between MIDI Port events of its own.
-                // The track is back on its own port after it
-                tracker.process(portEvent(e.ticks, port), track);
-                tracker.process(e, track);
-                tracker.process(portEvent(e.ticks, ports.port(track)), track);
-            }
+                )
         );
 
         this.ctx = {
@@ -104,7 +73,6 @@ export class MIDIEditor {
             options,
             channels: channelStatuses,
             ports,
-            tracker,
             resets: {
                 meaningful: new Array<ResetPosition>(),
                 gm: new Array<ResetPosition>(),
@@ -131,7 +99,6 @@ export class MIDIEditor {
     public apply() {
         // A file without tracks has nothing to edit
         if (this.midi.tracks.length === 0) {
-            this.ctx.options.reportTracker?.(this.ctx.tracker);
             SpessaLog.groupEnd();
             return;
         }
@@ -142,10 +109,9 @@ export class MIDIEditor {
         addMissingReset(this.midi, options);
 
         // Step 2: go through all events one by one and perform the initial edit
-        this.midi.iterate((e, track, eventIndexes) => {
-            handleEvent(this.ctx, e, track, eventIndexes);
-            this.ctx.cursor.finishStep();
-        });
+        this.midi.iterate((e, track, eventIndexes) =>
+            handleEvent(this.ctx, e, track, eventIndexes)
+        );
 
         // Step 3: a file without notes (a setup file) gets the setup after its last reset.
         // A GM one is handled like a meaningful GM reset,
@@ -243,7 +209,6 @@ export class MIDIEditor {
         }
 
         this.midi.flush();
-        options.reportTracker?.(this.ctx.tracker);
         SpessaLog.groupEnd();
     }
 

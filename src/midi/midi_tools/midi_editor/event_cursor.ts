@@ -21,9 +21,6 @@ export const portEvent = (ticks: number, port: number) =>
  * - Deleting an event that was already visited (the current one included) moves the index back by one.
  *   After deleting the current event, the cursor points at the event before it.
  *
- * It passes every event the walk leaves in the file to `onOutput`, in file order: an event inserted before the
- * current one right away, the current event as it ends up and the events after it in {@link finishStep}.
- *
  * It also carries {@link parameterChannel}, the one bit of editor state that is per event,
  * so {@link begin} resets it with the rest.
  * @internal
@@ -50,24 +47,6 @@ export class EventCursor {
     private currentTrack = 0;
     private currentDeleted = false;
     /**
-     * The current event as it is now, its replacement after {@link replaceCurrent}.
-     */
-    private current?: MIDIMessage;
-    /**
-     * Called with every event the walk leaves in the file, in file order.
-     */
-    private readonly onOutput;
-    /**
-     * The index of the first event of this step on the current track:
-     * the first event inserted before the current one, or the current event.
-     */
-    private stepStart = 0;
-    /**
-     * The events inserted in this step that wait for {@link finishStep}, because they come after the current event,
-     * with the port they are for (undefined for the track's own port).
-     */
-    private readonly waiting = new Map<MIDIMessage, number | undefined>();
-    /**
      * The port and the closing MIDI Port event of the last {@link insertBeforeOnPort}, so the next one can join it.
      */
     private lastWrap?: { port: number; restore: MIDIMessage };
@@ -77,10 +56,6 @@ export class EventCursor {
      * @param onDelete Called after an event was deleted, with its track and its index before the delete.
      * @param onInsert Called after an event was inserted, with the event, its track
      * and the port it was put on with {@link insertBeforeOnPort} (undefined for the track's own port).
-     * @param onOutput Called with every event the walk leaves in the file, in file order, with the same arguments.
-     * A message in a port wrap comes with its port and the wrap's MIDI Port events are left out,
-     * because a joined wrap deletes the closing MIDI Port event of the wrap before it after it was passed on.
-     * The track is on its own port before and after every wrap.
      */
     public constructor(
         midi: BasicMIDI,
@@ -89,17 +64,11 @@ export class EventCursor {
             e: MIDIMessage,
             track: number,
             port: number | undefined
-        ) => unknown,
-        onOutput: (
-            e: MIDIMessage,
-            track: number,
-            port: number | undefined
         ) => unknown
     ) {
         this.midi = midi;
         this.onDelete = onDelete;
         this.onInsert = onInsert;
-        this.onOutput = onOutput;
     }
 
     /**
@@ -144,27 +113,6 @@ export class EventCursor {
         this.eventIndexes = eventIndexes;
         this.currentDeleted = false;
         this.parameterChannel = -1;
-        this.stepStart = eventIndexes[track];
-        this.current = this.midi.tracks[track].events[this.stepStart];
-        if (this.waiting.size > 0) this.waiting.clear();
-    }
-
-    /**
-     * Passes the current event as it ends up (nothing when deleted) and the events inserted after it
-     * to `onOutput`, in file order. Call it once the current event is handled.
-     */
-    public finishStep() {
-        const track = this.currentTrack;
-        const events = this.midi.tracks[track].events;
-        // The walk goes on after the current index, so everything up to it belongs to this step.
-        // The events before the current one were passed on when they were inserted
-        const end = this.index;
-        for (let i = this.stepStart; i <= end; i++) {
-            const e = events[i];
-            if (e === this.current) this.onOutput(e, track, undefined);
-            else if (this.waiting.has(e))
-                this.onOutput(e, track, this.waiting.get(e));
-        }
     }
 
     /**
@@ -176,7 +124,7 @@ export class EventCursor {
         // After deleting the current event, the index points at the event before it,
         // So the current event's place is one further
         const offset = this.currentDeleted ? 1 : 0;
-        this.insertAt(this.currentTrack, this.index + offset, events, "before");
+        this.insertAt(this.currentTrack, this.index + offset, events);
     }
 
     /**
@@ -235,11 +183,11 @@ export class EventCursor {
             // So the track's port goes first. That's safe for a track without notes, it plays nothing.
             if (firstPort === -1 || firstPort >= index)
                 start.unshift(portEvent(ticks, trackPort));
-            this.insertAt(this.currentTrack, at, start, "port");
+            this.insertAt(this.currentTrack, at, start);
             at += start.length;
         }
-        this.insertAt(this.currentTrack, at, events, "before", port);
-        this.insertAt(this.currentTrack, at + events.length, [restore], "port");
+        this.insertAt(this.currentTrack, at, events, port);
+        this.insertAt(this.currentTrack, at + events.length, [restore]);
         return true;
     }
 
@@ -249,7 +197,7 @@ export class EventCursor {
      * @param events The events to insert.
      */
     public insertAfter(...events: MIDIMessage[]) {
-        this.insertAt(this.currentTrack, this.index + 1, events, "after");
+        this.insertAt(this.currentTrack, this.index + 1, events);
     }
 
     /**
@@ -280,9 +228,6 @@ export class EventCursor {
         if (index < this.nextIndex(track)) {
             this.eventIndexes[track]--;
         }
-        // An earlier event of the track (like a join's old restore) moves this step back too
-        if (track === this.currentTrack && index < this.stepStart)
-            this.stepStart--;
         this.onDelete(track, index);
     }
 
@@ -295,7 +240,6 @@ export class EventCursor {
         if (this.currentDeleted)
             throw new Error("The current event was deleted.");
         this.midi.tracks[this.currentTrack].events[this.index] = e;
-        this.current = e;
     }
 
     /**
@@ -306,34 +250,18 @@ export class EventCursor {
      * @param track The track to insert into.
      * @param index The index the first event goes to.
      * @param events The events to insert.
-     * @param placement Where the events go: before or after the current event,
-     * or "port" for the MIDI Port events of a port wrap, which are not passed to `onOutput`.
      * @param port The port the events are for, if not the track's current one.
      */
     private insertAt(
         track: number,
         index: number,
         events: MIDIMessage[],
-        placement: "before" | "after" | "port",
         port?: number
     ) {
         for (const item of events) {
             this.midi.tracks[track].addEvents(index, item);
-            // Move the loop past it, so it is not visited (one the walk visits later reaches onOutput then)
-            if (index <= this.nextIndex(track)) {
-                this.eventIndexes[track]++;
-                // Once an event waits, the current index points past the current event,
-                // So everything inserted after that lands after the current event too.
-                // With the current event deleted, everything lands after the events inserted so far
-                if (placement !== "port") {
-                    if (
-                        this.waiting.size === 0 &&
-                        (placement === "before" || this.currentDeleted)
-                    )
-                        this.onOutput(item, track, port);
-                    else this.waiting.set(item, port);
-                }
-            }
+            // Move the loop past it, so it is not visited
+            if (index <= this.nextIndex(track)) this.eventIndexes[track]++;
             index++;
             this.onInsert(item, track, port);
         }

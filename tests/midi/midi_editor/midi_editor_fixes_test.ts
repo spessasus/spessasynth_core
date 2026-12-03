@@ -2,7 +2,6 @@
 // Usage: npx tsx tests/midi/midi_editor/midi_editor_fixes_test.ts
 import {
     BasicMIDI,
-    type ChannelModification,
     MIDIBuilder,
     MIDIControllers,
     MIDIMessage,
@@ -13,7 +12,6 @@ import {
     SpessaSynthSequencer,
     type UserDrumModification
 } from "../../../src";
-import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -2198,129 +2196,6 @@ for (const [name, build, channel] of [
         modeSets.length === 2 && modeSets.every((v) => v === 0x00),
         modeSets.join(", ")
     );
-}
-
-// 53. The editor's state tracker follows the output: after the edit its part state equals a new tracker walked
-// Over the written file. The file has a selection the editor writes back before a kept NRPN data entry
-// (after the fine tune RPN at the first note), a CC 11 lock written again after CC 121, two block B program
-// Changes written on port B in one joined port wrap, a GM System On that becomes a GS reset,
-// A locked Rx.BANK SELECT OFF and a drum edit on a part whose Rx.NRPN the file turns off
-{
-    const build = () => {
-        const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-        midi.addTrack("port A");
-        midi.tracks[0].pushEvents(
-            MIDIUtils.reset(0, "gm"),
-            // Part 10 ignores NRPN, parts 1 and 2 of block B get a tone number each
-            MIDIUtils.gsMessage(5, 0x40, 0x10, 0x0a, [0]),
-            MIDIUtils.gsMessage(10, 0x50, 0x11, 0x00, [5, 33]),
-            MIDIUtils.gsMessage(20, 0x50, 0x12, 0x00, [5, 34])
-        );
-        // Channel 0: a vibrato rate NRPN, the fine tune RPN goes in at the first note, then a kept data entry
-        midi.nonRegisteredParameter(5, 1, 0, (1 << 7) | 0x08, 64 << 7);
-        midi.noteOn(480, 1, 0, 60, 100);
-        midi.controllerChange(800, 1, 0, MIDIControllers.dataEntryMSB, 70);
-        // Channel 1: CC 121 resets the locked expression
-        midi.noteOn(480, 1, 1, 60, 100);
-        midi.controllerChange(
-            600,
-            1,
-            1,
-            MIDIControllers.resetAllControllers,
-            0
-        );
-        // Channel 2: the bank select the locked switch blocks
-        midi.controllerChange(0, 1, 2, MIDIControllers.bankSelect, 8);
-        midi.programChange(0, 1, 2, 5);
-        midi.noteOn(480, 1, 2, 60, 100);
-        midi.noteOn(480, 1, 9, 38, 100);
-        for (const channel of [0, 1, 2, 9])
-            midi.noteOff(1000, 1, channel, channel === 9 ? 38 : 60);
-        midi.addTrack("port B", 1);
-        midi.noteOn(480, 2, 0, 62, 100);
-        midi.noteOn(480, 2, 1, 62, 100);
-        midi.noteOff(1000, 2, 0, 62);
-        midi.noteOff(1000, 2, 1, 62);
-        midi.flush();
-        return midi;
-    };
-    const bank = { controllers: new Map([[MIDIControllers.bankSelect, 8]]) };
-    // Every field of every part, the receive switches included
-    const state = (t: MIDIStateTracker) =>
-        t.parts.map((p) =>
-            Object.entries(p).map(([key, v]) => `${key} ${JSON.stringify(v)}`)
-        );
-    // The same with a requested or cleared system and with an XG GM replacement
-    for (const [name, options] of [
-        ["no system", {}],
-        ["gs requested", { midiParams: { system: "gs" } }],
-        ["xg requested", { midiParams: { system: "xg" } }],
-        ["system cleared", { midiParams: { system: "clear" } }],
-        ["xg fallback", { fallbackReset: "xg" }]
-    ] as const) {
-        const midi = build();
-        let tracker: MIDIStateTracker | undefined;
-        midi.modify({
-            ...options,
-            channels: new Map<number, ChannelModification>([
-                [0, { midiParams: { fineTune: 20 } }],
-                [
-                    1,
-                    {
-                        controllers: new Map([[MIDIControllers.expression, 90]])
-                    }
-                ],
-                [2, { midiParams: { rxBankSelect: false } }],
-                [9, { drumParams: new Map([[38, { level: 50 }]]) }],
-                [16, bank],
-                [17, bank]
-            ]),
-            reportTracker: (t) => (tracker = t)
-        });
-        const output = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
-        const fresh = new MIDIStateTracker(output);
-        output.iterate((e, track) => fresh.process(e, track));
-        const editorState = tracker ? state(tracker) : [];
-        const outputState = state(fresh);
-        const differs = outputState.findIndex(
-            (fields, i) => fields.join(",") !== editorState[i]?.join(",")
-        );
-        const fieldDiff =
-            differs === -1
-                ? "nothing"
-                : outputState[differs]
-                      .filter((f, i) => f !== editorState[differs]?.[i])
-                      .map((f) => f.split(" ", 1)[0])
-                      .join(", ");
-        check(
-            `53. ${name}: the editor's tracker part state equals a tracker over the output`,
-            tracker !== undefined &&
-                editorState.length === outputState.length &&
-                differs === -1 &&
-                tracker.system === fresh.system,
-            tracker === undefined
-                ? "no tracker"
-                : `system ${tracker.system}/${fresh.system}, part ${differs} differs in ${fieldDiff}`
-        );
-        if (name !== "no system") continue;
-        // The file covers what the check is about: the switches the output has, one joined wrap on track 0
-        const wraps = withPorts(midi)
-            .filter(({ e }) => isPort(e))
-            .map(({ e }) => `${e.data[0]}@${e.ticks}`)
-            .join(" ");
-        check(
-            "53. the output has the switches, the relock, the GS reset and one joined port wrap",
-            !fresh.parts[2].rxBankSelect &&
-                !fresh.parts[9].rxNRPN &&
-                fresh.parts[1].controllers[MIDIControllers.expression] >> 7 ===
-                    90 &&
-                fresh.parts[16].patch.program === 33 &&
-                fresh.parts[17].patch.program === 34 &&
-                fresh.system === "gs" &&
-                wraps === "0@0 1@10 0@20",
-            `wraps ${wraps}, system ${fresh.system}`
-        );
-    }
 }
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
