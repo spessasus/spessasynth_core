@@ -45,6 +45,15 @@ export class SpessaSynthSequencer {
      * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
      *
      * If true, {@link SequencerEvent.midiMessage} will be emitted.
+     *
+     * > **Tip**
+     * >
+     * > A seek sends a GS reset, then the file's messages up to the new time without the notes.
+     * > Most controllers, pitch wheels, pressures and parameter System Exclusives are sent only with their last value,
+     * > in the form the file wrote them (a channel message or a part System Exclusive) and in the order they were
+     * > written. Bank select, data entry and parameter selection go out every time, like everything else
+     * > (program changes, resets, other System Exclusives), in file order. The controllers that stop notes are
+     * > left out, and CC 84 (portamento control) is sent once at the end.
      */
     public externalMIDIPlayback = false;
 
