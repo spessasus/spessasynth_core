@@ -10,12 +10,12 @@ export abstract class DLSVerifier {
      */
     protected static verifyHeader(chunk: RIFFChunk, ...expected: FourCC[]) {
         for (const expect of expected) {
-            if (chunk.header.toLowerCase() === expect.toLowerCase()) {
+            if (chunk.header === expect) {
                 return;
             }
         }
         this.parsingError(
-            `Invalid DLS chunk header! Expected "${expected.join(", or ")}" got "${chunk.header.toLowerCase()}"`
+            `Invalid DLS chunk header! Expected "${expected.join(", or ")}" got "${chunk.header}"`
         );
     }
 
@@ -26,12 +26,12 @@ export abstract class DLSVerifier {
      */
     protected static verifyText(text: string, ...expected: DLSChunkFourCC[]) {
         for (const expect of expected) {
-            if (text.toLowerCase() === expect.toLowerCase()) {
+            if (text === expect) {
                 return;
             }
         }
         this.parsingError(
-            `FourCC error: Expected "${expected.join(", or ")}" got "${text.toLowerCase()}"`
+            `FourCC error: Expected "${expected.join(", or ")}" got "${text}"`
         );
     }
 

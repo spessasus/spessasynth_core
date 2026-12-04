@@ -45,16 +45,16 @@ export class SoundFont2 extends BasicSoundBank {
         const mainFileArray = new IndexedByteArray(arrayBuffer);
 
         // Read RIFF header
-        const fourCC = readBinaryString(mainFileArray, 4).toLowerCase();
-        this.verifyTexts(fourCC, ["riff", "rifs"]);
-        const rf64 = fourCC === "rifs";
+        const fourCC = readBinaryString(mainFileArray, 4);
+        this.verifyTexts(fourCC, ["RIFF", "RIFS"]);
+        const rf64 = fourCC === "RIFS";
         if (rf64)
             SpessaLog.info("%cRIFF64 Detected!", ConsoleColors.recognized);
 
         // Read the main chunk (don't verify as we just did)
         RIFFChunk.read(mainFileArray, rf64, false);
 
-        const type = readBinaryStringIndexed(mainFileArray, 4).toLowerCase();
+        const type = readBinaryStringIndexed(mainFileArray, 4);
         this.verifyTexts(type, ["sfbk", "sfpk", "sfen"]);
         // 64-bit chunk sizes (RIFS) are only defined for SFe (SFe 4.0, section 3.1)
         if (rf64 && type !== "sfen") {
@@ -70,9 +70,9 @@ export class SoundFont2 extends BasicSoundBank {
 
         // INFO
         const infoChunk = RIFFChunk.read(mainFileArray, rf64);
-        this.verifyHeader(infoChunk, "list");
+        this.verifyHeader(infoChunk, "LIST");
         const infoString = readBinaryStringIndexed(infoChunk.data, 4);
-        this.verifyText(infoString, "info");
+        this.verifyText(infoString, "INFO");
 
         let xdtaChunk: RIFFChunk | undefined;
         let dmodChunk: RIFFChunk | undefined;
@@ -270,7 +270,7 @@ export class SoundFont2 extends BasicSoundBank {
 
         // SDTA
         const sdtaChunk = RIFFChunk.read(mainFileArray, rf64, false);
-        this.verifyHeader(sdtaChunk, "list");
+        this.verifyHeader(sdtaChunk, "LIST");
         this.verifyText(readBinaryStringIndexed(mainFileArray, 4), "sdta");
 
         // Smpl
@@ -327,7 +327,7 @@ export class SoundFont2 extends BasicSoundBank {
         // PDTA
         SpessaLog.info("%cLoading preset data chunk...", ConsoleColors.warn);
         const presetChunk = RIFFChunk.read(mainFileArray, rf64);
-        this.verifyHeader(presetChunk, "list");
+        this.verifyHeader(presetChunk, "LIST");
         this.verifyText(readBinaryStringIndexed(presetChunk.data, 4), "pdta");
 
         // Read the hydra chunks
@@ -373,7 +373,7 @@ export class SoundFont2 extends BasicSoundBank {
             if (
                 !pairs.every(
                     ([x, p, sameSize]) =>
-                        x?.header.toLowerCase() === p.header.toLowerCase() &&
+                        x?.header === p.header &&
                         (!sameSize || x.size === p.size)
                 )
             ) {
@@ -554,25 +554,25 @@ export class SoundFont2 extends BasicSoundBank {
     }
 
     protected verifyHeader(chunk: RIFFChunk, expected: string) {
-        if (chunk.header.toLowerCase() !== expected.toLowerCase()) {
+        if (chunk.header !== expected) {
             this.parsingError(
-                `Invalid chunk header! Expected "${expected.toLowerCase()}" got "${chunk.header.toLowerCase()}"`
+                `Invalid chunk header! Expected "${expected}" got "${chunk.header}"`
             );
         }
     }
 
     protected verifyText(text: string, expected: string) {
-        if (text.toLowerCase() !== expected.toLowerCase()) {
+        if (text !== expected) {
             this.parsingError(
-                `Invalid FourCC: Expected "${expected.toLowerCase()}" got "${text.toLowerCase()}"`
+                `Invalid FourCC: Expected "${expected}" got "${text}"`
             );
         }
     }
 
     protected verifyTexts(text: string, expected: string[]) {
-        if (!expected.includes(text.toLowerCase())) {
+        if (!expected.includes(text)) {
             this.parsingError(
-                `Invalid FourCC: Expected ${expected.map((s) => `"${s}"`).join(", ")} but got "${text.toLowerCase()}"`
+                `Invalid FourCC: Expected ${expected.map((s) => `"${s}"`).join(", ")} but got "${text}"`
             );
         }
     }

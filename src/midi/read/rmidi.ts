@@ -46,16 +46,13 @@ export function parseRMIDIInternal(
         const startIndex = binaryData.currentIndex;
         const currentChunk = RIFFChunk.read(binaryData);
         if (currentChunk.header === "RIFF") {
-            const type = readBinaryStringIndexed(
-                currentChunk.data,
-                4
-            ).toLowerCase();
+            const type = readBinaryStringIndexed(currentChunk.data, 4);
             // An SFe bank in a RIFF form is "sfen" (the tracker modules embed one)
             if (
                 type === "sfbk" ||
                 type === "sfpk" ||
                 type === "sfen" ||
-                type === "dls "
+                type === "DLS "
             ) {
                 SpessaLog.info(
                     "%cFound embedded soundbank!",
@@ -65,7 +62,7 @@ export function parseRMIDIInternal(
                     startIndex,
                     startIndex + currentChunk.headerSize + currentChunk.size
                 ).buffer;
-                if (type === "dls ") {
+                if (type === "DLS ") {
                     // Assume bank offset of 0 by default. If we find any bank selects, then the offset is 1.
                     outputMIDI.isDLSRMIDI = true;
                 } else {

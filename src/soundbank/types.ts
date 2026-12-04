@@ -123,7 +123,7 @@ export type DLSInfoFourCC = GenericBankInfoFourCC | "ISBJ";
  */
 export type DLSChunkFourCC =
     | WAVFourCC
-    | "dls "
+    | "DLS "
     | "dlid"
     | "cdl "
     | "ptbl"
