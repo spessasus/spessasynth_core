@@ -39,6 +39,8 @@ This section is informative and not part of the format.
 - {@link BasicSoundBank.writeSFe} writes one, with {@link SFeWriteOptions}. Any bank can be written as SFe, no
   matter which format it was loaded from. The `rf64` option selects 64-bit chunk sizes, which are only needed for
   banks over 4 GB. It is off by default, and writing a larger bank without it throws an error.
+- Banks of the SFE Team's format (the form type `sfen`) are read as SoundFont 2. Files made for the first drafts of SFe
+  4.0 used that form type too, and they are rejected.
 - The generators are listed in [Generator Types](generator-types.md), {@link GeneratorTypes} and
   {@link GeneratorLimits}.
 - {@link BasicSoundBank.getSF2Losses} counts what a bank would lose when written as SoundFont 2.

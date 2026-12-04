@@ -1,8 +1,7 @@
-// Rules of the SFe 4 spec revision: the RIFS form type (3.1), one DMOD per file (4.2), the DMOD size (7.3),
+// Rules of the SFe 4 spec revision: one DMOD per file (4.2), the DMOD size (7.3),
 // The zero xdta shdr terminal (5.5), isng and sampleModes in SF2 conversion (9.1), the generator saturation and the
 // Generators that are not plain values (7.1), No Controller (7.2), duplicate modulators (7.3, 7.4),
 // The resonance gain (7.1.1) and the removed TONE MAP-0 NUMBER (11.6.2)
-import { SoundFont2 } from "../../../src/soundbank/soundfont/read/soundfont";
 import {
     ModulatorCurve,
     SOURCE_VALUE_14_BIT,
@@ -13,7 +12,6 @@ import {
     BasicSample,
     BasicSoundBank,
     CustomCurve,
-    DEFAULT_SOUND_BANK_LOAD_OPTIONS,
     type GeneratorType,
     GeneratorTypes,
     MIDIControllers,
@@ -88,31 +86,6 @@ check(
         bank.samples[0].name,
     "the unmodified SFe file loads with the long sample name"
 );
-
-// 3.1: RIFS must be sfen
-{
-    const riffs = new Uint8Array(16);
-    riffs.set(
-        [..."RIFS"].map((c) => c.charCodeAt(0)),
-        0
-    );
-    riffs.set(
-        [..."sfbk"].map((c) => c.charCodeAt(0)),
-        12
-    );
-    check(
-        throwsWith(riffs.buffer, "Expected 'sfen'"),
-        "a RIFS file with the form type sfbk is rejected"
-    );
-    // The reader checks it too, not only the loader
-    let readerRejects = false;
-    try {
-        new SoundFont2(riffs.buffer, false, DEFAULT_SOUND_BANK_LOAD_OPTIONS);
-    } catch (error) {
-        readerRejects = String(error).includes("Expected 'sfen'");
-    }
-    check(readerRejects, "the SoundFont2 reader rejects RIFS sfbk by itself");
-}
 
 // 4.2: a second DMOD makes the file invalid
 const dmod = find(sfe, "DMOD");

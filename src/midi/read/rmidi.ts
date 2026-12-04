@@ -47,10 +47,11 @@ export function parseRMIDIInternal(
         const currentChunk = RIFFChunk.read(binaryData);
         if (currentChunk.header === "RIFF") {
             const type = readBinaryStringIndexed(currentChunk.data, 4);
-            // An SFe bank in a RIFF form is "sfen" (the tracker modules embed one)
+            // An SFe bank in a RIFF form is "SFe4" (the tracker modules embed one)
             if (
                 type === "sfbk" ||
                 type === "sfpk" ||
+                type === "SFe4" ||
                 type === "sfen" ||
                 type === "DLS "
             ) {

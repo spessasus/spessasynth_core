@@ -20,7 +20,7 @@ const loads = (file: Uint8Array) => {
 
 const files: [string, ArrayBuffer, string[]][] = [
     ["SF2", bank.writeSF2(), ["RIFF", "sfbk", "LIST", "INFO", "sdta", "pdta"]],
-    ["SFe", bank.writeSFe(), ["RIFF", "sfen", "LIST", "INFO", "sdta", "pdta"]],
+    ["SFe", bank.writeSFe(), ["RIFF", "SFe4", "LIST", "INFO", "sdta", "pdta"]],
     ["DLS", bank.writeDLS(), ["RIFF", "DLS ", "lins", "wvpl"]]
 ];
 for (const [name, buffer, fourCCs] of files) {

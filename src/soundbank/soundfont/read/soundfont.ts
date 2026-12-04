@@ -37,11 +37,10 @@ export class SoundFont2 extends BasicSoundBank {
      */
     public constructor(
         arrayBuffer: ArrayBuffer,
-        sfe: boolean,
         options: SoundBankLoadOptions
     ) {
-        // The default modulators are set once the file's own list is known
-        super(sfe ? "sfe" : "sf2", false);
+        // The type and the default modulators are set once they are known
+        super("sf2", false);
         const mainFileArray = new IndexedByteArray(arrayBuffer);
 
         // Read RIFF header
@@ -55,18 +54,14 @@ export class SoundFont2 extends BasicSoundBank {
         RIFFChunk.read(mainFileArray, rf64, false);
 
         const type = readBinaryStringIndexed(mainFileArray, 4);
-        this.verifyTexts(type, ["sfbk", "sfpk", "sfen"]);
-        // 64-bit chunk sizes (RIFS) are only defined for SFe (SFe 4.0, section 3.1)
-        if (rf64 && type !== "sfen") {
-            throw new Error(`Expected 'sfen' in a 'RIFS' file, got '${type}'`);
-        }
+        const isSFe = type === "SFe4";
+        this.verifyTexts(type, ["sfbk", "sfpk", "SFe4", "sfen"]);
         /*
         Some SF2Pack description:
         this is essentially sf2, but the entire smpl chunk is compressed (we only support Ogg Vorbis here)
         and the only other difference is that the main chunk isn't "sfbk" but rather "sfpk"
          */
         const isSF2Pack = type === "sfpk";
-        const isSFeType = type === "sfen";
 
         // INFO
         const infoChunk = RIFFChunk.read(mainFileArray, rf64);
@@ -81,6 +76,7 @@ export class SoundFont2 extends BasicSoundBank {
         // A second DMOD, XMOD, CURV or xdta makes an SFe file invalid (SFe 4.0, section 4.2),
         // In an SF2 file the last one wins as before
         const duplicates = new Array<string>();
+        let hasISFe = false;
 
         while (infoChunk.data.length > infoChunk.data.currentIndex) {
             const chunk = RIFFChunk.read(infoChunk.data, rf64);
@@ -137,6 +133,8 @@ export class SoundFont2 extends BasicSoundBank {
                             ConsoleColors.recognized
                         );
                         xdtaChunk = chunk;
+                    } else if (listType === "ISFe") {
+                        hasISFe = true;
                     }
                     break;
                 }
@@ -193,25 +191,22 @@ export class SoundFont2 extends BasicSoundBank {
             }
         }
         this.printInfo();
-        // Generators and modulator destinations above endOper are only read from SFe banks.
-        // SFe files below version 4 used other generator numbers, read them as SF2.
-        const isSFe = isSFeType && this.soundBankInfo.version.major >= 4;
+        const { major, minor } = this.soundBankInfo.version;
+        if (isSFe && major !== 4) {
+            throw new Error(`SFe version ${major}.${minor} is not supported!`);
+        }
+        // The SFE Team's format, which is SF2 with extensions. The early drafts of SFe 4 used this type too
+        if (type === "sfen" && major >= 4 && !hasISFe) {
+            throw new Error(
+                "This is an older revision of SFe. It is not supported!"
+            );
+        }
         if (isSFe && duplicates.length > 0) {
             throw new Error(
                 `Invalid SFe file: more than one ${duplicates[0]} chunk.`
             );
         }
         this.bankType = isSFe ? "sfe" : "sf2";
-        if (isSFeType && this.soundBankInfo.version.major > 4) {
-            this.parsingError(
-                `SFe version ${this.soundBankInfo.version.major}.${this.soundBankInfo.version.minor} is not supported!`
-            );
-        }
-        if (isSFeType && !isSFe) {
-            SpessaLog.warn(
-                `SFe version ${this.soundBankInfo.version.major}.${this.soundBankInfo.version.minor} is not supported, reading as SF2!`
-            );
-        }
         const curves = isSFe && curveChunk ? readCurves(curveChunk) : [];
         // Modulators index the raw list, the bank keeps the valid curves
         for (const curve of curves) {

@@ -140,7 +140,7 @@ export class BasicSoundBank {
      * >
      * > SF3 or SFOGG files are parsed as `sf2` files, but with compressed samples.
      * > The type is still `sf2`.
-     * > An SFe file from before version 4 is read as SF2, and its type is `sf2` too.
+     * > A bank of the SFE Team's format (SFE with an uppercase "E") is read as SF2, and its type is `sf2` too.
      */
     public get type() {
         return this.bankType;

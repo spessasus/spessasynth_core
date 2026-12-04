@@ -117,7 +117,7 @@ const typeOffset = 8;
 const fourCC = String.fromCodePoint(
     ...sfeFile.slice(typeOffset, typeOffset + 4)
 );
-check(fourCC === "sfen", `the SFe file type is sfen (${fourCC})`);
+check(fourCC === "SFe4", `the SFe file type is SFe4 (${fourCC})`);
 sfeFile.set([0x73, 0x66, 0x62, 0x6b], typeOffset); // "sfbk"
 const relabeled = SoundBankLoader.fromArrayBuffer(sfeFile.buffer);
 const zone = relabeled.instruments[0].zones[0];

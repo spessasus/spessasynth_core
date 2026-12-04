@@ -58,10 +58,6 @@ export class SoundBankLoader {
 
         const check = rf64 ? buffer.slice(12, 16) : buffer.slice(8, 12);
         const id = readBinaryStringIndexed(new IndexedByteArray(check), 4);
-        // 64-bit chunk sizes are only defined for SFe (SFe 4.0, section 3.1)
-        if (rf64 && id !== "sfen") {
-            throw new Error(`Expected 'sfen' in a 'RIFS' file, got '${id}'`);
-        }
         const isDLS = id === "DLS ";
         SpessaLog.group(
             `%cParsing a ${isDLS ? "DLS" : "SoundFont2"} file...`,
@@ -76,7 +72,7 @@ export class SoundBankLoader {
                 }
                 return bank;
             }
-            return new SoundFont2(buffer, id === "sfen", opts);
+            return new SoundFont2(buffer, opts);
         } finally {
             SpessaLog.groupEnd();
         }

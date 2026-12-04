@@ -448,13 +448,13 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
         SoundBankLoader.fromArrayBuffer(sfe.buffer).type === "sfe",
         "an SFe 4 file has the type sfe"
     );
-    // The same file with version 3: read as SF2
+    // The same file with version 3
     const old = sfe.slice();
     const ifil = text(old).indexOf("ifil");
     old[ifil + 8] = 3;
     check(
-        SoundBankLoader.fromArrayBuffer(old.buffer).type === "sf2",
-        "an SFe file below version 4 has the type sf2"
+        throws(() => SoundBankLoader.fromArrayBuffer(old.buffer)),
+        "an SFe file below version 4 is rejected"
     );
 }
 

@@ -293,7 +293,7 @@ function writeSFFile(
     const infoChunk = RIFFChunk.getParts("INFO", infoArrays, rf64, true);
     SpessaLog.info("%cWriting the output file...", ConsoleColors.info);
     const parts = [
-        getStringBytes(isSFe ? "sfen" : "sfbk"),
+        getStringBytes(isSFe ? "SFe4" : "sfbk"),
         ...infoChunk,
         ...sdtaChunk,
         ...pdtaChunk
