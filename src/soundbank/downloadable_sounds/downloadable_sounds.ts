@@ -15,7 +15,7 @@ import {
     getStringBytes,
     readBinaryStringIndexed
 } from "../../utils/byte_functions/string";
-import { parseDateString, toISODateString } from "../../utils/date";
+import { formatBankDate, parseDateString } from "../../utils/date";
 import {
     readLittleEndianIndexed,
     writeDword
@@ -38,7 +38,6 @@ export class DownloadableSounds extends DLSVerifier {
     public readonly instruments = new Array<DownloadableSoundsInstrument>();
     public soundBankInfo: SoundBankInfoData = {
         name: "Unnamed DLS sound bank",
-        creationDate: new Date(),
         software: "SpessaSynth",
         soundEngine: "DLS Level 2.2",
         product: "SpessaSynth DLS",
@@ -86,8 +85,7 @@ export class DownloadableSounds extends DLSVerifier {
                     }
 
                     case "ICRD": {
-                        dls.soundBankInfo.creationDate =
-                            parseDateString(text) ?? new Date();
+                        dls.soundBankInfo.creationDate = parseDateString(text);
                         break;
                     }
 
@@ -336,6 +334,7 @@ export class DownloadableSounds extends DLSVerifier {
 
     private static printInfo(dls: DownloadableSounds) {
         for (const [info, value] of Object.entries(dls.soundBankInfo)) {
+            if (value === undefined) continue;
             if (typeof value === "object" && "major" in value) {
                 const v = value as SF2VersionTag;
                 SpessaLog.info(
@@ -423,7 +422,7 @@ export class DownloadableSounds extends DLSVerifier {
         writeDLSInfo("INAM", info.name);
         writeDLSInfo("ICMT", info.comment);
         writeDLSInfo("ICOP", info.copyright);
-        writeDLSInfo("ICRD", toISODateString(info.creationDate));
+        writeDLSInfo("ICRD", formatBankDate(info.creationDate));
         writeDLSInfo("IENG", info.engineer);
         writeDLSInfo("IPRD", info.product);
         writeDLSInfo("ISFT", options.software);

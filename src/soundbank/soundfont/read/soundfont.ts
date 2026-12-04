@@ -21,7 +21,7 @@ import { readZoneIndexes } from "./zones";
 import type { Generator } from "../../basic_soundbank/generator";
 import { MOD_BYTE_SIZE, type Modulator } from "../../basic_soundbank/modulator";
 import { fromSF2DefaultModulators, upgradeSF2Bank } from "../sf2_compatibility";
-import { parseDateString } from "../../../utils/date";
+import { parseDateString, parseSFeDate } from "../../../utils/date";
 import { StbVorbis } from "stb-vorbis";
 
 /**
@@ -62,6 +62,8 @@ export class SoundFont2 extends BasicSoundBank {
         and the only other difference is that the main chunk isn't "sfbk" but rather "sfpk"
          */
         const isSF2Pack = type === "sfpk";
+        // Unknown until the file says otherwise
+        this.soundBankInfo.creationDate = undefined;
 
         // INFO
         const infoChunk = RIFFChunk.read(mainFileArray, rf64);
@@ -140,13 +142,9 @@ export class SoundFont2 extends BasicSoundBank {
                 }
 
                 case "ICRD": {
-                    this.soundBankInfo.creationDate =
-                        parseDateString(
-                            readBinaryStringIndexed(
-                                chunk.data,
-                                chunk.data.length
-                            )
-                        ) ?? new Date();
+                    this.soundBankInfo.creationDate = isSFe
+                        ? parseSFeDate(text)
+                        : parseDateString(text);
                     break;
                 }
 

@@ -18,7 +18,8 @@ console.group("Bank information");
 const info = bank.soundBankInfo;
 console.info(`Name: ${info.name}`);
 console.info(`Version: ${info.version.major}.${info.version.minor}`);
-console.info(`Creation date: ${info.creationDate.toISOString()}`);
+if (info.creationDate)
+    console.info(`Creation date: ${info.creationDate.toISOString()}`);
 console.info(`Sound engine: ${info.soundEngine}`);
 if (info.engineer) console.info(`Engineer: ${info.engineer}`);
 if (info.product) console.info(`Product: ${info.product}`);

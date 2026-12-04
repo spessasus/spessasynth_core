@@ -1086,6 +1086,7 @@ export class BasicSoundBank {
 
     protected printInfo() {
         for (const [info, value] of Object.entries(this.soundBankInfo)) {
+            if (value === undefined) continue;
             if (typeof value === "object" && "major" in value) {
                 const v = value as SF2VersionTag;
                 SpessaLog.info(

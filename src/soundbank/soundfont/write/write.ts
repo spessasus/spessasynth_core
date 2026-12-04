@@ -21,7 +21,7 @@ import type {
 import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 import type { ExtendedSF2Chunks, SoundFontWriteFormat } from "./types";
 import { writeSF2Elements } from "./write_sf2_elements";
-import { toISODateString } from "../../../utils/date";
+import { formatBankDate } from "../../../utils/date";
 import {
     sf2NeedsDefaultModulators,
     toSF2Modulators
@@ -123,7 +123,7 @@ function writeSFFile(
         writeWord(ifilData, info.romVersion.minor);
         infoArrays.push(RIFFChunk.write("iver", ifilData, rf64));
     }
-    writeSF2Info("ICRD", toISODateString(info.creationDate));
+    writeSF2Info("ICRD", formatBankDate(info.creationDate));
     writeSF2Info("IENG", info.engineer);
     writeSF2Info("IPRD", info.product);
     writeSF2Info("ICOP", info.copyright);

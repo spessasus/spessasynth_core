@@ -126,3 +126,27 @@ export function parseDateString(dateString: string) {
     }
     return date;
 }
+
+/**
+ * The text of a sound bank's creation date, or undefined if it's unknown or can't be written.
+ */
+export function formatBankDate(date?: Date) {
+    if (!date || Number.isNaN(date.getTime())) return;
+    const year = date.getUTCFullYear();
+    // Other years don't have four digits
+    if (year < 0 || year > 9999) return;
+    return toISODateString(date);
+}
+
+/**
+ * Reads the date of an SFe file. Anything other than `YYYY-MM-DD` and `YYYY-MM-DDThh:mm:ssZ`
+ * is an unknown date.
+ */
+export function parseSFeDate(text: string) {
+    if (!/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?$/.test(text)) return;
+    const date = new Date(text);
+    // Dates such as February 30 get moved to the next month, so compare with the text
+    return formatBankDate(date)?.startsWith(text.replace("Z", ""))
+        ? date
+        : undefined;
+}
