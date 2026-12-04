@@ -96,7 +96,7 @@ export class SoundFont2 extends BasicSoundBank {
                             major,
                             minor
                         };
-                    } else {
+                    } else if (!isSFe) {
                         this.soundBankInfo.romVersion = {
                             major,
                             minor
@@ -180,7 +180,7 @@ export class SoundFont2 extends BasicSoundBank {
                 }
 
                 case "irom": {
-                    this.soundBankInfo.romInfo = text;
+                    if (!isSFe) this.soundBankInfo.romInfo = text;
                     break;
                 }
 
@@ -405,6 +405,7 @@ export class SoundFont2 extends BasicSoundBank {
             shdrChunk,
             sampleData,
             options,
+            isSFe,
             xChunks.shdr
         );
         // Trim names

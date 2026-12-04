@@ -120,8 +120,9 @@ function writeSFFile(
     writeSF2Info("isng", isSFe ? "SFe 4" : soundEngine);
     // The spec requires INAM, even if the name is empty
     writeSF2Info("INAM", info.name ?? "");
-    writeSF2Info("irom", info.romInfo);
-    if (info.romVersion) {
+    // SFe has no ROM samples
+    if (!isSFe) writeSF2Info("irom", info.romInfo);
+    if (info.romVersion && !isSFe) {
         const ifilData = new IndexedByteArray(4);
         writeWord(ifilData, info.romVersion.major);
         writeWord(ifilData, info.romVersion.minor);
@@ -248,7 +249,13 @@ function writeSFFile(
     SpessaLog.info("%cWriting PDTA...", ConsoleColors.info);
     // Write pdta
     SpessaLog.info("%cWriting SHDR...", ConsoleColors.info);
-    const shdrChunk = getSHDR(bank, smplStartOffsets, smplEndOffsets, rf64);
+    const shdrChunk = getSHDR(
+        bank,
+        smplStartOffsets,
+        smplEndOffsets,
+        isSFe,
+        rf64
+    );
 
     const chunks: ExtendedSF2Chunks[] = [
         presData.hdr,

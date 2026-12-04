@@ -24,6 +24,7 @@ import type { SoundBankLoadOptions } from "../../types";
  */
 
 export const SF3_BIT_FLAG = 0x10;
+export const ROM_BIT_FLAG = 0x80_00;
 
 /**
  * A sample read from a SoundFont file.
@@ -107,12 +108,14 @@ export class SoundFontSample extends BasicSample {
  * @param sampleHeadersChunk The shdr chunk of pdta.
  * @param smplChunkData The sample data.
  * @param options The load options of the bank.
+ * @param sfe If the file is an SFe file.
  * @param extension The shdr chunk of xdta, with the same amount of records.
  */
 export function readSamples(
     sampleHeadersChunk: RIFFChunk,
     smplChunkData: IndexedByteArray | Float32Array,
     options: SoundBankLoadOptions,
+    sfe: boolean,
     extension?: RIFFChunk
 ): SoundFontSample[] {
     const samples: SoundFontSample[] = [];
@@ -124,6 +127,7 @@ export function readSamples(
                 sampleHeadersChunk.data,
                 smplChunkData,
                 options,
+                sfe,
                 extension?.data
             )
         );
@@ -141,6 +145,7 @@ function readSample(
     sampleHeaderData: IndexedByteArray,
     smplArrayData: IndexedByteArray | Float32Array,
     options: SoundBankLoadOptions,
+    sfe: boolean,
     extension?: IndexedByteArray
 ): SoundFontSample {
     const headerIndex = sampleHeaderData.currentIndex;
@@ -189,8 +194,9 @@ function readSample(
     // Read sf3
     // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
     const compressed = (sampleType & SF3_BIT_FLAG) > 0;
-    // Remove the compression flag
-    sampleType = (sampleType & ~SF3_BIT_FLAG) as SampleType;
+    // Remove the compression flag. SFe ignores the ROM flag too, SF2 keeps it for other players
+    sampleType = (sampleType &
+        ~(SF3_BIT_FLAG | (sfe ? ROM_BIT_FLAG : 0))) as SampleType;
 
     // Three data types in:
     // SF2 (s16le)

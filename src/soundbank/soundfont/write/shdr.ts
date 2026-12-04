@@ -5,7 +5,8 @@ import {
     writeWord
 } from "../../../utils/byte_functions/little_endian";
 import { RIFFChunk } from "../../../utils/riff_chunk";
-import { SF3_BIT_FLAG } from "../read/samples";
+import { ROM_BIT_FLAG, SF3_BIT_FLAG } from "../read/samples";
+import { SampleTypes } from "../../enums";
 import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 
 import type { ExtendedSF2Chunks } from "./types";
@@ -14,6 +15,7 @@ export function getSHDR(
     bank: BasicSoundBank,
     smplStartOffsets: number[],
     smplEndOffsets: number[],
+    isSFe: boolean,
     rf64: boolean
 ): ExtendedSF2Chunks {
     const sampleLength = 46;
@@ -57,7 +59,9 @@ export function getSHDR(
         writeWord(shdrData, Math.max(0, sampleLinkIndex) & 0xff_ff);
         writeWord(xshdrData, Math.max(0, sampleLinkIndex) >> 16);
         // Sample type: add byte if compressed
-        let type = sample.sampleType;
+        let type: number = sample.sampleType;
+        // SFe has no ROM samples. They have no link, so they become mono
+        if (isSFe && (type & ROM_BIT_FLAG) > 0) type = SampleTypes.monoSample;
         if (sample.isCompressed) {
             type |= SF3_BIT_FLAG;
         }
