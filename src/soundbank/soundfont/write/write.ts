@@ -1,6 +1,10 @@
 import { IndexedByteArray } from "../../../utils/indexed_array";
 import { RIFFChunk } from "../../../utils/riff_chunk";
 import { getStringBytes } from "../../../utils/byte_functions/string";
+import {
+    encodeLegacyText,
+    encodeUTF8
+} from "../../../utils/byte_functions/utf8";
 import { ConsoleColors } from "../../../utils/other";
 import { getSDTA } from "./sdta";
 import { getSHDR } from "./shdr";
@@ -80,13 +84,13 @@ function writeSFFile(
     const writeSF2Info = (type: SF2InfoFourCC, data?: string) => {
         if (data === undefined) return;
 
-        infoArrays.push(
-            ...RIFFChunk.getParts(
-                type,
-                [getStringBytes(data, true, true)], // Pad with zero and ensure even length
-                rf64
-            )
-        );
+        const bytes = isSFe
+            ? encodeUTF8(data)
+            : encodeLegacyText(data, type === "ICMT" ? 65_535 : 255);
+        // One or two zero bytes make the size even
+        const out = new Uint8Array(bytes.length + 2 - (bytes.length % 2));
+        out.set(bytes);
+        infoArrays.push(...RIFFChunk.getParts(type, [out], rf64));
     };
 
     // Write info

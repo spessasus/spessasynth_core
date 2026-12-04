@@ -17,6 +17,10 @@ import {
 } from "../../utils/byte_functions/string";
 import { formatBankDate, parseDateString } from "../../utils/date";
 import {
+    encodeLegacyText,
+    readInfoText
+} from "../../utils/byte_functions/utf8";
+import {
     readLittleEndianIndexed,
     writeDword
 } from "../../utils/byte_functions/little_endian";
@@ -74,10 +78,7 @@ export class DownloadableSounds extends DLSVerifier {
             while (infoChunk.data.currentIndex < infoChunk.data.length) {
                 const infoPart = RIFFChunk.read(infoChunk.data);
                 const headerTyped = infoPart.header as DLSInfoFourCC;
-                const text = readBinaryStringIndexed(
-                    infoPart.data,
-                    infoPart.size
-                );
+                const text = readInfoText(infoPart.data);
                 switch (headerTyped) {
                     case "INAM": {
                         dls.soundBankInfo.name = text;
@@ -415,7 +416,10 @@ export class DownloadableSounds extends DLSVerifier {
         const writeDLSInfo = (type: DLSInfoFourCC, data?: string) => {
             if (!data) return;
             infos.push(
-                ...RIFFChunk.getParts(type, [getStringBytes(data, true)])
+                ...RIFFChunk.getParts(type, [
+                    encodeLegacyText(data),
+                    new Uint8Array(1)
+                ])
             );
         };
 

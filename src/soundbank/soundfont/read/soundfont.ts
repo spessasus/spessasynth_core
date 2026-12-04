@@ -22,6 +22,7 @@ import type { Generator } from "../../basic_soundbank/generator";
 import { MOD_BYTE_SIZE, type Modulator } from "../../basic_soundbank/modulator";
 import { fromSF2DefaultModulators, upgradeSF2Bank } from "../sf2_compatibility";
 import { parseDateString, parseSFeDate } from "../../../utils/date";
+import { readInfoText } from "../../../utils/byte_functions/utf8";
 import { StbVorbis } from "stb-vorbis";
 
 /**
@@ -82,7 +83,7 @@ export class SoundFont2 extends BasicSoundBank {
 
         while (infoChunk.data.length > infoChunk.data.currentIndex) {
             const chunk = RIFFChunk.read(infoChunk.data, rf64);
-            const text = readBinaryString(chunk.data, chunk.data.length);
+            const text = readInfoText(chunk.data, !isSFe);
             // Special cases
             const headerTyped = chunk.header as SF2InfoFourCC;
             switch (headerTyped) {

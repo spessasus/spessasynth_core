@@ -46,19 +46,14 @@ export function readBinaryStringIndexed(
  * Gets ASCII bytes from string.
  * @param string the string.
  * @param addZero adds a zero terminator at the end.
- * @param ensureEven ensures even byte count.
  * @returns the binary data.
  */
 export function getStringBytes(
     string: string,
-    addZero = false,
-    ensureEven = false
+    addZero = false
 ): IndexedByteArray {
     let len = string.length;
     if (addZero) {
-        len++;
-    }
-    if (ensureEven && len % 2 !== 0) {
         len++;
     }
     const arr = new IndexedByteArray(len);
