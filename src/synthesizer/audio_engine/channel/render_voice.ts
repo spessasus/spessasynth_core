@@ -533,10 +533,18 @@ export function renderVoice(
              * the modulation envelope and LFO excursions are not smoothed.
              */
             const step = f.smoothingStep;
-            f.currentInitialFc += Math.max(
-                -step,
-                Math.min(step, initialFc - f.currentInitialFc)
-            );
+            // Only the audible part of a change takes time. The rest of the sum is kept,
+            // Since an envelope or an LFO can bring it back into range
+            const low = 1500 - lowpassExcursion;
+            const high =
+                Math.min(13_500, modulated[GeneratorTypes.maxFilterFc]) -
+                lowpassExcursion;
+            const from = Math.max(low, Math.min(high, f.currentInitialFc));
+            const to = Math.max(low, Math.min(high, initialFc));
+            f.currentInitialFc =
+                Math.abs(to - from) <= step
+                    ? initialFc
+                    : from + (to > from ? step : -step);
         } else {
             // Filter initialization, set the current fc to target
             f.initialized = true;
@@ -568,7 +576,7 @@ export function renderVoice(
             targetCutoff > 13_499 &&
             modulatedResonance === 0
         ) {
-            f.currentInitialFc = 13_500;
+            // We allow above 13500 at this point in time
             // Filter is open, apply gain
             for (let i = 0; i < sampleCount; i++) {
                 out[i] += buffer[i] * gain;
