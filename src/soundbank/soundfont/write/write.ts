@@ -39,6 +39,19 @@ export const DEFAULT_SFE_WRITE_OPTIONS: SFeWriteOptions = {
 };
 
 /**
+ * Writes the file in a log group, which closes even if writing fails.
+ * @internal
+ */
+export function writeSF(...args: Parameters<typeof writeSFFile>) {
+    SpessaLog.groupCollapsed("%cSaving soundbank...", ConsoleColors.info);
+    try {
+        return writeSFFile(...args);
+    } finally {
+        SpessaLog.groupEnd();
+    }
+}
+
+/**
  * General writing function for both SFe and SF2.
  * @param bank the bank
  * @param format the format to write.
@@ -47,9 +60,8 @@ export const DEFAULT_SFE_WRITE_OPTIONS: SFeWriteOptions = {
  * @param writeExtendedLimits SFe + SF2 compatible
  * @param rf64 SFe Only
  * @param progressFunction called after each written sample
- * @internal
  */
-export function writeSF(
+function writeSFFile(
     bank: BasicSoundBank,
     format: SoundFontWriteFormat,
     software: string,
@@ -59,8 +71,7 @@ export function writeSF(
     progressFunction?: ProgressFunction
 ) {
     const isSFe = format === "sfe";
-    SpessaLog.groupCollapsed("%cSaving soundbank...", ConsoleColors.info);
-    SpessaLog.group("%cWriting INFO...", ConsoleColors.info);
+    SpessaLog.info("%cWriting INFO...", ConsoleColors.info);
     /**
      * Write INFO
      */
@@ -193,16 +204,13 @@ export function writeSF(
         infoArrays.push(...RIFFChunk.getParts("CURV", [curvData], rf64));
     }
 
-    SpessaLog.groupEnd();
     // Note:
     // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
-    SpessaLog.group("%cWriting instruments...", ConsoleColors.info);
+    SpessaLog.info("%cWriting instruments...", ConsoleColors.info);
     const instData = writeSF2Elements(bank, format, rf64, false, curveIndex);
-    SpessaLog.groupEnd();
 
-    SpessaLog.group("%cWriting presets...", ConsoleColors.info);
+    SpessaLog.info("%cWriting presets...", ConsoleColors.info);
     const presData = writeSF2Elements(bank, format, rf64, true, curveIndex);
-    SpessaLog.groupEnd();
 
     // The indices are checked before the samples are written, which can take long
     // A sample link above 16 bits needs xdta too
@@ -284,22 +292,26 @@ export function writeSF(
 
     const infoChunk = RIFFChunk.getParts("INFO", infoArrays, rf64, true);
     SpessaLog.info("%cWriting the output file...", ConsoleColors.info);
+    const parts = [
+        getStringBytes(isSFe ? "sfen" : "sfbk"),
+        ...infoChunk,
+        ...sdtaChunk,
+        ...pdtaChunk
+    ];
+    const size = parts.reduce((sum, p) => sum + p.length, 0);
+    if (!rf64 && size > 0xff_ff_ff_ff) {
+        throw new Error(
+            isSFe
+                ? "The file is over 4 GB. Enable rf64 to write it."
+                : "The file is over 4 GB, which SF2 can't store. Write it as SFe with rf64 enabled instead."
+        );
+    }
     // Finally, combine everything
-    const main = RIFFChunk.writeParts(
-        rf64 ? "RIFS" : "RIFF",
-        [
-            getStringBytes(isSFe ? "sfen" : "sfbk"),
-            ...infoChunk,
-            ...sdtaChunk,
-            ...pdtaChunk
-        ],
-        rf64
-    );
+    const main = RIFFChunk.writeParts(rf64 ? "RIFS" : "RIFF", parts, rf64);
     SpessaLog.info(
         `%cSaved successfully! Final file size: %c${main.length}`,
         ConsoleColors.info,
         ConsoleColors.recognized
     );
-    SpessaLog.groupEnd();
     return main.buffer;
 }

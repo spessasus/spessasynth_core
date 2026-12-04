@@ -547,18 +547,23 @@ export class BasicSoundBank {
         options: Partial<SoundBankWriteOptions> = DEFAULT_DLS_OPTIONS
     ) {
         const pFunc = options.progressFunction;
-        // First half (progress 0-0.5)
-        const dls = DownloadableSounds.fromSF(
-            this,
-            pFunc ? (p: number) => pFunc(p / 2) : undefined
-        );
-        // Second half (progress 0.5-1)
-        return dls.write({
-            ...options,
-            progressFunction: pFunc
-                ? (p: number) => pFunc(0.5 + p / 2)
-                : undefined
-        });
+        SpessaLog.groupCollapsed("%cSaving DLS...", ConsoleColors.info);
+        try {
+            // First half (progress 0-0.5)
+            const dls = DownloadableSounds.fromSF(
+                this,
+                pFunc ? (p: number) => pFunc(p / 2) : undefined
+            );
+            // Second half (progress 0.5-1)
+            return dls.write({
+                ...options,
+                progressFunction: pFunc
+                    ? (p: number) => pFunc(0.5 + p / 2)
+                    : undefined
+            });
+        } finally {
+            SpessaLog.groupEnd();
+        }
     }
 
     /**

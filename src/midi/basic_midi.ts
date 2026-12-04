@@ -477,22 +477,25 @@ export class BasicMIDI {
      */
     public preloadSynth(synth: SpessaSynthProcessor) {
         SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
-        // Smart preloading: load only samples used in the midi!
-        const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
-        for (const [preset, keys] of used.entries()) {
-            SpessaLog.info(
-                `%cPreloading used samples on %c${preset.name}%c...`,
-                ConsoleColors.info,
-                ConsoleColors.recognized,
-                ConsoleColors.info
-            );
-            for (const [midiNote, velocities] of keys.entries()) {
-                for (const velocity of velocities) {
-                    synth.getVoicesForPreset(preset, midiNote, velocity);
+        try {
+            // Smart preloading: load only samples used in the midi!
+            const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
+            for (const [preset, keys] of used.entries()) {
+                SpessaLog.info(
+                    `%cPreloading used samples on %c${preset.name}%c...`,
+                    ConsoleColors.info,
+                    ConsoleColors.recognized,
+                    ConsoleColors.info
+                );
+                for (const [midiNote, velocities] of keys.entries()) {
+                    for (const velocity of velocities) {
+                        synth.getVoicesForPreset(preset, midiNote, velocity);
+                    }
                 }
             }
+        } finally {
+            SpessaLog.groupEnd();
         }
-        SpessaLog.groupEnd();
     }
 
     /**

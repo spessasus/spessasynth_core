@@ -410,16 +410,37 @@ export class SpessaSynthSequencer {
         this.callEvent("songListChange", { newSongList: [...this.songs] });
         // Preload all songs (without embedded sound banks)
         if (this.preload) {
+            // The new songs don't play with the old song's bank
+            this.synth.clearEmbeddedSoundBank();
             SpessaLog.group("%cPreloading all songs...", ConsoleColors.info);
-            for (const song of this.songs) {
-                if (song.embeddedSoundBank === undefined) {
-                    song.preloadSynth(this.synth);
+            try {
+                for (const song of this.songs) {
+                    if (song.embeddedSoundBank === undefined) {
+                        song.preloadSynth(this.synth);
+                    }
                 }
+            } catch (error) {
+                this.unloadSong();
+                throw error;
+            } finally {
+                SpessaLog.groupEnd();
             }
-            SpessaLog.groupEnd();
         }
 
         this.loadCurrentSong();
+    }
+
+    /**
+     * Leaves the sequencer without a song, for when the next one can't be loaded.
+     * @internal
+     */
+    protected unloadSong() {
+        this._midiData = undefined;
+        this.isFinished = true;
+        this.synth.clearEmbeddedSoundBank();
+        // Release the notes of the old song, as nothing else will
+        this.pause();
+        this.pausedTime = 0;
     }
 
     /** @internal */

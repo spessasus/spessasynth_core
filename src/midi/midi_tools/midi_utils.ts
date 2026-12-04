@@ -2822,7 +2822,7 @@ export class MIDIUtils {
 
         // User Drum Set Bulk Dump
         if (a1 === 0x29) {
-            const dataLength = syx.length - 9;
+            const dataLength = Math.min(128, syx.length - 9);
             // See the corresponding code in synth sysEx handler for comments
 
             let actualDrumParam: number;
@@ -3674,6 +3674,8 @@ export class MIDIUtils {
         data: number
     ): AnalyzedSysExMessage {
         const drumSet = a2 >> 4;
+        // The SC-88 and up have two User Drum Sets
+        if (drumSet > 1) return OTHER;
         switch (a2 & 0xf) {
             // Play Note
             case 0x1: {

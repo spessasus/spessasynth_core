@@ -1,6 +1,5 @@
 import { type FourCC, RIFFChunk } from "../../utils/riff_chunk";
 import type { DLSChunkFourCC } from "../types";
-import { SpessaLog } from "../../utils/loggin";
 import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
 
 export abstract class DLSVerifier {
@@ -41,7 +40,6 @@ export abstract class DLSVerifier {
      * @throws error always
      */
     protected static parsingError(error: string): never {
-        SpessaLog.groupEnd();
         throw new Error(`DLS parse error: ${error} The file may be corrupted.`);
     }
 

@@ -53,7 +53,6 @@ export class DownloadableSounds extends DLSVerifier {
             throw new Error("No data provided!");
         }
         const dataArray = new IndexedByteArray(buffer);
-        SpessaLog.group("%cParsing DLS file...", ConsoleColors.info);
 
         // Read the main chunk
         const firstChunk = RIFFChunk.read(dataArray, false, false);
@@ -166,12 +165,15 @@ export class DownloadableSounds extends DLSVerifier {
                 `Colh reported invalid amount of instruments. Detected ${instruments.length}, expected ${instrumentAmount}`
             );
         }
-        for (const ins of instruments) {
-            dls.instruments.push(
-                DownloadableSoundsInstrument.read(dls.samples, ins)
-            );
+        try {
+            for (const ins of instruments) {
+                dls.instruments.push(
+                    DownloadableSoundsInstrument.read(dls.samples, ins)
+                );
+            }
+        } finally {
+            SpessaLog.groupEnd();
         }
-        SpessaLog.groupEnd();
 
         /*
          MobileBAE Instrument aliasing
@@ -305,7 +307,6 @@ export class DownloadableSounds extends DLSVerifier {
             ConsoleColors.recognized,
             ConsoleColors.info
         );
-        SpessaLog.groupEnd();
         return dls;
     }
 
@@ -317,10 +318,7 @@ export class DownloadableSounds extends DLSVerifier {
         bank: BasicSoundBank,
         progressFunc?: ProgressFunction
     ) {
-        SpessaLog.groupCollapsed(
-            "%cSaving SF2 to DLS level 2...",
-            ConsoleColors.info
-        );
+        SpessaLog.info("%cConverting to DLS level 2...", ConsoleColors.info);
         const dls = new DownloadableSounds();
         dls.soundBankInfo = { ...bank.soundBankInfo };
 
@@ -336,7 +334,6 @@ export class DownloadableSounds extends DLSVerifier {
         }
 
         SpessaLog.info("%cConversion complete!", ConsoleColors.recognized);
-        SpessaLog.groupEnd();
         return dls;
     }
 
@@ -369,15 +366,11 @@ export class DownloadableSounds extends DLSVerifier {
             writeOptions,
             DEFAULT_DLS_OPTIONS
         );
-        SpessaLog.groupCollapsed("%cSaving DLS...", ConsoleColors.info);
         // Write colh
         const colhNum = new IndexedByteArray(4);
         writeDword(colhNum, this.instruments.length);
         const colh = RIFFChunk.write("colh", colhNum);
-        SpessaLog.groupCollapsed(
-            "%cWriting instruments...",
-            ConsoleColors.info
-        );
+        SpessaLog.info("%cWriting instruments...", ConsoleColors.info);
 
         const lins = RIFFChunk.getParts(
             "lins",
@@ -386,12 +379,8 @@ export class DownloadableSounds extends DLSVerifier {
             true
         );
         SpessaLog.info("%cSuccess!", ConsoleColors.recognized);
-        SpessaLog.groupEnd();
 
-        SpessaLog.groupCollapsed(
-            "%cWriting WAVE samples...",
-            ConsoleColors.info
-        );
+        SpessaLog.info("%cWriting WAVE samples...", ConsoleColors.info);
 
         let currentIndex = 0;
         const ptblOffsets = [];
@@ -444,17 +433,20 @@ export class DownloadableSounds extends DLSVerifier {
         writeDLSInfo("ISBJ", info.subject);
 
         SpessaLog.info("%cCombining everything...", ConsoleColors.info);
-        const out = RIFFChunk.writeParts("RIFF", [
+        const parts = [
             getStringBytes("DLS "),
             colh,
             ...lins,
             ptbl,
             ...wvpl,
             ...RIFFChunk.getParts("INFO", infos, false, true)
-        ]);
+        ];
+        if (parts.reduce((sum, p) => sum + p.length, 0) > 0xff_ff_ff_ff) {
+            throw new Error("The file is over 4 GB, which DLS can't store.");
+        }
+        const out = RIFFChunk.writeParts("RIFF", parts);
 
         SpessaLog.info("%cSaved successfully!", ConsoleColors.recognized);
-        SpessaLog.groupEnd();
         return out.buffer;
     }
 
@@ -462,7 +454,7 @@ export class DownloadableSounds extends DLSVerifier {
      * Performs a full conversion from DownloadableSounds to BasicSoundBank.
      */
     public toSF(): BasicSoundBank {
-        SpessaLog.group("%cConverting DLS to SF2...", ConsoleColors.info);
+        SpessaLog.info("%cConverting DLS to SF2...", ConsoleColors.info);
         const soundBank = new BasicSoundBank("dls");
 
         // Copy the version too, so the two banks do not share it
@@ -481,7 +473,6 @@ export class DownloadableSounds extends DLSVerifier {
         soundBank.flush();
 
         SpessaLog.info("%cConversion complete!", ConsoleColors.recognized);
-        SpessaLog.groupEnd();
         return soundBank;
     }
 }

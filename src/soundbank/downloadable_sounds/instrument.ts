@@ -66,7 +66,6 @@ export class DownloadableSoundsInstrument
 
         const instrumentHeader = chunks.find((c) => c.header === "insh");
         if (!instrumentHeader) {
-            SpessaLog.groupEnd();
             throw new Error("No instrument header!");
         }
 
@@ -119,36 +118,37 @@ export class DownloadableSoundsInstrument
             ConsoleColors.info
         );
 
-        // List of regions
-        const regionListChunk = RIFFChunk.findListType(chunks, "lrgn");
-        if (!regionListChunk) {
+        try {
+            // List of regions
+            const regionListChunk = RIFFChunk.findListType(chunks, "lrgn");
+            if (!regionListChunk) {
+                throw new Error("No region list!");
+            }
+
+            instrument.articulation.read(chunks);
+
+            // Read regions
+            for (let i = 0; i < regions; i++) {
+                const chunk = RIFFChunk.read(regionListChunk.data);
+                this.verifyHeader(chunk, "LIST");
+                const type = readBinaryStringIndexed(
+                    chunk.data,
+                    4
+                ) as DLSChunkFourCC;
+                if (type !== "rgn " && type !== "rgn2") {
+                    this.parsingError(
+                        `Invalid DLS region! Expected "rgn " or "rgn2" got "${type}"`
+                    );
+                }
+
+                const region = DownloadableSoundsRegion.read(samples, chunk);
+                if (region) {
+                    instrument.regions.push(region);
+                }
+            }
+        } finally {
             SpessaLog.groupEnd();
-            throw new Error("No region list!");
         }
-
-        instrument.articulation.read(chunks);
-
-        // Read regions
-        for (let i = 0; i < regions; i++) {
-            const chunk = RIFFChunk.read(regionListChunk.data);
-            this.verifyHeader(chunk, "LIST");
-            const type = readBinaryStringIndexed(
-                chunk.data,
-                4
-            ) as DLSChunkFourCC;
-            if (type !== "rgn " && type !== "rgn2") {
-                SpessaLog.groupEnd();
-                this.parsingError(
-                    `Invalid DLS region! Expected "rgn " or "rgn2" got "${type}"`
-                );
-            }
-
-            const region = DownloadableSoundsRegion.read(samples, chunk);
-            if (region) {
-                instrument.regions.push(region);
-            }
-        }
-        SpessaLog.groupEnd();
         return instrument;
     }
 
@@ -166,15 +166,18 @@ export class DownloadableSoundsInstrument
             ConsoleColors.info
         );
 
-        // Combine preset and instrument zones into a single instrument zone (region) list
-        const inst = preset.toFlattenedInstrument();
+        try {
+            // Combine preset and instrument zones into a single instrument zone (region) list
+            const inst = preset.toFlattenedInstrument();
 
-        for (const z of inst.zones) {
-            instrument.regions.push(
-                DownloadableSoundsRegion.fromSFZone(z, samples)
-            );
+            for (const z of inst.zones) {
+                instrument.regions.push(
+                    DownloadableSoundsRegion.fromSFZone(z, samples)
+                );
+            }
+        } finally {
+            SpessaLog.groupEnd();
         }
-        SpessaLog.groupEnd();
         return instrument;
     }
 

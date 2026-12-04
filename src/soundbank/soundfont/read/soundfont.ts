@@ -43,7 +43,6 @@ export class SoundFont2 extends BasicSoundBank {
         // The default modulators are set once the file's own list is known
         super(sfe ? "sfe" : "sf2", false);
         const mainFileArray = new IndexedByteArray(arrayBuffer);
-        SpessaLog.group("%cParsing a SoundFont2 file...", ConsoleColors.info);
 
         // Read RIFF header
         const fourCC = readBinaryString(mainFileArray, 4).toLowerCase();
@@ -297,14 +296,12 @@ export class SoundFont2 extends BasicSoundBank {
                     )
                 );
             } catch (error) {
-                SpessaLog.groupEnd();
                 throw new Error(
                     `SF2Pack Ogg Vorbis decode error: ${error as Error}`,
                     { cause: error }
                 );
             }
             if (vorbis.channels.length !== 1) {
-                SpessaLog.groupEnd();
                 throw new Error(
                     `The encoded sample data must be mono, received ${vorbis.channels.length} channels.`
                 );
@@ -554,12 +551,10 @@ export class SoundFont2 extends BasicSoundBank {
             ConsoleColors.recognized,
             ConsoleColors.info
         );
-        SpessaLog.groupEnd();
     }
 
     protected verifyHeader(chunk: RIFFChunk, expected: string) {
         if (chunk.header.toLowerCase() !== expected.toLowerCase()) {
-            SpessaLog.groupEnd();
             this.parsingError(
                 `Invalid chunk header! Expected "${expected.toLowerCase()}" got "${chunk.header.toLowerCase()}"`
             );
@@ -568,7 +563,6 @@ export class SoundFont2 extends BasicSoundBank {
 
     protected verifyText(text: string, expected: string) {
         if (text.toLowerCase() !== expected.toLowerCase()) {
-            SpessaLog.groupEnd();
             this.parsingError(
                 `Invalid FourCC: Expected "${expected.toLowerCase()}" got "${text.toLowerCase()}"`
             );
@@ -577,7 +571,6 @@ export class SoundFont2 extends BasicSoundBank {
 
     protected verifyTexts(text: string, expected: string[]) {
         if (!expected.includes(text.toLowerCase())) {
-            SpessaLog.groupEnd();
             this.parsingError(
                 `Invalid FourCC: Expected ${expected.map((s) => `"${s}"`).join(", ")} but got "${text.toLowerCase()}"`
             );

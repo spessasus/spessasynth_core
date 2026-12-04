@@ -5,6 +5,8 @@ import { SoundFont2 } from "./soundfont/read/soundfont";
 import { DownloadableSounds } from "./downloadable_sounds/downloadable_sounds";
 import type { SoundBankLoadOptions } from "./types";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
+import { SpessaLog } from "../utils/loggin";
+import { ConsoleColors } from "../utils/other";
 
 /**
  * The default options for loading a sound bank: full loading with copied sample data.
@@ -63,14 +65,23 @@ export class SoundBankLoader {
         if (rf64 && id !== "sfen") {
             throw new Error(`Expected 'sfen' in a 'RIFS' file, got '${id}'`);
         }
-        if (id === "dls ") {
-            // The magic happens here!
-            const bank = DownloadableSounds.read(buffer).toSF();
-            if (!opts.sampleData) {
-                for (const s of bank.samples) s.releaseData();
+        const isDLS = id === "dls ";
+        SpessaLog.group(
+            `%cParsing a ${isDLS ? "DLS" : "SoundFont2"} file...`,
+            ConsoleColors.info
+        );
+        try {
+            if (isDLS) {
+                // The magic happens here!
+                const bank = DownloadableSounds.read(buffer).toSF();
+                if (!opts.sampleData) {
+                    for (const s of bank.samples) s.releaseData();
+                }
+                return bank;
             }
-            return bank;
+            return new SoundFont2(buffer, id === "sfen", opts);
+        } finally {
+            SpessaLog.groupEnd();
         }
-        return new SoundFont2(buffer, id === "sfen", opts);
     }
 }

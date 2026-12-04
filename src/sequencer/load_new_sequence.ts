@@ -44,28 +44,34 @@ export function loadNewSequenceInternal(
     parsedMIDI: BasicMIDI
 ) {
     this.oneTickToSeconds = 60 / (120 * parsedMIDI.timeDivision);
-    this._midiData = parsedMIDI;
-    this.isFinished = false;
-
     // Clear old embedded bank if exists
     this.synth.clearEmbeddedSoundBank();
 
     // Check for embedded soundfont
-    if (this._midiData.embeddedSoundBank !== undefined) {
+    if (parsedMIDI.embeddedSoundBank !== undefined) {
         SpessaLog.info(
             "%cEmbedded soundbank detected! Using it.",
             ConsoleColors.recognized
         );
-        this.synth.setEmbeddedSoundBank(
-            this._midiData.embeddedSoundBank,
-            this._midiData.bankOffset
-        );
+        try {
+            this.synth.setEmbeddedSoundBank(
+                parsedMIDI.embeddedSoundBank,
+                parsedMIDI.bankOffset
+            );
 
-        // Preload if it has an embedded sound bank
-        if (this.preload) {
-            this._midiData.preloadSynth(this.synth);
+            // Preload if it has an embedded sound bank
+            if (this.preload) {
+                parsedMIDI.preloadSynth(this.synth);
+            }
+        } catch (error) {
+            this.unloadSong();
+            throw error;
         }
     }
+    // The song only counts as loaded once its bank is,
+    // Otherwise play would start it without the bank
+    this._midiData = parsedMIDI;
+    this.isFinished = false;
 
     // Copy over the port data
     this.currentMIDIPorts = this._midiData.tracks.map((t) => t.port);
@@ -90,6 +96,8 @@ export function loadNewSequenceInternal(
         // The song is loaded, but there is nothing to play
         // https://github.com/spessasus/SpessaSynth/issues/106
         SpessaLog.warn("This MIDI file has a duration of exactly 0 seconds.");
+        // Release the notes of the previous song here too
+        this.pause();
         this.pausedTime = 0;
         this.isFinished = true;
         return;

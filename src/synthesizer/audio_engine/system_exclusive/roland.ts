@@ -1350,6 +1350,19 @@ export function rolandSystemExclusive(
                     }
                     return;
                 }
+                // The address allows User Drum sets 0 to 7, but the Sound Canvas only has two (programs 65 and 66)
+                if (
+                    (a1 === 0x21 || a1 === 0x29) &&
+                    a2 >> 4 >= this.soundBankManager.userDrumSets.length
+                ) {
+                    SpessaLog.gsFail(
+                        "User Drum set",
+                        syx,
+                        `Invalid set ${a2 >> 4}`
+                    );
+                    return;
+                }
+
                 // User Drum Set
                 if (a1 === 0x21) {
                     handleUserDrum.call(this, a2, a3, data, syx);
@@ -1358,7 +1371,8 @@ export function rolandSystemExclusive(
 
                 // User Drum Set Bulk Dump
                 if (a1 === 0x29) {
-                    const dataLength = syx.length - 9;
+                    // One byte for each key
+                    const dataLength = Math.min(128, syx.length - 9);
                     SpessaLog.info(
                         `%cUser Drum Set Bulk Dump detected! Keys: %c${dataLength}`,
                         ConsoleColors.recognized,

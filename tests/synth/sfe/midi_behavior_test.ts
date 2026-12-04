@@ -12,6 +12,7 @@ import {
     type GeneratorType,
     GeneratorTypes,
     MIDIControllers,
+    MIDIUtils,
     Modulator,
     ModulatorControllerSources,
     ModulatorSource,
@@ -1325,6 +1326,57 @@ console.info(
     check(
         high === 16_383 && fraction === 8193 && low === 0,
         `pitch wheel values outside 0 to 16383 or fractional are clamped and rounded (${high}, ${fraction}, ${low})`
+    );
+}
+
+// A User Drum message for a set that doesn't exist is ignored instead of crashing
+{
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false,
+        eventsEnabled: false
+    });
+    await synth.ready;
+    // Level 80 for key 60
+    const userDrum = (set: number) =>
+        MIDIUtils.gs(0x21, (set << 4) | 0x02, 60, [80]);
+    let crashed = false;
+    try {
+        for (let set = 2; set < 8; set++) synth.systemExclusive(userDrum(set));
+    } catch {
+        crashed = true;
+    }
+    const sets = synth.soundBankManager.userDrumSets;
+    // The two real sets stay unchanged
+    const untouched =
+        sets[0].keyParams[60].level !== 80 &&
+        sets[1].keyParams[60].level !== 80;
+    synth.systemExclusive(userDrum(1));
+    check(
+        !crashed && untouched && sets[1].keyParams[60].level === 80,
+        "User Drum messages for sets 2 to 7 are ignored, set 1 still works"
+    );
+
+    // Bulk dumps hold one byte for each of the 128 keys. Longer ones are cut
+    crashed = false;
+    try {
+        synth.systemExclusive(
+            MIDIUtils.gs(0x29, 0x01, 0, new Array<number>(129).fill(80))
+        );
+    } catch {
+        crashed = true;
+    }
+    check(
+        !crashed && sets[0].keyParams[127].level === 80,
+        "a User Drum bulk dump with more than 128 keys is cut instead of crashing"
+    );
+
+    // The same for the analysis of a song, which runs before it is played
+    const analyzed = (set: number) =>
+        MIDIUtils.analyzeSysEx(userDrum(set))[0].type;
+    check(
+        analyzed(1) === "User Drum Setup" &&
+            [2, 3, 4, 5, 6, 7].every((set) => analyzed(set) === "Other"),
+        "the MIDI analysis ignores them too"
     );
 }
 
