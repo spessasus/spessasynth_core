@@ -1,10 +1,14 @@
 import { IndexedByteArray } from "../../../utils/indexed_array";
 import {
+    readLittleEndian,
     readLittleEndianIndexed,
     signedInt8
 } from "../../../utils/byte_functions/little_endian";
 import { SpessaLog } from "../../../utils/loggin";
-import { readBinaryStringIndexed } from "../../../utils/byte_functions/string";
+import {
+    readBinaryString,
+    readBinaryStringIndexed
+} from "../../../utils/byte_functions/string";
 import {
     BasicSample,
     getVorbisLength
@@ -100,28 +104,32 @@ export class SoundFontSample extends BasicSample {
 
 /**
  * Reads the samples from the shdr chunk
+ * @param sampleHeadersChunk The shdr chunk of pdta.
+ * @param smplChunkData The sample data.
+ * @param options The load options of the bank.
+ * @param extension The shdr chunk of xdta, with the same amount of records.
  */
 export function readSamples(
     sampleHeadersChunk: RIFFChunk,
     smplChunkData: IndexedByteArray | Float32Array,
     options: SoundBankLoadOptions,
-    linkSamples = true
+    extension?: RIFFChunk
 ): SoundFontSample[] {
     const samples: SoundFontSample[] = [];
-    while (
-        sampleHeadersChunk.data.length > sampleHeadersChunk.data.currentIndex
-    ) {
+    // The last record (EOS) is not a sample
+    const end = sampleHeadersChunk.data.length - 46;
+    while (sampleHeadersChunk.data.currentIndex < end) {
         samples.push(
-            readSample(sampleHeadersChunk.data, smplChunkData, options)
+            readSample(
+                sampleHeadersChunk.data,
+                smplChunkData,
+                options,
+                extension?.data
+            )
         );
     }
-    // Remove EOS
-    samples.pop();
-
     // Link samples
-    if (linkSamples) {
-        for (const s of samples) s.getLinkedSample(samples);
-    }
+    for (const s of samples) s.getLinkedSample(samples);
 
     return samples;
 }
@@ -132,10 +140,16 @@ export function readSamples(
 function readSample(
     sampleHeaderData: IndexedByteArray,
     smplArrayData: IndexedByteArray | Float32Array,
-    options: SoundBankLoadOptions
+    options: SoundBankLoadOptions,
+    extension?: IndexedByteArray
 ): SoundFontSample {
+    const headerIndex = sampleHeaderData.currentIndex;
     // Read the sample name
-    const sampleName = readBinaryStringIndexed(sampleHeaderData, 20);
+    let sampleName = readBinaryStringIndexed(sampleHeaderData, 20);
+    // The xdta half continues only a full name, a zero byte ends it (SFe 4.0, section 5.5)
+    if (extension && sampleName.length === 20) {
+        sampleName += readBinaryString(extension, 20, headerIndex);
+    }
 
     // Read the sample start index
     const sampleStartIndex = readLittleEndianIndexed(sampleHeaderData, 4) * 2;
@@ -165,7 +179,11 @@ function readSample(
     );
 
     // Read the link to the other channel
-    const sampleLink = readLittleEndianIndexed(sampleHeaderData, 2);
+    let sampleLink = readLittleEndianIndexed(sampleHeaderData, 2);
+    // Xdta extends sample indexes
+    if (extension) {
+        sampleLink |= readLittleEndian(extension, 2, headerIndex + 42) << 16;
+    }
     let sampleType = readLittleEndianIndexed(sampleHeaderData, 2) as SampleType;
 
     // Read sf3

@@ -144,6 +144,27 @@ for (const [id, start] of [
     );
 }
 
+// 5.5: an xdta that ends in the middle of its sample headers is damaged
+{
+    // It's the last chunk of INFO
+    const info = find(sfe, "INFO") - 8;
+    const xdta = find(sfe, "xdta") - 8;
+    const view = new DataView(sfe.buffer);
+    const end = xdta + 8 + view.getUint32(xdta + 4, true);
+    const missing = 46;
+    const cut = new Uint8Array(sfe.length - missing);
+    cut.set(sfe.subarray(0, end - missing));
+    cut.set(sfe.subarray(end), end - missing);
+    for (const start of [0, info, xdta]) {
+        const size = view.getUint32(start + 4, true);
+        new DataView(cut.buffer).setUint32(start + 4, size - missing, true);
+    }
+    check(
+        throwsWith(cut.buffer, "does not match the pdta chunk"),
+        "a file with a cut off xdta is rejected"
+    );
+}
+
 // 9.1: isng and sampleModes in an SF2 file
 {
     bank.soundBankInfo.soundEngine = "SFe 4";

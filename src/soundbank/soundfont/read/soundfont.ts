@@ -251,16 +251,22 @@ export class SoundFont2 extends BasicSoundBank {
             shdr: RIFFChunk;
         }> = {};
         if (xdtaChunk !== undefined) {
-            // Read the hydra chunks
-            xChunks.phdr = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.pbag = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.pmod = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.pgen = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.inst = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.ibag = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.imod = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.igen = RIFFChunk.read(xdtaChunk.data, rf64);
-            xChunks.shdr = RIFFChunk.read(xdtaChunk.data, rf64);
+            // Read the hydra chunks.
+            const { data } = xdtaChunk;
+            for (const key of [
+                "phdr",
+                "pbag",
+                "pmod",
+                "pgen",
+                "inst",
+                "ibag",
+                "imod",
+                "igen",
+                "shdr"
+            ] as const) {
+                if (data.length - data.currentIndex < (rf64 ? 12 : 8)) break;
+                xChunks[key] = RIFFChunk.read(data, rf64);
+            }
         }
 
         // SDTA
@@ -369,9 +375,17 @@ export class SoundFont2 extends BasicSoundBank {
                 !pairs.every(
                     ([x, p, sameSize]) =>
                         x?.header === p.header &&
-                        (!sameSize || x.size === p.size)
+                        // The data is shorter than the size if the file is cut off
+                        (!sameSize ||
+                            (x.size === p.size && x.data.length === x.size))
                 )
             ) {
+                // Its samples could point at the wrong data (SFe 4.0, section 5.5)
+                if (isSFe) {
+                    throw new Error(
+                        "Invalid XDTA chunk: The xdta chunk does not match the pdta chunk."
+                    );
+                }
                 SpessaLog.warn(
                     "The xdta chunk does not match the pdta chunk, ignoring it."
                 );
@@ -392,26 +406,8 @@ export class SoundFont2 extends BasicSoundBank {
             shdrChunk,
             sampleData,
             options,
-            xdtaChunk === undefined
+            xChunks.shdr
         );
-
-        if (xdtaChunk && xChunks.shdr) {
-            // Apply extensions to samples
-            // Only the names and links are used
-            const xSamples = readSamples(
-                xChunks.shdr,
-                new Float32Array(1),
-                { sampleData: false, copySampleData: false },
-                false
-            );
-            if (xSamples.length === samples.length) {
-                for (const [i, s] of samples.entries()) {
-                    // The xdta half continues only a full name, a zero byte ends it (SFe 4.0, section 5.5)
-                    if (s.name.length === 20) s.name += xSamples[i].name;
-                    s.linkedSampleIndex |= xSamples[i].linkedSampleIndex << 16;
-                }
-            }
-        }
         // Trim names
         for (const s of samples) s.name = s.name.trim();
         this.addElements(this.samples, samples);
