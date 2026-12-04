@@ -115,10 +115,15 @@ export class CachedVoice {
         // Offsets are calculated at note on time (to allow for modulation of them)
         this.loopStart = sample.loopStart;
         this.loopEnd = sample.loopEnd;
-        this.sampleData = sample.getAudioData();
+        // A sample with a rate of 0 plays as silence (SFe 4.0, section 6.2).
+        // Its step can't be 0, or the voice would never reach the end
+        this.sampleData =
+            sample.sampleRate === 0
+                ? new Float32Array(1)
+                : sample.getAudioData();
         this.sample = sample;
         this.playbackStep =
-            (sample.sampleRate / sampleRate) *
+            ((sample.sampleRate || sampleRate) / sampleRate) *
             Math.pow(2, sample.pitchCorrection / 1200); // Cent tuning
         // SampleModes is read at note on, after the modulators
     }

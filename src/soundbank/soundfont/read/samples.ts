@@ -163,10 +163,10 @@ function readSample(
     const sampleEndIndex = readLittleEndianIndexed(sampleHeaderData, 4) * 2;
 
     // Read the sample looping start index
-    const sampleLoopStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
+    let sampleLoopStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
 
     // Read the sample looping end index
-    const sampleLoopEndIndex = readLittleEndianIndexed(sampleHeaderData, 4);
+    let sampleLoopEndIndex = readLittleEndianIndexed(sampleHeaderData, 4);
 
     // Read the sample rate
     const sampleRate = readLittleEndianIndexed(sampleHeaderData, 4);
@@ -204,7 +204,18 @@ function readSample(
     // SF2Pack (entire smpl vorbis)
     const isFloat = !(smplArrayData instanceof IndexedByteArray);
     // SF3 loop points are already relative to the sample start
-    const relativeLoops = compressed && !isFloat;
+    if (!compressed || isFloat) {
+        // A point before the sample start becomes 0,
+        // Since the bank can be saved as SFe, which can't store it
+        sampleLoopStartIndex = Math.max(
+            0,
+            sampleLoopStartIndex - sampleStartIndex / 2
+        );
+        sampleLoopEndIndex = Math.max(
+            0,
+            sampleLoopEndIndex - sampleStartIndex / 2
+        );
+    }
     const sample = new SoundFontSample(
         sampleName,
         sampleRate,
@@ -212,13 +223,13 @@ function readSample(
         samplePitchCorrection,
         sampleLink,
         sampleType,
-        relativeLoops
-            ? sampleLoopStartIndex
-            : sampleLoopStartIndex - sampleStartIndex / 2,
-        relativeLoops
-            ? sampleLoopEndIndex
-            : sampleLoopEndIndex - sampleStartIndex / 2
+        sampleLoopStartIndex,
+        sampleLoopEndIndex
     );
+
+    if (sampleRate === 0) {
+        SpessaLog.warn(`Sample ${sampleName} is invalid: Sample rate is 0 Hz.`);
+    }
 
     if (isFloat) {
         // Float32 array from SF2pack, decoded during load time

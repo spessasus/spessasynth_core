@@ -35,18 +35,28 @@ export function getSHDR(
         const dwEnd = smplEndOffsets[index];
         writeDword(shdrData, dwEnd);
         xshdrData.currentIndex += 4;
-        // Loop is stored as relative in sample points, change it to absolute sample points here
-        let loopStart = sample.loopStart + dwStart;
-        let loopEnd = sample.loopEnd + dwStart;
-        if (sample.isCompressed) {
-            // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
-            loopStart -= dwStart;
-            loopEnd -= dwStart;
+        // A loop point before the start can't be stored (SFe 4.0, section 9)
+        let loopStart = Math.max(0, sample.loopStart);
+        let loopEnd = Math.max(0, sample.loopEnd);
+        let sampleRate = sample.sampleRate;
+        // SF3 keeps the loop relative
+        // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
+        if (!sample.isCompressed) {
+            if (sample.sampleLength <= 1) {
+                // A silent sample is a single point in SF2, and its loop could play the next sample.
+                // Its rate doesn't matter, but SF2 only allows 400 to 50000 Hz.
+                loopStart = loopEnd = 0;
+                sampleRate = Math.max(400, Math.min(50_000, sampleRate));
+            }
+            // Change it to absolute sample points
+            loopStart += dwStart;
+            loopEnd += dwStart;
         }
-        writeDword(shdrData, loopStart);
-        writeDword(shdrData, loopEnd);
+        // A point that doesn't fit stays past the end of the sample
+        writeDword(shdrData, Math.min(0xff_ff_ff_ff, loopStart));
+        writeDword(shdrData, Math.min(0xff_ff_ff_ff, loopEnd));
         // Sample rate
-        writeDword(shdrData, sample.sampleRate);
+        writeDword(shdrData, sampleRate);
         // Pitch and correction
         shdrData[shdrData.currentIndex++] = sample.originalKey;
         shdrData[shdrData.currentIndex++] = sample.pitchCorrection;

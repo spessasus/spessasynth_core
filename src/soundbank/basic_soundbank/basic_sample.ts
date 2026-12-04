@@ -324,8 +324,12 @@ export class BasicSample {
             return this.compressedData;
         }
         if (this.s16leData && !this.dataOverridden) {
-            // Copy the smpl directly
-            return this.s16leData;
+            // Copy the smpl directly.
+            // A damaged file can end in the middle of a point,
+            // Which would shift the samples after this one
+            return this.s16leData.length % 2 === 0
+                ? this.s16leData
+                : this.s16leData.subarray(0, -1);
         }
         return this.encodeS16LE();
     }
@@ -431,10 +435,16 @@ export class BasicSample {
      * @param newSampleRate The new sample rate, in hertz.
      */
     public resampleData(newSampleRate: number) {
+        // A sample with a rate of 0 is silent and has no rate to convert from
+        if (this.sampleRate === 0) return;
         const audioData = this.getAudioData();
         const ratio = newSampleRate / this.sampleRate;
         const resampled = new Float32Array(
-            Math.floor(audioData.length * ratio)
+            // A very short sample keeps one point
+            Math.max(
+                Math.min(1, audioData.length),
+                Math.floor(audioData.length * ratio)
+            )
         );
         for (let i = 0; i < resampled.length; i++) {
             resampled[i] = audioData[Math.floor(i * (1 / ratio))];
@@ -453,8 +463,9 @@ export class BasicSample {
      * @internal
      */
     public async compressSample(encodeVorbis: SampleEncodingFunction) {
-        // No need to compress
-        if (this.isCompressed) {
+        // No need to compress.
+        // A sample with a rate of 0 stays as it is
+        if (this.isCompressed || this.sampleRate === 0) {
             return true;
         }
         // Compress, always mono!
@@ -671,7 +682,8 @@ export class BasicSample {
         const data16 = new Int16Array(data.length);
         const len = data.length;
         for (let i = 0; i < len; i++) {
-            let sample = data[i] * 32_768;
+            // Math.round is several times slower
+            let sample = Math.floor(data[i] * 32_768 + 0.5);
             // Clamp for safety (do not use Math.max/Math.min here)
             if (sample > 32_767) {
                 sample = 32_767;
@@ -695,41 +707,24 @@ export class BasicSample {
         }
         try {
             const vorbis = StbVorbis.decode(this.compressedData);
-            if (vorbis.sampleRate !== this.sampleRate) {
-                SpessaLog.warn(
-                    `Sample ${this.name}: Sample rate mismatch. Expected ${this.sampleRate}, got ${vorbis.sampleRate}.`
+            // Stereo streams are invalid
+            if (vorbis.channels.length !== 1) {
+                throw new Error(
+                    `Expected one channel, got ${vorbis.channels.length}.`
                 );
             }
-
-            if (vorbis.channels.length === 0) {
-                SpessaLog.warn(
-                    `Error decoding sample ${this.name}: No channels!`
-                );
-                // Do not error out, fill with silence
-                return new Float32Array(this.loopEnd);
-            } else if (vorbis.channels.length > 1) {
-                SpessaLog.warn(
-                    `Sample ${this.name}: Returned ${vorbis.channels.length} channels instead of mono.`
-                );
-            }
-
+            // Vorbis can go above 1 sometimes, and those values are kept (SFe 4.0, section 6.3)
             const decoded = vorbis.channels[0];
-            // Clip
-            // Because vorbis can go above 1 sometimes
             for (let i = 0; i < decoded.length; i++) {
-                // Magic number is 32,767 / 32,768
-                decoded[i] = Math.max(
-                    -1,
-                    Math.min(decoded[i], 0.999_969_482_421_875)
-                );
+                if (!Number.isFinite(decoded[i])) decoded[i] = 0;
             }
-            return decoded;
+            return decoded.length === 0 ? new Float32Array(1) : decoded;
         } catch (error) {
             // Do not error out, fill with silence
             SpessaLog.warn(
                 `Error decoding sample ${this.name}: ${error as Error}`
             );
-            return new Float32Array(this.loopEnd);
+            return new Float32Array(1);
         }
     }
 }
