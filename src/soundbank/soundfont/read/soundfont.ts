@@ -31,8 +31,6 @@ import { StbVorbis } from "stb-vorbis";
  */
 
 export class SoundFont2 extends BasicSoundBank {
-    protected sampleDataStartIndex = 0;
-
     /**
      * Initializes a new SoundFont2 Parser and parses the given data array
      */
@@ -313,8 +311,7 @@ export class SoundFont2 extends BasicSoundBank {
                 ConsoleColors.value
             );
         } else {
-            sampleData = mainFileArray;
-            this.sampleDataStartIndex = mainFileArray.currentIndex;
+            sampleData = mainFileArray.subarray(mainFileArray.currentIndex);
         }
 
         SpessaLog.info(
@@ -396,11 +393,6 @@ export class SoundFont2 extends BasicSoundBank {
 
         SpessaLog.info("%cParsing samples...", ConsoleColors.info);
 
-        /**
-         * Read all the samples
-         * (the current index points to start of the smpl read)
-         */
-        mainFileArray.currentIndex = this.sampleDataStartIndex;
         const samples = readSamples(
             shdrChunk,
             sampleData,

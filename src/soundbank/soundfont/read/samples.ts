@@ -9,10 +9,7 @@ import {
     readBinaryString,
     readBinaryStringIndexed
 } from "../../../utils/byte_functions/string";
-import {
-    BasicSample,
-    getVorbisLength
-} from "../../basic_soundbank/basic_sample";
+import { BasicSample } from "../../basic_soundbank/basic_sample";
 import { ConsoleColors } from "../../../utils/other";
 import type { SampleType } from "../../enums";
 import type { RIFFChunk } from "../../../utils/riff_chunk";
@@ -106,14 +103,14 @@ export class SoundFontSample extends BasicSample {
 /**
  * Reads the samples from the shdr chunk
  * @param sampleHeadersChunk The shdr chunk of pdta.
- * @param smplChunkData The sample data.
+ * @param smplData The sample data, from the start of the smpl chunk.
  * @param options The load options of the bank.
  * @param sfe If the file is an SFe file.
  * @param extension The shdr chunk of xdta, with the same amount of records.
  */
 export function readSamples(
     sampleHeadersChunk: RIFFChunk,
-    smplChunkData: IndexedByteArray | Float32Array,
+    smplData: IndexedByteArray | Float32Array,
     options: SoundBankLoadOptions,
     sfe: boolean,
     extension?: RIFFChunk
@@ -125,7 +122,7 @@ export function readSamples(
         samples.push(
             readSample(
                 sampleHeadersChunk.data,
-                smplChunkData,
+                smplData,
                 options,
                 sfe,
                 extension?.data
@@ -143,7 +140,7 @@ export function readSamples(
  */
 function readSample(
     sampleHeaderData: IndexedByteArray,
-    smplArrayData: IndexedByteArray | Float32Array,
+    smplData: IndexedByteArray | Float32Array,
     options: SoundBankLoadOptions,
     sfe: boolean,
     extension?: IndexedByteArray
@@ -157,10 +154,10 @@ function readSample(
     }
 
     // Read the sample start index
-    const sampleStartIndex = readLittleEndianIndexed(sampleHeaderData, 4) * 2;
+    const sampleStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
 
     // Read the sample end index
-    const sampleEndIndex = readLittleEndianIndexed(sampleHeaderData, 4) * 2;
+    const sampleEndIndex = readLittleEndianIndexed(sampleHeaderData, 4);
 
     // Read the sample looping start index
     let sampleLoopStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
@@ -189,32 +186,25 @@ function readSample(
     if (extension) {
         sampleLink |= readLittleEndian(extension, 2, headerIndex + 42) << 16;
     }
-    let sampleType = readLittleEndianIndexed(sampleHeaderData, 2) as SampleType;
+    const flags = readLittleEndianIndexed(sampleHeaderData, 2);
 
-    // Read sf3
-    // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
-    const compressed = (sampleType & SF3_BIT_FLAG) > 0;
-    // Remove the compression flag. SFe ignores the ROM flag too, SF2 keeps it for other players
-    sampleType = (sampleType &
-        ~(SF3_BIT_FLAG | (sfe ? ROM_BIT_FLAG : 0))) as SampleType;
-
-    // Three data types in:
+    // Three data types in SoundFont files:
     // SF2 (s16le)
     // SF3 (vorbis)
     // SF2Pack (entire smpl vorbis)
-    const isFloat = !(smplArrayData instanceof IndexedByteArray);
+    const isFloat = !(smplData instanceof IndexedByteArray);
+    // Read sf3
+    // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
+    const compressed = !isFloat && (flags & SF3_BIT_FLAG) > 0;
     // SF3 loop points are already relative to the sample start
-    if (!compressed || isFloat) {
+    if (!compressed) {
         // A point before the sample start becomes 0,
         // Since the bank can be saved as SFe, which can't store it
         sampleLoopStartIndex = Math.max(
             0,
-            sampleLoopStartIndex - sampleStartIndex / 2
+            sampleLoopStartIndex - sampleStartIndex
         );
-        sampleLoopEndIndex = Math.max(
-            0,
-            sampleLoopEndIndex - sampleStartIndex / 2
-        );
+        sampleLoopEndIndex = Math.max(0, sampleLoopEndIndex - sampleStartIndex);
     }
     const sample = new SoundFontSample(
         sampleName,
@@ -222,7 +212,8 @@ function readSample(
         samplePitch,
         samplePitchCorrection,
         sampleLink,
-        sampleType,
+        // Remove the compression flag. SFe ignores the ROM flag too, SF2 keeps it for other players
+        (flags & ~(SF3_BIT_FLAG | (sfe ? ROM_BIT_FLAG : 0))) as SampleType,
         sampleLoopStartIndex,
         sampleLoopEndIndex
     );
@@ -231,44 +222,21 @@ function readSample(
         SpessaLog.warn(`Sample ${sampleName} is invalid: Sample rate is 0 Hz.`);
     }
 
-    if (isFloat) {
-        // Float32 array from SF2pack, decoded during load time
-        if (options.sampleData) {
-            const range = [sampleStartIndex / 2, sampleEndIndex / 2] as const;
-            sample.setStoredData({
-                form: "float32",
-                data: options.copySampleData
-                    ? smplArrayData.slice(...range)
-                    : smplArrayData.subarray(...range)
-            });
-        } else {
-            sample.setLengthWithoutData(
-                (sampleEndIndex - sampleStartIndex) / 2,
-                "float32"
-            );
-        }
-        return sample;
-    }
-
-    const smplStart = smplArrayData.currentIndex;
-    // Compressed offsets are in bytes, PCM in sample points
-    const start =
-        smplStart + (compressed ? sampleStartIndex / 2 : sampleStartIndex);
-    const end = smplStart + (compressed ? sampleEndIndex / 2 : sampleEndIndex);
-    // A view does not copy, it is only read here or kept when copying is off
-    const view = smplArrayData.subarray(start, end);
-    if (!options.sampleData) {
-        if (compressed) {
-            sample.setLengthWithoutData(getVorbisLength(view) ?? 0, "vorbis");
-        } else {
-            sample.setLengthWithoutData(view.length >> 1, "s16le");
-        }
-        return sample;
-    }
-    const data = options.copySampleData ? view.slice() : view;
-    // The data is written back unchanged when saving
-    sample.setStoredData(
-        compressed ? { form: "vorbis", data } : { form: "s16le", data }
+    // SF3 offsets are in bytes, the others in sample points
+    const pointSize = compressed || isFloat ? 1 : 2;
+    let data = smplData.subarray(
+        sampleStartIndex * pointSize,
+        sampleEndIndex * pointSize
     );
+    // The data is kept as it is and written back unchanged when saving
+    if (options.sampleData && options.copySampleData) data = data.slice();
+    if (data instanceof Float32Array) {
+        // SF2Pack, decoded during load time
+        sample.setStoredData({ form: "float32", data });
+    } else {
+        sample.setStoredData({ form: compressed ? "vorbis" : "s16le", data });
+    }
+    // A stream without valid pages is decoded here to get the same length as with sample data
+    if (!options.sampleData) sample.releaseData();
     return sample;
 }

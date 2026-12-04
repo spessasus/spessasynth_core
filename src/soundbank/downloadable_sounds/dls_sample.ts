@@ -1,8 +1,6 @@
 import { BasicSample } from "../basic_soundbank/basic_sample";
-import { readLittleEndianIndexed } from "../../utils/byte_functions/little_endian";
-import { IndexedByteArray } from "../../utils/indexed_array";
+import { readLittleEndian } from "../../utils/byte_functions/little_endian";
 import type { RIFFChunk } from "../../utils/riff_chunk";
-import type { SampleStoredData } from "../types";
 import { SampleTypes } from "../enums";
 import { SpessaLog } from "../../utils/loggin";
 
@@ -11,7 +9,7 @@ const W_FORMAT_TAG = {
     ALAW: 0x6
 } as const;
 
-function readPCM(data: IndexedByteArray, bytesPerSample: number): Float32Array {
+function readPCM(data: Uint8Array, bytesPerSample: number): Float32Array {
     const maxSampleValue = Math.pow(2, bytesPerSample * 8 - 1); // Max value for the sample
     const maxUnsigned = Math.pow(2, bytesPerSample * 8);
 
@@ -29,7 +27,7 @@ function readPCM(data: IndexedByteArray, bytesPerSample: number): Float32Array {
     // 16-bit PCM is decoded in BasicSample as s16le
     for (let i = 0; i < sampleData.length; i++) {
         // Read
-        let sample = readLittleEndianIndexed(data, bytesPerSample);
+        let sample = readLittleEndian(data, bytesPerSample, i * bytesPerSample);
         // Turn into signed
         if (isUnsigned) {
             // Normalize unsigned 8-bit sample
@@ -45,15 +43,16 @@ function readPCM(data: IndexedByteArray, bytesPerSample: number): Float32Array {
     return sampleData;
 }
 
-function readALAW(
-    data: IndexedByteArray,
-    bytesPerSample: number
-): Float32Array {
+function readALAW(data: Uint8Array, bytesPerSample: number): Float32Array {
     const sampleLength = data.length / bytesPerSample;
     const sampleData = new Float32Array(sampleLength);
     for (let i = 0; i < sampleData.length; i++) {
         // Read
-        const input = readLittleEndianIndexed(data, bytesPerSample);
+        const input = readLittleEndian(
+            data,
+            bytesPerSample,
+            i * bytesPerSample
+        );
 
         // https://en.wikipedia.org/wiki/G.711#A-law
         // Re-toggle toggled bits
@@ -88,12 +87,6 @@ export class DLSSample extends BasicSample {
     protected bytesPerSample: number;
 
     /**
-     * Sample's raw data before decoding it, for formats other than 16-bit PCM.
-     * 16-bit PCM is stored as s16le data in BasicSample.
-     */
-    protected rawData?: IndexedByteArray;
-
-    /**
      * @param name
      * @param rate
      * @param pitch
@@ -124,117 +117,34 @@ export class DLSSample extends BasicSample {
             loopStart,
             loopEnd
         );
-        this.dataOverridden = false;
         this.wFormatTag = wFormatTag;
         this.bytesPerSample = bytesPerSample;
-        if (wFormatTag === W_FORMAT_TAG.PCM && bytesPerSample === 2) {
-            // Most common, copied back unchanged when writing
-            this.s16leData = dataChunk.data;
-        } else {
-            this.rawData = dataChunk.data;
-        }
+        this.rawData = dataChunk.data;
+        this.cachedLength = Math.floor(dataChunk.data.length / bytesPerSample);
+        // 16-bit is the most common and copied back unchanged when writing. Other formats are given out decoded
+        this.form =
+            wFormatTag === W_FORMAT_TAG.PCM && bytesPerSample === 2
+                ? "s16le"
+                : "float32";
     }
 
-    public get hasData() {
-        return super.hasData || this.rawData !== undefined;
-    }
-
-    public get sampleLength() {
-        if (this.rawData && !this.audioData) {
-            return Math.floor(this.rawData.length / this.bytesPerSample);
-        }
-        return super.sampleLength;
-    }
-
-    public get storedForm() {
-        // Other formats than s16le are given out decoded
-        if (this.rawData && !this.audioData) {
-            return "float32";
-        }
-        return super.storedForm;
-    }
-
-    public get canRedecode() {
-        // Other formats than s16le decode from the raw data
-        return (
-            (this.rawData !== undefined && !this.dataOverridden) ||
-            super.canRedecode
-        );
-    }
-
-    public getStoredData() {
-        // Other formats than s16le have no stored form, decode them
-        if (this.rawData && !this.audioData) {
-            this.getAudioData();
-        }
-        return super.getStoredData();
-    }
-
-    public setStoredData(stored: SampleStoredData) {
-        this.rawData = undefined;
-        super.setStoredData(stored);
-    }
-
-    public releaseData() {
-        // Keep the length and form before the raw data is gone
-        if (this.hasData) {
-            this.releasedForm = this.storedForm;
-        }
-        this.cachedLength = this.sampleLength;
-        this.rawData = undefined;
-        super.releaseData();
-    }
-
-    public getAudioData(): Float32Array {
-        if (this.audioData) {
-            return this.audioData;
-        }
-        if (!this.rawData) {
-            // S16le, replaced or no data
-            return super.getAudioData();
-        }
-        let sampleData;
+    protected decodeRawData(data: Uint8Array) {
+        if (this.form !== "float32") return super.decodeRawData(data);
         switch (this.wFormatTag) {
             default: {
                 SpessaLog.warn(
                     `Failed to decode sample. Unknown wFormatTag: ${this.wFormatTag}`
                 );
-                sampleData = new Float32Array(
-                    this.rawData.length / this.bytesPerSample
-                );
-                break;
+                return new Float32Array(data.length / this.bytesPerSample);
             }
 
             case W_FORMAT_TAG.PCM: {
-                sampleData = readPCM(this.rawData, this.bytesPerSample);
-                break;
+                return readPCM(data, this.bytesPerSample);
             }
 
             case W_FORMAT_TAG.ALAW: {
-                sampleData = readALAW(this.rawData, this.bytesPerSample);
-                break;
+                return readALAW(data, this.bytesPerSample);
             }
         }
-        // Cache only, the data is not overridden
-        this.audioData = sampleData;
-        return sampleData;
-    }
-
-    public setAudioData(audioData: Float32Array, sampleRate: number) {
-        this.rawData = undefined;
-        super.setAudioData(audioData, sampleRate);
-    }
-
-    public setCompressedData(data: Uint8Array) {
-        this.rawData = undefined;
-        super.setCompressedData(data);
-    }
-
-    public getRawData(allowVorbis: boolean) {
-        if (this.rawData) {
-            // Not s16le, so it has to be encoded
-            return this.encodeS16LE();
-        }
-        return super.getRawData(allowVorbis);
     }
 }

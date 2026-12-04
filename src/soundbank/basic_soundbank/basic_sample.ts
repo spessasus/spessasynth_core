@@ -14,9 +14,8 @@ const RESAMPLE_RATE = 48_000;
  * This is exact for well-formed streams. Streams with gaps in the granule positions decode shorter.
  * @param data The Ogg stream.
  * @returns The length in sample points, or undefined if the pages could not be read.
- * @internal
  */
-export function getVorbisLength(data: Uint8Array): number | undefined {
+function getVorbisLength(data: Uint8Array): number | undefined {
     let firstAudioEnd = -1;
     let firstGranule = 0;
     let lastGranule = -1;
@@ -150,30 +149,23 @@ export class BasicSample {
      */
     public linkedTo: BasicInstrument[] = [];
     /**
-     * Indicates if the data was overridden, so it cannot be copied back unchanged.
+     * The data as stored in the file, in the form that `storedForm` tells. Replaced audio data has none.
+     * DLS samples other than 16-bit PCM keep their own format here, their form is the decoded one (float32).
      */
-    protected dataOverridden = true;
-    /**
-     * The compressed sample data if the sample has been compressed.
-     */
-    protected compressedData?: Uint8Array;
+    protected rawData?: Uint8Array;
     /**
      * The sample's audio data.
      */
     protected audioData?: Float32Array;
     /**
-     * The signed 16-bit little endian PCM data, as read from the file.
-     */
-    protected s16leData?: Uint8Array;
-    /**
-     * The length in sample points when it is not known from the data,
-     * either a sample without data or a vorbis stream's length that was read once.
+     * The length in sample points while there is no decoded data.
+     * Undefined for a vorbis stream until its length is read.
      */
     protected cachedLength?: number;
     /**
-     * The form the data had before it was released or when it was loaded without data.
+     * The form the sample stores its data in, kept when the data is released.
      */
-    protected releasedForm?: SampleStoredData["form"];
+    protected form?: SampleStoredData["form"];
 
     /**
      * Creates a new `BasicSample`.
@@ -219,17 +211,8 @@ export class BasicSample {
      * The form the sample stores its data in, see {@link BasicSample.getStoredData}.
      * A sample without data reports the form it had, or undefined if it never had data.
      */
-    public get storedForm(): SampleStoredData["form"] | undefined {
-        if (this.compressedData) {
-            return "vorbis";
-        }
-        if (this.s16leData) {
-            return "s16le";
-        }
-        if (this.audioData) {
-            return "float32";
-        }
-        return this.releasedForm;
+    public get storedForm() {
+        return this.form;
     }
 
     /**
@@ -237,11 +220,7 @@ export class BasicSample {
      * A sample loaded with `sampleData: false` or released with {@link BasicSample.releaseData} does not.
      */
     public get hasData(): boolean {
-        return (
-            this.audioData !== undefined ||
-            this.compressedData !== undefined ||
-            this.s16leData !== undefined
-        );
+        return this.audioData !== undefined || this.rawData !== undefined;
     }
 
     /**
@@ -258,20 +237,13 @@ export class BasicSample {
         if (this.audioData) {
             return this.audioData.length;
         }
-        if (this.s16leData) {
-            return this.s16leData.length >> 1;
-        }
-        if (this.cachedLength !== undefined) {
-            return this.cachedLength;
-        }
-        if (this.compressedData) {
+        // Only a vorbis stream has data but no length yet
+        if (this.rawData) {
             // Fall back to decoding if the stream has no valid page
-            this.cachedLength =
-                getVorbisLength(this.compressedData) ??
-                this.getAudioData().length;
-            return this.cachedLength;
+            this.cachedLength ??=
+                getVorbisLength(this.rawData) ?? this.getAudioData().length;
         }
-        return 0;
+        return this.cachedLength ?? 0;
     }
 
     /**
@@ -308,10 +280,7 @@ export class BasicSample {
      * @internal
      */
     public get canRedecode() {
-        return (
-            !this.dataOverridden &&
-            (this.compressedData !== undefined || this.s16leData !== undefined)
-        );
+        return this.rawData !== undefined;
     }
 
     /**
@@ -320,36 +289,32 @@ export class BasicSample {
      * @return either s16le or vorbis data.
      */
     public getRawData(allowVorbis: boolean): Uint8Array {
-        if (this.compressedData && allowVorbis && !this.dataOverridden) {
-            return this.compressedData;
+        if (this.rawData && this.form === "vorbis" && allowVorbis) {
+            return this.rawData;
         }
-        if (this.s16leData && !this.dataOverridden) {
+        if (this.rawData && this.form === "s16le") {
             // Copy the smpl directly.
             // A damaged file can end in the middle of a point,
             // Which would shift the samples after this one
-            return this.s16leData.length % 2 === 0
-                ? this.s16leData
-                : this.s16leData.subarray(0, -1);
+            return this.rawData.length % 2 === 0
+                ? this.rawData
+                : this.rawData.subarray(0, -1);
         }
         return this.encodeS16LE();
     }
 
     /**
      * Gets the sample's data in the form it is stored, without decoding, encoding or copying it.
+     * Only DLS samples other than 16-bit PCM are decoded to float32 first.
      * Use {@link BasicSample.setStoredData} to give it to another sample, for example in another thread.
      * @returns The stored form and its data.
      */
     public getStoredData(): SampleStoredData {
-        if (this.compressedData) {
-            return { form: "vorbis", data: this.compressedData };
+        if (this.form === "float32") {
+            return { form: this.form, data: this.getAudioData() };
         }
-        if (this.s16leData) {
-            return { form: "s16le", data: this.s16leData };
-        }
-        if (this.audioData) {
-            return { form: "float32", data: this.audioData };
-        }
-        throw this.noDataError();
+        if (!this.form || !this.rawData) throw this.noDataError();
+        return { form: this.form, data: this.rawData };
     }
 
     /**
@@ -363,27 +328,17 @@ export class BasicSample {
      * @param stored The stored form and its data, as returned by {@link BasicSample.getStoredData}.
      */
     public setStoredData(stored: SampleStoredData) {
-        this.audioData = undefined;
-        this.compressedData = undefined;
-        this.s16leData = undefined;
-        this.cachedLength = undefined;
-        switch (stored.form) {
-            case "s16le": {
-                this.s16leData = stored.data;
-                this.dataOverridden = false;
-                break;
-            }
-
-            case "vorbis": {
-                this.compressedData = stored.data;
-                this.dataOverridden = false;
-                break;
-            }
-
-            case "float32": {
-                this.audioData = stored.data;
-                this.dataOverridden = true;
-            }
+        this.form = stored.form;
+        this.cachedLength =
+            stored.form === "s16le"
+                ? Math.floor(stored.data.length / 2)
+                : undefined;
+        if (stored.form === "float32") {
+            this.audioData = stored.data;
+            this.rawData = undefined;
+        } else {
+            this.audioData = undefined;
+            this.rawData = stored.data;
         }
     }
 
@@ -392,17 +347,13 @@ export class BasicSample {
      * Reading the audio data afterward throws an error until {@link BasicSample.setStoredData} gives it new data.
      */
     public releaseData() {
-        if (this.hasData) {
-            this.releasedForm = this.storedForm;
-        }
         this.cachedLength = this.sampleLength;
         this.audioData = undefined;
-        this.compressedData = undefined;
-        this.s16leData = undefined;
+        this.rawData = undefined;
     }
 
     /**
-     * Drops the decoded float data if the sample can decode it again from its stored s16le or vorbis data.
+     * Drops the decoded float data if the sample can decode it again from its stored data.
      * Replaced data (set with {@link BasicSample.setAudioData}) is kept.
      * @returns True if the decoded data was dropped.
      */
@@ -416,7 +367,6 @@ export class BasicSample {
 
     /**
      * Marks the sample as having no data, with a known length.
-     * Used when loading without sample data.
      * @param length The length in sample points.
      * @param form The form the data is stored in the file.
      * @internal
@@ -427,7 +377,7 @@ export class BasicSample {
     ) {
         this.releaseData();
         this.cachedLength = length;
-        this.releasedForm = form;
+        this.form = form;
     }
 
     /**
@@ -459,7 +409,7 @@ export class BasicSample {
     /**
      * Compresses the audio data.
      * @param encodeVorbis the compression function to use when compressing.
-     * @returns True if the sample is compressed afterward, false if the encoder failed and it stays uncompressed.
+     * @returns False if the encoder failed and the sample stays uncompressed.
      * @internal
      */
     public async compressSample(encodeVorbis: SampleEncodingFunction) {
@@ -484,7 +434,6 @@ export class BasicSample {
                 `Failed to compress ${this.name}. Leaving as uncompressed!`,
                 error
             );
-            this.compressedData = undefined;
             return false;
         }
     }
@@ -601,17 +550,9 @@ export class BasicSample {
         if (this.audioData) {
             return this.audioData;
         }
-        if (this.compressedData) {
-            // SF3
-            // If compressed, decode
-            this.audioData = this.decodeVorbis();
-            return this.audioData;
-        }
-        if (this.s16leData) {
-            this.audioData = this.decodeS16LE(this.s16leData);
-            return this.audioData;
-        }
-        throw this.noDataError();
+        if (!this.rawData) throw this.noDataError();
+        this.audioData = this.decodeRawData(this.rawData);
+        return this.audioData;
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -621,12 +562,8 @@ export class BasicSample {
      * @param sampleRate The new sample rate, in Hertz.
      */
     public setAudioData(audioData: Float32Array, sampleRate: number) {
-        this.audioData = audioData;
+        this.setStoredData({ form: "float32", data: audioData });
         this.sampleRate = sampleRate;
-        this.dataOverridden = true;
-        this.compressedData = undefined;
-        this.s16leData = undefined;
-        this.cachedLength = undefined;
     }
 
     /**
@@ -634,11 +571,7 @@ export class BasicSample {
      * @param data The new compressed data.
      */
     public setCompressedData(data: Uint8Array) {
-        this.audioData = undefined;
-        this.s16leData = undefined;
-        this.cachedLength = undefined;
-        this.compressedData = data;
-        this.dataOverridden = false;
+        this.setStoredData({ form: "vorbis", data });
     }
 
     /**
@@ -651,11 +584,21 @@ export class BasicSample {
     }
 
     /**
+     * Decodes the raw data into float.
+     * @param data The raw data.
+     */
+    protected decodeRawData(data: Uint8Array) {
+        return this.form === "vorbis"
+            ? this.decodeVorbis(data)
+            : this.decodeS16LE(data);
+    }
+
+    /**
      * Decodes signed 16-bit little endian PCM into float.
      * @param data The s16le data. It may be a view at any offset.
      */
     protected decodeS16LE(data: Uint8Array) {
-        const length = data.length >> 1;
+        const length = Math.floor(data.length / 2);
         if (length === 0) {
             SpessaLog.warn(
                 `Invalid sample ${this.name}! Invalid length: ${data.length}`
@@ -697,16 +640,11 @@ export class BasicSample {
 
     /**
      * Decode binary vorbis into a float32 pcm
+     * @param data The Ogg Vorbis stream.
      */
-    protected decodeVorbis(): Float32Array {
-        if (this.audioData) {
-            return this.audioData;
-        }
-        if (!this.compressedData) {
-            throw new Error("Compressed data is missing.");
-        }
+    protected decodeVorbis(data: Uint8Array): Float32Array {
         try {
-            const vorbis = StbVorbis.decode(this.compressedData);
+            const vorbis = StbVorbis.decode(data);
             // Stereo streams are invalid
             if (vorbis.channels.length !== 1) {
                 throw new Error(
