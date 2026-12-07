@@ -26,11 +26,6 @@ for (let pan = MIN_PAN; pan <= MAX_PAN; pan++) {
 const RETURN_GAIN = 1.5;
 
 /**
- * The gain of a block's sends to the other blocks at 64 (-3 dB, the center of the return's pan law on the MU2000).
- */
-const SEND_GAIN = Math.SQRT1_2;
-
-/**
  * The default implementation for {@link XGSystemEffectBlock}.
  *
  * System effects are global and have a send level for each channel, always adding wet output into them.
@@ -101,11 +96,11 @@ export abstract class DefaultXGSystemEffect
     }
 
     /**
-     * Sends the wet output to another block. The MU2000 does this regardless of the return:
-     * with the return at 0, the block it sends to still sounds.
+     * Sends the wet output to another block. The MU2000 takes the send after the pan and before the return:
+     * with the return at 0 the block it sends to still sounds, and with the pan hard left only its left side gets it.
      * @param inputLeft The left input buffer of the block.
      * @param inputRight The right input buffer of the block.
-     * @param level The send level (0-127, 64 is -3 dB).
+     * @param level The send level (0-127, 64 is 0 dB and 127 is +6 dB).
      * @param sampleCount The amount of samples to mix.
      */
     protected sendToBlock(
@@ -116,10 +111,14 @@ export abstract class DefaultXGSystemEffect
     ) {
         // Common scenario
         if (level === 0) return;
-        const gain = (SEND_GAIN * level) / 64;
+        const gain = level / 64;
+        const panIndex =
+            Math.min(MAX_PAN, Math.max(MIN_PAN, this.pan)) - MIN_PAN;
+        const gainLeft = panTableLeft[panIndex] * gain;
+        const gainRight = panTableRight[panIndex] * gain;
         for (let i = 0; i < sampleCount; i++) {
-            inputLeft[i] += this.outputLeft[i] * gain;
-            inputRight[i] += this.outputRight[i] * gain;
+            inputLeft[i] += this.outputLeft[i] * gainLeft;
+            inputRight[i] += this.outputRight[i] * gainRight;
         }
     }
 }
