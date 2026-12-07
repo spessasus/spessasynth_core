@@ -1,4 +1,5 @@
 import { BasicSoundBank } from "../../../soundbank/basic_soundbank/basic_soundbank";
+import { encodePCM } from "../../../utils/audio_files/pcm";
 import { EmptySample } from "../../../soundbank/basic_soundbank/basic_sample";
 import { BasicInstrument } from "../../../soundbank/basic_soundbank/basic_instrument";
 import { BasicPreset } from "../../../soundbank/basic_soundbank/basic_preset";
@@ -398,16 +399,21 @@ export class TrackerSampleBank {
                 sample.name =
                     channels.length > 1 ? `${name} ${c ? "R" : "L"}` : name;
                 sample.originalKey = rootKey;
-                sample.setAudioData(
-                    layoutData(
-                        data,
-                        layout.loopType,
-                        layout.loopStart,
-                        layout.loopEnd,
-                        this.pingPongTail
-                    ),
-                    Math.round(trackerSample.middleCRate)
+                sample.sampleRate = Math.round(trackerSample.middleCRate);
+                // Trackers have 8-bit and 16-bit samples, so floats would only make the bank larger
+                const points = encodePCM(
+                    [
+                        layoutData(
+                            data,
+                            layout.loopType,
+                            layout.loopStart,
+                            layout.loopEnd,
+                            this.pingPongTail
+                        )
+                    ],
+                    "s16le"
                 );
+                sample.setRawData(new Int16Array(points.buffer));
                 sample.loopStart = layout.playLoopStart;
                 sample.loopEnd = layout.playLoopEnd;
                 bank.addSamples(sample);

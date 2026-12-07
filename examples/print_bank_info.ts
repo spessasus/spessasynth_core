@@ -1,6 +1,6 @@
 // Process arguments
 import * as fs from "node:fs/promises";
-import { BasicSoundBank, SoundBankLoader } from "../src";
+import { AudioFiles, BasicSoundBank, SoundBankLoader } from "../src";
 
 const args = process.argv.slice(2);
 if (args.length !== 1) {
@@ -86,7 +86,9 @@ for (const sample of bank.samples) {
 
     console.info("MIDI Key:", sample.originalKey);
     console.info("Cent correction:", sample.pitchCorrection);
-    console.info("Compressed:", sample.isCompressed);
+    const rawData = sample.getRawData();
+    console.info("Format:", rawData ? AudioFiles.getFormat(rawData) : "none");
+    console.info("Compressed:", AudioFiles.isCompressed(rawData));
     console.info(
         "Sample link",
         sample.linkedSample ? sample.linkedSample.name : "unlinked"

@@ -1862,8 +1862,15 @@ export class SpessaSynthProcessor {
                     midiNote,
                     velocity
                 );
-                for (const v of cached)
-                    this.decodedSamples.touch(v.sample, key);
+                for (const v of cached) {
+                    // A sample played as silence has no data to keep
+                    if (v.sampleData)
+                        this.decodedSamples.touch(
+                            v.sample,
+                            key,
+                            v.sampleData.byteLength
+                        );
+                }
             }
             return cached;
         }
@@ -1874,16 +1881,6 @@ export class SpessaSynthProcessor {
             midiNote,
             velocity
         )) {
-            const sample = voiceParams.sample;
-            try {
-                // Decodes the sample if needed, which throws for invalid data
-                sample.getAudioData();
-            } catch (error) {
-                SpessaLog.warn(
-                    `Discarding invalid sample: ${sample.name} (${error as string})`
-                );
-                continue;
-            }
             voices.push(
                 new CachedVoice(
                     voiceParams,
@@ -1897,7 +1894,14 @@ export class SpessaSynthProcessor {
         this.setCachedVoice(preset, midiNote, velocity, voices);
         if (this.decodedSamples.enabled) {
             const key = this.getCachedVoiceIndex(preset, midiNote, velocity);
-            for (const v of voices) this.decodedSamples.touch(v.sample, key);
+            for (const v of voices) {
+                if (v.sampleData)
+                    this.decodedSamples.touch(
+                        v.sample,
+                        key,
+                        v.sampleData.byteLength
+                    );
+            }
         }
         return voices;
     }

@@ -125,11 +125,7 @@ export class WaveSample extends DLSVerifier {
         const waveSample = new WaveSample();
         waveSample.unityNote = sample.originalKey;
         waveSample.fineTune = sample.pitchCorrection;
-        if (
-            // A silent sample is a single point, which can't loop
-            sample.sampleLength > 1 &&
-            (sample.loopEnd !== 0 || sample.loopStart !== 0)
-        ) {
+        if (sample.loopEnd !== 0 || sample.loopStart !== 0) {
             waveSample.loops.push({
                 loopStart: sample.loopStart,
                 loopLength: sample.loopEnd - sample.loopStart,
@@ -172,10 +168,7 @@ export class WaveSample extends DLSVerifier {
         const loopingMode = zone.getGenerator(GeneratorTypes.sampleModes, 0);
         // Don't add loops unless needed: 1 and 3 loop, 2 (start on release) and unknown values do not.
         // DLS has no alternating loop (SFe sampleModes 4), so it becomes a forward loop like in SF2 (SFe 4.0, section 9.1)
-        if (
-            zone.sample.sampleLength > 1 &&
-            (loopingMode === 1 || loopingMode === 3 || loopingMode === 4)
-        ) {
+        if (loopingMode === 1 || loopingMode === 3 || loopingMode === 4) {
             // Make sure to get offsets
             const loopStart =
                 zone.sample.loopStart +

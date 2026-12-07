@@ -20,7 +20,6 @@ import { BankSelectHacks } from "../../utils/midi_hacks";
 import type {
     MIDISystem,
     PresetsWithKeyCombinations,
-    SetSampleFormatOptions,
     SF2VersionTag,
     SFeWriteOptions,
     SoundBankCloneOptions,
@@ -41,7 +40,7 @@ import {
 import { Generator } from "./generator";
 import { SoundBankCloner } from "./sound_bank_cloner";
 import { CustomCurve } from "./custom_curve";
-import { StbVorbis } from "stb-vorbis";
+import * as AudioFiles from "../../utils/audio_files/audio_files";
 
 /**
  * This module represents a single sound bank as a [SpessaSynth SFe](../../../docs/extra/sfe-format.md) bank.
@@ -61,11 +60,12 @@ import { StbVorbis } from "stb-vorbis";
  */
 export class BasicSoundBank {
     /**
-     * A Promise object indicating if the SF3/SF2Pack decoder is ready.
-     * Make sure to await it if you are loading SF3/SF2Pack files.
+     * A Promise object indicating if the decoder for compressed samples is ready.
+     * Await it before loading SF2Pack files and before using compressed samples. One decoded earlier fails like any
+     * sample that can't be decoded: it plays and is written as silence until it gets new data.
      * It only needs to be awaited once, globally. Then all banks can be loaded synchronously.
      */
-    public static ready: Promise<void> = StbVorbis.ready;
+    public static ready: Promise<void> = AudioFiles.ready;
 
     /**
      * The custom modulator curves of the bank (SFe only), in the order they are written.
@@ -447,90 +447,9 @@ export class BasicSoundBank {
         this.customCurves.splice(index, 1);
     }
 
-    // noinspection JSUnusedGlobalSymbols
-    /**
-     * Sets the sound bank's sample format _in place_.
-     *
-     * > **Warning**
-     * >
-     * > Note that compressing (sample format `compressed`) usually results
-     * > in permanent sample quality loss! Decompressing does not restore it.
-     * > This method is memory and CPU intensive with large sound banks.
-     *
-     * @param options Options associated with setting the sample format.
-     * @returns The samples whose sample rate or loop points changed.
-     * Compressing resamples samples outside 8000 to 96000 Hz.
-     * @throws Error if `rejectOnFailure` is set and one of the samples has failed to compress.
-     */
-    public async setSampleFormat(options: SetSampleFormatOptions) {
-        const changed = new Array<BasicSample>();
-        const failed = new Array<BasicSample>();
-        let writtenCount = 0;
-        const format = options.format;
-        const progressFunc = options.progressFunction;
-        // Linear async is faster here as the writing function usually uses a single WASM instance
-        for (const s of this.samples) {
-            switch (format) {
-                default:
-                case "pcm": {
-                    // Uncompressed samples already write as s16le, decoding them would only waste memory
-                    if (s.isCompressed) {
-                        s.setAudioData(s.getAudioData(), s.sampleRate);
-                    }
-                    break;
-                }
-
-                case "compressed": {
-                    const f = options.compressionFunction;
-                    if (!f)
-                        throw new Error(
-                            `No compression function supplied but '${format}' was requested.`
-                        );
-                    const { sampleRate, loopStart, loopEnd } = s;
-                    if (!(await s.compressSample(f))) {
-                        failed.push(s);
-                    }
-                    if (
-                        s.sampleRate !== sampleRate ||
-                        s.loopStart !== loopStart ||
-                        s.loopEnd !== loopEnd
-                    ) {
-                        changed.push(s);
-                    }
-                }
-            }
-            writtenCount++;
-            progressFunc?.(writtenCount / this.samples.length);
-
-            SpessaLog.info(
-                `%cEncoded sample %c${writtenCount}. ${s.name}%c of %c${this.samples.length}%c. Compressed: %c${s.isCompressed}%c.`,
-                ConsoleColors.info,
-                ConsoleColors.recognized,
-                ConsoleColors.info,
-                ConsoleColors.recognized,
-                ConsoleColors.info,
-                s.isCompressed
-                    ? ConsoleColors.recognized
-                    : ConsoleColors.unrecognized,
-                ConsoleColors.info
-            );
-        }
-        if (
-            failed.length > 0 &&
-            options.format === "compressed" &&
-            options.rejectOnFailure
-        ) {
-            throw new Error(
-                `Failed to compress ${failed.length} samples: ${failed.map((s) => s.name).join(", ")}`
-            );
-        }
-        // The version is not touched: a writer decides it from what it writes
-        return changed;
-    }
-
     /**
      * Writes out a DLS Level 2 sound bank. This may not be 100% accurate.
-     * Sample data is always written in the S16LE PCM encoding.
+     * 8-bit samples stay 8-bit, all others are written as 16-bit. Samples that can't be decoded or have no data become silence.
      *
      * > **Note**
      * >
@@ -567,12 +486,14 @@ export class BasicSoundBank {
     }
 
     /**
-     * Writes the sound bank as an SF2 or SF3 file.
+     * Writes the sound bank as a SoundFont 2.04 file, as described in [SFe 4.0, section 9.1](../../../docs/extra/sfe-format.md).
+     * Every sample is written as 16-bit, compressed ones are decoded. Samples that can't be decoded or have no data become
+     * silence.
+     * Use {@link writeSF3} to keep compressed samples.
      *
      * > **Warning**
      * >
-     * > This method is memory and CPU intensive with large sound banks,
-     * > especially if compression is enabled.
+     * > This method is memory and CPU intensive with large sound banks.
      *
      * @param writeOptions Options for writing the file.
      * @returns The binary representation of the file.
@@ -580,28 +501,39 @@ export class BasicSoundBank {
     public writeSF2(
         writeOptions: Partial<SoundFont2WriteOptions> = DEFAULT_SF2_WRITE_OPTIONS
     ) {
-        const options = fillWithDefaults(
-            writeOptions,
-            DEFAULT_SF2_WRITE_OPTIONS
-        );
-        return writeSF(
-            this,
-            "sf2",
-            options.software,
-            options.writeDefaultModulators,
-            options.writeExtendedLimits,
-            false,
-            options.progressFunction
-        );
+        return this.writeSoundFont("sf2", writeOptions);
     }
 
     /**
-     * Counts what the sound bank would lose if written as a plain SF2 file and read back:
-     * the SFe generators, modulators, custom curves, alternating loops and bank LSBs.
-     * What the SF2 reader recreates on its own is not counted, so an unchanged SF2 bank has no losses.
+     * Writes the sound bank as a SoundFont 3 file, as described by FluidSynth's
+     * [SoundFont 3 format](https://www.fluidsynth.org/wiki/SoundFont3Format).
+     * Compressed samples are written unchanged, whatever their format, since another program may be able to play them.
+     * The other samples are written as 16-bit, before the compressed ones. Everything else is written like in {@link writeSF2}.
+     *
+     * > **Tip**
+     * >
+     * > This method does not compress anything. To compress the samples first,
+     * > see [Converting Between Formats](../../../docs/extra/converting-between-formats.md).
+     *
+     * @param writeOptions Options for writing the file.
+     * @returns The binary representation of the file.
+     */
+    public writeSF3(
+        writeOptions: Partial<SoundFont2WriteOptions> = DEFAULT_SF2_WRITE_OPTIONS
+    ) {
+        return this.writeSoundFont("sf3", writeOptions);
+    }
+
+    /**
+     * Counts what the sound bank would lose if written with {@link writeSF2} and read back:
+     * the SFe generators, modulators, custom curves, sample formats, samples that can't be decoded or have no data,
+     * alternating loops and bank LSBs. What the SF2 reader recreates on its own is not counted, so an unchanged SF2 bank has no losses.
      * The one exception is an SF2 file that already has a `sampleModes` outside 0 to 3: 4 plays as an alternating loop
      * and is written as a forward loop, any other value is written as 0, and both are counted.
-     * @returns The losses. All zeros means {@link writeSF2} keeps everything.
+     *
+     * Information texts longer than SoundFont 2 allows (255 bytes, 65535 for the comment and subject together)
+     * are cut and not counted.
+     * @returns The losses. All zeros means {@link writeSF2} keeps everything else.
      */
     public getSF2Losses() {
         return getSF2LossesInternal(this);
@@ -628,6 +560,28 @@ export class BasicSoundBank {
             true,
             true,
             options.rf64,
+            options.progressFunction
+        );
+    }
+
+    /**
+     * Writes the sound bank as an SF2 or SF3 file.
+     */
+    private writeSoundFont(
+        format: "sf2" | "sf3",
+        writeOptions: Partial<SoundFont2WriteOptions>
+    ) {
+        const options = fillWithDefaults(
+            writeOptions,
+            DEFAULT_SF2_WRITE_OPTIONS
+        );
+        return writeSF(
+            this,
+            format,
+            options.software,
+            options.writeDefaultModulators,
+            options.writeExtendedLimits,
+            false,
             options.progressFunction
         );
     }

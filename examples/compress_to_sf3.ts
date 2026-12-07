@@ -1,4 +1,4 @@
-import { BasicSoundBank, SoundBankLoader } from "../src";
+import { AudioFiles, BasicSoundBank, SoundBankLoader } from "../src";
 import * as child_process from "node:child_process";
 import fs from "node:fs/promises";
 
@@ -86,18 +86,34 @@ await BasicSoundBank.ready;
 const bin = await fs.readFile(sf2Path);
 const bank = SoundBankLoader.fromArrayBuffer(bin.buffer);
 
-// Compress
+// Compress each sample
 console.time("Compressed in");
-await bank.setSampleFormat({
-    format: "compressed",
-    compressionFunction: encodeVorbis,
-    progressFunction: (progress) =>
-        console.info(`\rCompressing... ${(progress * 100).toFixed(2)}%`)
-});
+for (const [index, sample] of bank.samples.entries()) {
+    // Compressed samples are kept, A-law too, although only Ogg Vorbis is official in SF3.
+    // And ffmpeg can't encode a rate of 0. A sample with fewer than 2 points plays as silence anyway
+    if (
+        !AudioFiles.isCompressed(sample.getRawData()) &&
+        sample.sampleRate !== 0 &&
+        sample.sampleLength >= 2
+    ) {
+        try {
+            // A libvorbis stream holds every point it was given, so the length stays the same
+            sample.setRawData(
+                await encodeVorbis(sample.getAudioData(), sample.sampleRate),
+                sample.sampleLength
+            );
+        } catch (error) {
+            // The sample stays uncompressed
+            console.warn(`Failed to compress ${sample.name}:`, error);
+        }
+    }
+    const progress = (index + 1) / bank.samples.length;
+    console.info(`\rCompressing... ${(progress * 100).toFixed(2)}%`);
+}
 console.timeEnd("Compressed in");
 
 // Write
 console.info("Writing file...");
-const outSF3 = bank.writeSF2();
+const outSF3 = bank.writeSF3();
 await fs.writeFile(sf3Path, new Uint8Array(outSF3));
 console.info(`File written to ${sf3Path}`);

@@ -228,27 +228,6 @@ export interface VoiceParameters {
 }
 
 /**
- * This function is used to compress/encode a {@link BasicSample}.
- * The function is recommended to be asynchronous.
- *
- * > **Note**
- * >
- * > Using a custom function allows for using *any* type of compression for the SF3 soundBank.
- * > This is allowed by the [RFC describing SF3 spec](https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format),
- * > but SpessaSynth can only read Ogg Vorbis compression.
- *
- * @param audioData The PCM sample data.
- * @param sampleRate The sample rate in Hertz.
- * @returns `Uint8Array` containing the compressed audio data (a complete container).
- *
- * @group Sound Banks.Samples
- */
-export type SampleEncodingFunction = (
-    audioData: Float32Array,
-    sampleRate: number
-) => Promise<Uint8Array>;
-
-/**
  * An index of the modulator source.
  * Either an SF2 modulator source or a MIDI controller.
  *
@@ -263,52 +242,6 @@ export type ModulatorSourceIndex = ModulatorControllerSource | MIDIController;
  * @group Sound Banks.Writing
  */
 export type ProgressFunction = (progress: number) => unknown;
-
-/**
- * Options for changing the {@link BasicSoundBank}'s sample format.
- *
- * @group Sound Banks.Samples
- */
-export type SetSampleFormatOptions = {
-    /**
-     * A function to show progress for compressing. It can be undefined.
-     */
-    progressFunction?: ProgressFunction;
-} & (
-    | {
-          /**
-           * The sample format to use.
-           * - `pcm` - decompresses the sound bank
-           * - `compressed` - compresses the sound bank with a given function
-           *
-           * Note that compressing usually results in permanent sample quality loss! Decompressing does not restore it.
-           */
-          format: "pcm";
-      }
-    | {
-          /**
-           * The sample format to use.
-           * - `pcm` - decompresses the sound bank
-           * - `compressed` - compresses the sound bank with a given function
-           *
-           * Note that compressing usually results in permanent sample quality loss! Decompressing does not restore it.
-           */
-          format: "compressed";
-
-          /**
-           * The function for compressing samples.
-           * It must be provided if `compressed` format is chosen.
-           */
-          compressionFunction: SampleEncodingFunction;
-
-          /**
-           * If the returned promise should reject when a sample fails to compress.
-           * By default, such a sample is left uncompressed (and a warning is logged).
-           * With this on, the method throws after trying every sample.
-           */
-          rejectOnFailure?: boolean;
-      }
-);
 
 /**
  * Options for writing a sound bank file.
@@ -407,6 +340,17 @@ export interface SF2Losses {
      * The presets whose bank numbers would read back differently. SF2 stores one bank number per preset.
      */
     bankNumbers: number;
+    /**
+     * The samples stored as mono WAV files with more than 16 bits (24 and 32-bit integers, 32 and 64-bit floats),
+     * which SF2 stores as 16-bit.
+     */
+    sampleFormats: number;
+    /**
+     * The samples that SF2 stores as silence, because their data can't be decoded, they have no data,
+     * or their rate is 0, which SF2 doesn't allow.
+     * Finding them decodes all raw data that isn't 16-bit already, which takes a while for a large compressed bank.
+     */
+    silentSamples: number;
 }
 
 /**
@@ -465,26 +409,14 @@ export type PresetsWithKeyCombinations<T extends MIDIPatchFull> = Map<
 export type MIDISystem = "gm" | "gm2" | "gs" | "xg";
 
 /**
- * A sample's data in the form the sample stores it, without decoding or encoding.
- * - `s16le` - signed 16-bit little endian PCM
- * - `vorbis` - an Ogg Vorbis stream (SF3)
- * - `float32` - decoded or replaced float PCM
+ * The data of a sample as a file stores it.
+ * - `Int16Array` - 16-bit sample points, as in SF2 files.
+ * - `Uint8Array` - a whole file. Mono WAV files in one of the formats of {@link WaveFormat} and mono Ogg Vorbis
+ * streams play, anything else is silent. {@link AudioFiles.getFormat} tells which one it is.
  *
  * @group Sound Banks.Samples
  */
-export type SampleStoredData =
-    | {
-          form: "s16le";
-          data: Uint8Array;
-      }
-    | {
-          form: "vorbis";
-          data: Uint8Array;
-      }
-    | {
-          form: "float32";
-          data: Float32Array;
-      };
+export type SampleRawData = Int16Array | Uint8Array;
 
 /**
  * Options for loading a sound bank with {@link SoundBankLoader.fromArrayBuffer}.
@@ -494,13 +426,14 @@ export type SampleStoredData =
 export interface SoundBankLoadOptions {
     /**
      * If the sample data should be loaded.
-     * When false, the samples keep all their parameters and their length, but hold no data.
+     * When false, the samples keep all their parameters and their length, but hold no data, so writers store them as silence.
      * Presets, instruments and samples come out in the same order as with a full load.
-     * Use {@link BasicSample.setStoredData} to give a sample its data later.
+     * Use {@link BasicSample.setRawData} to give a sample its data later.
      *
      * > **Note**
      * >
-     * > DLS files and SF2Pack banks are still decoded fully during loading. The data is dropped afterward.
+     * > SF2Pack banks are still decoded fully during loading, and DLS files still copy all their waves.
+     * > The data is dropped afterward.
      */
     sampleData: boolean;
 

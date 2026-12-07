@@ -5,93 +5,16 @@ import * as os from "node:os";
 import path from "node:path";
 import * as worker_threads from "node:worker_threads";
 import {
-    audioToWav,
+    AudioFiles,
     BasicMIDI,
-    IndexedByteArray,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../src";
-import { readLittleEndianIndexed } from "../../src/utils/byte_functions/little_endian";
-import { readBinaryStringIndexed } from "../../src/utils/byte_functions/string";
-import { RIFFChunk } from "../../src/utils/riff_chunk";
 import { loadConfig, type RenderTargetConfig } from "./config";
 
 const renderTestsConfig = await loadConfig();
-
-function readWav(bin: ArrayBuffer) {
-    const fileData = new IndexedByteArray(bin);
-    const main = RIFFChunk.read(fileData, false, false);
-    if (main.header !== "RIFF") {
-        throw new Error(`Unexpected wav header: ${main.header}`);
-    }
-    const wave = readBinaryStringIndexed(fileData, 4);
-    if (wave !== "WAVE") {
-        throw new Error(`Unexpected 'WAVE' string: ${wave}`);
-    }
-    const chunks: RIFFChunk[] = [];
-    while (fileData.currentIndex < fileData.length) {
-        chunks.push(RIFFChunk.read(fileData));
-    }
-    const fmt = chunks.find((c) => c.header === "fmt ");
-    if (!fmt) {
-        throw new Error("No fmt chunk");
-    }
-    const data = chunks.find((c) => c.header === "data");
-    if (!data) {
-        throw new Error("No data chunk");
-    }
-
-    const formatTag = readLittleEndianIndexed(fmt.data, 2);
-    if (formatTag !== 1 && formatTag !== 3) {
-        throw new Error(`Format not PCM: ${formatTag}`);
-    }
-
-    const channels = readLittleEndianIndexed(fmt.data, 2);
-    const sampleRate = readLittleEndianIndexed(fmt.data, 4);
-    // Skip sample rate, bytesPerSecond and bytesPerSample
-    fmt.data.currentIndex += 6;
-    const bitsPerSample = readLittleEndianIndexed(fmt.data, 2);
-    const bytesPerSample = bitsPerSample / 8;
-    if (formatTag === 3 && bitsPerSample !== 32) {
-        throw new Error(`Unsupported IEEE float depth: ${bitsPerSample}`);
-    }
-
-    // Read data
-    const sampleLength = data.data.length / (channels * bytesPerSample);
-    const sampleData: Float32Array<ArrayBuffer>[] = [];
-    const shift = 32 - bitsPerSample;
-    for (let i = 0; i < channels; i++) {
-        sampleData.push(new Float32Array(sampleLength));
-    }
-    const divider = 1 << (bytesPerSample * 8 - 1);
-    const floatData =
-        formatTag === 3
-            ? new Float32Array(
-                  data.data.slice(0, sampleLength * channels * 4).buffer
-              )
-            : undefined;
-    for (let sampleIndex = 0; sampleIndex < sampleLength; sampleIndex++) {
-        for (let channel = 0; channel < channels; channel++) {
-            if (floatData) {
-                sampleData[channel][sampleIndex] =
-                    floatData[sampleIndex * channels + channel];
-            } else {
-                const sample = readLittleEndianIndexed(
-                    data.data,
-                    bytesPerSample
-                );
-                sampleData[channel][sampleIndex] =
-                    ((sample << shift) >> shift) / divider;
-            }
-        }
-    }
-    return {
-        sampleData,
-        sampleRate
-    };
-}
 
 if (!worker_threads.isMainThread) {
     // Worker thread logic here
@@ -178,7 +101,9 @@ if (!worker_threads.isMainThread) {
         encoding: "utf-8"
     });
 
-    const wavBuffer = Buffer.from(audioToWav([outLeft, outRight], sampleRate));
+    const wavBuffer = Buffer.from(
+        AudioFiles.writeWAV([outLeft, outRight], sampleRate)
+    );
     await fs.writeFile(path.join(outputDir, outputFileName), wavBuffer);
 
     // Tell the main thread that we are done
@@ -457,14 +382,14 @@ async function renderTarget(
         }
 
         const fileBin = await fs.readFile(renderedPath);
-        const { sampleData, sampleRate } = readWav(fileBin.buffer);
+        const { audioData, sampleRate } = AudioFiles.readWAV(fileBin);
         // Trim leading silence
-        const frames = sampleData[0].length;
+        const frames = audioData[0].length;
 
         let start;
 
         outer: for (start = 0; start < frames; start++) {
-            for (const sample of sampleData) {
+            for (const sample of audioData) {
                 if (Math.abs(sample[start]) > renderTestsConfig.trimThreshold) {
                     break outer;
                 }
@@ -473,8 +398,8 @@ async function renderTarget(
 
         const outputPath = path.join(outputDir, `${renderTarget}.wav`);
         const wavBuffer = Buffer.from(
-            audioToWav(
-                sampleData.map((ch) => ch.slice(start)),
+            AudioFiles.writeWAV(
+                audioData.map((ch) => ch.slice(start)),
                 sampleRate,
                 {
                     normalizeAudio: true

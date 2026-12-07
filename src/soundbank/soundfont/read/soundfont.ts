@@ -23,7 +23,7 @@ import { MOD_BYTE_SIZE, type Modulator } from "../../basic_soundbank/modulator";
 import { fromSF2DefaultModulators, upgradeSF2Bank } from "../sf2_compatibility";
 import { parseDateString, parseSFeDate } from "../../../utils/date";
 import { readInfoText } from "../../../utils/byte_functions/utf8";
-import { StbVorbis } from "stb-vorbis";
+import * as AudioFiles from "../../../utils/audio_files/audio_files";
 
 /**
  * Soundfont.ts
@@ -235,6 +235,10 @@ export class SoundFont2 extends BasicSoundBank {
         } else {
             this.resetDefaultModulators();
         }
+        // It has the lengths of the samples (SFe 4.0, section 5.5)
+        if (isSFe && !xdtaChunk) {
+            throw new Error("Invalid SFe file: the xdta chunk is missing.");
+        }
         // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
         const xChunks: Partial<{
             phdr: RIFFChunk;
@@ -282,36 +286,44 @@ export class SoundFont2 extends BasicSoundBank {
                 "%cSF2Pack detected, attempting to decode the smpl chunk...",
                 ConsoleColors.info
             );
-            let vorbis;
+            let channels;
             try {
-                vorbis = StbVorbis.decode(
-                    mainFileArray.buffer.slice(
-                        mainFileArray.currentIndex,
-                        mainFileArray.currentIndex +
-                            sdtaChunk.size -
-                            4 -
-                            sdtaChunk.headerSize
+                channels = AudioFiles.decode(
+                    new Uint8Array(
+                        mainFileArray.buffer.slice(
+                            mainFileArray.currentIndex,
+                            mainFileArray.currentIndex +
+                                sdtaChunk.size -
+                                4 -
+                                sdtaChunk.headerSize
+                        )
                     )
                 );
             } catch (error) {
                 throw new Error(
-                    `SF2Pack Ogg Vorbis decode error: ${error as Error}`,
+                    `SF2Pack decoding error! ${AudioFiles.DECODING_HINT} Reason: ${(error as Error).message}`,
                     { cause: error }
                 );
             }
-            if (vorbis.channels.length !== 1) {
+            if (channels.length !== 1) {
                 throw new Error(
-                    `The encoded sample data must be mono, received ${vorbis.channels.length} channels.`
+                    `The encoded sample data must be mono, received ${channels.length} channels.`
                 );
             }
-            sampleData = vorbis.channels[0];
+            sampleData = channels[0];
             SpessaLog.info(
                 `%cDecoded the smpl chunk! Length: %c${sampleData.length}`,
                 ConsoleColors.info,
                 ConsoleColors.value
             );
         } else {
-            sampleData = mainFileArray.subarray(mainFileArray.currentIndex);
+            const start = mainFileArray.currentIndex;
+            // A sample outside the chunk is silent in SFe, so nothing after it may be read.
+            // SF2 files with a wrong chunk size still play
+            sampleData = mainFileArray.subarray(
+                start,
+                isSFe ? start + sampleDataChunk.size : undefined
+            );
         }
 
         SpessaLog.info(

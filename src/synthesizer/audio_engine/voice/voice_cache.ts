@@ -24,9 +24,9 @@ const UNMODULATED_GENERATORS = new Set<number>([
  */
 export class CachedVoice {
     /**
-     * Sample data of this voice.
+     * Sample data of this voice. Undefined if the sample is played as silence, which starts no voice.
      */
-    public readonly sampleData: Float32Array;
+    public readonly sampleData?: Float32Array;
 
     /**
      * The sample the data comes from.
@@ -115,15 +115,14 @@ export class CachedVoice {
         // Offsets are calculated at note on time (to allow for modulation of them)
         this.loopStart = sample.loopStart;
         this.loopEnd = sample.loopEnd;
-        // A sample with a rate of 0 plays as silence (SFe 4.0, section 6.2).
-        // Its step can't be 0, or the voice would never reach the end
-        this.sampleData =
-            sample.sampleRate === 0
-                ? new Float32Array(1)
-                : sample.getAudioData();
+        // A sample with a rate of 0, with data that can't be decoded or without data is played as silence.
+        // It starts no voice, but its zone still ends the other voices of its exclusive class in note on (SFe 4.0, section 6.3).
+        // SFe leaves samples with less than 2 points to the synthesizer, and core treats them the same way
+        if (sample.sampleRate > 0 && sample.sampleLength >= 2)
+            this.sampleData = sample.getPlayableAudio();
         this.sample = sample;
         this.playbackStep =
-            ((sample.sampleRate || sampleRate) / sampleRate) *
+            (sample.sampleRate / sampleRate) *
             Math.pow(2, sample.pitchCorrection / 1200); // Cent tuning
         // SampleModes is read at note on, after the modulators
     }

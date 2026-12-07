@@ -217,7 +217,8 @@ export class BasicPreset implements MIDIPatchFull {
                     key,
                     velocity
                 )) {
-                    synthesisData.sample.getAudioData();
+                    // A sample that plays as silence has nothing to preload
+                    synthesisData.sample.getPlayableAudio();
                 }
             }
         }

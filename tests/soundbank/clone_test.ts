@@ -187,9 +187,7 @@ source.addPresets(p1, p2);
     const target = new BasicSoundBank();
     const copy = target.cloneSample(empty);
     check(
-        !copy.hasData &&
-            copy.sampleLength === 20 &&
-            copy.storedForm === "float32",
+        !copy.hasData && copy.sampleLength === 20,
         "a sample without data is cloned without data"
     );
 }

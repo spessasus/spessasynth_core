@@ -56,7 +56,7 @@ export function writeSF(...args: Parameters<typeof writeSFFile>) {
 }
 
 /**
- * General writing function for both SFe and SF2.
+ * General writing function for SFe, SF2 and SF3.
  * @param bank the bank
  * @param format the format to write.
  * @param software software param
@@ -100,13 +100,9 @@ function writeSFFile(
     // Version writing needs special handling
     {
         // The version follows what is written, not what was loaded:
-        // 4.0 for SFe, 3.0 with compressed samples, 2.4 otherwise
+        // 4.0 for SFe, 3.0 for SF3 and 2.4 for SF2
         const ifilData = new IndexedByteArray(4);
-        const major = isSFe
-            ? 4
-            : bank.samples.some((s) => s.isCompressed)
-              ? 3
-              : 2;
+        const major = isSFe ? 4 : format === "sf3" ? 3 : 2;
         writeWord(ifilData, major);
         writeWord(ifilData, major === 2 ? 4 : 0);
         infoArrays.push(RIFFChunk.write("ifil", ifilData, rf64));
@@ -236,12 +232,9 @@ function writeSFFile(
     }
     SpessaLog.info("%cWriting SDTA...", ConsoleColors.info);
     // Write sdta
-    const smplStartOffsets: number[] = [];
-    const smplEndOffsets: number[] = [];
-    const sdtaChunk = getSDTA(
+    const { sdta: sdtaChunk, addresses } = getSDTA(
         bank,
-        smplStartOffsets,
-        smplEndOffsets,
+        format,
         rf64,
         progressFunction
     );
@@ -249,13 +242,7 @@ function writeSFFile(
     SpessaLog.info("%cWriting PDTA...", ConsoleColors.info);
     // Write pdta
     SpessaLog.info("%cWriting SHDR...", ConsoleColors.info);
-    const shdrChunk = getSHDR(
-        bank,
-        smplStartOffsets,
-        smplEndOffsets,
-        isSFe,
-        rf64
-    );
+    const shdrChunk = getSHDR(bank, addresses, isSFe, rf64);
 
     const chunks: ExtendedSF2Chunks[] = [
         presData.hdr,
@@ -277,19 +264,18 @@ function writeSFFile(
     );
 
     const writeXdta =
-        writeExtendedLimits &&
-        (instData.writeXdta ||
-            presData.writeXdta ||
-            linkOverflow ||
-            bank.presets.some((p) => p.name.length > 20) ||
-            bank.instruments.some((i) => i.name.length > 20) ||
-            bank.samples.some((s) => s.name.length > 20));
+        // SFe always needs it (SFe 4.0, section 5.5)
+        isSFe ||
+        (writeExtendedLimits &&
+            (instData.writeXdta ||
+                presData.writeXdta ||
+                linkOverflow ||
+                bank.presets.some((p) => p.name.length > 20) ||
+                bank.instruments.some((i) => i.name.length > 20) ||
+                bank.samples.some((s) => s.name.length > 20)));
 
     if (writeXdta) {
-        SpessaLog.info(
-            `%cWriting the xdta chunk as writeExtendedLimits is enabled and at least one condition was met.`,
-            ConsoleColors.info
-        );
+        SpessaLog.info("%cWriting the xdta chunk...", ConsoleColors.info);
         // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
         infoArrays.push(
             ...RIFFChunk.getParts(

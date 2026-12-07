@@ -1,5 +1,5 @@
 import {
-    audioToWav,
+    AudioFiles,
     BasicMIDI,
     SoundBankLoader,
     SpessaLog,
@@ -73,6 +73,6 @@ while (filledSamples < sampleCount) {
     }
 }
 
-const wave = audioToWav([outLeft, outRight], sampleRate);
+const wave = AudioFiles.writeWAV([outLeft, outRight], sampleRate);
 await fs.writeFile("result.wav", new Uint8Array(wave));
 console.info(`File written to result.wav`);

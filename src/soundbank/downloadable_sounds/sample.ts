@@ -2,77 +2,67 @@ import { DLSVerifier } from "./dls_verifier";
 import { WaveSample } from "./wave_sample";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import {
-    readLittleEndianIndexed,
-    writeDword,
-    writeWord
-} from "../../utils/byte_functions/little_endian";
-import {
     getStringBytes,
     readBinaryStringIndexed
 } from "../../utils/byte_functions/string";
-import { IndexedByteArray } from "../../utils/indexed_array";
 import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
-import { DLSSample } from "./dls_sample";
+import { BYTES_PER_POINT } from "../../utils/audio_files/pcm";
+import { getFormatChunks, type WAVInfo } from "../../utils/audio_files/wav";
+import * as AudioFiles from "../../utils/audio_files/audio_files";
+import { SampleTypes } from "../enums";
 import type { BasicSoundBank } from "../basic_soundbank/basic_soundbank";
-import type { BasicSample } from "../basic_soundbank/basic_sample";
+import { BasicSample } from "../basic_soundbank/basic_sample";
+import { getPCMData } from "../sample_data";
+
+/**
+ * Gets the chunks of a wave as they are, except for the rate. DLS has no other place for the rate of a sample,
+ * so the sample's rate replaces the one of the file, and the average bytes per second change with it.
+ */
+function keepWave(wav: WAVInfo, sampleRate: number) {
+    const fmt = wav.fmt.slice();
+    const view = new DataView(fmt.buffer);
+    view.setUint32(4, sampleRate, true);
+    if (wav.sampleRate > 0) {
+        const average = (view.getUint32(8, true) * sampleRate) / wav.sampleRate;
+        view.setUint32(8, Math.min(0xff_ff_ff_ff, Math.round(average)), true);
+    }
+    return {
+        formatChunks: [
+            RIFFChunk.write("fmt ", fmt),
+            ...(wav.fact ? [RIFFChunk.write("fact", wav.fact)] : [])
+        ],
+        data: wav.data,
+        silent: false
+    };
+}
 
 export class DownloadableSoundsSample extends DLSVerifier {
     public waveSample = new WaveSample();
-    public readonly wFormatTag: number;
-    public readonly bytesPerSample: number;
-    public readonly sampleRate: number;
-    public readonly dataChunk: RIFFChunk;
     public name = "Unnamed sample";
-
-    public constructor(
-        wFormatTag: number,
-        bytesPerSample: number,
-        sampleRate: number,
-        dataChunk: RIFFChunk
-    ) {
-        super();
-        this.wFormatTag = wFormatTag;
-        this.bytesPerSample = bytesPerSample;
-        this.sampleRate = sampleRate;
-        this.dataChunk = dataChunk;
-    }
+    /**
+     * The sample rate from the `fmt ` chunk. It is read even for a format that can't be decoded,
+     * or for a wave without its `data` chunk.
+     */
+    public sampleRate = 44_100;
+    /**
+     * A sample written as a single silent point can't loop. That happens when it has no data,
+     * or data that can't be decoded and that DLS can't carry either.
+     */
+    public canLoop = true;
+    /**
+     * The chunks of the `wave` list to write.
+     */
+    private chunks = new Array<Uint8Array>();
+    /**
+     * The WAV file of a `wave` list that was read. The list holds the same chunks as a WAV file,
+     * which ignores `wsmp` and `INFO`. A sample made for writing has only its chunks.
+     */
+    private file?: Uint8Array;
 
     public static read(waveChunk: RIFFChunk) {
         const chunks = this.verifyAndReadList(waveChunk, "wave");
-
-        const fmtChunk = chunks.find((c) => c.header === "fmt ");
-        if (!fmtChunk) {
-            throw new Error("No fmt chunk in the wave file!");
-        }
-
-        // https://github.com/tpn/winsdk-10/blob/9b69fd26ac0c7d0b83d378dba01080e93349c2ed/Include/10.0.14393.0/shared/mmreg.h#L2108
-        const wFormatTag = readLittleEndianIndexed(fmtChunk.data, 2);
-        const channelsAmount = readLittleEndianIndexed(fmtChunk.data, 2);
-        if (channelsAmount !== 1) {
-            throw new Error(
-                `Only mono samples are supported. Fmt reports ${channelsAmount} channels.`
-            );
-        }
-        const sampleRate = readLittleEndianIndexed(fmtChunk.data, 4);
-        // Skip avg bytes
-        readLittleEndianIndexed(fmtChunk.data, 4);
-        // BlockAlign
-        readLittleEndianIndexed(fmtChunk.data, 2);
-        // It's bits per sample because one channel
-        const wBitsPerSample = readLittleEndianIndexed(fmtChunk.data, 2);
-        const bytesPerSample = wBitsPerSample / 8;
-        const dataChunk = chunks.find((c) => c.header === "data");
-        if (!dataChunk) {
-            throw new Error("No data chunk in the WAVE chunk!");
-        }
-        // The chunk is a view into the file, so the data is copied once here
-        const sample = new DownloadableSoundsSample(
-            wFormatTag,
-            bytesPerSample,
-            sampleRate,
-            new RIFFChunk("data", dataChunk.size, dataChunk.data.slice())
-        );
+        const sample = new DownloadableSoundsSample();
 
         // Read sample name
         const waveInfo = RIFFChunk.findListType(chunks, "INFO");
@@ -97,30 +87,86 @@ export class DownloadableSoundsSample extends DLSVerifier {
         if (wsmpChunk) {
             sample.waveSample = WaveSample.read(wsmpChunk);
         }
+
+        // The chunks are views into the file, so they are copied once here
+        const file = RIFFChunk.writeParts("RIFF", [
+            getStringBytes("WAVE"),
+            waveChunk.data.subarray(4)
+        ]);
+        sample.file = file;
+        // So writing it gives the same list
+        sample.chunks = [file.subarray(12)];
+        const wav = AudioFiles.inspect(file);
+        if (wav.kind === "wav" || wav.kind === "damaged")
+            sample.sampleRate = wav.sampleRate ?? sample.sampleRate;
+        // The reason is logged when it's played
+        if (AudioFiles.getFormat(file) === "other")
+            SpessaLog.warn(
+                `Sample ${sample.name} plays as silence: Core can't play its wave.`
+            );
         return sample;
     }
 
     public static fromSFSample(sample: BasicSample) {
-        const raw = sample.getRawData(false);
-        const dlsSample = new DownloadableSoundsSample(
-            0x01, // PCM
-            2, // 2 bytes per sample
-            sample.sampleRate,
-            // Get the s16le data
-            new RIFFChunk(
-                "data",
-                raw.length,
-                // The data may be a view into a larger buffer
-                new IndexedByteArray(
-                    raw.buffer as ArrayBuffer,
-                    raw.byteOffset,
-                    raw.byteLength
-                )
-            )
-        );
+        const { formatChunks, data, silent } = this.getWave(sample);
+        const waveSample = WaveSample.fromSFSample(sample);
+        if (silent) waveSample.loops.length = 0;
+        const inam = RIFFChunk.write("INAM", getStringBytes(sample.name, true));
+        const dlsSample = new DownloadableSoundsSample();
+        // The order of gm.dls and other DLS files. DLS 2.2 gives two other orders
+        dlsSample.chunks = [
+            ...formatChunks,
+            waveSample.write(),
+            ...RIFFChunk.getParts("data", [data]),
+            RIFFChunk.write("INFO", inam, false, true)
+        ];
         dlsSample.name = sample.name;
-        dlsSample.waveSample = WaveSample.fromSFSample(sample);
+        dlsSample.sampleRate = sample.sampleRate;
+        dlsSample.waveSample = waveSample;
+        dlsSample.canLoop = !silent;
         return dlsSample;
+    }
+
+    /**
+     * Gets the chunks of a sample's wave. Audio that plays keeps its points if they are 8 or 16-bit PCM or A-law,
+     * and becomes 16-bit otherwise, since the oscillator plays only 8 and 16-bit PCM (DLS 2.2)
+     * and native DirectMusic refused 24-bit and float waves.
+     * A wave that core can't play is kept as it is if DLS can carry it, such as ADPCM, MP3 or stereo 16-bit PCM,
+     * since other programs may play it. Anything else becomes one silent point.
+     * @returns The `fmt ` and `fact` chunks, the sample data and if the sample was written as one silent point.
+     */
+    private static getWave(sample: BasicSample) {
+        const rawData = sample.getRawData();
+        const info = rawData && AudioFiles.inspect(rawData);
+        const format = rawData && AudioFiles.getFormat(rawData);
+        const carried =
+            info?.kind === "wav" &&
+            (info.tag === 1
+                ? info.bits === 8 || info.bits === 16
+                : info.tag !== 3)
+                ? info
+                : undefined;
+        // Data that core can't decode isn't tried
+        if (carried && format === "other")
+            return keepWave(carried, sample.sampleRate);
+        // 8-bit samples stay 8-bit and A-law keeps its points, the rest becomes 16-bit
+        const points = getPCMData(
+            sample,
+            format === "u8" || format === "alaw" ? format : "s16le"
+        );
+        // Also kept when its format decodes but decoding fails, such as a length too long to hold in memory
+        if (carried && points.silent)
+            return keepWave(carried, sample.sampleRate);
+        return {
+            formatChunks: getFormatChunks(
+                points.format,
+                1,
+                sample.sampleRate,
+                points.data.length / BYTES_PER_POINT[points.format]
+            ),
+            data: points.data,
+            silent: points.silent
+        };
     }
 
     public toSFSample(soundBank: BasicSoundBank) {
@@ -141,49 +187,33 @@ export class DownloadableSoundsSample extends DLSVerifier {
             loopEnd = loop.loopStart + loop.loopLength;
         }
 
-        const sample = new DLSSample(
+        const sample = new BasicSample(
             this.name,
             this.sampleRate,
             originalKey,
             pitchCorrection,
+            SampleTypes.monoSample,
             loopStart,
-            loopEnd,
-            this.dataChunk,
-            this.wFormatTag,
-            this.bytesPerSample
+            loopEnd
         );
+        // The chunks of a sample made for writing form a WAV file just like a list that was read
+        const file =
+            this.file ??
+            RIFFChunk.writeParts("RIFF", [
+                getStringBytes("WAVE"),
+                ...this.chunks
+            ]);
+        sample.setRawData(file, AudioFiles.getLength(file) ?? 0);
         soundBank.addSamples(sample);
     }
 
     public write() {
-        const fmt = this.writeFmt();
-        const wsmp = this.waveSample.write();
-        const data = RIFFChunk.getParts("data", [this.dataChunk.data]);
-
-        const inam = RIFFChunk.write("INAM", getStringBytes(this.name, true));
-        const info = RIFFChunk.write("INFO", inam, false, true);
         SpessaLog.info(
             `%cSaved %c${this.name}%c successfully!`,
             ConsoleColors.recognized,
             ConsoleColors.value,
             ConsoleColors.recognized
         );
-        return RIFFChunk.getParts(
-            "wave",
-            [fmt, wsmp, ...data, info],
-            false,
-            true
-        );
-    }
-
-    private writeFmt() {
-        const fmtData = new IndexedByteArray(18);
-        writeWord(fmtData, this.wFormatTag); // WFormatTag
-        writeWord(fmtData, 1); // WChannels
-        writeDword(fmtData, this.sampleRate);
-        writeDword(fmtData, this.sampleRate * this.bytesPerSample); // NAvgBytesPerSec
-        writeWord(fmtData, this.bytesPerSample); // WBlockAlign (mono)
-        writeWord(fmtData, this.bytesPerSample * 8); // WBitsPerSample
-        return RIFFChunk.write("fmt ", fmtData);
+        return RIFFChunk.getParts("wave", this.chunks, false, true);
     }
 }

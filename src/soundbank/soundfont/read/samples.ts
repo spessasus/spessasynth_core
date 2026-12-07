@@ -14,6 +14,7 @@ import { ConsoleColors } from "../../../utils/other";
 import type { SampleType } from "../../enums";
 import type { RIFFChunk } from "../../../utils/riff_chunk";
 import type { SoundBankLoadOptions } from "../../types";
+import * as AudioFiles from "../../../utils/audio_files/audio_files";
 
 /**
  * Samples.ts
@@ -103,9 +104,9 @@ export class SoundFontSample extends BasicSample {
 /**
  * Reads the samples from the shdr chunk
  * @param sampleHeadersChunk The shdr chunk of pdta.
- * @param smplData The sample data, from the start of the smpl chunk.
+ * @param smplData The sample data, from the start of the smpl chunk. In an SFe file it must end with the chunk.
  * @param options The load options of the bank.
- * @param sfe If the file is an SFe file.
+ * @param sfe If the file is an SFe file, with its samples in containers.
  * @param extension The shdr chunk of xdta, with the same amount of records.
  */
 export function readSamples(
@@ -154,10 +155,10 @@ function readSample(
     }
 
     // Read the sample start index
-    const sampleStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
+    let sampleStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
 
     // Read the sample end index
-    const sampleEndIndex = readLittleEndianIndexed(sampleHeaderData, 4);
+    let sampleEndIndex = readLittleEndianIndexed(sampleHeaderData, 4);
 
     // Read the sample looping start index
     let sampleLoopStartIndex = readLittleEndianIndexed(sampleHeaderData, 4);
@@ -182,11 +183,23 @@ function readSample(
 
     // Read the link to the other channel
     let sampleLink = readLittleEndianIndexed(sampleHeaderData, 2);
+    const flags = readLittleEndianIndexed(sampleHeaderData, 2);
+
+    // The other formats know the length from the data
+    let sampleLength: number | undefined;
     // Xdta extends sample indexes
     if (extension) {
         sampleLink |= readLittleEndian(extension, 2, headerIndex + 42) << 16;
+        if (sfe) {
+            sampleStartIndex +=
+                readLittleEndian(extension, 4, headerIndex + 20) *
+                0x1_00_00_00_00;
+            sampleEndIndex +=
+                readLittleEndian(extension, 4, headerIndex + 24) *
+                0x1_00_00_00_00;
+            sampleLength = readLittleEndian(extension, 4, headerIndex + 36);
+        }
     }
-    const flags = readLittleEndianIndexed(sampleHeaderData, 2);
 
     // Three data types in SoundFont files:
     // SF2 (s16le)
@@ -195,9 +208,10 @@ function readSample(
     const isFloat = !(smplData instanceof IndexedByteArray);
     // Read sf3
     // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
-    const compressed = !isFloat && (flags & SF3_BIT_FLAG) > 0;
-    // SF3 loop points are already relative to the sample start
-    if (!compressed) {
+    // SFe ignores the flag, it's always "compressed" (containerized)
+    const compressed = !sfe && !isFloat && (flags & SF3_BIT_FLAG) > 0;
+    // SF3 and SFe loop points are already relative to the sample start
+    if (!sfe && !compressed) {
         // A point before the sample start becomes 0,
         // Since the bank can be saved as SFe, which can't store it
         sampleLoopStartIndex = Math.max(
@@ -221,22 +235,56 @@ function readSample(
     if (sampleRate === 0) {
         SpessaLog.warn(`Sample ${sampleName} is invalid: Sample rate is 0 Hz.`);
     }
-
-    // SF3 offsets are in bytes, the others in sample points
-    const pointSize = compressed || isFloat ? 1 : 2;
-    let data = smplData.subarray(
-        sampleStartIndex * pointSize,
-        sampleEndIndex * pointSize
-    );
-    // The data is kept as it is and written back unchanged when saving
+    // SFe and SF3 store whole files with their offsets in bytes, the others store sample points
+    let data: Int16Array | Uint8Array | Float32Array;
+    if (isFloat || sfe || compressed) {
+        data = smplData.subarray(sampleStartIndex, sampleEndIndex);
+    } else {
+        const { buffer, byteOffset, length } = smplData;
+        data = new Int16Array(
+            buffer,
+            byteOffset,
+            Math.floor(length / 2)
+        ).subarray(sampleStartIndex, sampleEndIndex);
+    }
+    // A container that doesn't lie within the smpl chunk plays as silence (SFe 4.0, section 6.3).
+    // Its bytes inside the chunk are dropped, since the decoder could play the cut container, and a saved file then would
+    if (
+        sfe &&
+        (sampleStartIndex > sampleEndIndex || sampleEndIndex > smplData.length)
+    ) {
+        SpessaLog.warn(
+            `Sample ${sampleName} is invalid: Data is not inside the smpl chunk.`
+        );
+        data = new Uint8Array(0);
+        // A writer must not store a length longer than the container
+        sampleLength = 0;
+    }
     if (options.sampleData && options.copySampleData) data = data.slice();
+
     if (data instanceof Float32Array) {
         // SF2Pack, decoded during load time
-        sample.setStoredData({ form: "float32", data });
+        sample.setAudioData(data, sampleRate);
+    } else if (data instanceof Int16Array) {
+        sample.setRawData(data);
     } else {
-        sample.setStoredData({ form: compressed ? "vorbis" : "s16le", data });
+        // Raw data is kept as it is, even an empty SF3 stream. That one plays as silence, and SF3 and SFe store it
+        // Unchanged, which SFe 4.0 allows for a container that was read from a file (section 6.3).
+        // Only SFe stores the length, SF3 gets it from the data
+        const length = sampleLength ?? AudioFiles.getLength(data) ?? 0;
+        // The reason is logged again when it's played. A bank loaded without sample data drops it on purpose
+        if (options.sampleData && data.length > 0) {
+            if (AudioFiles.getFormat(data) === "other")
+                SpessaLog.warn(
+                    `Sample ${sampleName} plays as silence: Core can't play its data.`
+                );
+            else if (sampleLength === undefined && length === 0)
+                SpessaLog.warn(
+                    `Sample ${sampleName} plays as silence: Its data has no sample points that core can read.`
+                );
+        }
+        sample.setRawData(data, length);
     }
-    // A stream without valid pages is decoded here to get the same length as with sample data
     if (!options.sampleData) sample.releaseData();
     return sample;
 }

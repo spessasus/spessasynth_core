@@ -3,6 +3,7 @@
 // Needs ffmpeg with libvorbis, skips without it
 import { spawn, spawnSync } from "node:child_process";
 import {
+    AudioFiles,
     BasicInstrument,
     BasicPreset,
     BasicSoundBank,
@@ -230,14 +231,26 @@ const sf2Back = SoundBankLoader.fromArrayBuffer(sf2File.buffer);
 const sfePlainBack = SoundBankLoader.fromArrayBuffer(bank.writeSFe());
 
 console.info("Compressing with ffmpeg:");
-await bank.setSampleFormat({
-    format: "compressed",
-    compressionFunction: encodeVorbis,
-    rejectOnFailure: true
+for (const sample of bank.samples) {
+    sample.setRawData(
+        await encodeVorbis(sample.getAudioData(), sample.sampleRate),
+        sample.sampleLength
+    );
+}
+check(
+    bank.samples.every((s) => AudioFiles.isCompressed(s.getRawData())),
+    "every sample is compressed"
+);
+// SFe doesn't allow a length longer than the stream (section 6.3). The lengths passed above are the ones the encoder got
+const streamLengths = bank.samples.map((s) => {
+    const rawData = s.getRawData();
+    return rawData instanceof Uint8Array
+        ? (AudioFiles.getLength(rawData) ?? 0)
+        : 0;
 });
 check(
-    bank.samples.every((s) => s.isCompressed),
-    "every sample is compressed"
+    streamLengths.every((length, i) => length >= lengths[i]),
+    `every stream holds every point it was given (${streamLengths.join(", ")})`
 );
 check(
     lossesBefore.modulators === 1 && lossesBefore.sendAmounts === 1,
@@ -249,7 +262,7 @@ check(
 );
 
 console.info("SF3 file:");
-const sf3File = new Uint8Array(bank.writeSF2());
+const sf3File = new Uint8Array(bank.writeSF3());
 check(
     fileVersion(sf2File) === "2.4",
     `the uncompressed file says ifil 2.4 (${fileVersion(sf2File)})`
@@ -278,8 +291,8 @@ check(
 check(
     sf3Back.samples.every(
         (s) =>
-            s.isCompressed &&
-            String.fromCharCode(...s.getRawData(true).subarray(0, 4)) === "OggS"
+            AudioFiles.isCompressed(s.getRawData()) &&
+            String.fromCharCode(...s.getRawData()!.subarray(0, 4)) === "OggS"
     ),
     "every sample reads back compressed, each stream starts with OggS"
 );
@@ -345,7 +358,8 @@ check(
 );
 const sfeBack = SoundBankLoader.fromArrayBuffer(sfeFile.buffer);
 check(
-    sfeBack.type === "sfe" && sfeBack.samples.every((s) => s.isCompressed),
+    sfeBack.type === "sfe" &&
+        sfeBack.samples.every((s) => AudioFiles.isCompressed(s.getRawData())),
     "it reads back as SFe with compressed samples"
 );
 const sfeExpected = describe(sfePlainBack);

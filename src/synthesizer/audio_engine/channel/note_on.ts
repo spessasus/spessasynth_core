@@ -204,7 +204,12 @@ export function noteOn(
     }
 
     // Add voices
+    let started = 0;
     for (const cached of voices) {
+        // A sample that is played as silence starts no voice, its zone only ended its exclusive class above
+        const { sampleData } = cached;
+        if (!sampleData) continue;
+        started++;
         const voice = this.synthCore.assignVoice();
         const now = this.synthCore.currentTime;
         voice.setup(now, this.channel, midiNote, noteID);
@@ -223,7 +228,7 @@ export function noteOn(
         voice.generators.set(cached.generators);
         voice.exclusiveClass = exclusiveOverride || cached.exclusiveClass;
         voice.rootKey = cached.rootKey;
-        voice.wavetable.sampleData = cached.sampleData;
+        voice.wavetable.sampleData = sampleData;
         voice.wavetable.playbackStep = cached.playbackStep;
 
         voice.modulators = cached.modulators;
@@ -310,7 +315,7 @@ export function noteOn(
         // Clamp the sample offsets
         // End is exclusive, not inclusive.
         // Testcase: https://github.com/spessasus/spessasynth_core/issues/90
-        const endExclusive = cached.sampleData.length;
+        const endExclusive = sampleData.length;
         voice.wavetable.cursor = clamp(cursorStartOffset, 0, endExclusive - 1);
         voice.wavetable.end = clamp(endExclusive + endOffset, 0, endExclusive);
         voice.wavetable.loopStart = clamp(
@@ -377,7 +382,7 @@ export function noteOn(
             )
         ); //  -500 to 500
     }
-    this._voiceCount += voices.length;
+    this._voiceCount += started;
     if (emit)
         this.synthCore.callEvent("noteOn", {
             midiNote,

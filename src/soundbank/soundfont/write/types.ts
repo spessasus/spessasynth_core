@@ -16,6 +16,32 @@ export interface ExtendedSF2Chunks {
 }
 
 /**
+ * Where a sample is in the smpl chunk.
+ */
+export interface SampleAddress {
+    /**
+     * Inclusive.
+     */
+    start: number;
+    /**
+     * Exclusive.
+     */
+    end: number;
+    /**
+     * SFe and compressed SF3 samples count in bytes and have relative loops, other samples count in sample data points.
+     */
+    inBytes: boolean;
+    /**
+     * The length in sample points: the points written, or the stored length of a container written unchanged.
+     */
+    length: number;
+    /**
+     * If the sample was written as one silent point, because its data can't be decoded or it has none.
+     */
+    silent: boolean;
+}
+
+/**
  * Write indexes for tracking writing a SoundFont file.
  */
 export interface SoundFontWriteIndexes {
@@ -39,6 +65,7 @@ export interface SoundFontWriteIndexes {
 
 /**
  * The format a SoundFont writer writes. SFe is the bank model itself, SF2 follows the rules in sf2_compatibility.ts.
+ * SF3 is SF2 with compressed samples.
  * @internal
  */
-export type SoundFontWriteFormat = "sf2" | "sfe";
+export type SoundFontWriteFormat = "sf2" | "sf3" | "sfe";

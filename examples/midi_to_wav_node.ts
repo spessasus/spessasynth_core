@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import {
-    audioToWav,
+    AudioFiles,
     BasicMIDI,
     SoundBankLoader,
     SpessaLog,
@@ -74,6 +74,6 @@ console.info(
     rendered,
     `ms (${Math.floor(((midi.duration * 1000) / rendered) * 100) / 100}x)`
 );
-const wave = audioToWav([outLeft, outRight], sampleRate);
+const wave = AudioFiles.writeWAV([outLeft, outRight], sampleRate);
 await fs.writeFile(args[2], new Uint8Array(wave));
 console.info(`File written to ${args[2]}`);

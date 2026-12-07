@@ -25,7 +25,9 @@ export const SpessaSynthCoreUtils = {
 };
 
 export { IndexedByteArray } from "./indexed_array";
-export { audioToWav } from "./write_wav";
-export { wavToAudio } from "./read_wav";
+export * as AudioFiles from "./audio_files/audio_files";
+// They stay until 4.5.0
+// eslint-disable-next-line @typescript-eslint/no-deprecated
+export { audioToWav, wavToAudio } from "./audio_files/deprecated";
 export { SpessaLog } from "./loggin";
 export type { FourCC, GenericRIFFFourCC, WAVFourCC } from "./riff_chunk";

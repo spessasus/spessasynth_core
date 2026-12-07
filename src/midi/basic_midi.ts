@@ -621,8 +621,8 @@ export class BasicMIDI {
      *
      * > **Note**
      * >
-     * > This example uses soundfont3 compression.
-     * > Make sure you've read {@link SampleEncodingFunction}
+     * > This example compresses the samples into an SF3 file. `encodeVorbis` stands for your own Ogg Vorbis encoder,
+     * > see [Converting Between Formats](../../docs/extra/converting-between-formats.md).
      *
      * ```ts
      * const sfInput = document.getElementById("soundfont_upload");
@@ -638,12 +638,17 @@ export class BasicMIDI {
      *
      *     // trim the soundfont
      *     soundBank.trim(midi.getUsedProgramsAndKeys(soundBank));
-     *     // write out with compression to save space
-     *     await soundBank.setSampleFormat({
-     *         format: "compressed",
-     *         compressionFunction: SampleEncodingFunction // Remember to get your compression function
-     *     });
-     *     const soundfontBinary = soundBank.writeSF2();
+     *     // compress the samples to save space, except the compressed ones (A-law too)
+     *     for (const sample of soundBank.samples) {
+     *         if (AudioFiles.isCompressed(sample.getRawData()) || sample.sampleRate === 0 || sample.sampleLength < 2) continue;
+     *         try {
+     *             // a copy, since a browser encoder may move the array to a worker
+     *             sample.setRawData(await encodeVorbis(sample.getAudioData().slice(), sample.sampleRate), sample.sampleLength);
+     *         } catch {
+     *             // the sample can't be decoded or encoded, so it stays as it is
+     *         }
+     *     }
+     *     const soundfontBinary = soundBank.writeSF3();
      *     // get the rmidi
      *     const rmidiBinary = midi.writeRMIDI(soundfontBinary, {
      *         soundBank,

@@ -26,6 +26,50 @@ export function joinBytes(...parts: Uint8Array[]) {
     return out;
 }
 
+/**
+ * The length of a container in sample points, read here so the tests don't check the reader against itself.
+ * A WAV file has the size of its data chunk, an Ogg stream the position of its last page. Anything else has 0.
+ */
+const containerLength = (container: Uint8Array) => {
+    const view = new DataView(
+        container.buffer,
+        container.byteOffset,
+        container.byteLength
+    );
+    const text = (at: number) =>
+        String.fromCharCode(...container.subarray(at, at + 4));
+    let length = 0;
+    if (text(0) === "RIFF") {
+        let pointSize = 0;
+        for (let at = 12; at + 8 <= container.length;) {
+            const size = view.getUint32(at + 4, true);
+            if (text(at) === "fmt ")
+                pointSize =
+                    (view.getUint16(at + 22, true) / 8) *
+                    view.getUint16(at + 10, true);
+            if (text(at) === "data" && pointSize > 0)
+                length = Math.floor(
+                    Math.min(size, container.length - at - 8) / pointSize
+                );
+            at += 8 + size + (size % 2);
+        }
+    }
+    for (let at = 0; text(at) === "OggS";) {
+        // Without a packet that ends on the page, all bits are set
+        if (view.getUint32(at + 6, true) !== 0xff_ff_ff_ff)
+            length = view.getUint32(at + 6, true);
+        const segments = container.subarray(
+            at + 27,
+            at + 27 + container[at + 26]
+        );
+        at +=
+            27 +
+            segments.length +
+            segments.reduce((sum, size) => sum + size, 0);
+    }
+    return length;
+};
+
 const generator = (type: number, value: number) =>
     joinBytes(number(type, 2), number(value, 2));
 
@@ -35,6 +79,10 @@ export interface TestSampleHeader {
      */
     start: number;
     end: number;
+    /**
+     * The length in xdta, by default the one of the container.
+     */
+    length?: number;
     loopStart?: number;
     loopEnd?: number;
     rate?: number;
@@ -53,7 +101,7 @@ export interface TestFileOptions {
      */
     info?: [string, Uint8Array][];
     /**
-     * "unsound" leaves out the last of the nine sub-chunks.
+     * "unsound" leaves out the last of the nine sub-chunks. SFe files have a sound one by default, others have none.
      */
     xdta?: "none" | "sound" | "unsound";
     smpl: Uint8Array;
@@ -74,7 +122,7 @@ export function buildTestFile(options: TestFileOptions) {
         major = form === "sfbk" ? 2 : 4,
         minor = 0,
         info = [],
-        xdta = "none",
+        xdta = form === "SFe4" ? "sound" : "none",
         smpl,
         sm24,
         samples
@@ -101,7 +149,17 @@ export function buildTestFile(options: TestFileOptions) {
                       ascii(name.slice(20, 40), 20),
                       number(Math.floor(s.start / lowBits), 4),
                       number(Math.floor(s.end / lowBits), 4),
-                      new Uint8Array(18)
+                      new Uint8Array(8),
+                      number(
+                          form === "SFe4"
+                              ? (s.length ??
+                                    containerLength(
+                                        smpl.subarray(s.start, s.end)
+                                    ))
+                              : 0,
+                          4
+                      ),
+                      new Uint8Array(6)
                   )
                 : joinBytes(
                       ascii(name.slice(0, 20), 20),
@@ -187,4 +245,68 @@ export function buildTestFile(options: TestFileOptions) {
         list("pdta", ...hydra(false))
     ];
     return chunk(magic, ascii(form), ...file).buffer;
+}
+
+/**
+ * A mono WAV file with one format chunk and the given sample data.
+ */
+export function buildWAV(
+    tag: number,
+    bits: number,
+    data: Uint8Array,
+    options: {
+        channels?: number;
+        extensible?: boolean;
+        // Cuts the format chunk to this size, for a damaged file
+        formatSize?: number;
+        dataSize?: number;
+        before?: Uint8Array;
+    } = {}
+) {
+    const { channels = 1, extensible = false, before } = options;
+    const format = joinBytes(
+        number(extensible ? 0xff_fe : tag, 2),
+        number(channels, 2),
+        // The rate of the container is ignored
+        number(12_345, 4),
+        number((12_345 * bits * channels) / 8, 4),
+        number((bits * channels) / 8, 2),
+        number(bits, 2),
+        ...(extensible
+            ? [
+                  number(22, 2),
+                  number(bits, 2),
+                  number(4, 4),
+                  number(tag, 2),
+                  new Uint8Array(14)
+              ]
+            : [])
+    ).subarray(0, options.formatSize);
+    return joinBytes(
+        ascii("RIFF"),
+        // The size of the RIFF chunk is ignored too
+        number(0, 4),
+        ascii("WAVEfmt "),
+        number(format.length, 4),
+        format,
+        before ?? new Uint8Array(0),
+        ascii("data"),
+        number(options.dataSize ?? data.length, 4),
+        data
+    );
+}
+
+/**
+ * Joins containers into one smpl chunk, each one at an even offset.
+ */
+export function packContainers(containers: Uint8Array[]) {
+    const headers = new Array<TestSampleHeader>();
+    const parts = new Array<Uint8Array>();
+    let offset = 0;
+    for (const c of containers) {
+        headers.push({ start: offset, end: offset + c.length });
+        parts.push(c, new Uint8Array(c.length % 2));
+        offset += c.length + (c.length % 2);
+    }
+    return { smpl: joinBytes(...parts), headers };
 }

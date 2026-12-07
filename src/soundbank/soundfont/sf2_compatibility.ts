@@ -24,7 +24,11 @@ import {
 import { MIDIControllers } from "../../midi/enums";
 import type { BasicSoundBank } from "../basic_soundbank/basic_soundbank";
 import type { BasicPreset } from "../basic_soundbank/basic_preset";
+import type { BasicSample } from "../basic_soundbank/basic_sample";
 import type { SF2Losses } from "../types";
+import * as AudioFiles from "../../utils/audio_files/audio_files";
+import { BYTES_PER_POINT } from "../../utils/audio_files/pcm";
+import { isWrittenAsSilence } from "../sample_data";
 
 /**
  * Sf2_compatibility.ts
@@ -166,6 +170,16 @@ export function withoutModulationDepth(m: Modulator) {
  */
 export function sf2KeepsGenerator(type: GeneratorType) {
     return type <= GeneratorTypes.endOper;
+}
+
+/**
+ * If SF2 can store the rate of the sample. A rate of 0 is illegal there (SoundFont 2.04, section 7.10),
+ * so SF2 and SF3 get such a sample as silence, which is how it plays (SFe 4.0, section 9.1).
+ * @param sample The sample.
+ * @internal
+ */
+export function sf2AllowsRate(sample: BasicSample) {
+    return sample.sampleRate !== 0;
 }
 
 /**
@@ -426,6 +440,13 @@ function isIgnoredModulator(m: Modulator, preset = false) {
  * @internal
  */
 export function getSF2LossesInternal(bank: BasicSoundBank) {
+    // What writeSF2 stores as silence is lost, so the writer's own rule decides.
+    // It decodes all raw data that isn't 16-bit already, and keeps no copy it decoded
+    const silent = new Set(
+        bank.samples.filter(
+            (s) => !sf2AllowsRate(s) || isWrittenAsSilence(s, "s16le")
+        )
+    );
     const losses: SF2Losses = {
         generators: 0,
         alternatingLoops: 0,
@@ -434,7 +455,21 @@ export function getSF2LossesInternal(bank: BasicSoundBank) {
         customCurves: 0,
         addedModulators: 0,
         sendAmounts: 0,
-        bankNumbers: 0
+        bankNumbers: 0,
+        // Mono WAV files with more than 16 bits. New audio has no format of its own, so it doesn't count.
+        // A sample stored as silence loses everything, so it only counts as that
+        sampleFormats: bank.samples.filter((s) => {
+            const rawData = s.getRawData();
+            const format = rawData && AudioFiles.getFormat(rawData);
+            return (
+                format !== undefined &&
+                format !== "vorbis" &&
+                format !== "other" &&
+                BYTES_PER_POINT[format] > 2 &&
+                !silent.has(s)
+            );
+        }).length,
+        silentSamples: silent.size
     };
     const lost = new Array<Modulator>();
     const writesDMOD = sf2NeedsDefaultModulators(bank);

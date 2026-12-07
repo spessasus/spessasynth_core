@@ -1346,7 +1346,7 @@ for (const [label, sourceEnum] of [
             }).writeSFe()
         );
         // Turn the release generator of the instrument zone into an MSB generator, it comes before sampleID
-        const igen = find(bytes, "igen");
+        const igen = find(bytes, "igen", find(bytes, "pdta"));
         const view = new DataView(bytes.buffer);
         const size = view.getUint32(igen + 4, true);
         for (let i = igen + 8; i < igen + 8 + size; i += 4) {
@@ -1387,7 +1387,7 @@ for (const [label, sourceEnum] of [
                 [GeneratorTypes.releaseVolEnv]: -1234
             }).writeSFe()
         );
-        const igen = find(bytes, "igen");
+        const igen = find(bytes, "igen", find(bytes, "pdta"));
         const view = new DataView(bytes.buffer);
         const size = view.getUint32(igen + 4, true);
         for (let i = igen + 8; i < igen + 8 + size - 4; i += 4) {

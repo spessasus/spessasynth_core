@@ -39,11 +39,13 @@ _If you're looking for the SpessaSynth web app, it can be found [here](https://s
 - [Generator Types](extra/generator-types.md) - All SF2 generators, with their limits and default values.
 - [SFe Format](extra/sfe-format.md) - Using the SFe sound bank format in `spessasynth_core`, with a link to its
   specification.
+- [Sample Data](extra/sample-data.md) - What a sample holds, how it's loaded and played, which formats play, and what
+  each sound bank writer does with them.
 - [Kinds Of Parameters](extra/kinds-of-parameters.md) - `spessasynth_core`'s parameters explained.
 - {@link SpessaLog Console Output} - How to control `spessasynth_core`'s console output.
 - {@link MIDIUtils MIDI Utilities} - Useful MIDI SysEx utilities.
 - {@link MIDIBuilder Writing MIDI files} - How to create MIDI files from scratch.
-- {@link audioToWav Writing Wave files} - How to write WAV files from PCM audio data.
+- {@link AudioFiles Wave files} - How to write WAV files from PCM audio data and read them back.
 
 ### Extra Info
 

@@ -9,12 +9,12 @@ import { ROM_BIT_FLAG, SF3_BIT_FLAG } from "../read/samples";
 import { SampleTypes } from "../../enums";
 import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 
-import type { ExtendedSF2Chunks } from "./types";
+import { sf2AllowsRate } from "../sf2_compatibility";
+import type { ExtendedSF2Chunks, SampleAddress } from "./types";
 
 export function getSHDR(
     bank: BasicSoundBank,
-    smplStartOffsets: number[],
-    smplEndOffsets: number[],
+    addresses: SampleAddress[],
     isSFe: boolean,
     rf64: boolean
 ): ExtendedSF2Chunks {
@@ -27,27 +27,35 @@ export function getSHDR(
         // Sample name
         writeBinaryStringIndexed(shdrData, sample.name.slice(0, 20), 20);
         writeBinaryStringIndexed(xshdrData, sample.name.slice(20), 20);
-        // Start offset
-        const dwStart = smplStartOffsets[index];
+        const {
+            start: dwStart,
+            end: dwEnd,
+            inBytes,
+            length,
+            silent
+        } = addresses[index];
         writeDword(shdrData, dwStart);
-        xshdrData.currentIndex += 4;
-        // End offset
-        const dwEnd = smplEndOffsets[index];
         writeDword(shdrData, dwEnd);
-        xshdrData.currentIndex += 4;
+        // SFe keeps the top 32 bits in xdta, other files don't go over 4 GB
+        writeDword(xshdrData, Math.floor(dwStart / 0x1_00_00_00_00));
+        writeDword(xshdrData, Math.floor(dwEnd / 0x1_00_00_00_00));
         // A loop point before the start can't be stored (SFe 4.0, section 9)
         let loopStart = Math.max(0, sample.loopStart);
         let loopEnd = Math.max(0, sample.loopEnd);
         let sampleRate = sample.sampleRate;
-        // SF3 keeps the loop relative
+        if (silent) {
+            // A silent sample is written as one point, and its loop would point past it.
+            // In SF2 that plays the next sample, and SFe reads the point back as a real sample that keeps the loop
+            loopStart = loopEnd = 0;
+            // Its rate doesn't matter, but SF2 only allows 400 to 50000 Hz, and nothing is near a rate of 0
+            if (!isSFe)
+                sampleRate = sf2AllowsRate(sample)
+                    ? Math.max(400, Math.min(50_000, sampleRate))
+                    : 44_100;
+        }
+        // SFe and compressed SF3 samples keep the loop relative
         // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
-        if (!sample.isCompressed) {
-            if (sample.sampleLength <= 1) {
-                // A silent sample is a single point in SF2, and its loop could play the next sample.
-                // Its rate doesn't matter, but SF2 only allows 400 to 50000 Hz.
-                loopStart = loopEnd = 0;
-                sampleRate = Math.max(400, Math.min(50_000, sampleRate));
-            }
+        if (!inBytes) {
             // Change it to absolute sample points
             loopStart += dwStart;
             loopEnd += dwStart;
@@ -60,19 +68,22 @@ export function getSHDR(
         // Pitch and correction
         shdrData[shdrData.currentIndex++] = sample.originalKey;
         shdrData[shdrData.currentIndex++] = sample.pitchCorrection;
-        // Skip all those for xshdr
-        xshdrData.currentIndex += 14;
+        // Xshdr only has the length of SFe samples there (SFe 4.0, section 5.5).
+        // A container written unchanged keeps its length, so it can have a few points less than that
+        xshdrData.currentIndex += 8;
+        writeDword(xshdrData, isSFe ? length : 0);
+        xshdrData.currentIndex += 2;
         // Sample link
         const sampleLinkIndex = sample.linkedSample
             ? bank.samples.indexOf(sample.linkedSample)
             : 0;
         writeWord(shdrData, Math.max(0, sampleLinkIndex) & 0xff_ff);
         writeWord(xshdrData, Math.max(0, sampleLinkIndex) >> 16);
-        // Sample type: add byte if compressed
+        // Sample type: compressed SF3 samples get the flag, SFe containers don't need it
         let type: number = sample.sampleType;
         // SFe has no ROM samples. They have no link, so they become mono
         if (isSFe && (type & ROM_BIT_FLAG) > 0) type = SampleTypes.monoSample;
-        if (sample.isCompressed) {
+        if (inBytes && !isSFe) {
             type |= SF3_BIT_FLAG;
         }
         writeWord(shdrData, type);

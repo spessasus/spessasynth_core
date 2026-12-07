@@ -1,7 +1,8 @@
 import {
+    AudioFiles,
     BasicSample,
     BasicSoundBank,
-    SampleTypes,
+    EmptySample,
     SoundBankLoader,
     SpessaLog
 } from "../../src";
@@ -46,7 +47,7 @@ const describe = (s: BasicSample) =>
         s.loopEnd,
         s.sampleType,
         s.linkedSample?.name,
-        s.isCompressed
+        s.sampleLength
     ].join("|");
 
 const write = (b: BasicSoundBank) =>
@@ -85,9 +86,7 @@ for (const path of process.argv.slice(2)) {
     );
 
     let lengthMismatches = 0;
-    // Vorbis streams with granule gaps cannot be measured without decoding, so they are only counted
-    let vorbisMismatches = 0;
-    let vorbisCount = 0;
+    let silentCount = 0;
     for (const [i, f] of full.samples.entries()) {
         const v = views.samples[i];
         const e = empty.samples[i];
@@ -97,52 +96,45 @@ for (const path of process.argv.slice(2)) {
         );
 
         // Lengths known before decoding must match the decoded length
-        const lengthBefore = f.sampleLength;
         const emptyLength = e.sampleLength;
-        const decoded = f.getAudioData();
-        if (f.isCompressed) vorbisCount++;
+        let decoded: Float32Array | undefined;
+        try {
+            decoded = f.getAudioData();
+        } catch {
+            silentCount++;
+        }
         check(
-            lengthBefore === emptyLength,
+            f.sampleLength === emptyLength,
             `${path}: ${f.name} no data length differs`
         );
-        check(
-            f.sampleLength === decoded.length,
-            `${path}: ${f.name} length after decoding is not the decoded one`
-        );
-        if (f.isCompressed && lengthBefore !== decoded.length) {
-            vorbisMismatches++;
-        } else if (lengthBefore !== decoded.length) {
+        if (decoded && f.sampleLength !== decoded.length) {
             lengthMismatches++;
             if (lengthMismatches < 5)
                 console.error(
-                    `${path}: ${f.name} length ${lengthBefore} (no data ${emptyLength}), decoded ${decoded.length}`
+                    `${path}: ${f.name} length ${f.sampleLength}, decoded ${decoded.length}`
                 );
         }
 
         // Views decode the same
         check(
-            sameArray(v.getAudioData(), decoded),
+            decoded
+                ? sameArray(v.getAudioData(), decoded)
+                : throws(() => v.getAudioData()),
             `${path}: view data differs for ${f.name}`
         );
 
         // No data
         check(!e.hasData && f.hasData, `${path}: hasData wrong for ${f.name}`);
         check(
-            throws(() => e.getAudioData()) && throws(() => e.getRawData(true)),
+            throws(() => e.getAudioData()) && e.getRawData() === undefined,
             `${path}: reading a sample without data did not throw`
         );
 
-        // Stored data moves without changes
-        const stored = f.getStoredData();
-        e.setStoredData(stored);
-        check(
-            sameArray(e.getRawData(true), f.getRawData(true)),
-            `${path}: stored data round trip differs for ${f.name}`
-        );
-        check(
-            !f.isCompressed || stored.form === "vorbis",
-            `${path}: compressed sample not stored as vorbis`
-        );
+        // The data moves without changes
+        const rawData = f.getRawData();
+        if (rawData instanceof Int16Array) e.setRawData(rawData);
+        else if (rawData) e.setRawData(rawData, f.sampleLength);
+        else e.setAudioData(f.getAudioData(), f.sampleRate);
     }
     check(
         lengthMismatches === 0,
@@ -169,73 +161,89 @@ for (const path of process.argv.slice(2)) {
         `${path}: releaseData lost the length`
     );
 
-    if (vorbisCount > 0)
-        console.info(
-            `${path}: ${vorbisMismatches} of ${vorbisCount} vorbis lengths differ from the decoded length`
-        );
+    if (silentCount > 0)
+        console.info(`${path}: ${silentCount} samples can't be decoded`);
     console.info(
         `${path}: ${full.samples.length} samples, load ${fullTime.toFixed(0)} ms, views ${viewTime.toFixed(0)} ms, no data ${emptyTime.toFixed(0)} ms`
     );
 }
 
-// S16le data at an odd byte offset decodes right
+// The audio of a file always has the given length
 {
-    const values = [0, 1000, -1000, 32_767, -32_768, 12_345];
-    const bytes = new Uint8Array(values.length * 2 + 1);
-    bytes.set(new Uint8Array(Int16Array.from(values).buffer), 1);
-    const s = new BasicSample(
-        "odd",
-        44_100,
-        60,
-        0,
-        SampleTypes.monoSample,
-        0,
-        1
+    const s = new EmptySample();
+    const wav = new Uint8Array(
+        AudioFiles.writeWAV([new Float32Array([0.5, 0.25, -1])], 44_100, {
+            format: "s16le",
+            normalizeAudio: false
+        })
     );
-    s.setStoredData({ form: "s16le", data: bytes.subarray(1) });
-    const decoded = s.getAudioData();
+    s.setRawData(wav, 2);
     check(
-        sameArray(
-            decoded,
-            values.map((v) => v / 32_768)
-        ),
-        "odd offset s16le decode"
+        sameArray(s.getAudioData(), [0.5, 0.25]) && s.sampleLength === 2,
+        "longer data is not cut"
     );
-    check(s.sampleLength === values.length, "odd offset length");
+    s.setRawData(wav, 3 + 8192);
+    const filled = s.getAudioData();
+    check(
+        filled.length === 3 + 8192 &&
+            filled[2] === -1 &&
+            filled.subarray(3).every((v) => v === 0),
+        "missing points are not zeros"
+    );
+    // There's no limit on how many points can be missing
+    s.setRawData(wav, 3 + 100_000);
+    const long = s.getAudioData();
+    check(
+        long.length === 3 + 100_000 &&
+            long[2] === -1 &&
+            long.subarray(3).every((v) => v === 0),
+        "many missing points are not zeros"
+    );
+    // 16-bit points are as long as the sample, even with a length passed from JavaScript
+    const untyped = s as unknown as {
+        setRawData(points: Int16Array, sampleLength: number): void;
+    };
+    untyped.setRawData(new Int16Array([16_384, 8192, -32_768]), 3 + 8193);
+    check(
+        s.sampleLength === 3 && sameArray(s.getAudioData(), [0.5, 0.25, -1]),
+        `16-bit points get a length other than their own (${s.sampleLength})`
+    );
+    s.setAudioData(new Float32Array(7), 22_050);
+    check(
+        s.sampleLength === 7 &&
+            s.sampleRate === 22_050 &&
+            s.getRawData() === undefined,
+        "new audio does not replace the data and its length"
+    );
 }
 
-// SetSampleFormat reports resampled samples and skips nothing else
+// A failed decode is remembered until the sample gets new data
 {
-    const bank = new BasicSoundBank();
-    const low = new BasicSample(
-        "low",
-        4000,
-        60,
-        0,
-        SampleTypes.monoSample,
-        10,
-        100
-    );
-    low.setAudioData(new Float32Array(400).fill(0.25), 4000);
-    const normal = new BasicSample(
-        "normal",
-        44_100,
-        60,
-        0,
-        SampleTypes.monoSample,
-        10,
-        100
-    );
-    normal.setAudioData(new Float32Array(400).fill(0.25), 44_100);
-    bank.addSamples(low, normal);
-    const changed = await bank.setSampleFormat({
-        format: "compressed",
-        compressionFunction: () => Promise.resolve(new Uint8Array(4))
-    });
+    const warnings = new Array<string>();
+    const warn = SpessaLog.warn.bind(SpessaLog);
+    SpessaLog.warn = (...args: unknown[]) => {
+        warnings.push(args.join(" "));
+    };
+    const s = new EmptySample();
+    const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 1, 2, 3, 4]);
+    s.setRawData(flac, 4);
     check(
-        changed.length === 1 && changed[0] === low,
-        `setSampleFormat changed list: ${changed.map((c) => c.name).join(",")}`
+        throws(() => s.getAudioData()) &&
+            throws(() => s.getAudioData()) &&
+            warnings.length === 1,
+        `data that can't be decoded is decoded more than once (${warnings.length} warnings)`
     );
+    s.setRawData(new Int16Array([16_384, 8192]));
+    check(
+        sameArray(s.getAudioData(), [0.5, 0.25]),
+        "new data is not decoded after a failure"
+    );
+    s.setRawData(flac, 4);
+    check(
+        throws(() => s.getAudioData()) && warnings.length === 2,
+        "new data that can't be decoded does not fail again"
+    );
+    SpessaLog.warn = warn;
 }
 
 if (failures > 0) {

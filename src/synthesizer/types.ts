@@ -60,7 +60,7 @@ export interface SynthProcessorOptions {
     /**
      * The most decoded sample data the synthesizer keeps, in bytes.
      * When over it, the least recently played samples drop their decoded data and decode again when played.
-     * Only samples that can decode again (loaded s16le or vorbis data) are dropped.
+     * Only samples with raw data are dropped, since only they can decode it again. New audio data stays.
      * Defaults to Infinity, which keeps everything.
      *
      * > **Tip**

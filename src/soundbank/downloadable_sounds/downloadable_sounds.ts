@@ -324,9 +324,15 @@ export class DownloadableSounds extends DLSVerifier {
             progressFunc?.((i + 1) / bank.samples.length);
         }
         for (const p of bank.presets) {
-            dls.instruments.push(
-                DownloadableSoundsInstrument.fromSFPreset(p, bank.samples)
+            const instrument = DownloadableSoundsInstrument.fromSFPreset(
+                p,
+                bank.samples
             );
+            for (const { waveLink, waveSample } of instrument.regions) {
+                if (!dls.samples[waveLink.tableIndex].canLoop)
+                    waveSample.loops.length = 0;
+            }
+            dls.instruments.push(instrument);
         }
 
         SpessaLog.info("%cConversion complete!", ConsoleColors.recognized);

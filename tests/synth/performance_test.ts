@@ -44,7 +44,13 @@ export async function runPerformanceTest(
     // So compressed decoding is not measured in the first pass.
     await BasicSoundBank.ready;
     const decodeStart = performance.now();
-    for (const sample of sbk.samples) sample.getAudioData();
+    for (const sample of sbk.samples) {
+        try {
+            sample.getAudioData();
+        } catch {
+            // A sample that can't be decoded plays as silence
+        }
+    }
     await writeLog(
         `Decoded ${sbk.samples.length} samples in ${Math.floor(performance.now() - decodeStart)}ms`
     );
