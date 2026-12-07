@@ -9,7 +9,9 @@ export function processTick(this: SpessaSynthSequencer) {
         return;
     }
     const currentTime = this.currentTime;
-    while (this.playedTime < currentTime) {
+    const positionChanges = this.positionChanges;
+    // An event callback that pauses stops the rest of the tick
+    while (!this.paused && this.playedTime < currentTime) {
         // Find the next event and process it
         const { timeline, tracks, lastVoiceEventTick, loop } = this._midiData;
         const e = timeline[this.index++];
@@ -20,14 +22,21 @@ export function processTick(this: SpessaSynthSequencer) {
         }
         const event = tracks[e.tr].events[e.ev];
         this.processEvent(event, e.tr);
+        // An event callback seeked or loaded another song, the rest of the tick belongs to the old position
+        if (this.positionChanges !== positionChanges) return;
 
         // Check for loop
-        if (this.loopCount > 0 && loop.end <= event.ticks) {
+        if (
+            this.loopCount > 0 &&
+            !this.loopDisabled &&
+            loop.end <= event.ticks
+        ) {
             if (this.loopCount !== Infinity) {
                 this.loopCount--;
                 this.callEvent("loopCountChange", {
                     newCount: this.loopCount
                 });
+                if (this.positionChanges !== positionChanges) return;
             }
             if (loop.type === "soft") this.jumpToTick(loop.start);
             else this.setTimeTicks(loop.start);
@@ -40,8 +49,8 @@ export function processTick(this: SpessaSynthSequencer) {
             // https://github.com/spessasus/spessasynth_core/issues/21
             event.ticks >= lastVoiceEventTick
         ) {
-            // Stop the playback
-            this.songIsFinished();
+            // Stop the playback. A listener that paused on the last event keeps the sequencer on this song
+            if (!this.paused) this.songIsFinished();
             return;
         }
 

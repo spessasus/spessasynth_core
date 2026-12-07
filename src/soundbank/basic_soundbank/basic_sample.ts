@@ -217,6 +217,11 @@ export class BasicSample {
      * > sample.setRawData(await encodeVorbis(sample.getAudioData(), sample.sampleRate), sample.sampleLength);
      * > ```
      *
+     * > **Warning**
+     * >
+     * > For an SFe file, data that wasn't read from a file has to be a WAV file in a format that SFe 4.0 (section 6.3)
+     * > lists, or an Ogg Vorbis stream. `writeSFe` writes the data as it is and doesn't check this.
+     *
      * @param file The file, see {@link SampleRawData}. Core reads what it holds only once,
      * so it must not change after this. Give new data in a new array.
      * @param sampleLength The length in sample points. It is used as given: audio beyond it is cut when decoding,
@@ -261,8 +266,14 @@ export class BasicSample {
      * A sample with a rate of 0 is left as it is, and so is one that plays as silence
      * because its data can't be decoded or it has none.
      * @param newSampleRate The new sample rate, in hertz.
+     * @throws Error if the new sample rate is not above 0.
      */
     public resampleData(newSampleRate: number) {
+        if (!(newSampleRate > 0)) {
+            throw new Error(
+                `Invalid sample rate: ${newSampleRate}. It must be above 0.`
+            );
+        }
         // There is no rate to convert from
         if (this.sampleRate === 0) return;
         const audioData = this.getPlayableAudio();

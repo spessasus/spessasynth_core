@@ -44,6 +44,7 @@ export function loadNewSequenceInternal(
     parsedMIDI: BasicMIDI
 ) {
     this.oneTickToSeconds = 60 / (120 * parsedMIDI.timeDivision);
+    this.positionChanges++;
     // Clear old embedded bank if exists
     this.synth.clearEmbeddedSoundBank();
 
@@ -90,25 +91,19 @@ export function loadNewSequenceInternal(
         `%cTotal song time: ${formatTime(Math.ceil(this._midiData.duration)).time}`,
         ConsoleColors.recognized
     );
+    // Only this song doesn't loop, the loop count stays for the next songs
+    this.loopDisabled = this._midiData.duration <= 0.2;
     this.callEvent("songChange", { songIndex: this._songIndex });
 
     if (this._midiData.duration === 0) {
-        // The song is loaded, but there is nothing to play
+        // There is nothing to play, so the song ends on the next tick like any other
         // https://github.com/spessasus/SpessaSynth/issues/106
         SpessaLog.warn("This MIDI file has a duration of exactly 0 seconds.");
-        // Release the notes of the previous song here too
-        this.pause();
-        this.pausedTime = 0;
-        this.isFinished = true;
-        return;
-    }
-
-    if (this._midiData.duration <= 0.2) {
+    } else if (this.loopDisabled) {
         SpessaLog.warn(
             `%cVery short song: (${formatTime(Math.round(this._midiData.duration)).time}). Disabling loop!`,
             ConsoleColors.warn
         );
-        this.loopCount = 0;
     }
     // Reset the time
     this.currentTime = 0;

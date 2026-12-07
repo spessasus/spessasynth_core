@@ -13,10 +13,7 @@ import {
     MIDIMessageTypes
 } from "../enums";
 import { BankSelectHacks } from "../../utils/midi_hacks";
-import type {
-    MIDISystem,
-    PresetsWithKeyCombinations
-} from "../../soundbank/types";
+import type { MIDISystem } from "../../soundbank/types";
 import { ParameterTracker } from "./parameter_tracker";
 import type { MIDIPatchFull } from "../../soundbank/basic_soundbank/midi_patch";
 import type { CallableSoundBank, UserDrumSetParameter } from "../types";
@@ -42,6 +39,7 @@ interface UserDrumSetState {
 
 /**
  * Gets the used programs and keys for this MIDI file with a given sound bank.
+ * The search runs in a log group, which closes even if the search fails.
  * @param mid The MIDI file to analyze.
  * @param soundBank the sound bank/sound bank manager. Anything that implements the `getPreset` method of `BasicSoundBank`.
  * @returns  Map<patch, Map<midiNote, Set<velocity>>>
@@ -49,11 +47,22 @@ interface UserDrumSetState {
 export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
     mid: BasicMIDI,
     soundBank: CallableSoundBank<T>
-): PresetsWithKeyCombinations<T> {
+) {
     SpessaLog.groupCollapsed(
         "%cSearching for all used programs and keys...",
         ConsoleColors.info
     );
+    try {
+        return findUsedProgramsAndKeys(mid, soundBank);
+    } finally {
+        SpessaLog.groupEnd();
+    }
+}
+
+function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
+    mid: BasicMIDI,
+    soundBank: CallableSoundBank<T>
+) {
     // Find every used preset and every key:velocity for each.
     // Make sure to care about ports and drums.
     const channelsAmount = 16 + Math.max(...mid.portChannelOffsetMap);
@@ -176,8 +185,9 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
                     );
                     ch.userDrumSetActive = target.program - GS_USER_DRUM_1;
                     const set = userDrumSets[ch.userDrumSetActive];
+                    // A copy, since a later change is heard only from the next program change, like in the synth
                     for (const [key, value] of set.memoryParams) {
-                        set.activeParams.set(key, value);
+                        set.activeParams.set(key, { ...value });
                     }
                 } else {
                     ch.userDrumSetActive = -1;
@@ -425,6 +435,5 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
         }
     }
 
-    SpessaLog.groupEnd();
     return usedProgramsAndKeys;
 }

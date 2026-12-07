@@ -113,13 +113,17 @@ export function applySnapshotInternal(
             drumSetNumber++
         ) {
             const userDrumSet = snapshot.userDrumSets[drumSetNumber];
-            // Only set the ones that were changed
+            // Changed keys get their values. A key at its default clears the song's own changes,
+            // Since the locked synth ignores them too
             const drumSetParams: UserDrumModification = new Map();
             for (let midiNote = 0; midiNote < userDrumSet.length; midiNote++) {
                 const param = userDrumSet[midiNote];
-                if (!DrumParameterUtils.isUserDefault(param, midiNote)) {
-                    drumSetParams.set(midiNote, { ...param });
-                }
+                drumSetParams.set(
+                    midiNote,
+                    DrumParameterUtils.isUserDefault(param, midiNote)
+                        ? "clear"
+                        : { ...param }
+                );
             }
             userDrumParams.set(drumSetNumber, drumSetParams);
         }

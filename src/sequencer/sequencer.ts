@@ -59,6 +59,7 @@ export class SpessaSynthSequencer {
      * If set to `0`, the loop is disabled.
      *
      * This value will decrease with every loop.
+     * Songs of 0.2 seconds or less never loop, and the count stays as it is for the songs after them.
      */
     public loopCount = 0;
     /**
@@ -66,6 +67,14 @@ export class SpessaSynthSequencer {
      * Defaults to true.
      */
     public skipToFirstNoteOn = true;
+
+    /**
+     * If the sequencer moves on to the next song in the list when a song ends.
+     * When off, every song ends like the only song in a list: the sequencer pauses at its end and calls `songEnded`.
+     *
+     * Defaults to true.
+     */
+    public autoNextSong = true;
 
     /**
      * Indicates if the sequencer has finished playing the song list.
@@ -121,6 +130,16 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected absoluteStartTime = 0;
+    /**
+     * Counts the seeks, loop jumps and song changes, so the playback notices one made by an event callback.
+     * @internal
+     */
+    protected positionChanges = 0;
+    /**
+     * If the current song is too short to loop (0.2 seconds or less).
+     * @internal
+     */
+    protected loopDisabled = false;
     /**
      * Currently playing notes, for pressing them after pausing.
      * Map per channel, key: velocity.
@@ -358,6 +377,12 @@ export class SpessaSynthSequencer {
             );
             return;
         }
+        if (!this.hasPlayableSong) {
+            SpessaLog.warn(
+                "Every song in the list has a duration of 0. Ignoring the play call."
+            );
+            return;
+        }
 
         // Reset the time
         if (this.currentTime >= this._midiData.duration) {
@@ -383,6 +408,7 @@ export class SpessaSynthSequencer {
             }
         }
         this.pausedTime = undefined;
+        this.isFinished = false;
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -403,6 +429,9 @@ export class SpessaSynthSequencer {
          */
         this.songs = midiBuffers;
         if (this.songs.length === 0) {
+            // The old song isn't in the list anymore, so it can't go on to a next song
+            this.unloadSong();
+            this.callEvent("songListChange", { newSongList: [] });
             return;
         }
         this._songIndex = 0;
@@ -436,11 +465,13 @@ export class SpessaSynthSequencer {
      */
     protected unloadSong() {
         this._midiData = undefined;
+        this.positionChanges++;
         this.isFinished = true;
-        this.synth.clearEmbeddedSoundBank();
-        // Release the notes of the old song, as nothing else will
+        // Release the notes of the old song, as nothing else will.
+        // This comes before removing the bank, as a presetListChange listener may throw
         this.pause();
         this.pausedTime = 0;
+        this.synth.clearEmbeddedSoundBank();
     }
 
     /** @internal */
@@ -468,7 +499,7 @@ export class SpessaSynthSequencer {
     /** @internal */
     protected songIsFinished() {
         this.isFinished = true;
-        if (this.songs.length === 1) {
+        if (this.songs.length === 1 || !this.autoNextSong) {
             this.pauseInternal(true);
             return;
         }
@@ -561,6 +592,21 @@ export class SpessaSynthSequencer {
             index = this.shuffledSongIndexes[this._songIndex];
         }
         this.loadNewSequence(this.songs[index]);
+        // A song with a duration of 0 plays like any other and the list goes on after it.
+        // Only a list of nothing but such songs pauses at 0, since it would change songs forever
+        if (this.hasPlayableSong) return;
+        this.isFinished = true;
+        if (this.paused) this.pausedTime = 0;
+        else this.recalculateStartTime(0);
+        this.pauseInternal(true);
+    }
+
+    /**
+     * If a song in the list has a duration above 0, so playing the list doesn't change songs forever.
+     * @internal
+     */
+    protected get hasPlayableSong() {
+        return this.songs.some((song) => song.duration > 0);
     }
 
     /** @internal */
@@ -610,6 +656,7 @@ export class SpessaSynthSequencer {
         if (!this._midiData) {
             return;
         }
+        this.positionChanges++;
         this.sendMIDIAllOff();
         const m = this._midiData;
         const seconds = m.midiTicksToSeconds(targetTicks);
@@ -618,6 +665,10 @@ export class SpessaSynthSequencer {
         // Recalculate time and reset indexes
         this.recalculateStartTime(seconds);
         this.playedTime = seconds;
+        // An event callback may have paused right before the jump
+        if (this.paused) {
+            this.pausedTime = seconds;
+        }
         const idx = m.timeline.findIndex(
             (e) => m.tracks[e.tr].events[e.ev].ticks >= targetTicks
         );

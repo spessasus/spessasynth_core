@@ -116,15 +116,40 @@ export function readChunks(data: Uint8Array, offset: number) {
     // Chunk IDs are letters and digits with optional trailing spaces, a pad byte is usually zero
     const isFourCC = (at: number) =>
         /^(?=.{4}$)[\dA-Za-z]+ *$/.test(readBinaryString(data, 4, at));
+    const fits = (at: number) =>
+        at + 8 + readLittleEndian(data, 4, at + 4) <= data.length;
     const chunks = new Array<WAVChunk>();
     while (offset + 8 <= data.length) {
+        // Some files have a lot of zeros between or after the chunks, and no chunk name starts with one.
+        // A name of four zeros followed by a size that fits is a chunk though, and it is skipped whole.
+        // Its pad byte, if there is one, is zero and gets skipped here next
+        if (data[offset] === 0) {
+            const size = readLittleEndian(data, 4, offset + 4);
+            offset +=
+                readLittleEndian(data, 4, offset) === 0 &&
+                size > 0 &&
+                fits(offset)
+                    ? 8 + size
+                    : 1;
+            continue;
+        }
         const size = readLittleEndian(data, 4, offset + 4);
         const end = offset + 8 + size;
-        const id = readBinaryString(data, 4, offset);
-        // Some files have a lot of zeros between or after the chunks
-        if (id) chunks.push({ id, data: data.subarray(offset + 8, end) });
-        // An odd size is followed by a pad byte, but some files don't have it
-        const hasPad = size % 2 === 1 && !(isFourCC(end) && !isFourCC(end + 1));
+        chunks.push({
+            id: readBinaryString(data, 4, offset),
+            data: data.subarray(offset + 8, end)
+        });
+        if (size % 2 === 0) {
+            offset = end;
+            continue;
+        }
+        // An odd size is followed by a pad byte, but some files don't have it.
+        // If a name could start both at the end and one byte later, the one whose size fits the data wins.
+        // A missing pad byte is still missed when both fit, as with a "data" chunk under 256 bytes whose audio starts with 0
+        const nameAtEnd = isFourCC(end);
+        const nameAfterPad = isFourCC(end + 1);
+        const hasPad =
+            !nameAtEnd || (nameAfterPad && (fits(end + 1) || !fits(end)));
         offset = hasPad ? end + 1 : end;
     }
     return chunks;

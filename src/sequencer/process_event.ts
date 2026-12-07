@@ -10,6 +10,22 @@ import {
 } from "../midi/enums";
 
 /**
+ * If a message is a file's F5 port select (also written as a SysEx escape). It is for live input,
+ * the file already has its ports (the MIDI Port meta event): it is never sent externally, and the internal path skips
+ * it too, since the synth would ignore it with a log on every seek.
+ * @param event The message.
+ */
+function isFilePortSelect(event: MIDIMessage) {
+    return (
+        (event.statusByte === MIDIMessageTypes.systemExclusive &&
+            event.data[0] === 0xf5) ||
+        (event.statusByte === MIDIMessageTypes.systemExclusiveEscape &&
+            event.data[0] === 0xf0 &&
+            event.data[1] === 0xf5)
+    );
+}
+
+/**
  * Processes a MIDI event.
  * @param event The MIDI event to process.
  * @param trackIndex The index of the track the event belongs to.
@@ -19,6 +35,9 @@ export function processEventInternal(
     event: MIDIMessage,
     trackIndex: number
 ) {
+    // Seeking goes through here too
+    if (isFilePortSelect(event)) return;
+
     const offset =
         this.midiPortChannelOffsets[this.currentMIDIPorts[trackIndex]] ?? 0;
 

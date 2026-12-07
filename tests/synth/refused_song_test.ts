@@ -1,6 +1,7 @@
 import {
     BasicSoundBank,
     MIDIBuilder,
+    MIDIMessageTypes,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
@@ -144,5 +145,75 @@ seq.loadNewSongList([empty]);
 render(2000);
 check(synth.voiceCount === 0, "The held note stops at the empty song");
 check(seq.paused && seq.currentTime === 0, "The empty song doesn't play");
+
+// An event listener loads a refused song in the middle of a tick
+const marked = createSong(false);
+marked.addEvent(960, 0, MIDIMessageTypes.marker, [0x41]);
+// One more event at the same tick, so the tick goes on after the listener
+marked.noteOn(960, 0, 1, 64, 100);
+marked.noteOff(1200, 0, 1, 64);
+marked.flush();
+let listenerRan = false;
+seq.onEventCall = (e) => {
+    if (
+        e.type !== "metaEvent" ||
+        e.data.event.statusByte !== MIDIMessageTypes.marker ||
+        listenerRan
+    )
+        return;
+    listenerRan = true;
+    loadRefused();
+};
+seq.loadNewSongList([marked]);
+seq.play();
+errors = 0;
+for (let i = 0; i < 1000; i++) {
+    try {
+        render(1);
+    } catch {
+        errors++;
+    }
+}
+seq.onEventCall = undefined;
+check(listenerRan, "The listener loads the refused song");
+check(
+    errors === 0,
+    "A refused song loaded by a listener doesn't break the tick"
+);
+check(
+    seq.midiData === undefined && seq.paused,
+    "The refused song from the listener isn't loaded"
+);
+
+// A presetListChange listener that throws doesn't keep the old notes playing
+seq.loadNewSongList([held]);
+seq.play();
+render(100);
+check(synth.voiceCount > 0, "The held note plays again");
+synth.onEventCall = (e) => {
+    if (e.type === "presetListChange") throw new Error("Listener error");
+};
+const withBank = createSong(false);
+withBank.embeddedSoundBank = BasicSoundBank.getSampleSoundBankFile();
+try {
+    seq.loadNewSongList([withBank]);
+    check(false, "The throwing listener makes the load throw");
+} catch {
+    // Expected
+}
+synth.onEventCall = undefined;
+render(2000);
+check(
+    synth.voiceCount === 0,
+    "The held note stops when a presetListChange listener throws"
+);
+check(
+    seq.paused && seq.midiData === undefined,
+    "The song isn't loaded when a presetListChange listener throws"
+);
+check(
+    synth.soundBankManager.soundBankList.length === 1,
+    "The embedded bank doesn't stay when a presetListChange listener throws"
+);
 
 finish("refused_song_test");

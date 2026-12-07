@@ -131,12 +131,16 @@ export function applySnapshot(
     // Restore user drum sets
     for (let drumSet = 0; drumSet < snapshot.userDrumSets.length; drumSet++) {
         const userDrumSet = snapshot.userDrumSets[drumSet];
+        const set = this.soundBankManager.userDrumSets[drumSet];
         for (let midiNote = 0; midiNote < userDrumSet.length; midiNote++) {
             DrumParameterUtils.copyIntoUser(
                 userDrumSet[midiNote],
-                this.soundBankManager.userDrumSets[drumSet].keyParams[midiNote]
+                set.keyParams[midiNote]
             );
         }
+        // The snapshot doesn't keep what was committed, so the restored set plays right away
+        set.commit();
+        this.purgeCachedPatch(set);
     }
 
     // Restore MIDI parameters

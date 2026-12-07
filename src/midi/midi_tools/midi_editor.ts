@@ -204,6 +204,13 @@ export interface ModifyMIDIOptions {
      * - value:
      *   - `"clear"` - all existing changes for this drum set are removed.
      *   - {@link UserDrumModification} - modifies the drum set.
+     *
+     * > **Note**
+     * >
+     * > Like on a Sound Canvas, the changes are heard from the next program change that selects the set.
+     * > They are written after every system reset, so a song that selects the set after its reset hears them.
+     * > With the `system` MIDI parameter set to `"clear"`, they are written before the first note on,
+     * > which can come after the song's program change, so the set then plays without them.
      */
     userDrumParams?: Map<number, ClearableParameter<UserDrumModification>>;
     /**
@@ -1133,6 +1140,42 @@ export class MIDIEditor {
 
             case MIDIMessageTypes.systemExclusive: {
                 const syxs = MIDIUtils.analyzeSysEx(e.data);
+                // A User Drum Set bulk dump sets many keys at once.
+                // Only its locked entries get removed, the rest is written back as single messages in the same order.
+                // That is only exact when it is not the Rx flags packet (its byte holds more than the two flags)
+                // And uses the default device ID, which the single messages are written with.
+                // Other dumps are deleted whole when anything in them is locked, like any other message
+                if (
+                    syxs.length > 1 &&
+                    e.data[1] === 0x10 &&
+                    (e.data[5] & 0x0f) !== 0x6 &&
+                    syxs.every((s) => s.type === "User Drum Setup")
+                ) {
+                    const kept = syxs.filter(
+                        (s) =>
+                            !this.isUserDrumLocked(
+                                s.drumSet,
+                                s.midiNote,
+                                s.parameter
+                            )
+                    );
+                    if (kept.length < syxs.length) {
+                        // Added before the deletion, so they take the place of the dump
+                        this.addEventsBefore(
+                            ...kept.map((s) =>
+                                MIDIUtils.setUserDrumParameter(
+                                    e.ticks,
+                                    s.drumSet,
+                                    s.midiNote,
+                                    s.parameter,
+                                    s.value as never
+                                )
+                            )
+                        );
+                        this.deleteCurrentEvent();
+                    }
+                    return;
+                }
                 for (const syx of syxs) {
                     if (this.currentEventDeleted) return;
                     // Clear channel sysExes too
@@ -1299,27 +1342,13 @@ export class MIDIEditor {
                         }
 
                         case "User Drum Setup": {
-                            const params = this.userDrumSetParams?.get(
-                                syx.drumSet
-                            );
-                            if (!params) return;
-                            // Clear whole drum set?
-                            if (params === "clear") {
-                                // BEGONE!
-                                this.deleteCurrentEvent();
-                                return;
-                            }
-                            const noteParams = params.get(syx.midiNote);
-                            // Clear this note?
-                            if (noteParams === "clear") {
-                                // BEGONE!
-                                this.deleteCurrentEvent();
-                                return;
-                            }
-
-                            // Clear this parameter on this note?
-                            // Either clear or set value clears it
-                            if (noteParams?.[syx.parameter] !== undefined) {
+                            if (
+                                this.isUserDrumLocked(
+                                    syx.drumSet,
+                                    syx.midiNote,
+                                    syx.parameter
+                                )
+                            ) {
                                 // BEGONE!
                                 this.deleteCurrentEvent();
                                 return;
@@ -1418,6 +1447,20 @@ export class MIDIEditor {
             // A later half belongs to a new message, not the old one.
             channelStatus.pendingParam = isRPN ? { events: newRPN } : undefined;
         }
+    }
+
+    private isUserDrumLocked(
+        drumSet: number,
+        midiNote: number,
+        parameter: keyof UserDrumSetParameter
+    ) {
+        const params = this.userDrumSetParams?.get(drumSet);
+        if (params === undefined) return false;
+        // "clear" removes all changes for this drum set
+        if (params === "clear") return true;
+        const noteParams = params.get(midiNote);
+        // Either "clear" or a set value removes the file's message
+        return noteParams === "clear" || noteParams?.[parameter] !== undefined;
     }
 
     private shouldClearChannelDrum(

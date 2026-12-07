@@ -66,11 +66,10 @@ export function programChange(this: MIDIChannel, program: number) {
     // Commit changes made to user drums.
     // SCVA does not play drum sounds until the change is sent, even if this patch was selected before then.
     // See the corresponding test in MIDI tests.
+    // With the User Drum lock on, the set still gets copied here, the lock only keeps MIDI from editing it.
     if (
         preset.isGMGSDrum &&
-        (preset.program === GS_USER_DRUM_1 ||
-            preset.program === GS_USER_DRUM_2) &&
-        !this.synthCore.systemParameters.userDrumLock
+        (preset.program === GS_USER_DRUM_1 || preset.program === GS_USER_DRUM_2)
     ) {
         SpessaLog.info(
             `%cCommitting changes to User Drum Set ${preset.program - 63}!`,
@@ -80,14 +79,17 @@ export function programChange(this: MIDIChannel, program: number) {
         this.synthCore.purgeCachedPatch(preset);
         // Copy drum param data
         if (preset instanceof UserDrumSet) {
-            for (let i = 0; i < preset.keyParams.length; i++) {
-                const binding = preset.keyParams[i];
-                DrumParameterUtils.copyInto(binding, this.drumParams[i]);
-                // SC-55 uses 100 cents, SC-88 and above is 50
-                // Refer to source binding and convert the copy to semitones
-                this.drumParams[i].pitchCoarse *=
-                    binding.sourceDrumSet === 1 ? 1 : 0.5;
-            }
+            preset.commit();
+            // The drum lock keeps the channel's own drum parameters, like resetDrumParams above
+            if (!this.synthCore.systemParameters.drumLock)
+                for (let i = 0; i < preset.keyParams.length; i++) {
+                    const binding = preset.keyParams[i];
+                    DrumParameterUtils.copyInto(binding, this.drumParams[i]);
+                    // SC-55 uses 100 cents, SC-88 and above is 50
+                    // Refer to source binding and convert the copy to semitones
+                    this.drumParams[i].pitchCoarse *=
+                        binding.sourceDrumSet === 1 ? 1 : 0.5;
+                }
         } else {
             SpessaLog.warn(
                 `Current patch should be GS User Drum! Instead found ${preset.name}.`

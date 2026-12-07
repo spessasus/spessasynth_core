@@ -1,4 +1,8 @@
-import type { DrumParameter, UserDrumSetParameter } from "../types";
+import type {
+    DrumParameter,
+    SysExAcceptedArray,
+    UserDrumSetParameter
+} from "../types";
 import type {
     GSChorusParameterMessage,
     GSDelayParameterMessage,
@@ -13,6 +17,24 @@ import {
     NonRegisteredParameterTypesLSB,
     NonRegisteredParameterTypesMSB
 } from "../enums";
+
+/**
+ * If a GS or XG parameter message has its three address bytes and its first data byte, all of them 7-bit.
+ * A message cut off before its data can have F7 or nothing there, which would be read as the value.
+ * The bytes after the first data byte aren't checked: files write a checksum above 127, two F7 bytes or the next
+ * message without F7 in between, and those messages still set their value.
+ * Testcase: bladerunner.mid, dont_cry.mid, B'z-survive.mid
+ * @param syx The message, without F0.
+ * @param address The index of the first address byte.
+ */
+export function isWholeParameterMessage(
+    syx: SysExAcceptedArray,
+    address: number
+) {
+    for (let i = address; i < address + 4; i++)
+        if (syx[i] === undefined || syx[i] > 0x7f) return false;
+    return true;
+}
 
 export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
     pitchCoarse: 1,

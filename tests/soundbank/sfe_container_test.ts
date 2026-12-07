@@ -19,6 +19,7 @@ import { RIFFChunk } from "../../src/utils/riff_chunk";
 import {
     check,
     finish,
+    loudest,
     note,
     render,
     renderLeft
@@ -465,9 +466,7 @@ console.info("Empty samples:");
             AudioFiles.isCompressed(stream.getRawData()),
         `in SFe, 16-bit points become a WAV file without points, and the SF3 stream stays empty (${warnings.join(", ")})`
     );
-    const peak = Math.max(
-        ...Array.from(await renderLeft(empty, note(0, 1, 60), 0.5), Math.abs)
-    );
+    const peak = loudest(await renderLeft(empty, note(0, 1, 60), 0.5), 0, 0.5);
     check(peak === 0, `and don't play (${peak})`);
     // Such a sample can be a key that ends another note of its exclusive class.
     // A sample that is played as silence starts no voice, but its zone still does that (SFe 4.0, section 6.3)
@@ -869,7 +868,8 @@ console.info("xdta:");
         ]
     }).samples;
     check(
-        equals(far[0].getAudioData(), wav16Points) && far[1].sampleLength === 0,
+        equals(far[0].getAudioData(), wav16Points) &&
+            (far[1].getRawData()?.length ?? 0) === 0,
         "the top 32 bits of the addresses are used"
     );
     check(
@@ -1048,9 +1048,7 @@ console.info("SoundFont 2 samples:");
         smpl,
         samples: [{ start: 0, end: 50, rate: 0 }]
     });
-    const peak = Math.max(
-        ...Array.from(await renderLeft(bank, note(0, 1, 60), 0.5), Math.abs)
-    );
+    const peak = loudest(await renderLeft(bank, note(0, 1, 60), 0.5), 0, 0.5);
     check(peak === 0, `a sample with a rate of 0 plays as silence (${peak})`);
     // Otherwise the release ends the voice
     const [zone] = bank.instruments[0].zones;

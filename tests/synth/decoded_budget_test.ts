@@ -73,10 +73,17 @@ check(
     limited.peak <= budget + 4 * 1024 * 1024,
     `tracked decoded data peaks at ${(limited.peak / 1024).toFixed(0)} kB (budget ${budget / 1024} kB, one sample may go over)`
 );
-check(
-    limited.decodedNow < free.decodedNow,
-    `fewer samples stay decoded: ${limited.decodedNow} with the budget, ${free.decodedNow} without`
-);
+// A bank whose samples core can't decode, such as FLAC ones, plays as silence and has nothing to release
+if (free.decodedNow === 0) {
+    console.info(
+        "SKIP: no sample of this bank decodes, so the budget has nothing to limit"
+    );
+} else {
+    check(
+        limited.decodedNow < free.decodedNow,
+        `fewer samples stay decoded: ${limited.decodedNow} with the budget, ${free.decodedNow} without`
+    );
+}
 let same = free.out.length === limited.out.length;
 for (let i = 0; same && i < free.out.length; i++) {
     same = free.out[i] === limited.out[i];

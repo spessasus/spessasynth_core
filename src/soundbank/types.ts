@@ -432,8 +432,7 @@ export interface SoundBankLoadOptions {
      *
      * > **Note**
      * >
-     * > SF2Pack banks are still decoded fully during loading, and DLS files still copy all their waves.
-     * > The data is dropped afterward.
+     * > SF2Pack banks are still decoded fully during loading. The data is dropped afterward.
      */
     sampleData: boolean;
 

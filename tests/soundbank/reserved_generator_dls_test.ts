@@ -7,7 +7,7 @@ import {
 import { check, finish } from "../synth/sfe/sfe_test_utils";
 
 // Writes a DLS from a bank whose preset zone holds a reserved generator (42, "Reserved1").
-// Airfont 340 has one, and flattening the preset used to crash on the missing default
+// Airfont 340 has one, and flattening the preset must skip it, since it has no default value
 // Testcase: Airfont_340.sf2
 
 const RESERVED_1 = 42 as GeneratorType;

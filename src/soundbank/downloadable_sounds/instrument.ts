@@ -1,10 +1,11 @@
 import { DownloadableSoundsArticulation } from "./articulation";
 import { DownloadableSoundsRegion } from "./region";
 import { RIFFChunk } from "../../utils/riff_chunk";
+import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
 import {
-    getStringBytes,
-    readBinaryStringIndexed
-} from "../../utils/byte_functions/string";
+    encodeLegacyText,
+    readInfoText
+} from "../../utils/byte_functions/utf8";
 import { SpessaLog } from "../../utils/loggin";
 import {
     readLittleEndianIndexed,
@@ -77,10 +78,7 @@ export class DownloadableSoundsInstrument
             while (infoChunk.data.currentIndex < infoChunk.data.length) {
                 const info = RIFFChunk.read(infoChunk.data);
                 if (info.header === "INAM") {
-                    instrumentName = readBinaryStringIndexed(
-                        info.data,
-                        info.data.length
-                    ).trim();
+                    instrumentName = readInfoText(info.data).trim();
                     break;
                 }
             }
@@ -188,33 +186,39 @@ export class DownloadableSoundsInstrument
             ConsoleColors.recognized,
             ConsoleColors.info
         );
-        const chunks: Uint8Array[] = [this.writeHeader()];
+        try {
+            const chunks: Uint8Array[] = [this.writeHeader()];
 
-        const regionChunks = this.regions.flatMap((r) => r.write());
-        for (const part of RIFFChunk.getParts(
-            "lrgn",
-            regionChunks,
-            false,
-            true
-        )) {
-            chunks.push(part);
-        }
-
-        // This will mostly be false as SF2 -> DLS only writes the region articulation,
-        // So the instrument one is empty, hence this check.
-        if (this.articulation.length > 0) {
-            for (const part of this.articulation.write()) {
+            const regionChunks = this.regions.flatMap((r) => r.write());
+            for (const part of RIFFChunk.getParts(
+                "lrgn",
+                regionChunks,
+                false,
+                true
+            )) {
                 chunks.push(part);
             }
-        }
 
-        // Write the name
-        const inam = RIFFChunk.write("INAM", getStringBytes(this.name, true));
-        chunks.push(RIFFChunk.write("INFO", inam, false, true));
-        SpessaLog.groupEnd();
-        // This one can explode in length (causing a maximum argument crash),
-        // So keep as writeParts, not getParts
-        return RIFFChunk.writeParts("ins ", chunks, false, true);
+            // This will mostly be false as SF2 -> DLS only writes the region articulation,
+            // So the instrument one is empty, hence this check.
+            if (this.articulation.length > 0) {
+                for (const part of this.articulation.write()) {
+                    chunks.push(part);
+                }
+            }
+
+            // Write the name, encoded like the INFO text of the bank
+            const inam = RIFFChunk.writeParts("INAM", [
+                encodeLegacyText(this.name),
+                new Uint8Array(1)
+            ]);
+            chunks.push(RIFFChunk.write("INFO", inam, false, true));
+            // This one can explode in length (causing a maximum argument crash),
+            // So keep as writeParts, not getParts
+            return RIFFChunk.writeParts("ins ", chunks, false, true);
+        } finally {
+            SpessaLog.groupEnd();
+        }
     }
 
     /**

@@ -1,14 +1,21 @@
 import { DLSVerifier } from "./dls_verifier";
 import { WaveSample } from "./wave_sample";
 import { RIFFChunk } from "../../utils/riff_chunk";
+import { getStringBytes } from "../../utils/byte_functions/string";
 import {
-    getStringBytes,
-    readBinaryStringIndexed
-} from "../../utils/byte_functions/string";
+    encodeLegacyText,
+    readInfoText
+} from "../../utils/byte_functions/utf8";
 import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
 import { BYTES_PER_POINT } from "../../utils/audio_files/pcm";
-import { getFormatChunks, type WAVInfo } from "../../utils/audio_files/wav";
+import {
+    getFormatChunks,
+    getWAVLength,
+    readChunks,
+    readWAVInfo,
+    type WAVInfo
+} from "../../utils/audio_files/wav";
 import * as AudioFiles from "../../utils/audio_files/audio_files";
 import { SampleTypes } from "../enums";
 import type { BasicSoundBank } from "../basic_soundbank/basic_soundbank";
@@ -59,8 +66,17 @@ export class DownloadableSoundsSample extends DLSVerifier {
      * which ignores `wsmp` and `INFO`. A sample made for writing has only its chunks.
      */
     private file?: Uint8Array;
+    /**
+     * The length of a wave that was read without its data. Such a sample has no file and no chunks.
+     */
+    private lengthWithoutData?: number;
 
-    public static read(waveChunk: RIFFChunk) {
+    /**
+     * Reads a `wave` list.
+     * @param waveChunk The list.
+     * @param sampleData If the wave is kept. Without it, the sample gets only the rate and the length of the wave.
+     */
+    public static read(waveChunk: RIFFChunk, sampleData = true) {
         const chunks = this.verifyAndReadList(waveChunk, "wave");
         const sample = new DownloadableSoundsSample();
 
@@ -75,10 +91,7 @@ export class DownloadableSoundsSample extends DLSVerifier {
                 infoChunk = RIFFChunk.read(waveInfo.data);
             }
             if (infoChunk.header === "INAM") {
-                sample.name = readBinaryStringIndexed(
-                    infoChunk.data,
-                    infoChunk.size
-                ).trim();
+                sample.name = readInfoText(infoChunk.data).trim();
             }
         }
 
@@ -88,22 +101,30 @@ export class DownloadableSoundsSample extends DLSVerifier {
             sample.waveSample = WaveSample.read(wsmpChunk);
         }
 
-        // The chunks are views into the file, so they are copied once here
-        const file = RIFFChunk.writeParts("RIFF", [
-            getStringBytes("WAVE"),
-            waveChunk.data.subarray(4)
-        ]);
-        sample.file = file;
-        // So writing it gives the same list
-        sample.chunks = [file.subarray(12)];
-        const wav = AudioFiles.inspect(file);
+        let wav;
+        if (sampleData) {
+            // The chunks are views into the file, so they are copied once here
+            const file = RIFFChunk.writeParts("RIFF", [
+                getStringBytes("WAVE"),
+                waveChunk.data.subarray(4)
+            ]);
+            sample.file = file;
+            // So writing it gives the same list
+            sample.chunks = [file.subarray(12)];
+            wav = AudioFiles.inspect(file);
+            // The reason is logged when it's played
+            if (AudioFiles.getFormat(file) === "other")
+                SpessaLog.warn(
+                    `Sample ${sample.name} plays as silence: Core can't play its wave.`
+                );
+        } else {
+            // Nothing of the wave is kept, so its headers are read in place
+            wav = readWAVInfo(readChunks(waveChunk.data, 4));
+            sample.lengthWithoutData =
+                wav.kind === "wav" ? (getWAVLength(wav) ?? 0) : 0;
+        }
         if (wav.kind === "wav" || wav.kind === "damaged")
             sample.sampleRate = wav.sampleRate ?? sample.sampleRate;
-        // The reason is logged when it's played
-        if (AudioFiles.getFormat(file) === "other")
-            SpessaLog.warn(
-                `Sample ${sample.name} plays as silence: Core can't play its wave.`
-            );
         return sample;
     }
 
@@ -111,7 +132,11 @@ export class DownloadableSoundsSample extends DLSVerifier {
         const { formatChunks, data, silent } = this.getWave(sample);
         const waveSample = WaveSample.fromSFSample(sample);
         if (silent) waveSample.loops.length = 0;
-        const inam = RIFFChunk.write("INAM", getStringBytes(sample.name, true));
+        // The name is encoded like the INFO text of the bank
+        const inam = RIFFChunk.writeParts("INAM", [
+            encodeLegacyText(sample.name),
+            new Uint8Array(1)
+        ]);
         const dlsSample = new DownloadableSoundsSample();
         // The order of gm.dls and other DLS files. DLS 2.2 gives two other orders
         dlsSample.chunks = [
@@ -196,14 +221,20 @@ export class DownloadableSoundsSample extends DLSVerifier {
             loopStart,
             loopEnd
         );
-        // The chunks of a sample made for writing form a WAV file just like a list that was read
-        const file =
-            this.file ??
-            RIFFChunk.writeParts("RIFF", [
-                getStringBytes("WAVE"),
-                ...this.chunks
-            ]);
-        sample.setRawData(file, AudioFiles.getLength(file) ?? 0);
+        if (this.lengthWithoutData === undefined) {
+            // The chunks of a sample made for writing form a WAV file just like a list that was read
+            const file =
+                this.file ??
+                RIFFChunk.writeParts("RIFF", [
+                    getStringBytes("WAVE"),
+                    ...this.chunks
+                ]);
+            sample.setRawData(file, AudioFiles.getLength(file) ?? 0);
+        } else {
+            // A wave read without its data gives the sample its length only
+            sample.setRawData(new Uint8Array(0), this.lengthWithoutData);
+            sample.releaseData();
+        }
         soundBank.addSamples(sample);
     }
 

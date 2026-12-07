@@ -4,6 +4,7 @@
 // Also the GM mode, GM2 channel 10, the XG drum part protect and All Notes Off with the pedal
 // Also the XG and GS alias fixes, the XG MW LFO PMOD DEPTH cap and the default controller values
 // Also the part mode messages, XG channel 10 with the bank MSB 126, the GS system mode set and the depth aliases
+// Also the User Drum Set, cut off drum System Exclusive messages and locked drum kits
 import { readFileSync } from "node:fs";
 import {
     BasicInstrument,
@@ -26,6 +27,7 @@ import {
     finish,
     levelDb,
     makeBank,
+    noiseSample,
     note,
     QUANTUM,
     render,
@@ -1377,6 +1379,274 @@ console.info(
         analyzed(1) === "User Drum Setup" &&
             [2, 3, 4, 5, 6, 7].every((set) => analyzed(set) === "Other"),
         "the MIDI analysis ignores them too"
+    );
+}
+
+console.info("User Drum Set and drum System Exclusive fixes:");
+// A GS kit at program 0 that plays the sine below key 40 and the noise from 40 up,
+// And a melodic preset at program 25
+const kitBank = new BasicSoundBank();
+{
+    const low = sineSample();
+    const high = noiseSample();
+    kitBank.addSamples(low, high);
+    const kitInstrument = new BasicInstrument();
+    kitInstrument.name = "kit";
+    kitInstrument.createZone(low).keyRange = { min: 0, max: 39 };
+    kitInstrument.createZone(high).keyRange = { min: 40, max: 127 };
+    const melodicInstrument = new BasicInstrument();
+    melodicInstrument.name = "melodic";
+    melodicInstrument.createZone(low);
+    kitBank.addInstruments(kitInstrument, melodicInstrument);
+    const kit = new BasicPreset(kitBank);
+    kit.name = "Kit";
+    kit.isGMGSDrum = true;
+    kit.createZone(kitInstrument);
+    const melodic = new BasicPreset(kitBank);
+    melodic.name = "Melodic 25";
+    melodic.program = 25;
+    melodic.createZone(melodicInstrument);
+    kitBank.addPresets(kit, melodic);
+    kitBank.flush();
+}
+const createWithKit = async () => {
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled: false
+    });
+    synth.soundBankManager.addSoundBank(kitBank, "main");
+    await synth.ready;
+    return synth;
+};
+const XG_ON = [0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7];
+
+// A cut off message or a key byte above 127 would read past the 128 keys and stop playback
+{
+    const synth = await createWithKit();
+    const drums = synth.midiChannels[9];
+    const userDrum = synth.soundBankManager.userDrumSets[0];
+    const ignored = (
+        name: string,
+        message: number[],
+        level: () => number,
+        expected: number
+    ) => {
+        let error = "";
+        try {
+            synth.systemExclusive(message);
+        } catch (error_) {
+            error = String(error_);
+        }
+        check(
+            error === "" && level() === expected,
+            `${name} is ignored (${error || level()})`
+        );
+    };
+    const drumLevel = () => drums.drumParams[36].level;
+    const gsDefault = drumLevel();
+    ignored(
+        "a GS Drum Setup message for key 128",
+        MIDIUtils.gs(0x41, 0x02, 0x80, [100]),
+        drumLevel,
+        gsDefault
+    );
+    ignored(
+        "a GS Drum Setup message cut off at the key",
+        [0x41, 0x10, 0x42, 0x12, 0x41, 0x02, 0xf7],
+        drumLevel,
+        gsDefault
+    );
+    ignored(
+        "a GS Drum Setup message cut off before the data",
+        [0x41, 0x10, 0x42, 0x12, 0x41, 0x02, 36],
+        drumLevel,
+        gsDefault
+    );
+    ignored(
+        "a GS Drum Setup message cut off before the data and closed with F7",
+        [0x41, 0x10, 0x42, 0x12, 0x41, 0x02, 36, 0xf7],
+        drumLevel,
+        gsDefault
+    );
+    const userLevel = () => userDrum.keyParams[36].level;
+    const userDefault = userLevel();
+    ignored(
+        "a GS User Drum message for key 128",
+        MIDIUtils.gs(0x21, 0x02, 0x80, [100]),
+        userLevel,
+        userDefault
+    );
+    ignored(
+        "a GS User Drum message cut off at the key",
+        [0x41, 0x10, 0x42, 0x12, 0x21, 0x02, 0xf7],
+        userLevel,
+        userDefault
+    );
+    ignored(
+        "a GS User Drum message cut off before the data",
+        [0x41, 0x10, 0x42, 0x12, 0x21, 0x02, 36],
+        userLevel,
+        userDefault
+    );
+    ignored(
+        "a GS User Drum message cut off before the data and closed with F7",
+        [0x41, 0x10, 0x42, 0x12, 0x21, 0x02, 36, 0xf7],
+        userLevel,
+        userDefault
+    );
+    synth.systemExclusive(XG_ON);
+    const xgDefault = drumLevel();
+    ignored(
+        "an XG Drum Setup message for key 128",
+        [0x43, 0x10, 0x4c, 0x30, 0x80, 0x02, 100, 0xf7],
+        drumLevel,
+        xgDefault
+    );
+    ignored(
+        "an XG Drum Setup message cut off before the data",
+        [0x43, 0x10, 0x4c, 0x30, 36, 0x02],
+        drumLevel,
+        xgDefault
+    );
+    ignored(
+        "an XG Drum Setup message cut off before the data and closed with F7",
+        [0x43, 0x10, 0x4c, 0x30, 36, 0x02, 0xf7],
+        drumLevel,
+        xgDefault
+    );
+    const volume = () => synth.midiParameters.volume;
+    // Only the address and the first data byte are checked.
+    // A wrong checksum, a doubled F7 or a next message joined without F7 still sets the value
+    for (const [name, message] of [
+        [
+            "with a checksum above 127",
+            [0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 100, 0xbc, 0xf7]
+        ],
+        [
+            "closed with two F7 bytes",
+            [0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 100, 0x3c, 0xf7, 0xf7]
+        ],
+        [
+            "joined with the next message",
+            [0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 100, 0x3c, 0xf0, 0x41]
+        ]
+    ] as const) {
+        synth.systemExclusive([...message]);
+        check(
+            Math.abs(volume() - 100 / 127) < 1e-9,
+            `a GS Master Volume message ${name} is applied (${volume()})`
+        );
+        synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x04, [127]));
+    }
+    const volumeDefault = volume();
+    ignored(
+        "an XG Master Volume message cut off before the data and closed with F7",
+        [0x43, 0x10, 0x4c, 0x00, 0x00, 0x04, 0xf7],
+        volume,
+        volumeDefault
+    );
+    // A parameter request has no data byte, so it is ignored without being called cut off
+    const logs = new Array<string>();
+    const functions = SpessaLog.logFunctions;
+    SpessaLog.logFunctions = {
+        ...functions,
+        info: (...args: unknown[]) => logs.push(args.join(" "))
+    };
+    SpessaLog.setLogLevel(true, false, false);
+    synth.systemExclusive([0x43, 0x30, 0x4c, 0x00, 0x00, 0x04, 0xf7]);
+    SpessaLog.setLogLevel(false, false, false);
+    SpessaLog.logFunctions = functions;
+    check(
+        volume() === volumeDefault &&
+            logs.length === 1 &&
+            !logs[0].includes("Cut off"),
+        `an XG parameter request is ignored and not logged as cut off (${logs.join(" | ")})`
+    );
+}
+
+// The name packet of a User Drum Set bulk dump holds one name, not one per key
+{
+    const synth = await createWithKit();
+    let messages = 0;
+    synth.onEventCall = (e) => {
+        if (e.type === "displayMessage") messages++;
+    };
+    const name = Array.from("User Drum Set 1 ", (c) => c.charCodeAt(0));
+    synth.systemExclusive(MIDIUtils.gs(0x29, 0x0b, 0x00, name));
+    check(
+        messages === 1,
+        `a User Drum Set name dump sends one display message (${messages})`
+    );
+}
+
+// The User Drum lock only keeps MIDI from editing the set, selecting it still applies its values
+{
+    const synth = await createWithKit();
+    synth.systemExclusive(MIDIUtils.gs(0x21, 0x02, 36, [30]));
+    synth.setSystemParameter("userDrumLock", true);
+    synth.programChange(9, 64);
+    const level = synth.midiChannels[9].drumParams[36].level;
+    check(
+        synth.midiChannels[9].preset?.name === "User Drum Set 1" &&
+            level === 30,
+        `with the User Drum lock on, selecting the set applies its level (${level})`
+    );
+}
+
+// The drum lock keeps MIDI from changing the channel's drum parameters, a selected User Drum Set included
+{
+    const synth = await createWithKit();
+    synth.systemExclusive(MIDIUtils.gs(0x21, 0x02, 36, [30]));
+    synth.systemExclusive(MIDIUtils.gs(0x41, 0x02, 36, [77]));
+    const before = synth.midiChannels[9].drumParams[36].level;
+    synth.setSystemParameter("drumLock", true);
+    synth.setSystemParameter("userDrumLock", true);
+    synth.programChange(9, 64);
+    const level = synth.midiChannels[9].drumParams[36].level;
+    check(
+        before !== 30 && level === before,
+        `with the drum lock on, selecting a User Drum Set keeps the channel's level (${before}, ${level})`
+    );
+}
+
+// A new binding is heard only after the program change that selects the set, cached or not
+{
+    const synth = await createWithKit();
+    synth.programChange(9, 64);
+    // Key 30 plays the sine, bound to key 50 it would play the noise
+    synth.systemExclusive(MIDIUtils.gs(0x21, 0x0c, 30, [50]));
+    const sampleOf = () =>
+        synth
+            .getVoices(9, 30, 100)
+            .map((v) => v.sample.name)
+            .join(",");
+    const before = sampleOf();
+    synth.programChange(9, 64);
+    const after = sampleOf();
+    check(
+        before === "sine" && after === "noise",
+        `a key that was never played keeps its binding until the program change (${before}, then ${after})`
+    );
+}
+
+// A locked drum kit stays a drum kit when the preset list changes, in the system it was locked in.
+// An embedded bank rebuilds the preset list twice and resets the synth to GS in between,
+// Where XG bank 127 is not drums
+{
+    const synth = await createWithKit();
+    synth.systemExclusive(XG_ON);
+    const channel = synth.midiChannels[0];
+    // No XG kit at program 25, so XG picks the GS kit
+    channel.controllerChange(MIDIControllers.bankSelect, 127);
+    channel.programChange(25);
+    const before = channel.preset?.name;
+    channel.setSystemParameter("presetLock", true);
+    synth.setEmbeddedSoundBank(makeBank(sineSample()).writeSF2(), 1);
+    check(
+        before === "Kit" &&
+            channel.preset?.name === "Kit" &&
+            channel.drumChannel &&
+            channel.lockedSystem === "xg",
+        `a locked drum kit stays after an embedded bank is added (${before}, then ${channel.preset?.name})`
     );
 }
 

@@ -34,6 +34,13 @@ export class UserDrumSet implements SynthesizerPatch {
     public readonly keyParams: UserDrumSetParameter[] = [];
 
     /**
+     * The key parameters the notes play, copied from {@link keyParams} by {@link commit}.
+     * Changes to the set are only heard after the program change that selects it,
+     * and cached voices are built from these too.
+     */
+    private readonly activeParams = new Array<UserDrumSetParameter>();
+
+    /**
      * Callback that resolves a `MIDIPatch` to a `SynthesizerPatch`.
      * Provided by the `SoundBankManager`.
      */
@@ -69,12 +76,17 @@ export class UserDrumSet implements SynthesizerPatch {
             this.keyParams.push({
                 ...DrumParameterUtils.DEFAULT_USER_DATA[i]
             });
+            this.activeParams.push({
+                ...DrumParameterUtils.DEFAULT_USER_DATA[i]
+            });
         }
         // Correct init
         this.reset();
     }
     /**
      * Resets the drum set.
+     * The notes keep playing the last committed parameters until the next {@link commit},
+     * like the voices already cached for this set.
      */
     public reset(): void {
         // Initialize all 128 keys to the default drum patch
@@ -82,6 +94,20 @@ export class UserDrumSet implements SynthesizerPatch {
             DrumParameterUtils.copyIntoUser(
                 DrumParameterUtils.DEFAULT_USER_DATA[i],
                 this.keyParams[i]
+            );
+        }
+    }
+
+    /**
+     * Makes the notes play the current key parameters.
+     * Called by the program change that selects this set.
+     * The cached voices of this set have to be purged with it, before a voice of the set is built again.
+     */
+    public commit() {
+        for (let i = 0; i < 128; i++) {
+            DrumParameterUtils.copyIntoUser(
+                this.keyParams[i],
+                this.activeParams[i]
             );
         }
     }
@@ -103,7 +129,7 @@ export class UserDrumSet implements SynthesizerPatch {
         midiNote: number,
         velocity: number
     ): VoiceParameters[] {
-        const binding = this.keyParams[midiNote];
+        const binding = this.activeParams[midiNote];
         this.tempPatch.bankLSB = binding.sourceDrumSet;
         this.tempPatch.program = binding.program;
         let resolvedPatch = this.resolvePatch(this.tempPatch);

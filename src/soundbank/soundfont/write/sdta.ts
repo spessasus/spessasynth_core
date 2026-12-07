@@ -153,12 +153,27 @@ export function getSDTA(
          */
         for (const part of parts) sampleData.push(part);
         const pointSize = inBytes ? 1 : 2;
+        const start = offset / pointSize;
+        // A loop point before the start can't be stored (SFe 4.0, section 9).
+        // A silent sample is written as one point, and its loop would point past it.
+        // In SF2 that plays the next sample, and SFe reads the point back as a real sample that keeps the loop.
+        // A loop point past the end of the sample is written as it is, even past the end of smpl.
+        // SFe and compressed SF3 samples keep the loop relative, the others count from the start of smpl
+        // https://www.fluidsynth.org/wiki/SoundFont3Format
+        const sample = bank.samples[index];
+        const [loopStart, loopEnd] = (
+            silent ? [0, 0] : [sample.loopStart, sample.loopEnd]
+        ).map((point) =>
+            Math.min(0xff_ff_ff_ff, Math.max(0, point) + (inBytes ? 0 : start))
+        );
         addresses[index] = {
-            start: offset / pointSize,
+            start,
             end: (offset + size) / pointSize,
             inBytes,
             length,
-            silent
+            silent,
+            loopStart,
+            loopEnd
         };
         // PCM samples get the 46 zero points.
         // SFe stores every container at an even offset, with a pad byte after an odd one (SFe 4.0, section 6.3).

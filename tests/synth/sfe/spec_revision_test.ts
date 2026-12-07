@@ -450,7 +450,7 @@ for (const [label, sourceEnum] of [
     check(one === 0, `a modulator on sampleModes is ignored (${one})`);
 }
 
-// 4.2 and 7.3 are rules for SFe files: an SF2 file with two DMOD chunks still loads, the last one wins
+// 4.2 and 7.3 are rules for SFe files: an SF2 file with two DMOD chunks still loads, and DMOD counts as missing (9.2)
 {
     const sf2 = new Uint8Array(makeBank(sineSample()).writeSF2());
     // The SF2 writer adds no DMOD for a default bank, so the SFe one is copied in twice after isng
@@ -472,17 +472,17 @@ for (const [label, sourceEnum] of [
         !throwsWith(twice.buffer, ""),
         "an SF2 file with two DMOD chunks still loads"
     );
-    const lastWins = SoundBankLoader.fromArrayBuffer(twice.buffer);
+    const doubled = SoundBankLoader.fromArrayBuffer(twice.buffer);
     const emptyOnly = SoundBankLoader.fromArrayBuffer(withEmpty.buffer);
     const fullOnly = SoundBankLoader.fromArrayBuffer(
         insertIntoInfo(sf2, after, dmodChunk).buffer
     );
+    const defaults = new BasicSoundBank().defaultModulators.length;
     check(
-        lastWins.defaultModulators.length ===
-            emptyOnly.defaultModulators.length &&
-            emptyOnly.defaultModulators.length !==
-                fullOnly.defaultModulators.length,
-        `the last DMOD of an SF2 file wins (${lastWins.defaultModulators.length} default modulators, ${fullOnly.defaultModulators.length} from the first)`
+        doubled.defaultModulators.length === defaults &&
+            emptyOnly.defaultModulators.length !== defaults &&
+            fullOnly.defaultModulators.length !== defaults,
+        `the bank gets the default modulators and none of either DMOD (${doubled.defaultModulators.length}, default ${defaults}, the first ${fullOnly.defaultModulators.length}, the last ${emptyOnly.defaultModulators.length})`
     );
 }
 

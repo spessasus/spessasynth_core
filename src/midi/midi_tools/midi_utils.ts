@@ -38,6 +38,7 @@ import {
     GSInsertionAddressMap,
     GSReverbAddressMap,
     GSUserDrumParamMap,
+    isWholeParameterMessage,
     NRPNDrumParamByMSB,
     type NRPNDrumParameter,
     NRPNDrumParamMap,
@@ -1604,8 +1605,14 @@ export class MIDIUtils {
     }
 
     private static analyzeXG(syx: SysExAcceptedArray): AnalyzedSysExMessage[] {
-        // Ensure XG
-        if (syx[2] !== 0x4c || syx.length < 7) return [OTHER];
+        // Ensure XG, and skip requests (2n and 3n) and cut off messages like the synthesizer does
+        if (
+            syx[2] !== 0x4c ||
+            syx[1] >> 4 === 2 ||
+            syx[1] >> 4 === 3 ||
+            !isWholeParameterMessage(syx, 3)
+        )
+            return [OTHER];
         const a1 = syx[3]; // Address 1
         const a2 = syx[4]; // Address 2
         const a3 = syx[5]; // Address 3
@@ -2577,11 +2584,12 @@ export class MIDIUtils {
 
     private static analyzeGS(syx: SysExAcceptedArray): AnalyzedSysExMessage[] {
         if (
-            syx.length < 10 ||
             // 0x12: DT1 (Device Transmit)
-            syx[3] !== 0x12
+            syx[3] !== 0x12 ||
+            // A cut off message, skipped like the synthesizer does
+            !isWholeParameterMessage(syx, 4)
         )
-            return [OTHER]; // Corrupted?
+            return [OTHER];
 
         if (
             // Model ID (Display Data)

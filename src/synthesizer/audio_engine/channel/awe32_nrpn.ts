@@ -85,7 +85,7 @@ const hzToCents = (hz: number) => 6900 + 1200 * Math.log2(hz / 440);
 
 /**
  * Function that emulates AWE32 similarly to fluidsynth
- * https://github.com/FluidSynth/fluidsynth/wiki/FluidFeatures
+ * https://www.fluidsynth.org/wiki/FluidFeatures
  *
  * Note: This makes use of findings by mrbumpy409:
  * https://github.com/fluidSynth/fluidsynth/issues/1473

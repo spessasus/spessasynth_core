@@ -39,6 +39,15 @@ export interface SampleAddress {
      * If the sample was written as one silent point, because its data can't be decoded or it has none.
      */
     silent: boolean;
+    /**
+     * The loop start to write: relative for SFe and compressed SF3 samples, otherwise in sample data points
+     * from the start of smpl.
+     */
+    loopStart: number;
+    /**
+     * The loop end to write, like the loop start.
+     */
+    loopEnd: number;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
     SpessaLog
 } from "../../src";
 import fs from "node:fs/promises";
+import { joinBytes } from "./sfe_file_builder";
 
 // Checks loading without sample data, loading with views, sample lengths and stored data
 // Usage: tsx sample_data_test.ts <bank paths...> (SF2, SF3, SFe or DLS)
@@ -36,6 +37,9 @@ const throws = (f: () => unknown) => {
         return true;
     }
 };
+
+const ascii = (text: string) =>
+    new Uint8Array([...text].map((c) => c.charCodeAt(0)));
 
 const describe = (s: BasicSample) =>
     [
@@ -87,6 +91,7 @@ for (const path of process.argv.slice(2)) {
 
     let lengthMismatches = 0;
     let silentCount = 0;
+    let longerStreams = 0;
     for (const [i, f] of full.samples.entries()) {
         const v = views.samples[i];
         const e = empty.samples[i];
@@ -107,12 +112,24 @@ for (const path of process.argv.slice(2)) {
             f.sampleLength === emptyLength,
             `${path}: ${f.name} no data length differs`
         );
-        if (decoded && f.sampleLength !== decoded.length) {
-            lengthMismatches++;
-            if (lengthMismatches < 5)
-                console.error(
-                    `${path}: ${f.name} length ${f.sampleLength}, decoded ${decoded.length}`
-                );
+        // Decoding cuts or fills to the length, so the length read from an SF3 stream is checked against
+        // The stream itself. SFe stores its own lengths, which may differ from the stream on purpose.
+        // A stream may decode to more points than its last page counts, those are dropped
+        const raw = f.getRawData();
+        if (
+            decoded &&
+            full.type === "sf2" &&
+            raw &&
+            AudioFiles.getFormat(raw) === "vorbis"
+        ) {
+            const streamLength = AudioFiles.decode(raw)[0].length;
+            if (streamLength < f.sampleLength) {
+                lengthMismatches++;
+                if (lengthMismatches < 5)
+                    console.error(
+                        `${path}: ${f.name} length ${f.sampleLength}, the stream has ${streamLength}`
+                    );
+            } else if (streamLength > f.sampleLength) longerStreams++;
         }
 
         // Views decode the same
@@ -163,6 +180,10 @@ for (const path of process.argv.slice(2)) {
 
     if (silentCount > 0)
         console.info(`${path}: ${silentCount} samples can't be decoded`);
+    if (longerStreams > 0)
+        console.info(
+            `${path}: ${longerStreams} streams decode to more points than their length`
+        );
     console.info(
         `${path}: ${full.samples.length} samples, load ${fullTime.toFixed(0)} ms, views ${viewTime.toFixed(0)} ms, no data ${emptyTime.toFixed(0)} ms`
     );
@@ -244,6 +265,103 @@ for (const path of process.argv.slice(2)) {
         "new data that can't be decoded does not fail again"
     );
     SpessaLog.warn = warn;
+}
+
+// Resampling needs a rate to convert to
+{
+    const s = new EmptySample();
+    s.setAudioData(new Float32Array([0.5, 0.25, 0.125]), 44_100);
+    for (const rate of [0, -1, Number.NaN]) {
+        check(
+            throws(() => s.resampleData(rate)),
+            `resampling to ${rate} Hz did not throw`
+        );
+    }
+    check(
+        sameArray(s.getAudioData(), [0.5, 0.25, 0.125]) &&
+            s.sampleRate === 44_100,
+        "a refused resample changed the sample"
+    );
+}
+
+// A DLS file loaded without sample data doesn't copy its waves, and doesn't warn about the waves it drops
+{
+    const long = new EmptySample();
+    long.name = "long";
+    long.setAudioData(new Float32Array(1_000_000).fill(0.5), 22_050);
+    // An MS ADPCM wave, which core can't play and DLS keeps
+    const adpcm = new EmptySample();
+    adpcm.name = "adpcm";
+    const adpcmFile = joinBytes(
+        ascii("RIFF"),
+        new Uint8Array(4),
+        ascii("WAVEfmt "),
+        new Uint8Array([20, 0, 0, 0]),
+        // Mono, 22050 Hz, 11100 bytes per second, blocks of 256 bytes with 4 bits per point and 500 points
+        new Uint8Array([2, 0, 1, 0, 0x22, 0x56, 0, 0, 0x5c, 0x2b, 0, 0]),
+        new Uint8Array([0, 1, 4, 0, 2, 0, 0xf4, 1]),
+        ascii("data"),
+        new Uint8Array([0, 2, 0, 0]),
+        new Uint8Array(512)
+    );
+    adpcm.setRawData(adpcmFile, 1000);
+    adpcm.sampleRate = 22_050;
+    const bank = new BasicSoundBank();
+    bank.addSamples(long, adpcm);
+    const dls = bank.writeDLS();
+
+    // Counts the bytes that typed arrays copy
+    const typedArray = Object.getPrototypeOf(Uint8Array.prototype) as {
+        set(source: ArrayLike<number>, offset?: number): void;
+        slice(start?: number, end?: number): ArrayLike<number>;
+    };
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const { set, slice } = typedArray;
+    let copied = 0;
+    typedArray.set = function (source, offset) {
+        copied += source.length;
+        set.call(this, source, offset);
+    };
+    typedArray.slice = function (start, end) {
+        const copy = slice.call(this, start, end);
+        copied += copy.length;
+        return copy;
+    };
+    const warnings = new Array<string>();
+    const warn = SpessaLog.warn.bind(SpessaLog);
+    SpessaLog.warn = (...args: unknown[]) => {
+        warnings.push(args.join(" "));
+    };
+    let empty: BasicSoundBank;
+    try {
+        empty = SoundBankLoader.fromArrayBuffer(dls, { sampleData: false });
+    } finally {
+        typedArray.set = set;
+        typedArray.slice = slice;
+        SpessaLog.warn = warn;
+    }
+    check(
+        copied < 10_000,
+        `a DLS file loaded without sample data copies ${copied} bytes of ${dls.byteLength}`
+    );
+    check(
+        !warnings.some((w) => w.includes("plays as silence")),
+        `a DLS file loaded without sample data warns about samples that play as silence (${warnings.join(", ")})`
+    );
+
+    const full = SoundBankLoader.fromArrayBuffer(dls);
+    check(
+        full.samples.length === 2 &&
+            full.samples.every(
+                (s, i) =>
+                    describe(s) === describe(empty.samples[i]) &&
+                    !empty.samples[i].hasData
+            ) &&
+            full.samples[0].sampleLength === 1_000_000 &&
+            full.samples[1].sampleLength === 1000 &&
+            full.samples[1].sampleRate === 22_050,
+        `DLS samples loaded without data keep their parameters (${empty.samples.map((s) => describe(s)).join(", ")})`
+    );
 }
 
 if (failures > 0) {

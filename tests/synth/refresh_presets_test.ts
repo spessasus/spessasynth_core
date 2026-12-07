@@ -128,6 +128,22 @@ check(
         proc.midiChannels[2].systemParameters.presetLock
 );
 
+// A bank change that resets the synth tells the host every channel's preset, the locked one included
+const programEventChannels = new Set<number>();
+proc.onEventCall = (e) => {
+    if (e.type === "programChange") programEventChannels.add(e.data.channel);
+};
+proc.soundBankManager.addSoundBank(
+    SoundBankLoader.fromArrayBuffer(BasicSoundBank.getSampleSoundBankFile()),
+    "main"
+);
+check(
+    "a locked channel sends a program change event after a bank change with reset",
+    programEventChannels.has(2) &&
+        programEventChannels.size === proc.midiChannels.length &&
+        proc.midiChannels[2].systemParameters.presetLock
+);
+
 check(
     "no missing preset warnings at all",
     !warnings.some((w) => w.includes("No preset found"))

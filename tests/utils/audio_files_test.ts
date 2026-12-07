@@ -75,6 +75,36 @@ const encodeVorbis = (channels: number) => {
 };
 const monoVorbis = encodeVorbis(1);
 const stereoVorbis = encodeVorbis(2);
+
+const OGG_CRC_TABLE = new Uint32Array(256).map((_, i) => {
+    let r = i << 24;
+    for (let k = 0; k < 8; k++)
+        r = r & 0x80_00_00_00 ? (r << 1) ^ 0x04_c1_1d_b7 : r << 1;
+    return r >>> 0;
+});
+/**
+ * Sets the position of the last page of an Ogg stream, which tells where its audio ends, and fixes the page's checksum.
+ */
+const setLastPosition = (file: Uint8Array, position: number) => {
+    const copy = file.slice();
+    let page = 0;
+    let last = 0;
+    while (page < copy.length) {
+        last = page;
+        page += 27 + copy[page + 26];
+        for (let i = 0; i < copy[last + 26]; i++) page += copy[last + 27 + i];
+    }
+    const view = new DataView(copy.buffer);
+    view.setUint32(last + 6, position, true);
+    view.setUint32(last + 10, 0, true);
+    view.setUint32(last + 22, 0, true);
+    let crc = 0;
+    for (let i = last; i < copy.length; i++)
+        crc =
+            ((crc << 8) ^ OGG_CRC_TABLE[((crc >>> 24) ^ copy[i]) & 0xff]) >>> 0;
+    view.setUint32(last + 22, crc, true);
+    return copy;
+};
 if (!monoVorbis || !stereoVorbis)
     console.warn("ffmpeg can't encode Ogg Vorbis, so its checks are left out.");
 
@@ -346,6 +376,44 @@ console.info("Length:");
             AudioFiles.getLength(monoVorbis) === 44_100,
             `Ogg Vorbis (${AudioFiles.getLength(monoVorbis)})`
         );
+    // A chained stream is streams that follow one another, each one starting with its headers
+    const secondMono = encodeVorbis(1);
+    if (monoVorbis && secondMono && stereoVorbis) {
+        const chain = joinBytes(monoVorbis, secondMono);
+        const decoded = AudioFiles.decode(chain)?.[0];
+        const first = AudioFiles.decode(monoVorbis)?.[0];
+        check(
+            AudioFiles.getLength(chain) === 88_200 &&
+                decoded?.length === 88_200 &&
+                first !== undefined &&
+                equals(decoded.subarray(0, 44_100), first),
+            `a chained stream plays all its parts (length ${AudioFiles.getLength(chain)}, decoded ${decoded?.length})`
+        );
+        // A part that ends before its last packet does decodes longer than its length.
+        // The next part still starts where the length says
+        const shortFirst = setLastPosition(monoVorbis, 40_000);
+        const shortChain = AudioFiles.decode(
+            joinBytes(shortFirst, secondMono)
+        )?.[0];
+        const second = AudioFiles.decode(secondMono)?.[0];
+        check(
+            AudioFiles.getLength(joinBytes(shortFirst, secondMono)) ===
+                84_100 &&
+                shortChain?.length === 84_100 &&
+                second !== undefined &&
+                equals(shortChain.subarray(40_000), second),
+            `a chained stream starts each part where its length says (decoded ${shortChain?.length})`
+        );
+        // A sample has one channel count and one rate, so the chain ends at a part with others
+        const mixed = joinBytes(monoVorbis, stereoVorbis);
+        const mixedDecoded = AudioFiles.decode(mixed);
+        check(
+            AudioFiles.getLength(mixed) === 44_100 &&
+                mixedDecoded?.length === 1 &&
+                mixedDecoded[0].length === 44_100,
+            `a chained stream ends at a part with other channels (length ${AudioFiles.getLength(mixed)}, decoded ${mixedDecoded?.[0].length})`
+        );
+    }
 }
 
 console.info("Format:");

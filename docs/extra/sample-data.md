@@ -177,8 +177,12 @@ give the sample a WAV file written with {@link AudioFiles.writeWAV} (see {@link 
 ## Lengths and rates
 
 - SFe stores the length of every sample. Audio beyond it is cut, and missing points are zeros, however many there are.
-  Core decodes the whole sample, so a long length takes as much memory as a stream that long would.
-- SF2 stores 16-bit points, so the length is the number of points. Writing SF2 fills the missing points with zeros.
+  Core decodes the whole sample, so a long length takes as much memory as a stream that long would. There is no limit
+  on the length. If there isn't enough memory for it, the decoding fails and the sample plays as silence.
+- SF2 stores 16-bit points, so the length is the number of points. Points past the end of the `smpl` chunk are zeros,
+  as in SFe 4.0, section 9.3. Writing SF2 fills the missing points with zeros.
+- A loop point past the end of a sample keeps its place. Writing SF2 stores it as it is, even past the end of the
+  `smpl` chunk.
 - SF3 and DLS don't store a length. Core reads it from the file: the `data` chunk of a WAV file, its `fact` chunk for
   formats such as MP3, the blocks of ADPCM, or the packets of an Ogg Vorbis stream. A sample whose length core can't
   read has a length of 0.

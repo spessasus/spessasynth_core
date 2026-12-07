@@ -51,7 +51,12 @@ export class DownloadableSounds extends DLSVerifier {
         }
     };
 
-    public static read(buffer: ArrayBuffer): DownloadableSounds {
+    /**
+     * Reads a DLS file.
+     * @param buffer The file.
+     * @param sampleData If the waves are kept. Without them, the samples get only their rate and length.
+     */
+    public static read(buffer: ArrayBuffer, sampleData = true) {
         if (!buffer) {
             throw new Error("No data provided!");
         }
@@ -143,7 +148,7 @@ export class DownloadableSounds extends DLSVerifier {
         }
         const waveList = this.verifyAndReadList(waveListChunk, "wvpl");
         for (const wave of waveList) {
-            dls.samples.push(DownloadableSoundsSample.read(wave));
+            dls.samples.push(DownloadableSoundsSample.read(wave, sampleData));
         }
 
         // Read the instrument list

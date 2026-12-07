@@ -200,12 +200,11 @@ export function levelDb(buffer: Float32Array, from: number, to: number) {
  * The highest absolute sample between the two times.
  */
 export function loudest(buffer: Float32Array, from: number, to: number) {
-    return Math.max(
-        ...Array.from(
-            buffer.subarray(from * SAMPLE_RATE, to * SAMPLE_RATE),
-            Math.abs
-        )
-    );
+    // A loop and not Math.max(...), which runs out of stack for a few seconds of audio
+    let max = 0;
+    for (const v of buffer.subarray(from * SAMPLE_RATE, to * SAMPLE_RATE))
+        max = Math.max(max, Math.abs(v));
+    return max;
 }
 
 /**

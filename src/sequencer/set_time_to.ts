@@ -79,6 +79,7 @@ export function setTimeToInternal(
     if (!this._midiData) {
         return false;
     }
+    this.positionChanges++;
     this.oneTickToSeconds = 60 / (120 * this._midiData.timeDivision);
     // Reset everything
 
@@ -134,6 +135,8 @@ export function setTimeToInternal(
     while (true) {
         // Find the next event
         const e = timeline[this.index];
+        // A song without events has nothing to seek through, and the next tick ends it like any other song
+        if (timeline.length === 0) break;
         if (e === undefined) {
             this.stop();
             return false;

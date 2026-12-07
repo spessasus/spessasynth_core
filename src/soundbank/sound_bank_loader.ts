@@ -66,11 +66,7 @@ export class SoundBankLoader {
         try {
             if (isDLS) {
                 // The magic happens here!
-                const bank = DownloadableSounds.read(buffer).toSF();
-                if (!opts.sampleData) {
-                    for (const s of bank.samples) s.releaseData();
-                }
-                return bank;
+                return DownloadableSounds.read(buffer, opts.sampleData).toSF();
             }
             return new SoundFont2(buffer, opts);
         } finally {

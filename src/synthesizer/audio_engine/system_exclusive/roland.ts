@@ -8,6 +8,7 @@ import type { SysExAcceptedArray } from "../../../midi/types";
 import { ConsoleColors } from "../../../utils/other";
 import {
     DEFAULT_GS_DRUM_MAP,
+    isWholeParameterMessage,
     MELODIC_MAP
 } from "../../../midi/midi_tools/sysex_data";
 
@@ -137,6 +138,11 @@ export function rolandSystemExclusive(
 ) {
     // 0x12: DT1 (Device Transmit)
     if (syx[3] === 0x12) {
+        // A cut off message would set F7 or nothing as its value, or read keys past the 128 there are
+        if (!isWholeParameterMessage(syx, 4)) {
+            SpessaLog.gsFail("System Exclusive", syx, "Cut off.");
+            return;
+        }
         // Model ID
         switch (syx[2]) {
             // GS
@@ -146,8 +152,7 @@ export function rolandSystemExclusive(
                 const a2 = syx[5];
                 const a3 = syx[6];
 
-                // Sanity check
-                const data = Math.min(syx[7], 127);
+                const data = syx[7];
                 // SYSTEM MODE SET
                 if (
                     a1 === 0 &&
@@ -1485,8 +1490,9 @@ export function rolandSystemExclusive(
 
                         case 0xb: {
                             // 16 chars, seems to be a name (spec is wrong? says 12)
-                            actualDrumParam = 0;
-                            break;
+                            // The name belongs to the whole set, so it is handled once and not for every key
+                            handleUserDrum.call(this, a2 & 0xf0, 0, 0, syx);
+                            return;
                         }
                     }
 

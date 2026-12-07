@@ -6,7 +6,12 @@ import {
     encodeUTF8,
     readInfoText
 } from "../../src/utils/byte_functions/utf8";
-import { check, finish } from "../synth/sfe/sfe_test_utils";
+import {
+    check,
+    finish,
+    makeBank,
+    sineSample
+} from "../synth/sfe/sfe_test_utils";
 import { buildTestFile } from "./sfe_file_builder";
 
 // The core functions exist because the audio worklet has no TextDecoder and TextEncoder.
@@ -83,8 +88,8 @@ for (const text of [
     );
     const info = bank.soundBankInfo;
     info.name = "Zażółć 🎹";
-    // The 256th byte of the comment is in the middle of a character
-    info.engineer = `${"a".repeat(253)}żżż`;
+    // The 256th byte of the engineer text is in the middle of a character
+    info.engineer = `${"a".repeat(254)}żżż`;
     info.comment = "ż".repeat(40_000);
     const infoChunk = (file: ArrayBuffer, id: string) => {
         const i = Buffer.from(file).indexOf(id);
@@ -102,7 +107,7 @@ for (const text of [
     );
     check(
         sf2Info.name === info.name &&
-            sf2Info.engineer === `${"a".repeat(253)}ż` &&
+            sf2Info.engineer === "a".repeat(254) &&
             sf2Info.comment === "ż".repeat(32_767),
         `SF2 text is cut between characters (${sf2Info.engineer?.length}, ${sf2Info.comment?.length})`
     );
@@ -195,6 +200,44 @@ for (const text of [
     }
 }
 
+// DLS names are written and read like the INFO text
+{
+    const bank = makeBank(sineSample());
+    bank.presets[0].name = "日本";
+    bank.instruments[0].name = "日本";
+    bank.samples[0].name = "Zażółć";
+    const dls = SoundBankLoader.fromArrayBuffer(bank.writeDLS());
+    check(
+        dls.presets[0].name === "日本" &&
+            dls.instruments[0].name === "日本" &&
+            dls.samples[0].name === "Zażółć",
+        `DLS keeps names outside Latin-1 (${dls.presets[0].name}, ${dls.samples[0].name})`
+    );
+
+    bank.presets[0].name = "Café";
+    bank.samples[0].name = "Crème";
+    const file = new Uint8Array(bank.writeDLS());
+    const bytes = Buffer.from(file);
+    const read = SoundBankLoader.fromArrayBuffer(file.slice().buffer);
+    check(
+        bytes.includes(Buffer.from([0x43, 0x61, 0x66, 0xe9, 0])) &&
+            bytes.includes(Buffer.from([0x43, 0x72, 0xe8, 0x6d, 0x65, 0])) &&
+            read.presets[0].name === "Café" &&
+            read.samples[0].name === "Crème",
+        "DLS names are Latin-1 if they fit"
+    );
+
+    // Shift-JIS is read as Latin-1, and keeps its bytes when the bank is saved
+    const shiftJIS = [0x93, 0xfa, 0x96, 0x7b];
+    file.set(shiftJIS, bytes.indexOf("Caf"));
+    const japanese = SoundBankLoader.fromArrayBuffer(file.slice().buffer);
+    check(
+        japanese.presets[0].name === "\u0093ú\u0096{" &&
+            Buffer.from(japanese.writeDLS()).includes(Buffer.from(shiftJIS)),
+        "a DLS name in an unknown encoding keeps its bytes"
+    );
+}
+
 // Cutting text to the SF2 limits never changes how the rest is read
 {
     const bank = SoundBankLoader.fromArrayBuffer(
@@ -220,6 +263,29 @@ for (const text of [
             wrong++;
     }
     check(wrong === 0, `20000 random texts read back (${wrong} differ)`);
+}
+
+// Names have one byte for each character, and SFe names are ASCII (section 5.6).
+// A character above U+00FF is written as "?" and not as its low byte, which could end the name
+{
+    const bank = SoundBankLoader.fromArrayBuffer(
+        BasicSoundBank.getSampleSoundBankFile()
+    );
+    bank.samples[0].name = "Ālpha 日本";
+    bank.instruments[0].name = "Ālpha";
+    bank.presets[0].name = "Ālpha";
+    for (const [format, file] of [
+        ["SF2", bank.writeSF2()],
+        ["SFe", bank.writeSFe()]
+    ] as const) {
+        const read = SoundBankLoader.fromArrayBuffer(file);
+        check(
+            read.samples[0].name === "?lpha ??" &&
+                read.instruments.some((i) => i.name === "?lpha") &&
+                read.presets.some((p) => p.name === "?lpha"),
+            `${format} names get "?" for characters above U+00FF (sample "${read.samples[0].name}")`
+        );
+    }
 }
 
 finish("sfe_text_test");

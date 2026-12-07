@@ -12,6 +12,14 @@ import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 import { sf2AllowsRate } from "../sf2_compatibility";
 import type { ExtendedSF2Chunks, SampleAddress } from "./types";
 
+/**
+ * Writes the sample headers.
+ * @param bank The bank.
+ * @param addresses Where getSDTA placed each sample, with the loop points to write.
+ * @param isSFe If the file is an SFe file.
+ * @param rf64 If the file uses 64-bit sizes.
+ * @returns The shdr chunk and its xdta part.
+ */
 export function getSHDR(
     bank: BasicSoundBank,
     addresses: SampleAddress[],
@@ -32,37 +40,23 @@ export function getSHDR(
             end: dwEnd,
             inBytes,
             length,
-            silent
+            silent,
+            loopStart,
+            loopEnd
         } = addresses[index];
         writeDword(shdrData, dwStart);
         writeDword(shdrData, dwEnd);
         // SFe keeps the top 32 bits in xdta, other files don't go over 4 GB
         writeDword(xshdrData, Math.floor(dwStart / 0x1_00_00_00_00));
         writeDword(xshdrData, Math.floor(dwEnd / 0x1_00_00_00_00));
-        // A loop point before the start can't be stored (SFe 4.0, section 9)
-        let loopStart = Math.max(0, sample.loopStart);
-        let loopEnd = Math.max(0, sample.loopEnd);
+        writeDword(shdrData, loopStart);
+        writeDword(shdrData, loopEnd);
         let sampleRate = sample.sampleRate;
-        if (silent) {
-            // A silent sample is written as one point, and its loop would point past it.
-            // In SF2 that plays the next sample, and SFe reads the point back as a real sample that keeps the loop
-            loopStart = loopEnd = 0;
-            // Its rate doesn't matter, but SF2 only allows 400 to 50000 Hz, and nothing is near a rate of 0
-            if (!isSFe)
-                sampleRate = sf2AllowsRate(sample)
-                    ? Math.max(400, Math.min(50_000, sampleRate))
-                    : 44_100;
-        }
-        // SFe and compressed SF3 samples keep the loop relative
-        // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
-        if (!inBytes) {
-            // Change it to absolute sample points
-            loopStart += dwStart;
-            loopEnd += dwStart;
-        }
-        // A point that doesn't fit stays past the end of the sample
-        writeDword(shdrData, Math.min(0xff_ff_ff_ff, loopStart));
-        writeDword(shdrData, Math.min(0xff_ff_ff_ff, loopEnd));
+        // A silent sample's rate doesn't matter, but SF2 only allows 400 to 50000 Hz, and nothing is near a rate of 0
+        if (silent && !isSFe)
+            sampleRate = sf2AllowsRate(sample)
+                ? Math.max(400, Math.min(50_000, sampleRate))
+                : 44_100;
         // Sample rate
         writeDword(shdrData, sampleRate);
         // Pitch and correction

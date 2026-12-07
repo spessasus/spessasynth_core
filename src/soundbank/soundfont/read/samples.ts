@@ -67,7 +67,7 @@ export class SoundFontSample extends BasicSample {
         this.linkedSampleIndex = linkedSampleIndex;
     }
 
-    public getLinkedSample(samplesArray: BasicSample[]) {
+    public getLinkedSample(samplesArray: SoundFontSample[]) {
         if (this.linkedSample || !this.isLinked) {
             return;
         }
@@ -87,8 +87,15 @@ export class SoundFontSample extends BasicSample {
                     ConsoleColors.warn
                 );
                 this.unlinkSample();
-            } else {
+            } else if (samplesArray[linked.linkedSampleIndex] === this) {
                 this.setLinkedSample(linked, this.sampleType);
+            } else {
+                // A pair needs both links, otherwise this one could take the partner of another sample
+                SpessaLog.info(
+                    `%cInvalid linked sample for ${this.name}: ${linked.name} doesn't link back to it.`,
+                    ConsoleColors.warn
+                );
+                this.unlinkSample();
             }
         } else {
             // Log as info because it's common and not really dangerous
@@ -207,7 +214,7 @@ function readSample(
     // SF2Pack (entire smpl vorbis)
     const isFloat = !(smplData instanceof IndexedByteArray);
     // Read sf3
-    // https://github.com/FluidSynth/fluidsynth/wiki/SoundFont3Format
+    // https://www.fluidsynth.org/wiki/SoundFont3Format
     // SFe ignores the flag, it's always "compressed" (containerized)
     const compressed = !sfe && !isFloat && (flags & SF3_BIT_FLAG) > 0;
     // SF3 and SFe loop points are already relative to the sample start
@@ -246,6 +253,25 @@ function readSample(
             byteOffset,
             Math.floor(length / 2)
         ).subarray(sampleStartIndex, sampleEndIndex);
+        // Points past the end of the smpl chunk are 0, and the sample keeps its length (SFe 4.0, sections 9.2 and 9.3).
+        // ROM samples point into the ROM, so they stay as they are.
+        // The zeros are added here because 16-bit points are always as long as the sample. So loading without
+        // Sample data allocates them too, each such sample its own, and a failed allocation leaves a sample of length 0,
+        // Not of its full length. That is kept, since only a broken file has points past smpl and no known bank does
+        const fullLength = Math.max(0, sampleEndIndex - sampleStartIndex);
+        if (data.length < fullLength && (flags & ROM_BIT_FLAG) === 0) {
+            try {
+                const padded = new Int16Array(fullLength);
+                padded.set(data);
+                data = padded;
+            } catch {
+                // A broken end can ask for more memory than there is. Only this sample is lost then, not the bank
+                SpessaLog.warn(
+                    `Sample ${sampleName} plays as silence: its ${fullLength} points don't fit in memory.`
+                );
+                data = new Int16Array(0);
+            }
+        }
     }
     // A container that doesn't lie within the smpl chunk plays as silence (SFe 4.0, section 6.3).
     // Its bytes inside the chunk are dropped, since the decoder could play the cut container, and a saved file then would

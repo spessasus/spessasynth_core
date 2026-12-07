@@ -560,7 +560,9 @@ export class SpessaSynthProcessor {
      */
     protected customChannelNumbers = false;
     /**
-     * For F5 system exclusive.
+     * The channel offset an F5 port select chose for live input (processMessage).
+     * It is added to every later live message until the next F5. Resets keep it, because the player
+     * sends it once before the song, whose own resets must not undo it.
      * @internal
      */
     protected portSelectChannelOffset = 0;
@@ -793,17 +795,23 @@ export class SpessaSynthProcessor {
      * @param channelOffset The channel offset for the message as they usually can only address the first 16 channels.
      * For example, to send a system exclusive on channel 16,
      * send a system exclusive for channel 0 and set an offset of 16.
+     * An F5 port select does nothing here, it only works on live input ({@link processMessage}).
      */
     public systemExclusive(
         this: SpessaSynthProcessor,
         syx: SysExAcceptedArray,
         channelOffset = 0
     ) {
-        channelOffset += this.portSelectChannelOffset;
         const manufacturer = syx[0];
-        // Ensure that the device ID matches (F5 has the port number there instead)
+        if (manufacturer === 0xf5) {
+            SpessaLog.info(
+                "%cPort select ignored, it only works on live input (processMessage).",
+                ConsoleColors.warn
+            );
+            return;
+        }
+        // Ensure that the device ID matches
         if (
-            manufacturer !== 0xf5 &&
             // The device ID can be set to "all" which it is by default
             this.systemParameters.deviceID !== -1 &&
             syx[1] !== 0x7f && // 0x7f means broadcast, i.e. all MIDI devices
@@ -842,29 +850,6 @@ export class SpessaSynthProcessor {
                 yamahaSystemExclusive.call(this, syx, channelOffset);
                 break;
             }
-
-            // Port select (Falcosoft MIDI Player)
-            // https://www.vogons.org/viewtopic.php?p=1404746#p1404746
-            case 0xf5: {
-                if (syx.length < 2) return;
-                // Ports are 1-based, treat 0 as the first port
-                this.portSelectChannelOffset = Math.max(0, syx[1] - 1) * 16;
-                // Create new port if needed
-                while (
-                    this.midiChannels.length <= this.portSelectChannelOffset
-                ) {
-                    SpessaLog.info(
-                        `%cPort select, channel offset %c${this.portSelectChannelOffset}%c. Creating a new port!`,
-                        ConsoleColors.info,
-                        ConsoleColors.value,
-                        ConsoleColors.info
-                    );
-                    for (let i = 0; i < 16; i++) {
-                        this.createMIDIChannel();
-                    }
-                }
-                break;
-            }
         }
     }
 
@@ -890,7 +875,7 @@ export class SpessaSynthProcessor {
                 }
             return;
         }
-        const ch = this.midiChannels[channel + this.portSelectChannelOffset];
+        const ch = this.midiChannels[channel];
         ch.controllerChange(controller, value);
         ch.efxControl(controller, value);
     }
@@ -913,10 +898,7 @@ export class SpessaSynthProcessor {
                     ch.noteOn(midiNote, velocity);
             return;
         }
-        this.midiChannels[channel + this.portSelectChannelOffset].noteOn(
-            midiNote,
-            velocity
-        );
+        this.midiChannels[channel].noteOn(midiNote, velocity);
     }
 
     /**
@@ -934,9 +916,7 @@ export class SpessaSynthProcessor {
                     ch.noteOff(midiNote);
             return;
         }
-        this.midiChannels[channel + this.portSelectChannelOffset].noteOff(
-            midiNote
-        );
+        this.midiChannels[channel].noteOff(midiNote);
     }
 
     /**
@@ -955,10 +935,7 @@ export class SpessaSynthProcessor {
                     ch.polyPressure(midiNote, pressure);
             return;
         }
-        this.midiChannels[channel + this.portSelectChannelOffset].polyPressure(
-            midiNote,
-            pressure
-        );
+        this.midiChannels[channel].polyPressure(midiNote, pressure);
     }
 
     /**
@@ -977,7 +954,7 @@ export class SpessaSynthProcessor {
                 }
             return;
         }
-        const ch = this.midiChannels[channel + this.portSelectChannelOffset];
+        const ch = this.midiChannels[channel];
         ch.setMIDIParameter("pressure", pressure);
         ch.efxControl(source, pressure);
     }
@@ -1004,7 +981,7 @@ export class SpessaSynthProcessor {
                 }
             return;
         }
-        const ch = this.midiChannels[channel + this.portSelectChannelOffset];
+        const ch = this.midiChannels[channel];
         ch.pitchWheel(pitch, midiNote);
         ch.efxControl(source, pitch);
     }
@@ -1022,9 +999,7 @@ export class SpessaSynthProcessor {
                     ch.programChange(programNumber);
             return;
         }
-        this.midiChannels[channel + this.portSelectChannelOffset].programChange(
-            programNumber
-        );
+        this.midiChannels[channel].programChange(programNumber);
     }
 
     /**
@@ -1081,6 +1056,8 @@ export class SpessaSynthProcessor {
 
     /**
      * Processes a raw MIDI message and allows scheduling it at a specific time.
+     * This is the live input: it follows the F5 port select, which adds its offset to every later message.
+     * A queued message uses the port select active when it plays.
      * @param message The binary MIDI message data to process.
      * @param channelOffset The channel offset for the message. It will be added to message's channel number if applicable.
      * @param options Additional options for scheduling the message.
@@ -1270,8 +1247,8 @@ export class SpessaSynthProcessor {
             DEFAULT_GLOBAL_MIDI_PARAMETERS.fineTune
         );
         // Reset private props
+        // The F5 port select stays, it belongs to the live input, not to the synthesizer state
         this.tunings.fill(-1); // Set all to no change
-        this.portSelectChannelOffset = 0;
         this.customChannelNumbers = false;
         // Clear the GS effects, then set their defaults
         const locks = this.systemParameters;
@@ -2543,6 +2520,33 @@ export class SpessaSynthProcessor {
         channelOffset: number
     ) {
         const byte = message[0] as MIDIMessageType;
+        // Port select (Falcosoft MIDI Player), F0 F5 pp F7 with a 1-based port
+        // https://www.vogons.org/viewtopic.php?p=1404746#p1404746
+        if (byte === MIDIMessageTypes.systemExclusive && message[1] === 0xf5) {
+            const pp = message[2];
+            if (pp === undefined || pp > 0x7f) {
+                SpessaLog.info(
+                    "%cInvalid port select ignored.",
+                    ConsoleColors.warn
+                );
+                return;
+            }
+            // 00 is treated as the first port
+            this.portSelectChannelOffset = Math.max(0, pp - 1) * 16;
+            const needed = this.portSelectChannelOffset + 16;
+            if (this.midiChannels.length < needed) {
+                SpessaLog.info(
+                    `%cPort select, channel offset %c${this.portSelectChannelOffset}%c. Creating a new port!`,
+                    ConsoleColors.info,
+                    ConsoleColors.value,
+                    ConsoleColors.info
+                );
+                while (this.midiChannels.length < needed)
+                    this.createMIDIChannel();
+            }
+            return;
+        }
+        channelOffset += this.portSelectChannelOffset;
         let status: MIDIMessageType;
         let channel = 0;
         if (byte >= 0x80 && byte < 0xf0) {
@@ -2658,32 +2662,51 @@ export class SpessaSynthProcessor {
         this.clearCache();
         this.callEvent("presetListChange", mainFont);
         this.getDefaultPresets();
-        if (!resetSynth) {
-            // Only point the channels at the new preset objects.
-            // No program change, so controllers, drum parameters and playing voices stay as they are
-            for (const c of this.midiChannels) {
-                const locked = c.systemParameters.presetLock;
-                // A locked channel keeps its patch, look up that one instead of the MIDI one
-                const patch = locked ? c.preset : c.patch;
-                if (!patch) continue;
-                const preset = this.soundBankManager.getPreset(
-                    patch,
-                    locked ? c.lockedSystem : c.channelSystem
-                );
-                if (preset) c.preset = preset;
-            }
-            return;
-        }
-        // Update presets
         for (const c of this.midiChannels) {
             const lock = c.systemParameters.presetLock;
+            // A locked channel keeps its preset and the system it was locked in.
+            // A program change would look up the MIDI patch in the current system,
+            // Which can turn a locked drum kit melodic
+            if (lock && c.preset) {
+                const preset = this.soundBankManager.getPreset(
+                    c.preset,
+                    c.lockedSystem
+                );
+                if (preset) {
+                    c.preset = preset;
+                    // The other channels send it from their program change below.
+                    // The new bank can give a locked channel another preset, so the host hears about it too
+                    if (resetSynth)
+                        this.callEvent("programChange", {
+                            channel: c.channel,
+                            bankLSB: preset.bankLSB,
+                            bankMSB: preset.bankMSB,
+                            program: preset.program,
+                            name: preset.name,
+                            isGMGSDrum: preset.isGMGSDrum,
+                            isDrum: preset.isDrum
+                        });
+                    continue;
+                }
+                // The lookup only fails when no bank has any preset, and then the code below finds none either
+            }
+            if (!resetSynth) {
+                // Only point the channel at the new preset object.
+                // No program change, so controllers, drum parameters and playing voices stay as they are
+                const preset = this.soundBankManager.getPreset(
+                    c.patch,
+                    c.channelSystem
+                );
+                if (preset) c.preset = preset;
+                continue;
+            }
             // Unlock and set
             c.setSystemParameter("presetLock", false);
             c.programChange(c.patch.program);
             // Restore
             c.setSystemParameter("presetLock", lock);
         }
-        this.reset();
+        if (resetSynth) this.reset();
     }
 
     private getDefaultPresets() {

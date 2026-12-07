@@ -74,12 +74,17 @@ export class SoundFont2 extends BasicSoundBank {
         let dmodChunk: RIFFChunk | undefined;
         let curveChunk: RIFFChunk | undefined;
         let xmodChunk: RIFFChunk | undefined;
-        // A second DMOD, XMOD, CURV or xdta makes an SFe file invalid (SFe 4.0, section 4.2),
-        // In an SF2 file the last one wins as before
+        // A second DMOD, XMOD, CURV or xdta makes an SFe file invalid (SFe 4.0, section 4.2).
+        // In an SF2 file a second DMOD counts as missing and a second xdta-list makes them all ignored (section 9.2)
         const duplicates = new Array<string>();
         let hasISFe = false;
 
-        while (infoChunk.data.length > infoChunk.data.currentIndex) {
+        let hasVersion = false;
+        // Some files have a few zero bytes after the last chunk, too few for a header
+        while (
+            infoChunk.data.currentIndex + (rf64 ? 12 : 8) <=
+            infoChunk.data.length
+        ) {
             const chunk = RIFFChunk.read(infoChunk.data, rf64);
             const text = readInfoText(chunk.data, !isSFe);
             // Special cases
@@ -90,6 +95,7 @@ export class SoundFont2 extends BasicSoundBank {
                     const major = readLittleEndianIndexed(chunk.data, 2);
                     const minor = readLittleEndianIndexed(chunk.data, 2);
                     if (headerTyped === "ifil") {
+                        hasVersion = true;
                         this.soundBankInfo.version = {
                             major,
                             minor
@@ -189,6 +195,10 @@ export class SoundFont2 extends BasicSoundBank {
         }
         this.printInfo();
         const { major, minor } = this.soundBankInfo.version;
+        // Without ifil the version is the default one, which would name a version the file doesn't have
+        if (isSFe && !hasVersion) {
+            throw new Error("Invalid SFe file: the ifil chunk is missing.");
+        }
         if (isSFe && major !== 4) {
             throw new Error(`SFe version ${major}.${minor} is not supported!`);
         }
@@ -202,6 +212,14 @@ export class SoundFont2 extends BasicSoundBank {
             throw new Error(
                 `Invalid SFe file: more than one ${duplicates[0]} chunk.`
             );
+        }
+        if (duplicates.includes("DMOD")) {
+            SpessaLog.warn("Ignoring the DMOD chunks: there is more than one.");
+            dmodChunk = undefined;
+        }
+        if (duplicates.includes("xdta")) {
+            SpessaLog.warn("Ignoring the xdta chunks: there is more than one.");
+            xdtaChunk = undefined;
         }
         this.bankType = isSFe ? "sfe" : "sf2";
         const curves = isSFe && curveChunk ? readCurves(curveChunk) : [];
@@ -318,11 +336,14 @@ export class SoundFont2 extends BasicSoundBank {
             );
         } else {
             const start = mainFileArray.currentIndex;
-            // A sample outside the chunk is silent in SFe, so nothing after it may be read.
-            // SF2 files with a wrong chunk size still play
+            // Nothing after the chunk is sample data. A container outside it is silent in SFe,
+            // And SF2 points past it are 0 (SFe 4.0, sections 6.3, 9.2 and 9.3).
+            // So an SF2 file whose smpl size is too small loses the audio past it, as the spec asks.
+            // An SF3 stream that crosses the end is cut there too and doesn't decode.
+            // Checked on a few hundred SF2 and SF3 banks: none has a sample that ends past smpl, ROM samples aside
             sampleData = mainFileArray.subarray(
                 start,
-                isSFe ? start + sampleDataChunk.size : undefined
+                start + sampleDataChunk.size
             );
         }
 

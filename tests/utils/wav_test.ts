@@ -330,6 +330,35 @@ console.info("Unusual files:");
         ).audioData[0].length === 4,
         "zeros between the chunks"
     );
+    const lengthOf = (file: Uint8Array) => {
+        try {
+            return AudioFiles.readWAV(file).audioData[0].length;
+        } catch {
+            return -1;
+        }
+    };
+    check(
+        [1, 2, 3, 4, 5, 6, 7, 9, 12].every(
+            (zeros) =>
+                lengthOf(
+                    buildWAV(1, 16, new Uint8Array(8), {
+                        before: new Uint8Array(zeros)
+                    })
+                ) === 4
+        ),
+        "a run of zeros that isn't a multiple of 8 bytes long"
+    );
+    // A chunk whose name is all zeros but whose size is real is skipped by its size
+    check(
+        lengthOf(
+            buildWAV(1, 16, new Uint8Array(8), {
+                before: new Uint8Array([
+                    0, 0, 0, 0, 4, 0, 0, 0, 97, 98, 99, 100
+                ])
+            })
+        ) === 4,
+        "a chunk with a name of zeros and a size"
+    );
     const junk = new Uint8Array([0x6a, 0x75, 0x6e, 0x6b, 3, 0, 0, 0, 1, 2, 3]);
     check(
         [254, 256, 512].every(
@@ -340,6 +369,13 @@ console.info("Unusual files:");
                 size / 2
         ),
         "a missing pad byte before the data, whose size looks like text"
+    );
+    // The low byte of the size is "a", so "ataa" one byte later looks like a chunk name too
+    check(
+        lengthOf(
+            buildWAV(1, 8, new Uint8Array(0x61).fill(0x80), { before: junk })
+        ) === 0x61,
+        "a missing pad byte before a chunk whose name and size look like a name one byte later"
     );
     check(
         AudioFiles.readWAV(noPad).audioData[0].length === 3 &&

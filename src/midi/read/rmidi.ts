@@ -2,11 +2,29 @@ import { SpessaLog } from "../../utils/loggin";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { ConsoleColors } from "../../utils/other";
 import { BasicMIDI } from "../basic_midi";
-import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
+import {
+    readBinaryString,
+    readBinaryStringIndexed
+} from "../../utils/byte_functions/string";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import { parseSMFInternal } from "./midi";
 import type { RMIDInfoFourCC } from "../types";
 import { readLittleEndian } from "../../utils/byte_functions/little_endian";
+
+/**
+ * Skips the zeros that some files have between or after their chunks.
+ * @param data The data to read from.
+ * @returns If a whole chunk header follows.
+ */
+function skipZeros(data: IndexedByteArray) {
+    while (data.currentIndex < data.length && data[data.currentIndex] === 0) {
+        data.currentIndex++;
+    }
+    // A RIFS header has a 64-bit size
+    const headerSize =
+        readBinaryString(data, 4, data.currentIndex) === "RIFS" ? 12 : 8;
+    return data.currentIndex + headerSize <= data.length;
+}
 
 /**
  * Loads a RIFF MIDI File (RMIDI) from given binary data
@@ -42,10 +60,19 @@ export function parseRMIDIInternal(
     let isSF2RMIDI = false;
     let dbnk: number | undefined;
     // Load the remaining chunks (the embedded sound bank and the INFO list)
-    while (binaryData.currentIndex < binaryData.length) {
+    while (skipZeros(binaryData)) {
         const startIndex = binaryData.currentIndex;
-        const currentChunk = RIFFChunk.read(binaryData);
-        if (currentChunk.header === "RIFF") {
+        // An SFe bank written with 64-bit sizes (RIFS) has a 12-byte header
+        const rf64 = readBinaryString(binaryData, 4, startIndex) === "RIFS";
+        const currentChunk = RIFFChunk.read(binaryData, rf64);
+        // A name with a zero byte in it can't be written back
+        if (currentChunk.header.length !== 4) {
+            SpessaLog.warn(
+                `Skipping a chunk with an invalid name: "${currentChunk.header}"`
+            );
+            continue;
+        }
+        if (currentChunk.header === "RIFF" || currentChunk.header === "RIFS") {
             const type = readBinaryStringIndexed(currentChunk.data, 4);
             // An SFe bank in a RIFF form is "SFe4" (the tracker modules embed one)
             if (
@@ -71,9 +98,13 @@ export function parseRMIDIInternal(
                 }
             } else {
                 SpessaLog.warn(`Unknown RIFF chunk: "${type}"`);
-                // The spec says to keep chunks we don't know
+                // The spec says to keep chunks we don't know. A RIFS chunk keeps its 64-bit size
                 outputMIDI.rmidiExtraChunks.file.push(
-                    RIFFChunk.write(currentChunk.header, currentChunk.data)
+                    RIFFChunk.write(
+                        currentChunk.header,
+                        currentChunk.data,
+                        rf64
+                    )
                 );
             }
         } else if (currentChunk.header === "LIST") {
@@ -83,8 +114,15 @@ export function parseRMIDIInternal(
                     "%cFound RMIDI INFO chunk!",
                     ConsoleColors.recognized
                 );
-                while (currentChunk.data.currentIndex < currentChunk.size) {
+                // The size can claim more than the file has, the data ends with the file
+                while (skipZeros(currentChunk.data)) {
                     const infoChunk = RIFFChunk.read(currentChunk.data);
+                    if (infoChunk.header.length !== 4) {
+                        SpessaLog.warn(
+                            `Skipping an RMIDI Info chunk with an invalid name: "${infoChunk.header}"`
+                        );
+                        continue;
+                    }
                     const headerTyped = infoChunk.header as RMIDInfoFourCC;
                     // Copy since it is kept and the chunk is a view into the whole file
                     const infoData = infoChunk.data.slice();

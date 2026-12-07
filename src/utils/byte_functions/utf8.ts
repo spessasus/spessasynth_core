@@ -10,7 +10,7 @@ const REPLACEMENT = 0xff_fd;
  * @returns The text and whether all the bytes were valid.
  *
  * @remarks
- * This is here because `TextDecoder` can't be used in a worklet. See developer-docs.md for more details.
+ * This is here because `TextDecoder` can't be used in a worklet. See docs/extra/developer-docs.md for more details.
  */
 export function decodeUTF8(data: Uint8Array) {
     let text = "";

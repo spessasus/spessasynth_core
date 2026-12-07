@@ -30,7 +30,8 @@ export function readLE64(
     let out = 0n;
 
     for (let i = 0; i < bytesAmount; i++) {
-        out |= BigInt(dataArray[offset + i]) << BigInt(i * 8);
+        // A byte past the end reads as 0, as in readLittleEndian
+        out |= BigInt(dataArray[offset + i] ?? 0) << BigInt(i * 8);
     }
 
     return Number(out);
