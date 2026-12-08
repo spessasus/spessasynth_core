@@ -13,7 +13,7 @@ export interface XGChorusParameter extends XGSystemEffectParameter {
     /**
      * The amount of chorus being sent to the reverb effect.
      *
-     * 0 is none, 64 is -3 dB and 127 is about +3 dB.
+     * 0 is none, 64 is 0 dB and 127 is +6 dB. The send follows the block's pan, so at the center each side gets -3 dB.
      */
     sendToReverb: number;
 }
