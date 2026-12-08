@@ -214,7 +214,8 @@ export class BasicPreset implements MIDIPatchFull {
                     key,
                     velocity
                 )) {
-                    synthesisData.sample.getAudioData();
+                    // A sample that plays as silence has nothing to preload
+                    synthesisData.sample.getPlayableAudio();
                 }
             }
         }
@@ -436,6 +437,8 @@ export class BasicPreset implements MIDIPatchFull {
 
         const outputInstrument = new BasicInstrument();
         outputInstrument.name = this.name;
+        const defaultModulators =
+            this.parentSoundBank.effectiveDefaultModulators;
 
         const globalPresetGenerators: Generator[] = [];
         const globalPresetModulators: Modulator[] = [];
@@ -465,9 +468,10 @@ export class BasicPreset implements MIDIPatchFull {
             if (!presetZone.hasVelRange) {
                 presetZoneVelRange = globalPresetVelRange;
             }
-            // Add unique generators and modulators from the global zone
+            // Add unique generators and modulators from the global zone.
+            // Preset values are offsets, so the limits of the values they are added to don't apply
             const presetGenerators = presetZone.generators.map(
-                (g) => new Generator(g.type, g.value)
+                (g) => new Generator(g.type, g.value, false)
             );
             addUnique(presetGenerators, globalPresetGenerators);
             const presetModulators = Modulator.getLatestOnly(
@@ -518,9 +522,10 @@ export class BasicPreset implements MIDIPatchFull {
                     continue;
                 }
 
-                // Add unique generators and modulators from the global zone
+                // Add unique generators and modulators from the global zone.
+                // The values stay as they are read, since the limits apply to their sum with the preset offset
                 const instGenerators = instZone.generators.map(
-                    (g) => new Generator(g.type, g.value)
+                    (g) => new Generator(g.type, g.value, false)
                 );
                 addUnique(instGenerators, globalInstGenerators);
                 const instModulators = Modulator.getLatestOnly(
@@ -537,7 +542,14 @@ export class BasicPreset implements MIDIPatchFull {
                         Modulator.isIdentical(mod, m)
                     );
                     if (identicalInstMod === -1) {
-                        finalModList.push(mod);
+                        // A preset modulator that matches a default one adds to it, like in getVoiceParameters.
+                        // The sum replaces the default in the zone
+                        const defaultMod = defaultModulators.find((m) =>
+                            Modulator.isIdentical(mod, m)
+                        );
+                        finalModList.push(
+                            defaultMod ? defaultMod.sumTransform(mod) : mod
+                        );
                     } else {
                         // Sum the amounts
                         // (this makes a new modulator)
@@ -559,7 +571,7 @@ export class BasicPreset implements MIDIPatchFull {
                         gen.type === GeneratorTypes.endOper ||
                         INSTRUMENT_ONLY_GENERATORS.has(gen.type) ||
                         // Reserved and unknown generators have no default to sum to
-                        // Ignore them
+                        // We ignore them here
                         // Testcase: Airfont_340.sf2
                         !Object.hasOwn(GeneratorLimits, gen.type)
                     ) {
@@ -576,7 +588,7 @@ export class BasicPreset implements MIDIPatchFull {
                     } else {
                         // If exists, sum to that generator
                         const newAmount =
-                            finalGenList[identicalInstGen].value + gen.value;
+                            instGenerators[identicalInstGen].value + gen.value;
                         finalGenList[identicalInstGen] = new Generator(
                             gen.type,
                             newAmount

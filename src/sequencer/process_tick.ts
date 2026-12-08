@@ -30,6 +30,8 @@ export function processTick(this: SpessaSynthSequencer) {
                     this.callEvent("loopCountChange", {
                         newCount: this.loopCount
                     });
+                    // The callback seeked or loaded another song, which wins over the loop jump
+                    if (this.positionChanges !== positionChanges) return;
                 }
                 if (loop.type === "soft") this.jumpToLoopStart();
                 else this.setTimeTicks(loop.start);

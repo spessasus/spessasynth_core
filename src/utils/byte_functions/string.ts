@@ -46,19 +46,14 @@ export function readBinaryStringIndexed(
  * Gets ASCII bytes from string.
  * @param string the string.
  * @param zeroTerminate adds a zero terminator at the end.
- * @param ensureEven ensures even byte count.
  * @returns the binary data.
  */
 export function getStringBytes(
     string: string,
-    zeroTerminate = false,
-    ensureEven = false
+    zeroTerminate = false
 ): IndexedByteArray {
     let len = string.length;
     if (zeroTerminate) {
-        len++;
-    }
-    if (ensureEven && len % 2 !== 0) {
         len++;
     }
     const arr = new IndexedByteArray(len);
@@ -82,9 +77,9 @@ export function writeBinaryStringIndexed(
         string = string.slice(0, padLength);
     }
     for (let i = 0; i < string.length; i++) {
-        // CharCode at returns a byte which is the max
-
-        outArray[outArray.currentIndex++] = string.charCodeAt(i);
+        // One byte for each character. One above U+00FF becomes "?", since its low byte could be 0 and end the text
+        const code = string.charCodeAt(i);
+        outArray[outArray.currentIndex++] = code > 0xff ? 0x3f : code;
     }
 
     // Pad with zeros if needed

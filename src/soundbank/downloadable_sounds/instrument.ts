@@ -1,10 +1,11 @@
 import { DownloadableSoundsArticulation } from "./articulation";
 import { DownloadableSoundsRegion } from "./region";
 import { RIFFChunk } from "../../utils/riff_chunk";
+import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
 import {
-    getStringBytes,
-    readBinaryStringIndexed
-} from "../../utils/byte_functions/string";
+    encodeLegacyText,
+    readInfoText
+} from "../../utils/byte_functions/utf8";
 import { SpessaLog } from "../../utils/loggin";
 import {
     readLittleEndianIndexed,
@@ -66,7 +67,6 @@ export class DownloadableSoundsInstrument
 
         const instrumentHeader = chunks.find((c) => c.header === "insh");
         if (!instrumentHeader) {
-            SpessaLog.groupEnd();
             throw new Error("No instrument header!");
         }
 
@@ -78,10 +78,7 @@ export class DownloadableSoundsInstrument
             while (infoChunk.data.currentIndex < infoChunk.data.length) {
                 const info = RIFFChunk.read(infoChunk.data);
                 if (info.header === "INAM") {
-                    instrumentName = readBinaryStringIndexed(
-                        info.data,
-                        info.data.length
-                    ).trim();
+                    instrumentName = readInfoText(info.data).trim();
                     break;
                 }
             }
@@ -119,36 +116,37 @@ export class DownloadableSoundsInstrument
             ConsoleColors.info
         );
 
-        // List of regions
-        const regionListChunk = RIFFChunk.findListType(chunks, "lrgn");
-        if (!regionListChunk) {
+        try {
+            // List of regions
+            const regionListChunk = RIFFChunk.findListType(chunks, "lrgn");
+            if (!regionListChunk) {
+                throw new Error("No region list!");
+            }
+
+            instrument.articulation.read(chunks);
+
+            // Read regions
+            for (let i = 0; i < regions; i++) {
+                const chunk = RIFFChunk.read(regionListChunk.data);
+                this.verifyHeader(chunk, "LIST");
+                const type = readBinaryStringIndexed(
+                    chunk.data,
+                    4
+                ) as DLSChunkFourCC;
+                if (type !== "rgn " && type !== "rgn2") {
+                    this.parsingError(
+                        `Invalid DLS region! Expected "rgn " or "rgn2" got "${type}"`
+                    );
+                }
+
+                const region = DownloadableSoundsRegion.read(samples, chunk);
+                if (region) {
+                    instrument.regions.push(region);
+                }
+            }
+        } finally {
             SpessaLog.groupEnd();
-            throw new Error("No region list!");
         }
-
-        instrument.articulation.read(chunks);
-
-        // Read regions
-        for (let i = 0; i < regions; i++) {
-            const chunk = RIFFChunk.read(regionListChunk.data);
-            this.verifyHeader(chunk, "LIST");
-            const type = readBinaryStringIndexed(
-                chunk.data,
-                4
-            ) as DLSChunkFourCC;
-            if (type !== "rgn " && type !== "rgn2") {
-                SpessaLog.groupEnd();
-                this.parsingError(
-                    `Invalid DLS region! Expected "rgn " or "rgn2" got "${type}"`
-                );
-            }
-
-            const region = DownloadableSoundsRegion.read(samples, chunk);
-            if (region) {
-                instrument.regions.push(region);
-            }
-        }
-        SpessaLog.groupEnd();
         return instrument;
     }
 
@@ -166,15 +164,18 @@ export class DownloadableSoundsInstrument
             ConsoleColors.info
         );
 
-        // Combine preset and instrument zones into a single instrument zone (region) list
-        const inst = preset.toFlattenedInstrument();
+        try {
+            // Combine preset and instrument zones into a single instrument zone (region) list
+            const inst = preset.toFlattenedInstrument();
 
-        for (const z of inst.zones) {
-            instrument.regions.push(
-                DownloadableSoundsRegion.fromSFZone(z, samples)
-            );
+            for (const z of inst.zones) {
+                instrument.regions.push(
+                    DownloadableSoundsRegion.fromSFZone(z, samples)
+                );
+            }
+        } finally {
+            SpessaLog.groupEnd();
         }
-        SpessaLog.groupEnd();
         return instrument;
     }
 
@@ -185,33 +186,39 @@ export class DownloadableSoundsInstrument
             ConsoleColors.recognized,
             ConsoleColors.info
         );
-        const chunks: Uint8Array[] = [this.writeHeader()];
+        try {
+            const chunks: Uint8Array[] = [this.writeHeader()];
 
-        const regionChunks = this.regions.flatMap((r) => r.write());
-        for (const part of RIFFChunk.getParts(
-            "lrgn",
-            regionChunks,
-            false,
-            true
-        )) {
-            chunks.push(part);
-        }
-
-        // This will mostly be false as SF2 -> DLS only writes the region articulation,
-        // So the instrument one is empty, hence this check.
-        if (this.articulation.length > 0) {
-            for (const part of this.articulation.write()) {
+            const regionChunks = this.regions.flatMap((r) => r.write());
+            for (const part of RIFFChunk.getParts(
+                "lrgn",
+                regionChunks,
+                false,
+                true
+            )) {
                 chunks.push(part);
             }
-        }
 
-        // Write the name
-        const inam = RIFFChunk.write("INAM", getStringBytes(this.name, true));
-        chunks.push(RIFFChunk.write("INFO", inam, false, true));
-        SpessaLog.groupEnd();
-        // This one can explode in length (causing a maximum argument crash),
-        // So keep as writeParts, not getParts
-        return RIFFChunk.writeParts("ins ", chunks, false, true);
+            // This will mostly be false as SF2 -> DLS only writes the region articulation,
+            // So the instrument one is empty, hence this check.
+            if (this.articulation.length > 0) {
+                for (const part of this.articulation.write()) {
+                    chunks.push(part);
+                }
+            }
+
+            // Write the name, encoded like the INFO text of the bank
+            const inam = RIFFChunk.writeParts("INAM", [
+                encodeLegacyText(this.name),
+                new Uint8Array(1)
+            ]);
+            chunks.push(RIFFChunk.write("INFO", inam, false, true));
+            // This one can explode in length (causing a maximum argument crash),
+            // So keep as writeParts, not getParts
+            return RIFFChunk.writeParts("ins ", chunks, false, true);
+        } finally {
+            SpessaLog.groupEnd();
+        }
     }
 
     /**

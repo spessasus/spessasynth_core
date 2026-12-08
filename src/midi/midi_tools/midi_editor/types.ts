@@ -191,6 +191,13 @@ export interface ModifyMIDIOptions {
      * - value:
      *   - `"clear"` - all existing changes for this drum set are removed.
      *   - {@link UserDrumModification} - modifies the drum set.
+     *
+     * > **Note**
+     * >
+     * > Like on a Sound Canvas, the changes are heard from the next program change that selects the set.
+     * > They are written after every system reset, so a song that selects the set after its reset hears them.
+     * > With the `system` MIDI parameter set to `"clear"`, they are written before the first note on,
+     * > which can come after the song's program change, so the set then plays without them.
      */
     userDrumParams?: Map<number, ClearableParameter<UserDrumModification>>;
     /**

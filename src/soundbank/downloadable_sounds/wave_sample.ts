@@ -125,13 +125,12 @@ export class WaveSample extends DLSVerifier {
         const waveSample = new WaveSample();
         waveSample.unityNote = sample.originalKey;
         waveSample.fineTune = sample.pitchCorrection;
-        if (sample.loopEnd !== 0 || sample.loopStart !== 0) {
-            waveSample.loops.push({
-                loopStart: sample.loopStart,
-                loopLength: sample.loopEnd - sample.loopStart,
-                loopType: DLSLoopTypes.forward
-            });
-        }
+        const loop = this.getLoop(
+            sample.loopStart,
+            sample.loopEnd,
+            DLSLoopTypes.forward
+        );
+        if (loop) waveSample.loops.push(loop);
         return waveSample;
     }
 
@@ -196,13 +195,30 @@ export class WaveSample extends DLSVerifier {
                     dlsLoopType = 1;
                 }
             }
-            waveSample.loops.push({
-                loopType: dlsLoopType,
-                loopStart,
-                loopLength: loopEnd - loopStart
-            });
+            const loop = this.getLoop(loopStart, loopEnd, dlsLoopType);
+            if (loop) waveSample.loops.push(loop);
         }
         return waveSample;
+    }
+
+    /**
+     * Makes a loop that plays the same as the given points do in the synthesizer.
+     * DLS stores the points as unsigned numbers, so a point before the sample start becomes 0,
+     * and points in reverse order are swapped.
+     * @param start The loop start in sample points.
+     * @param end The loop end in sample points, exclusive.
+     * @param loopType The type of the loop.
+     * @returns The loop, or undefined for a loop of length 0, which the synthesizer doesn't play.
+     */
+    private static getLoop(start: number, end: number, loopType: DLSLoopType) {
+        const a = Math.max(0, start);
+        const b = Math.max(0, end);
+        if (a === b) return undefined;
+        return {
+            loopType,
+            loopStart: Math.min(a, b),
+            loopLength: Math.abs(b - a)
+        };
     }
 
     /**

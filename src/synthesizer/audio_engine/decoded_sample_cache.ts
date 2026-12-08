@@ -46,24 +46,22 @@ export class DecodedSampleCache {
      * Marks a decoded sample as used by a voice cache entry and releases old samples if over the budget.
      * @param sample The sample, already decoded.
      * @param cacheKey The voice cache key using it.
+     * @param bytes The size of its decoded data, taken from the voice, so nothing decodes here.
      */
-    public touch(sample: BasicSample, cacheKey: number) {
+    public touch(sample: BasicSample, cacheKey: number, bytes: number) {
         let entry = this.entries.get(sample);
         if (entry) {
             // Move to the end
             this.entries.delete(sample);
         }
         // Replaced float data has nothing to decode again from, so it can't be released
-        if (!sample.canRedecode) {
+        if (!sample.getRawData()) {
             // The data may have been replaced after it was tracked
             if (entry) this.totalBytes -= entry.bytes;
             return;
         }
         if (!entry) {
-            entry = {
-                bytes: sample.getAudioData().byteLength,
-                cacheKeys: new Set()
-            };
+            entry = { bytes, cacheKeys: new Set() };
             this.totalBytes += entry.bytes;
         }
         entry.cacheKeys.add(cacheKey);
@@ -104,7 +102,7 @@ export class DecodedSampleCache {
             this.entries.delete(sample);
             this.totalBytes -= entry.bytes;
             // The data may have been replaced since it was tracked, then it stays with its cached voices
-            if (!sample.canRedecode) {
+            if (!sample.getRawData()) {
                 continue;
             }
             // It may already be released elsewhere, the cached voices still hold the old data then

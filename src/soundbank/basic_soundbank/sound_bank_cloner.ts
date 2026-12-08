@@ -270,14 +270,18 @@ export class SoundBankCloner {
             sample.loopStart,
             sample.loopEnd
         );
-        if (sample.hasData) {
-            newSample.setStoredData(sample.getStoredData());
+        const rawData = sample.getRawData();
+        if (sample.hasData && !rawData) {
+            newSample.setAudioData(sample.getAudioData(), sample.sampleRate);
+        } else if (rawData instanceof Int16Array) {
+            newSample.setRawData(rawData);
         } else {
-            // A sample loaded without data stays without data
-            const form = sample.storedForm;
-            if (form) {
-                newSample.setLengthWithoutData(sample.sampleLength, form);
-            }
+            newSample.setRawData(
+                rawData ?? new Uint8Array(0),
+                sample.sampleLength
+            );
+            // A sample loaded without data stays without data, with its length
+            if (!rawData) newSample.releaseData();
         }
         this.sampleClones.set(sample, newSample);
         this.created.samples.push(newSample);

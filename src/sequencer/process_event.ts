@@ -12,8 +12,8 @@ import {
 
 /**
  * If a message is a file's F5 port select (also written as a SysEx escape). It is for live input,
- * the file already has its ports: it is never sent externally, and the internal path skips it too, since the synth
- * would ignore it with a log on every seek.
+ * the file already has its ports (the MIDI Port meta event): it is never sent externally, and the internal path skips
+ * it too, since the synth would ignore it with a log on every seek.
  * @param event The message.
  */
 function isFilePortSelect(event: MIDIMessage) {

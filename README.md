@@ -200,7 +200,7 @@ a more capable MIDI editor, and a faster synthesis engine!
 - **Cue points:** _Write MIDI loop points as cue points!_
 - **Loop multiple times:** _Render two (or more) loops into the file for seamless transitions!_
 - _That's right, saving as WAV is
-  also [just one function!](https://spessasus.github.io/spessasynth_core/functions/audioToWav/)_
+  also [just one function!](https://spessasus.github.io/spessasynth_core/functions/AudioFiles.writeWAV/)_
 
 ### Limitations
 
@@ -236,7 +236,7 @@ For use with node.js
 ```ts
 import * as fs from "node:fs/promises";
 import {
-    audioToWav,
+    AudioFiles,
     BasicMIDI,
     SoundBankLoader,
     SpessaLog,
@@ -310,7 +310,7 @@ console.info(
     rendered,
     `ms (${Math.floor(((midi.duration * 1000) / rendered) * 100) / 100}x)`
 );
-const wave = audioToWav([outLeft, outRight], sampleRate);
+const wave = AudioFiles.writeWAV([outLeft, outRight], sampleRate);
 await fs.writeFile(args[2], new Uint8Array(wave));
 console.info(`File written to ${args[2]}`);
 ```

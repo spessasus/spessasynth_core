@@ -197,6 +197,17 @@ export function levelDb(buffer: Float32Array, from: number, to: number) {
 }
 
 /**
+ * The highest absolute sample between the two times.
+ */
+export function loudest(buffer: Float32Array, from: number, to: number) {
+    // A loop and not Math.max(...), which runs out of stack for a few seconds of audio
+    let max = 0;
+    const range = buffer.subarray(from * SAMPLE_RATE, to * SAMPLE_RATE);
+    for (const v of range) max = Math.max(max, Math.abs(v));
+    return max;
+}
+
+/**
  * Frequency in Hz from the rising zero crossings between the two times.
  */
 export function frequency(buffer: Float32Array, from: number, to: number) {

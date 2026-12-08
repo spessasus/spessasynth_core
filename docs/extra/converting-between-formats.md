@@ -15,33 +15,60 @@ Downloadable Sounds (DLS), or MIDI-related formats (RMI, MIDI), these examples w
 > All the classes used are imported from `spessasynth_core` like this:
 >
 > ```ts
-> import { BasicMIDI, SoundBankLoader } from "spessasynth_core";
+> import {
+>     AudioFiles,
+>     BasicMIDI,
+>     BasicSoundBank,
+>     SoundBankLoader
+> } from "spessasynth_core";
 > ```
 
 ## SF2 To SF3
 
 > **Note**
 >
-> This example uses SoundFont3 compression.
-> You need to provide your own compression function. See {@link SampleEncodingFunction} for more information.
+> `encodeVorbis` stands for your own function that encodes 32-bit float audio into an Ogg Vorbis stream, such as a
+> WebAssembly build of libvorbis. Core doesn't include one. SF3 allows other kinds of compression too. Core also plays
+> A-law, and the loop below keeps it as it is, since it's a compression already. Only Ogg Vorbis is official in SF3, so
+> [Sample Data](sample-data.md) says which programs play the rest and how to encode A-law too.
 
 ```ts
 const sfont = SoundBankLoader.fromArrayBuffer(input);
-await sfont.setSampleFormat({
-    format: "compressed",
-    // Your function that encodes the samples.
-    compressionFunction: encodeVorbis
-});
-const output = sfont.writeSF2();
+for (const sample of sfont.samples) {
+    // Compressed samples are kept as they are, A-law too, and an encoder can't use a rate of 0.
+    // A sample with fewer than 2 points plays as silence anyway
+    if (
+        AudioFiles.isCompressed(sample.getRawData()) ||
+        sample.sampleRate === 0 ||
+        sample.sampleLength < 2
+    )
+        continue;
+    try {
+        sample.setRawData(
+            await encodeVorbis(sample.getAudioData(), sample.sampleRate),
+            sample.sampleLength
+        );
+    } catch (error) {
+        // The sample stays as it is
+        console.warn(`Failed to compress ${sample.name}:`, error);
+    }
+}
+const output = sfont.writeSF3();
 ```
+
+> **Tip**
+>
+> {@link BasicSample.getAudioData} returns the sample's own data. Pass a copy (`.slice()`) if your encoder transfers
+> the array to a worker. If your encoder doesn't support a sample rate, resample the audio first. Then pass the new
+> length to `setRawData` and set the new rate and loop points. The length must not be longer than the stream, and a
+> libvorbis stream holds every point it was given.
 
 ## SF3 To SF2
 
 ```ts
+// writeSF2 decodes every sample, and compressed data needs the decoder
+await BasicSoundBank.ready;
 const sfont = SoundBankLoader.fromArrayBuffer(input);
-await sfont.setSampleFormat({
-    format: "pcm"
-});
 const output = sfont.writeSF2();
 ```
 
@@ -100,7 +127,12 @@ if (!rmid.embeddedSoundBank) {
     throw new Error("This RMI file does not contain a sound bank!");
 }
 const sfont = SoundBankLoader.fromArrayBuffer(rmid.embeddedSoundBank);
-const output = sfont.writeSF2();
+// SF3 keeps the compressed samples, A-law too, and SF2 decodes them
+const output = sfont.samples.some((s) =>
+    AudioFiles.isCompressed(s.getRawData())
+)
+    ? sfont.writeSF3()
+    : sfont.writeSF2();
 ```
 
 ## SF2/DLS + MIDI To RMI
@@ -110,7 +142,7 @@ This uses two inputs, `input1` for MIDI and `input2` for the sound bank.
 ```ts
 const mid = BasicMIDI.fromArrayBuffer(input1);
 const sfont = SoundBankLoader.fromArrayBuffer(input2);
-// Compress this if you want
+// Compress the samples and use writeSF3 to save space (see SF2 To SF3)
 const sfontBinary = sfont.writeSF2();
 const output = mid.writeRMIDI(sfontBinary, {
     soundBank: sfont,

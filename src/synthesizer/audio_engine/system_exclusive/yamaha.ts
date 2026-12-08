@@ -11,6 +11,7 @@ import type { SpessaSynthProcessor } from "../../processor";
 import type { SysExAcceptedArray } from "../../../midi/types";
 import {
     DEFAULT_XG_DRUM_MAP,
+    isWholeParameterMessage,
     MELODIC_MAP
 } from "../../../midi/midi_tools/sysex_data";
 import * as MIDIUtils from "../../../midi/midi_tools/midi_utils";
@@ -40,6 +41,11 @@ export function yamahaSystemExclusive(
     // Bulk dumps (0n) and requests (2n, 3n) are laid out differently
     // TODO: XG Bulk dumps
     if (syx[2] === 0x4c && (syx[1] & 0xf0) === 0x10) {
+        // A cut off message would set F7 or nothing as its value, or read keys past the 128 there are
+        if (!isWholeParameterMessage(syx, 3)) {
+            SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+            return;
+        }
         const a1 = syx[3]; // Address 1
         const a2 = syx[4]; // Address 2
         const a3 = syx[5]; // Address 3

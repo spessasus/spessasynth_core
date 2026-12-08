@@ -32,6 +32,7 @@ interface UserDrumSetState {
  * for the part of its channel, with the part's preset and key shift.
  * Rx is not followed here yet: part N plays the notes of channel N, so a file that moves parts with Rx or RX PORT
  * gets the presets of the parts on the notes' own channels.
+ * The search runs in a log group, which closes even if the search fails.
  * @param mid The MIDI file to analyze.
  * @param soundBank the sound bank/sound bank manager. Anything that implements the `getPreset` method of `BasicSoundBank`.
  * @returns  Map<patch, Map<midiNote, Set<velocity>>>
@@ -44,7 +45,17 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
         "%cSearching for all used programs and keys...",
         ConsoleColors.info
     );
+    try {
+        return findUsedProgramsAndKeys(mid, soundBank);
+    } finally {
+        SpessaLog.groupEnd();
+    }
+}
 
+function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
+    mid: BasicMIDI,
+    soundBank: CallableSoundBank<T>
+) {
     const userDrumSets: UserDrumSetState[] = [
         {
             memoryParams: new Map(),
@@ -194,6 +205,5 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
         if (preset) addKey(preset, binding.sourceNoteNumber, velocity);
     }
 
-    SpessaLog.groupEnd();
     return usedProgramsAndKeys;
 }

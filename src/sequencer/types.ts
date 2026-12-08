@@ -48,7 +48,11 @@ export interface SequencerEvent {
      * It is not called when pausing manually.
      *
      * With more than one song in the list, the sequencer moves on to the next song instead,
-     * so this event is not called.
+     * so this event is not called, unless `autoNextSong` is off.
+     *
+     * A song with a duration of 0 plays like any other, for 0 seconds, and a list goes on after it.
+     * A list of only such songs ends as soon as it loads, and `play` refuses to start it.
+     * This event comes only if the sequencer was playing. A paused sequencer just stays paused at the end of the song.
      */
     songEnded: object;
 

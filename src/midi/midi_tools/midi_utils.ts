@@ -35,6 +35,7 @@ import {
     GSInsertionAddressMap,
     GSReverbAddressMap,
     GSUserDrumParamMap,
+    isWholeParameterMessage,
     NRPNDrumParamByMSB,
     type NRPNDrumParameter,
     NRPNDrumParamMap,
@@ -1743,8 +1744,13 @@ function analyzeXG(
     syx: SysExAcceptedArray,
     port: number
 ): AnalyzedMessage.SysEx[] {
-    // Ensure XG, and a parameter change (1n). Bulk dumps (0n) and requests (2n, 3n) are laid out differently
-    if (syx[2] !== 0x4c || (syx[1] & 0xf0) !== 0x10 || syx.length < 7)
+    // Ensure XG, and a parameter change (1n). Bulk dumps (0n) and requests (2n, 3n) are laid out differently.
+    // Cut off messages are skipped like the synthesizer does
+    if (
+        syx[2] !== 0x4c ||
+        (syx[1] & 0xf0) !== 0x10 ||
+        !isWholeParameterMessage(syx, 3)
+    )
         return unrecognized(syx);
     const a1 = syx[3]; // Address 1
     if (
@@ -2720,11 +2726,12 @@ function analyzeGS(
     port: number
 ): AnalyzedMessage.SysEx[] {
     if (
-        syx.length < 10 ||
         // 0x12: DT1 (Device Transmit)
-        syx[3] !== 0x12
+        syx[3] !== 0x12 ||
+        // A cut off message, skipped like the synthesizer does
+        !isWholeParameterMessage(syx, 4)
     )
-        return unrecognized(syx); // Corrupted?
+        return unrecognized(syx);
 
     if (
         // Model ID (Display Data)

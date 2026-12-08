@@ -581,23 +581,26 @@ export class BasicMIDI {
      */
     public preloadSynth(synth: SpessaSynthProcessor) {
         SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
-        // Smart preloading: load only samples used in the midi!
-        // The user drum sets are resolved by the scan, so it gets the presets of the sound banks alone
-        const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
-        for (const [preset, keys] of used) {
-            SpessaLog.info(
-                `%cPreloading used samples on %c${preset.name}%c...`,
-                ConsoleColors.info,
-                ConsoleColors.recognized,
-                ConsoleColors.info
-            );
-            for (const [midiNote, velocities] of keys) {
-                for (const velocity of velocities) {
-                    synth.getVoicesForPreset(preset, midiNote, velocity);
+        try {
+            // Smart preloading: load only samples used in the midi!
+            // The user drum sets are resolved by the scan, so it gets the presets of the sound banks alone
+            const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
+            for (const [preset, keys] of used) {
+                SpessaLog.info(
+                    `%cPreloading used samples on %c${preset.name}%c...`,
+                    ConsoleColors.info,
+                    ConsoleColors.recognized,
+                    ConsoleColors.info
+                );
+                for (const [midiNote, velocities] of keys) {
+                    for (const velocity of velocities) {
+                        synth.getVoicesForPreset(preset, midiNote, velocity);
+                    }
                 }
             }
+        } finally {
+            SpessaLog.groupEnd();
         }
-        SpessaLog.groupEnd();
     }
 
     /**
@@ -723,8 +726,8 @@ export class BasicMIDI {
      *
      * > **Note**
      * >
-     * > This example uses soundfont3 compression.
-     * > Make sure you've read {@link SampleEncodingFunction}
+     * > This example compresses the samples into an SF3 file. `encodeVorbis` stands for your own Ogg Vorbis encoder,
+     * > see [Converting Between Formats](../../docs/extra/converting-between-formats.md).
      *
      * ```ts
      * const sfInput = document.getElementById("soundfont_upload");
@@ -740,12 +743,17 @@ export class BasicMIDI {
      *
      *     // trim the soundfont
      *     soundBank.trim(midi.getUsedProgramsAndKeys(soundBank));
-     *     // write out with compression to save space
-     *     await soundBank.setSampleFormat({
-     *         format: "compressed",
-     *         compressionFunction: SampleEncodingFunction // Remember to get your compression function
-     *     });
-     *     const soundfontBinary = soundBank.writeSF2();
+     *     // compress the samples to save space, except the compressed ones (A-law too)
+     *     for (const sample of soundBank.samples) {
+     *         if (AudioFiles.isCompressed(sample.getRawData()) || sample.sampleRate === 0 || sample.sampleLength < 2) continue;
+     *         try {
+     *             // a copy, since a browser encoder may move the array to a worker
+     *             sample.setRawData(await encodeVorbis(sample.getAudioData().slice(), sample.sampleRate), sample.sampleLength);
+     *         } catch {
+     *             // the sample can't be decoded or encoded, so it stays as it is
+     *         }
+     *     }
+     *     const soundfontBinary = soundBank.writeSF3();
      *     // get the rmidi
      *     const rmidiBinary = midi.writeRMIDI(soundfontBinary, {
      *         soundBank,

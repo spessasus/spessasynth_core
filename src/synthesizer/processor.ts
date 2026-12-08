@@ -1878,8 +1878,15 @@ export class SpessaSynthProcessor {
                     midiNote,
                     velocity
                 );
-                for (const v of cached)
-                    this.decodedSamples.touch(v.sample, key);
+                for (const v of cached) {
+                    // A sample played as silence has no data to keep
+                    if (v.sampleData)
+                        this.decodedSamples.touch(
+                            v.sample,
+                            key,
+                            v.sampleData.byteLength
+                        );
+                }
             }
             return cached;
         }
@@ -1890,16 +1897,6 @@ export class SpessaSynthProcessor {
             midiNote,
             velocity
         )) {
-            const sample = voiceParams.sample;
-            try {
-                // Decodes the sample if needed, which throws for invalid data
-                sample.getAudioData();
-            } catch (error) {
-                SpessaLog.warn(
-                    `Discarding invalid sample: ${sample.name} (${error as string})`
-                );
-                continue;
-            }
             voices.push(
                 new CachedVoice(
                     voiceParams,
@@ -1913,7 +1910,14 @@ export class SpessaSynthProcessor {
         this.setCachedVoice(preset, midiNote, velocity, voices);
         if (this.decodedSamples.enabled) {
             const key = this.getCachedVoiceIndex(preset, midiNote, velocity);
-            for (const v of voices) this.decodedSamples.touch(v.sample, key);
+            for (const v of voices) {
+                if (v.sampleData)
+                    this.decodedSamples.touch(
+                        v.sample,
+                        key,
+                        v.sampleData.byteLength
+                    );
+            }
         }
         return voices;
     }
@@ -2723,32 +2727,51 @@ export class SpessaSynthProcessor {
         this.clearCache();
         this.callEvent("presetListChange", mainFont);
         this.getDefaultPresets();
-        if (!resetSynth) {
-            // Only point the channels at the new preset objects.
-            // No program change, so controllers, drum parameters and playing voices stay as they are
-            for (const c of this.midiChannels) {
-                const locked = c.systemParameters.presetLock;
-                // A locked channel keeps its patch, look up that one instead of the MIDI one
-                const patch = locked ? c.preset : c.patch;
-                if (!patch) continue;
-                const preset = this.soundBankManager.getPreset(
-                    patch,
-                    locked ? c.lockedSystem : c.channelSystem
-                );
-                if (preset) c.preset = preset;
-            }
-            return;
-        }
-        // Update presets
         for (const c of this.midiChannels) {
             const lock = c.systemParameters.presetLock;
+            // A locked channel keeps its preset and the system it was locked in.
+            // A program change would look up the MIDI patch in the current system,
+            // Which can turn a locked drum kit melodic
+            if (lock && c.preset) {
+                const preset = this.soundBankManager.getPreset(
+                    c.preset,
+                    c.lockedSystem
+                );
+                if (preset) {
+                    c.preset = preset;
+                    // The other channels send it from their program change below.
+                    // The new bank can give a locked channel another preset, so the host hears about it too
+                    if (resetSynth)
+                        this.callEvent("programChange", {
+                            channel: c.channel,
+                            bankLSB: preset.bankLSB,
+                            bankMSB: preset.bankMSB,
+                            program: preset.program,
+                            name: preset.name,
+                            isGMGSDrum: preset.isGMGSDrum,
+                            isDrum: preset.isDrum
+                        });
+                    continue;
+                }
+                // The lookup only fails when no bank has any preset, and then the code below finds none either
+            }
+            if (!resetSynth) {
+                // Only point the channel at the new preset object.
+                // No program change, so controllers, drum parameters and playing voices stay as they are
+                const preset = this.soundBankManager.getPreset(
+                    c.patch,
+                    c.channelSystem
+                );
+                if (preset) c.preset = preset;
+                continue;
+            }
             // Unlock and set
             c.setSystemParameter("presetLock", false);
             c.programChange(c.patch.program);
             // Restore
             c.setSystemParameter("presetLock", lock);
         }
-        this.reset();
+        if (resetSynth) this.reset();
     }
 
     private getDefaultPresets() {

@@ -13,6 +13,7 @@ import type { SysExAcceptedArray } from "../../../midi/types";
 import { ConsoleColors } from "../../../utils/other";
 import {
     DEFAULT_GS_DRUM_MAP,
+    isWholeParameterMessage,
     MELODIC_MAP
 } from "../../../midi/midi_tools/sysex_data";
 
@@ -148,6 +149,11 @@ export function rolandSystemExclusive(
 ) {
     // 0x12: DT1 (Device Transmit)
     if (syx[3] === 0x12) {
+        // A cut off message would set F7 or nothing as its value, or read keys past the 128 there are
+        if (!isWholeParameterMessage(syx, 4)) {
+            SpessaLog.gsFail("System Exclusive", syx, "Cut off.");
+            return;
+        }
         // Model ID
         switch (syx[2]) {
             // GS
@@ -157,8 +163,7 @@ export function rolandSystemExclusive(
                 const a2 = syx[5];
                 const a3 = syx[6];
 
-                // Sanity check
-                const data = Math.min(syx[7], 127);
+                const data = syx[7];
 
                 // The mode sets (00 00 7F and 40/50 00 7F) and the ignored ports are decided in system_rules
 
@@ -1411,6 +1416,7 @@ export function rolandSystemExclusive(
                     }
                     return;
                 }
+
                 // User Drum Set
                 if (a1 === 0x21) {
                     handleUserDrum.call(this, a2, a3, data, syx);
@@ -1422,7 +1428,8 @@ export function rolandSystemExclusive(
                 // Guessed by analyzing 95043-2.KYC.mid
                 // Verified on hardware
                 if (a1 === 0x29) {
-                    const dataLength = syx.length - 9;
+                    // One byte for each key
+                    const dataLength = Math.min(128, syx.length - 9);
                     SpessaLog.info(
                         `%cUser Drum Set Bulk Dump detected! Keys: %c${dataLength}`,
                         ConsoleColors.recognized,

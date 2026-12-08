@@ -1,6 +1,10 @@
 import { IndexedByteArray } from "../../../utils/indexed_array";
 import { RIFFChunk } from "../../../utils/riff_chunk";
 import { getStringBytes } from "../../../utils/byte_functions/string";
+import {
+    encodeLegacyText,
+    encodeUTF8
+} from "../../../utils/byte_functions/utf8";
 import { ConsoleColors } from "../../../utils/other";
 import { getSDTA } from "./sdta";
 import { getSHDR } from "./shdr";
@@ -21,7 +25,7 @@ import type {
 import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 import type { ExtendedSF2Chunks, SoundFontWriteFormat } from "./types";
 import { writeSF2Elements } from "./write_sf2_elements";
-import { toISODateString } from "../../../utils/date";
+import { formatBankDate } from "../../../utils/date";
 import {
     sf2NeedsDefaultModulators,
     toSF2Modulators
@@ -39,7 +43,20 @@ export const DEFAULT_SFE_WRITE_OPTIONS: SFeWriteOptions = {
 };
 
 /**
- * General writing function for both SFe and SF2.
+ * Writes the file in a log group, which closes even if writing fails.
+ * @internal
+ */
+export function writeSF(...args: Parameters<typeof writeSFFile>) {
+    SpessaLog.groupCollapsed("%cSaving soundbank...", ConsoleColors.info);
+    try {
+        return writeSFFile(...args);
+    } finally {
+        SpessaLog.groupEnd();
+    }
+}
+
+/**
+ * General writing function for SFe, SF2 and SF3.
  * @param bank the bank
  * @param format the format to write.
  * @param software software param
@@ -47,9 +64,8 @@ export const DEFAULT_SFE_WRITE_OPTIONS: SFeWriteOptions = {
  * @param writeExtendedLimits SFe + SF2 compatible
  * @param rf64 SFe Only
  * @param progressFunction called after each written sample
- * @internal
  */
-export function writeSF(
+function writeSFFile(
     bank: BasicSoundBank,
     format: SoundFontWriteFormat,
     software: string,
@@ -59,8 +75,7 @@ export function writeSF(
     progressFunction?: ProgressFunction
 ) {
     const isSFe = format === "sfe";
-    SpessaLog.groupCollapsed("%cSaving soundbank...", ConsoleColors.info);
-    SpessaLog.group("%cWriting INFO...", ConsoleColors.info);
+    SpessaLog.info("%cWriting INFO...", ConsoleColors.info);
     /**
      * Write INFO
      */
@@ -69,13 +84,13 @@ export function writeSF(
     const writeSF2Info = (type: SF2InfoFourCC, data?: string) => {
         if (data === undefined) return;
 
-        infoArrays.push(
-            ...RIFFChunk.getParts(
-                type,
-                [getStringBytes(data, true, true)], // Pad with zero and ensure even length
-                rf64
-            )
-        );
+        const bytes = isSFe
+            ? encodeUTF8(data)
+            : encodeLegacyText(data, type === "ICMT" ? 65_535 : 255);
+        // One or two zero bytes make the size even
+        const out = new Uint8Array(bytes.length + 2 - (bytes.length % 2));
+        out.set(bytes);
+        infoArrays.push(...RIFFChunk.getParts(type, [out], rf64));
     };
 
     // Write info
@@ -85,13 +100,9 @@ export function writeSF(
     // Version writing needs special handling
     {
         // The version follows what is written, not what was loaded:
-        // 4.0 for SFe, 3.0 with compressed samples, 2.4 otherwise
+        // 4.0 for SFe, 3.0 for SF3 and 2.4 for SF2
         const ifilData = new IndexedByteArray(4);
-        const major = isSFe
-            ? 4
-            : bank.samples.some((s) => s.isCompressed)
-              ? 3
-              : 2;
+        const major = isSFe ? 4 : format === "sf3" ? 3 : 2;
         writeWord(ifilData, major);
         writeWord(ifilData, major === 2 ? 4 : 0);
         infoArrays.push(RIFFChunk.write("ifil", ifilData, rf64));
@@ -105,14 +116,15 @@ export function writeSF(
     writeSF2Info("isng", isSFe ? "SFe 4" : soundEngine);
     // The spec requires INAM, even if the name is empty
     writeSF2Info("INAM", info.name ?? "");
-    writeSF2Info("irom", info.romInfo);
-    if (info.romVersion) {
+    // SFe has no ROM samples
+    if (!isSFe) writeSF2Info("irom", info.romInfo);
+    if (info.romVersion && !isSFe) {
         const ifilData = new IndexedByteArray(4);
         writeWord(ifilData, info.romVersion.major);
         writeWord(ifilData, info.romVersion.minor);
         infoArrays.push(RIFFChunk.write("iver", ifilData, rf64));
     }
-    writeSF2Info("ICRD", toISODateString(info.creationDate));
+    writeSF2Info("ICRD", formatBankDate(info.creationDate));
     writeSF2Info("IENG", info.engineer);
     writeSF2Info("IPRD", info.product);
     writeSF2Info("ICOP", info.copyright);
@@ -193,16 +205,13 @@ export function writeSF(
         infoArrays.push(...RIFFChunk.getParts("CURV", [curvData], rf64));
     }
 
-    SpessaLog.groupEnd();
     // Note:
     // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
-    SpessaLog.group("%cWriting instruments...", ConsoleColors.info);
+    SpessaLog.info("%cWriting instruments...", ConsoleColors.info);
     const instData = writeSF2Elements(bank, format, rf64, false, curveIndex);
-    SpessaLog.groupEnd();
 
-    SpessaLog.group("%cWriting presets...", ConsoleColors.info);
+    SpessaLog.info("%cWriting presets...", ConsoleColors.info);
     const presData = writeSF2Elements(bank, format, rf64, true, curveIndex);
-    SpessaLog.groupEnd();
 
     // The indices are checked before the samples are written, which can take long
     // A sample link above 16 bits needs xdta too
@@ -223,12 +232,9 @@ export function writeSF(
     }
     SpessaLog.info("%cWriting SDTA...", ConsoleColors.info);
     // Write sdta
-    const smplStartOffsets: number[] = [];
-    const smplEndOffsets: number[] = [];
-    const sdtaChunk = getSDTA(
+    const { sdta: sdtaChunk, addresses } = getSDTA(
         bank,
-        smplStartOffsets,
-        smplEndOffsets,
+        format,
         rf64,
         progressFunction
     );
@@ -236,7 +242,7 @@ export function writeSF(
     SpessaLog.info("%cWriting PDTA...", ConsoleColors.info);
     // Write pdta
     SpessaLog.info("%cWriting SHDR...", ConsoleColors.info);
-    const shdrChunk = getSHDR(bank, smplStartOffsets, smplEndOffsets, rf64);
+    const shdrChunk = getSHDR(bank, addresses, isSFe, rf64);
 
     const chunks: ExtendedSF2Chunks[] = [
         presData.hdr,
@@ -258,19 +264,18 @@ export function writeSF(
     );
 
     const writeXdta =
-        writeExtendedLimits &&
-        (instData.writeXdta ||
-            presData.writeXdta ||
-            linkOverflow ||
-            bank.presets.some((p) => p.name.length > 20) ||
-            bank.instruments.some((i) => i.name.length > 20) ||
-            bank.samples.some((s) => s.name.length > 20));
+        // SFe always needs it (SFe 4.0, section 5.5)
+        isSFe ||
+        (writeExtendedLimits &&
+            (instData.writeXdta ||
+                presData.writeXdta ||
+                linkOverflow ||
+                bank.presets.some((p) => p.name.length > 20) ||
+                bank.instruments.some((i) => i.name.length > 20) ||
+                bank.samples.some((s) => s.name.length > 20)));
 
     if (writeXdta) {
-        SpessaLog.info(
-            `%cWriting the xdta chunk as writeExtendedLimits is enabled and at least one condition was met.`,
-            ConsoleColors.info
-        );
+        SpessaLog.info("%cWriting the xdta chunk...", ConsoleColors.info);
         // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
         infoArrays.push(
             ...RIFFChunk.getParts(
@@ -284,22 +289,26 @@ export function writeSF(
 
     const infoChunk = RIFFChunk.getParts("INFO", infoArrays, rf64, true);
     SpessaLog.info("%cWriting the output file...", ConsoleColors.info);
+    const parts = [
+        getStringBytes(isSFe ? "SFe4" : "sfbk"),
+        ...infoChunk,
+        ...sdtaChunk,
+        ...pdtaChunk
+    ];
+    const size = parts.reduce((sum, p) => sum + p.length, 0);
+    if (!rf64 && size > 0xff_ff_ff_ff) {
+        throw new Error(
+            isSFe
+                ? "The file is over 4 GB. Enable rf64 to write it."
+                : "The file is over 4 GB, which SF2 can't store. Write it as SFe with rf64 enabled instead."
+        );
+    }
     // Finally, combine everything
-    const main = RIFFChunk.writeParts(
-        rf64 ? "RIFS" : "RIFF",
-        [
-            getStringBytes(isSFe ? "sfen" : "sfbk"),
-            ...infoChunk,
-            ...sdtaChunk,
-            ...pdtaChunk
-        ],
-        rf64
-    );
+    const main = RIFFChunk.writeParts(rf64 ? "RIFS" : "RIFF", parts, rf64);
     SpessaLog.info(
         `%cSaved successfully! Final file size: %c${main.length}`,
         ConsoleColors.info,
         ConsoleColors.recognized
     );
-    SpessaLog.groupEnd();
     return main.buffer;
 }

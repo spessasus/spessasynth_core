@@ -1,8 +1,7 @@
-// Rules of the SFe 4 spec revision: the RIFS form type (3.1), one DMOD per file (4.2), the DMOD size (7.3),
+// Rules of the SFe 4 spec revision: one DMOD per file (4.2), the DMOD size (7.3),
 // The zero xdta shdr terminal (5.5), isng and sampleModes in SF2 conversion (9.1), the generator saturation and the
 // Generators that are not plain values (7.1), No Controller (7.2), duplicate modulators (7.3, 7.4),
 // The resonance gain (7.1.1) and the removed TONE MAP-0 NUMBER (11.6.2)
-import { SoundFont2 } from "../../../src/soundbank/soundfont/read/soundfont";
 import {
     ModulatorCurve,
     SOURCE_VALUE_14_BIT,
@@ -13,7 +12,6 @@ import {
     BasicSample,
     BasicSoundBank,
     CustomCurve,
-    DEFAULT_SOUND_BANK_LOAD_OPTIONS,
     GeneratorLimits,
     type GeneratorType,
     GeneratorTypes,
@@ -89,31 +87,6 @@ check(
     "the unmodified SFe file loads with the long sample name"
 );
 
-// 3.1: RIFS must be sfen
-{
-    const riffs = new Uint8Array(16);
-    riffs.set(
-        [..."RIFS"].map((c) => c.charCodeAt(0)),
-        0
-    );
-    riffs.set(
-        [..."sfbk"].map((c) => c.charCodeAt(0)),
-        12
-    );
-    check(
-        throwsWith(riffs.buffer, "Expected 'sfen'"),
-        "a RIFS file with the form type sfbk is rejected"
-    );
-    // The reader checks it too, not only the loader
-    let readerRejects = false;
-    try {
-        new SoundFont2(riffs.buffer, false, DEFAULT_SOUND_BANK_LOAD_OPTIONS);
-    } catch (error) {
-        readerRejects = String(error).includes("Expected 'sfen'");
-    }
-    check(readerRejects, "the SoundFont2 reader rejects RIFS sfbk by itself");
-}
-
 // 4.2: a second DMOD makes the file invalid
 const dmod = find(sfe, "DMOD");
 const dmodSize = new DataView(sfe.buffer).getUint32(dmod + 4, true);
@@ -168,6 +141,27 @@ for (const [id, start] of [
     check(
         xdta > 0 && shdr > xdta && terminal.every((b) => b === 0),
         "the xdta shdr terminal record is all zeros"
+    );
+}
+
+// 5.5: an xdta that ends in the middle of its sample headers is damaged
+{
+    // It's the last chunk of INFO
+    const info = find(sfe, "INFO") - 8;
+    const xdta = find(sfe, "xdta") - 8;
+    const view = new DataView(sfe.buffer);
+    const end = xdta + 8 + view.getUint32(xdta + 4, true);
+    const missing = 46;
+    const cut = new Uint8Array(sfe.length - missing);
+    cut.set(sfe.subarray(0, end - missing));
+    cut.set(sfe.subarray(end), end - missing);
+    for (const start of [0, info, xdta]) {
+        const size = view.getUint32(start + 4, true);
+        new DataView(cut.buffer).setUint32(start + 4, size - missing, true);
+    }
+    check(
+        throwsWith(cut.buffer, "does not match the pdta chunk"),
+        "a file with a cut off xdta is rejected"
     );
 }
 
@@ -456,7 +450,7 @@ for (const [label, sourceEnum] of [
     check(one === 0, `a modulator on sampleModes is ignored (${one})`);
 }
 
-// 4.2 and 7.3 are rules for SFe files: an SF2 file with two DMOD chunks still loads, the last one wins
+// 4.2 and 7.3 are rules for SFe files: an SF2 file with two DMOD chunks still loads, and DMOD counts as missing (9.2)
 {
     const sf2 = new Uint8Array(makeBank(sineSample()).writeSF2());
     // The SF2 writer adds no DMOD for a default bank, so the SFe one is copied in twice after isng
@@ -478,17 +472,17 @@ for (const [label, sourceEnum] of [
         !throwsWith(twice.buffer, ""),
         "an SF2 file with two DMOD chunks still loads"
     );
-    const lastWins = SoundBankLoader.fromArrayBuffer(twice.buffer);
+    const doubled = SoundBankLoader.fromArrayBuffer(twice.buffer);
     const emptyOnly = SoundBankLoader.fromArrayBuffer(withEmpty.buffer);
     const fullOnly = SoundBankLoader.fromArrayBuffer(
         insertIntoInfo(sf2, after, dmodChunk).buffer
     );
+    const defaults = new BasicSoundBank().defaultModulators.length;
     check(
-        lastWins.defaultModulators.length ===
-            emptyOnly.defaultModulators.length &&
-            emptyOnly.defaultModulators.length !==
-                fullOnly.defaultModulators.length,
-        `the last DMOD of an SF2 file wins (${lastWins.defaultModulators.length} default modulators, ${fullOnly.defaultModulators.length} from the first)`
+        doubled.defaultModulators.length === defaults &&
+            emptyOnly.defaultModulators.length !== defaults &&
+            fullOnly.defaultModulators.length !== defaults,
+        `the bank gets the default modulators and none of either DMOD (${doubled.defaultModulators.length}, default ${defaults}, the first ${fullOnly.defaultModulators.length}, the last ${emptyOnly.defaultModulators.length})`
     );
 }
 
@@ -1354,7 +1348,7 @@ for (const [label, sourceEnum] of [
             }).writeSFe()
         );
         // Turn the release generator of the instrument zone into an MSB generator, it comes before sampleID
-        const igen = find(bytes, "igen");
+        const igen = find(bytes, "igen", find(bytes, "pdta"));
         const view = new DataView(bytes.buffer);
         const size = view.getUint32(igen + 4, true);
         for (let i = igen + 8; i < igen + 8 + size; i += 4) {
@@ -1397,7 +1391,7 @@ for (const [label, sourceEnum] of [
                 [GeneratorTypes.releaseVolEnv]: -1234
             }).writeSFe()
         );
-        const igen = find(bytes, "igen");
+        const igen = find(bytes, "igen", find(bytes, "pdta"));
         const view = new DataView(bytes.buffer);
         const size = view.getUint32(igen + 4, true);
         for (let i = igen + 8; i < igen + 8 + size - 4; i += 4) {

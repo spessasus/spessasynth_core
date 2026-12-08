@@ -31,7 +31,7 @@ export type GenericRIFFFourCC = "RIFF" | "RIFS" | "LIST" | "INFO";
  *
  * @group Utilities.FourCC
  */
-export type WAVFourCC = "wave" | "cue " | "fmt ";
+export type WAVFourCC = "wave" | "cue " | "fmt " | "fact";
 /**
  * All RIFF Four Character Codes recognized by the library.
  *

@@ -4,16 +4,11 @@ import {
     type GeneratorType,
     SoundBankLoader
 } from "../../src";
+import { check, finish } from "../synth/sfe/sfe_test_utils";
 
 // Writes a DLS from a bank whose preset zone holds a reserved generator (42, "Reserved1").
-// Airfont 340 has one, and flattening the preset used to crash on the missing default
+// Airfont 340 has one, and flattening the preset must skip it, since it has no default value
 // Testcase: Airfont_340.sf2
-
-let failed = false;
-const check = (what: string, ok: boolean) => {
-    console.info(`${ok ? "PASS" : "FAIL"}: ${what}`);
-    if (!ok) failed = true;
-};
 
 const RESERVED_1 = 42 as GeneratorType;
 
@@ -28,15 +23,14 @@ try {
 } catch (error) {
     console.error(error);
 }
-check("writeDLS does not throw", dls !== undefined);
+check(dls !== undefined, "writeDLS does not throw");
 
 if (dls) {
     const back = SoundBankLoader.fromArrayBuffer(dls);
     check(
-        "the DLS reads back with every preset",
-        back.presets.length === bank.presets.length
+        back.presets.length === bank.presets.length,
+        "the DLS reads back with every preset"
     );
 }
 
-if (failed) process.exit(1);
-console.info("reserved_generator_dls_test: all checks passed!");
+finish("reserved_generator_dls_test");

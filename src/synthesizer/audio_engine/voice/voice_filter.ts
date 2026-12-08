@@ -240,7 +240,10 @@ export class VoiceFilter {
      */
     private computeCoefficients(cutoffCents: number) {
         const qCb = this.resonanceCb;
-        let cutoffHz = absCentsToHz(cutoffCents);
+        // Far below the audible range, the filter would turn its old output into a thump or a growing offset.
+        // So the response stays at 1500 cents (20 Hz) and only its gain falls
+        const gainBelow = Math.min(1, 2 ** ((cutoffCents - 1500) / 1200));
+        let cutoffHz = absCentsToHz(Math.max(1500, cutoffCents));
 
         // Fix cutoff on low sample rates
         cutoffHz = Math.min(cutoffHz, this.maxCutoff);
@@ -265,7 +268,7 @@ export class VoiceFilter {
         switch (this.type) {
             default: {
                 // SF2 lowpass, w^2 / D
-                b1 = 1 - cosw;
+                b1 = (1 - cosw) * gainBelow * gainBelow;
                 b0 = b1 / 2;
                 b2 = b0;
                 break;
@@ -279,7 +282,7 @@ export class VoiceFilter {
             }
             case 2: {
                 // Bandpass with constant skirt gain, w * s / D peaks at Q
-                b0 = Math.sin(w) / 2;
+                b0 = (Math.sin(w) / 2) * gainBelow;
                 b1 = 0;
                 b2 = -b0;
                 break;

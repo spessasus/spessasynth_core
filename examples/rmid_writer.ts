@@ -1,11 +1,17 @@
 // Process arguments
 import * as fs from "node:fs/promises";
-import { BasicMIDI, BasicSoundBank, SoundBankLoader, SpessaLog } from "../src";
+import {
+    AudioFiles,
+    BasicMIDI,
+    BasicSoundBank,
+    SoundBankLoader,
+    SpessaLog
+} from "../src";
 
 const args = process.argv.slice(2);
 if (args.length !== 3) {
     console.info(
-        "Usage: tsx index.ts <sf2/dls input path> <mid input path> <rmi output path>"
+        "Usage: tsx index.ts <sf2/sf3/dls input path> <mid input path> <rmi output path>"
     );
     process.exit();
 }
@@ -29,9 +35,13 @@ console.info("Loaded bank and MIDI!");
 // Trim sf2 for midi
 bank.trim(midi.getUsedProgramsAndKeys(bank));
 
-// Write rmid
-const rmidi = midi.writeRMIDI(bank.writeSF2(), {
-    soundBank: bank
-});
+// Write rmid. SF3 keeps the compressed samples, SF2 would decode them.
+// A-law counts as compressed, although only Ogg Vorbis is official in SF3
+const rmidi = midi.writeRMIDI(
+    bank.samples.some((s) => AudioFiles.isCompressed(s.getRawData()))
+        ? bank.writeSF3()
+        : bank.writeSF2(),
+    { soundBank: bank }
+);
 await fs.writeFile(outPath, new Uint8Array(rmidi));
 console.info(`File written to ${outPath}`);

@@ -1,6 +1,6 @@
 // Process arguments
 import * as fs from "node:fs/promises";
-import { BasicSoundBank, SoundBankLoader } from "../src";
+import { AudioFiles, BasicSoundBank, SoundBankLoader } from "../src";
 
 const args = process.argv.slice(2);
 if (args.length !== 1) {
@@ -18,7 +18,8 @@ console.group("Bank information");
 const info = bank.soundBankInfo;
 console.info(`Name: ${info.name}`);
 console.info(`Version: ${info.version.major}.${info.version.minor}`);
-console.info(`Creation date: ${info.creationDate.toISOString()}`);
+if (info.creationDate)
+    console.info(`Creation date: ${info.creationDate.toISOString()}`);
 console.info(`Sound engine: ${info.soundEngine}`);
 if (info.engineer) console.info(`Engineer: ${info.engineer}`);
 if (info.product) console.info(`Product: ${info.product}`);
@@ -85,7 +86,9 @@ for (const sample of bank.samples) {
 
     console.info("MIDI Key:", sample.originalKey);
     console.info("Cent correction:", sample.pitchCorrection);
-    console.info("Compressed:", sample.isCompressed);
+    const rawData = sample.getRawData();
+    console.info("Format:", rawData ? AudioFiles.getFormat(rawData) : "none");
+    console.info("Compressed:", AudioFiles.isCompressed(rawData));
     console.info(
         "Sample link",
         sample.linkedSample ? sample.linkedSample.name : "unlinked"

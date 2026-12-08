@@ -12,6 +12,8 @@ import { DownloadableSounds } from "./downloadable_sounds/downloadable_sounds";
 import type { SoundBankLoadOptions } from "./types";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { DEFAULT_SOUND_BANK_LOAD_OPTIONS } from "./sound_bank_load_options";
+import { SpessaLog } from "../utils/loggin";
+import { ConsoleColors } from "../utils/other";
 
 /**
  * Loads a sound bank from a file buffer.
@@ -44,21 +46,18 @@ export function fromArrayBuffer(
     const rf64 = riffText === "RIFS";
 
     const check = rf64 ? buffer.slice(12, 16) : buffer.slice(8, 12);
-    const id = readBinaryStringIndexed(
-        new IndexedByteArray(check),
-        4
-    ).toLowerCase();
-    // 64-bit chunk sizes are only defined for SFe (SFe 4.0, section 3.1)
-    if (rf64 && id !== "sfen") {
-        throw new Error(`Expected 'sfen' in a 'RIFS' file, got '${id}'`);
+    const id = readBinaryStringIndexed(new IndexedByteArray(check), 4);
+    const isDLS = id === "DLS ";
+    SpessaLog.group(
+        `%cParsing a ${isDLS ? "DLS" : "SoundFont2"} file...`,
+        ConsoleColors.info
+    );
+    try {
+        // The magic happens here for DLS!
+        return isDLS
+            ? DownloadableSounds.read(buffer, opts.sampleData).toSF()
+            : new SoundFont2(buffer, opts);
+    } finally {
+        SpessaLog.groupEnd();
     }
-    if (id === "dls ") {
-        // The magic happens here!
-        const bank = DownloadableSounds.read(buffer).toSF();
-        if (!opts.sampleData) {
-            for (const s of bank.samples) s.releaseData();
-        }
-        return bank;
-    }
-    return new SoundFont2(buffer, id === "sfen", opts);
 }

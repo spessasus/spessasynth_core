@@ -12,31 +12,37 @@ export function loadNewSequenceInternal(
     this: SpessaSynthSequencer,
     parsedMIDI: BasicMIDI
 ) {
-    this._midiData = parsedMIDI;
-    this.timing.load(parsedMIDI);
-    this.index = 0;
     this.positionChanges++;
-    this.isFinished = false;
-
     // Clear old embedded bank if exists
     this.synth.clearEmbeddedSoundBank();
 
     // Check for embedded soundfont
-    if (this._midiData.embeddedSoundBank !== undefined) {
+    if (parsedMIDI.embeddedSoundBank !== undefined) {
         SpessaLog.info(
             "%cEmbedded soundbank detected! Using it.",
             ConsoleColors.recognized
         );
-        this.synth.setEmbeddedSoundBank(
-            this._midiData.embeddedSoundBank,
-            this._midiData.bankOffset
-        );
+        try {
+            this.synth.setEmbeddedSoundBank(
+                parsedMIDI.embeddedSoundBank,
+                parsedMIDI.bankOffset
+            );
 
-        // Preload if it has an embedded sound bank
-        if (this.preload) {
-            this._midiData.preloadSynth(this.synth);
+            // Preload if it has an embedded sound bank
+            if (this.preload) {
+                parsedMIDI.preloadSynth(this.synth);
+            }
+        } catch (error) {
+            this.unloadSong();
+            throw error;
         }
     }
+    // The song only counts as loaded once its bank is,
+    // Otherwise play would start it without the bank
+    this._midiData = parsedMIDI;
+    this.timing.load(parsedMIDI);
+    this.index = 0;
+    this.isFinished = false;
 
     // Copy over the port data
     this.ports = new PortTracker(this._midiData);
@@ -53,23 +59,19 @@ export function loadNewSequenceInternal(
         `%cTotal song time: ${formatTime(Math.ceil(this._midiData.duration)).time}`,
         ConsoleColors.recognized
     );
+    // Only this song doesn't loop, the loop count stays for the next songs
+    this.loopDisabled = this._midiData.duration <= 0.2;
     this.callEvent("songChange", { songIndex: this._songIndex });
 
     if (this._midiData.duration === 0) {
-        // The song is loaded, but there is nothing to play
+        // There is nothing to play, so the song ends on the next tick like any other
         // https://github.com/spessasus/SpessaSynth/issues/106
         SpessaLog.warn("This MIDI file has a duration of exactly 0 seconds.");
-        this.pausedTime = 0;
-        this.isFinished = true;
-        return;
-    }
-
-    if (this._midiData.duration <= 0.2) {
+    } else if (this.loopDisabled) {
         SpessaLog.warn(
             `%cVery short song: (${formatTime(Math.round(this._midiData.duration)).time}). Disabling loop!`,
             ConsoleColors.warn
         );
-        this.loopCount = 0;
     }
     // Reset the time
     this.currentTime = 0;
