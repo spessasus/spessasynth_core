@@ -27,21 +27,9 @@ const hexMessages = (messages: MIDIMessage[]) =>
 
 /**
  * Sorts the object keys, so results with the same content compare equal.
- * The encoder writes the poly/mono part parameter (GS and XG) as CC 126/127, so both forms compare equal.
  */
 function normalize(msg: AnalyzedMessage.Any) {
-    const normalized =
-        msg.type === "Channel MIDI Param" && msg.parameter === "polyMode"
-            ? {
-                  type: "Controller Change",
-                  channel: msg.channel,
-                  controller: msg.value
-                      ? MIDIControllers.polyModeOn
-                      : MIDIControllers.monoModeOn,
-                  value: 0
-              }
-            : msg;
-    const entries = Object.entries(normalized);
+    const entries = Object.entries(msg);
     entries.sort(([a], [b]) => a.localeCompare(b));
     return JSON.stringify(Object.fromEntries(entries));
 }
@@ -140,7 +128,8 @@ function checkEncoding(
     )
         return;
     // A part address that reaches no part (XG part numbers 40-7F) has nothing to encode
-    if ("channel" in result && result.channel < 0) return;
+    if ("part" in result && result.part !== undefined && result.part < 0)
+        return;
     checked++;
     let reanalyzed: string;
     let encoded = "";
@@ -157,19 +146,6 @@ function checkEncoding(
             sysEx.data[1] !== options.deviceID
         ) {
             reanalyzed = `device ID ${sysEx.data[1]}`;
-        } else if (
-            again.length === 1 &&
-            result.type === "Channel MIDI Param" &&
-            result.parameter === "modulationDepth" &&
-            again[0].type === "Channel MIDI Param" &&
-            again[0].parameter === "modulationDepth"
-        ) {
-            // GS and XG set it in 5 cent steps, the RPN in 100/128 cent steps
-            reanalyzed = normalize(
-                Math.abs(again[0].value - result.value) <= 100 / 128 / 2
-                    ? result
-                    : again[0]
-            );
         } else {
             reanalyzed =
                 again.length === 1
@@ -369,6 +345,30 @@ throws("controller on channel 16", () =>
         value: 100
     })
 );
+// Random pan off on a part is a centered part pan, not a pan of 0 (which is random pan)
+for (const preferredSystem of ["gs", "xg"] as const) {
+    checked++;
+    const [off] = MIDIUtils.fromAnalyzedMessage(
+        {
+            type: "Channel MIDI Param",
+            part: 0,
+            parameter: "randomPan",
+            value: false
+        },
+        { preferredSystem }
+    );
+    const [again] = MIDIUtils.analyzeSysEx(off.data);
+    if (
+        again.type === "Controller Change" &&
+        again.controller === MIDIControllers.pan &&
+        again.value === 64
+    ) {
+        continue;
+    }
+
+    failed++;
+    failures.set(`random pan off ${preferredSystem}`, hex(off.data));
+}
 // The pitch wheel is continuous, so it is rounded and clamped instead
 {
     checked++;
@@ -409,7 +409,7 @@ throws("fractional channel pressure", () =>
 throws("GS receive channel 16", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Channel MIDI Param",
-        channel: 0,
+        part: 0,
         parameter: "rxChannel",
         value: 16
     })
@@ -417,7 +417,7 @@ throws("GS receive channel 16", () =>
 throws("GS receive channel 17 (GS reads it as off too)", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Channel MIDI Param",
-        channel: 0,
+        part: 0,
         parameter: "rxChannel",
         value: 17
     })
@@ -443,7 +443,7 @@ throws("drum parameter without an NRPN", () =>
 throws("GS block C part", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Channel MIDI Param",
-        channel: 32,
+        part: 32,
         parameter: "drumMap",
         value: 1
     })

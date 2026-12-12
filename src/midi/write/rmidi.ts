@@ -368,10 +368,10 @@ function correctBankOffsetInternal(
         for (const entry of result.analyzed)
             if (
                 entry.type === "Program Change" &&
-                entry.channel >= 0 &&
-                entry.channel < partCount
+                entry.part >= 0 &&
+                entry.part < partCount
             )
-                parts.push(entry.channel);
+                parts.push(entry.part);
         return parts;
     };
 
@@ -395,16 +395,16 @@ function correctBankOffsetInternal(
                 result.analyzed.some(
                     (entry) =>
                         entry.type === "Channel MIDI Param" &&
-                        entry.channel >= 0 &&
+                        entry.part >= 0 &&
                         ((entry.parameter === "rxPort" &&
                             entry.value !==
-                                PartRules.defaultRxPort(entry.channel)) ||
+                                PartRules.defaultRxPort(entry.part)) ||
                             (entry.parameter === "rxChannel" &&
                                 entry.value !==
                                     (isGS
-                                        ? entry.channel % 16
+                                        ? entry.part % 16
                                         : PartRules.defaultRxChannel(
-                                              entry.channel
+                                              entry.part
                                           ))))
                 )
             )
@@ -508,11 +508,11 @@ function correctBankOffsetInternal(
         for (const entry of result.analyzed) {
             if (
                 entry.type !== "Controller Change" ||
-                entry.channel < 0 ||
-                entry.channel >= partCount
+                entry.part < 0 ||
+                entry.part >= partCount
             )
                 continue;
-            const p = entry.channel;
+            const p = entry.part;
             const isMSB = entry.controller === MIDIControllers.bankSelect;
             if (
                 isMSB
@@ -1020,7 +1020,11 @@ function correctBankOffsetInternal(
         // The analyzer gives several part entries only for the GS TONE NUMBER, which has both on one part
         const offset = ports.offset(trackNum);
         const replaced = new Array<
-            AnalyzedMessage.ControllerChange | AnalyzedMessage.ProgramChange
+            Extract<
+                | AnalyzedMessage.ControllerChange
+                | AnalyzedMessage.ProgramChange,
+                AnalyzedMessage.PartAddress
+            >
         >();
         const channels = new Array<number>();
         for (const entry of analyzed) {
@@ -1030,7 +1034,7 @@ function correctBankOffsetInternal(
                 !PartRules.hasEquivalentChannelForm(entry, outputSystem())
             )
                 break;
-            const sole = channelOf(entry.channel);
+            const sole = channelOf(entry.part);
             if (sole === undefined || sole < offset || sole >= offset + 16)
                 break;
             replaced.push(entry);
@@ -1054,7 +1058,7 @@ function correctBankOffsetInternal(
                         entry.value
                     );
                     programChange(
-                        entry.channel,
+                        entry.part,
                         entry.value,
                         { event, index: 0 },
                         registerOf,
@@ -1100,13 +1104,9 @@ function correctBankOffsetInternal(
         const registers = (p: number, key: "msb" | "lsb") =>
             local.get(p)?.[key] ?? registerOf(p, key);
         for (const entry of analyzed) {
-            if (
-                !("channel" in entry) ||
-                entry.channel < 0 ||
-                entry.channel >= partCount
-            )
+            if (!("part" in entry) || entry.part < 0 || entry.part >= partCount)
                 continue;
-            const part = entry.channel;
+            const part = entry.part;
             if (entry.type === "Controller Change") {
                 const controller = entry.controller;
                 const isMSB = controller === MIDIControllers.bankSelect;

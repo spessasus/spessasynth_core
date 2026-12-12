@@ -359,7 +359,10 @@ export function drumFlagAfterPreset(current: boolean, presetIsDrum = current) {
 export function hasEquivalentChannelForm(
     entry: AnalyzedMessage.SysEx,
     system: MIDISystem
-): entry is AnalyzedMessage.ControllerChange | AnalyzedMessage.ProgramChange {
+): entry is Extract<
+    AnalyzedMessage.ControllerChange | AnalyzedMessage.ProgramChange,
+    AnalyzedMessage.PartAddress
+> {
     switch (entry.type) {
         case "Controller Change": {
             const controller = entry.controller;

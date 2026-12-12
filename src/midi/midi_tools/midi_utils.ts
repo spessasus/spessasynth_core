@@ -40,6 +40,7 @@ import {
     type NRPNDrumParameter,
     NRPNDrumParamMap,
     NRPNPartParamControllerMap,
+    PartControllerAddressMap,
     PartParamAddressMap,
     XGDrumParamMap
 } from "./sysex_data";
@@ -115,10 +116,11 @@ export function systemOf(syx: MIDIMessage): MIDISystem {
  * > Bulk dump and other sysExes are supported so this method may return more than one result.
  *
  * @param syx The System Exclusive message, WITHOUT the first `0xF0` System Exclusive byte!
- * @param port The MIDI port the message arrives on (0 is port A). The channels of part messages are resolved
+ * @param port The MIDI port the message arrives on (0 is port A). The parts of part messages are resolved
  * from it like the synthesizer and the hardware do, per group of 4 ports: GS block A reaches the port's own parts,
  * block B the other port of the pair A/B (nothing from positions C and D), XG part numbers count from the group.
- * A port of -1 means no channels, its part messages get channel -1 and only global messages apply.
+ * A port of -1 means no channels, its part messages get part -1 and only global messages apply.
+ * Part messages have a {@link AnalyzedMessage.PartAddress}: they reach the part whatever its Rx. channel is.
  * @returns The analysis result(s) of the message.
  */
 export function analyzeSysEx(
@@ -294,6 +296,12 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  * >
  * > {@link AnalyzedMessage.OtherWithData} ignores device ID and preferred system.
  *
+ * A message with a {@link AnalyzedMessage.ChannelAddress} is written as a channel message (a controller,
+ * a program change, an RPN or NRPN) that reaches every part receiving the channel.
+ * A message with a {@link AnalyzedMessage.PartAddress} is written as a System Exclusive part message
+ * that reaches the part whatever its Rx. channel is. GS sets the program only together with the bank,
+ * so a part `Program Change` is always written as XG.
+ *
  * @param message The analyzed message, for example a result of {@link analyzeSysEx},
  * or of {@link analyzeRPN} without its `Other` (an unknown parameter, which can't be encoded).
  * @param options The encoding options: the preferred system for System Exclusive messages
@@ -328,7 +336,9 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  * (like `Display Data`, or a drum parameter that has no NRPN),
  * the port is not a whole number of 0 or more,
  * a channel message is for a channel outside the port (pass the port the channel is on),
- * a part message can not reach its channel from the port, or a value does not fit in it.
+ * a part message can not reach its part from the port, a channel has no channel message for it
+ * (like `drumMap`, address the part), a part has no System Exclusive for it
+ * (like the channel pressure or a part pan of 0, address the channel), or a value does not fit in it.
  */
 export function fromAnalyzedMessage(
     message: AnalyzedMessage.Encodable,
@@ -343,22 +353,27 @@ export function fromAnalyzedMessage(
         return [MIDIMessage.systemExclusive(ticks, [...message.data])];
     }
     const name = `${message.type}${"parameter" in message ? ` (${message.parameter})` : ""}`;
-    // A channel message is written for the channel on the port
-    const channelMessages = encodeChannelMessage(
-        "channel" in message
-            ? { ...message, channel: message.channel - port * 16 }
-            : message,
-        ticks,
-        drumPitchStep
-    );
-    if (channelMessages) {
+    if ("channel" in message && "part" in message) {
+        throw new Error(
+            `${name} has both a channel and a part, give only one.`
+        );
+    }
+    // A channel address is a channel message, written for the channel on the port
+    if ("channel" in message) {
+        const channelMessages = encodeChannelMessage(
+            { ...message, channel: message.channel - port * 16 },
+            ticks,
+            drumPitchStep
+        );
+        if (!channelMessages) {
+            throw new Error(
+                `${name} has no channel message, address a part instead.`
+            );
+        }
         return channelMessages;
     }
-    const data = encodeSysEx(
-        message as AnalyzedMessage.SysEx,
-        preferredSystem,
-        port
-    );
+    // Everything else, part messages included, is a System Exclusive
+    const data = encodeSysEx(message, preferredSystem, port);
     if (deviceID !== undefined) data[1] = deviceID;
     // Everything except the closing F7 has to be a 7-bit data byte
     for (let i = 0; i < data.length - 1; i++) {
@@ -424,7 +439,7 @@ function check7Bit(name: string, value: number) {
  * @internal
  */
 export function encodeChannelMessage(
-    msg: AnalyzedMessage.Any,
+    msg: Extract<AnalyzedMessage.Any, AnalyzedMessage.ChannelAddress>,
     ticks: number,
     drumPitchStep: number
 ) {
@@ -789,9 +804,76 @@ function encodeSysEx(
         }
 
         case "Channel MIDI Param": {
-            const channel = msg.channel;
+            const channel = msg.part;
             const name = `Channel MIDI Param ${msg.parameter}`;
             switch (msg.parameter) {
+                case "polyMode": {
+                    const v = msg.value ? 1 : 0;
+                    return pickForm(system, name, {
+                        gs: () => gsPart(channel, port, 1, 0x13, [v]),
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x05, [v])
+                    });
+                }
+
+                case "keyShift": {
+                    const v = Math.round(msg.value) + 64;
+                    return pickForm(system, name, {
+                        gs: () => gsPart(channel, port, 1, 0x16, [v]),
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x08, [v])
+                    });
+                }
+
+                case "fineTune": {
+                    // 14-bit, 100/8192 cent steps, only GS has it per part
+                    const tune = fitRound(msg.value * 81.92 + 8192, 16_383);
+                    return pickForm(system, name, {
+                        gs: () =>
+                            gsPart(channel, port, 1, 0x2a, [
+                                tune >> 7,
+                                tune & 0x7f
+                            ])
+                    });
+                }
+
+                case "modulationDepth": {
+                    // GS LFO1 pitch depth and XG MW LFO PMOD depth, 5 cent steps
+                    const v = Math.round(msg.value / 5);
+                    return pickForm(system, name, {
+                        gs: () => gsPart(channel, port, 2, 0x04, [v]),
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x20, [v])
+                    });
+                }
+
+                case "pitchWheelRange": {
+                    // GS pitch control and XG bend pitch control, whole semitones from 0 to 24
+                    const range = msg.value;
+                    if (
+                        !Number.isSafeInteger(range) ||
+                        range < 0 ||
+                        range > 24
+                    ) {
+                        throw new Error(
+                            `Can not encode ${name}: ${range} is not a whole number of semitones from 0 to 24.`
+                        );
+                    }
+                    const v = range + 64;
+                    return pickForm(system, name, {
+                        gs: () => gsPart(channel, port, 2, 0x10, [v]),
+                        xg: () =>
+                            xg(0x08, xgPartNumber(channel, port), 0x23, [v])
+                    });
+                }
+
+                case "pressure":
+                case "pitchWheel": {
+                    throw new Error(
+                        `${name} has no System Exclusive message, address a channel instead.`
+                    );
+                }
+
                 case "rxChannel": {
                     const v = msg.value;
                     return pickForm(system, name, {
@@ -841,10 +923,12 @@ function encodeSysEx(
                 }
 
                 case "randomPan": {
+                    // A part pan of 0 is random, setting the pan (centered, like the channel form) turns it off
+                    const v = msg.value ? 0 : 64;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 1, 0x1c, [0]),
+                        gs: () => gsPart(channel, port, 1, 0x1c, [v]),
                         xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x0e, [0])
+                            xg(0x08, xgPartNumber(channel, port), 0x0e, [v])
                     });
                 }
 
@@ -883,6 +967,47 @@ function encodeSysEx(
                 }
             }
             break;
+        }
+
+        case "Controller Change": {
+            const { part, controller } = msg;
+            const name = `Controller Change ${controller}`;
+            const address = PartControllerAddressMap[controller];
+            if (!address) {
+                throw new Error(
+                    `${name} has no System Exclusive part message, address a channel instead.`
+                );
+            }
+            if (controller === MIDIControllers.pan && msg.value === 0) {
+                throw new Error(
+                    `Can not encode ${name}: a part pan of 0 means random pan in GS and XG.`
+                );
+            }
+            const v =
+                controller === MIDIControllers.portamentoOnOff
+                    ? msg.value >= 64
+                        ? 1
+                        : 0
+                    : msg.value;
+            const { gs: gsAddress, xg: xgAddress } = address;
+            return pickForm(system, name, {
+                gs: gsAddress
+                    ? () => gsPart(part, port, gsAddress[0], gsAddress[1], [v])
+                    : undefined,
+                xg:
+                    xgAddress === undefined
+                        ? undefined
+                        : () =>
+                              xg(0x08, xgPartNumber(part, port), xgAddress, [v])
+            });
+        }
+
+        case "Program Change": {
+            // GS sets the program only together with the bank (tone number), so only XG has it alone
+            const v = msg.value;
+            return pickForm(system, "Program Change", {
+                xg: () => xg(0x08, xgPartNumber(msg.part, port), 0x03, [v])
+            });
         }
 
         case "GS Reverb Param": {
@@ -2209,7 +2334,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.bankSelect,
                         value
                     }
@@ -2221,7 +2346,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.bankSelectLSB,
                         value
                     }
@@ -2233,7 +2358,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Program Change",
-                        channel,
+                        part: channel,
                         value
                     }
                 ];
@@ -2246,7 +2371,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "rxChannel",
                         value: rx
                     }
@@ -2258,7 +2383,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "polyMode",
                         value: value === 1
                     }
@@ -2270,7 +2395,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "assignMode",
                         value
                     }
@@ -2282,7 +2407,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "drumMap",
                         value
                     }
@@ -2294,7 +2419,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "keyShift",
                         value: value - 64
                     }
@@ -2306,7 +2431,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.mainVolume,
                         value
                     }
@@ -2318,7 +2443,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "velocitySenseDepth",
                         value
                     }
@@ -2330,7 +2455,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "velocitySenseOffset",
                         value
                     }
@@ -2344,7 +2469,7 @@ function analyzeXG(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "randomPan",
                             value: true
                         }
@@ -2353,7 +2478,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.pan,
                         value
                     }
@@ -2365,7 +2490,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "dryLevel",
                         value
                     }
@@ -2377,7 +2502,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.chorusDepth,
                         value
                     }
@@ -2389,7 +2514,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.reverbDepth,
                         value
                     }
@@ -2401,7 +2526,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.variationDepth,
                         value
                     }
@@ -2413,7 +2538,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.vibratoRate,
                         value
                     }
@@ -2425,7 +2550,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.vibratoDepth,
                         value
                     }
@@ -2437,7 +2562,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.vibratoDelay,
                         value
                     }
@@ -2449,7 +2574,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.brightness,
                         value
                     }
@@ -2461,7 +2586,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.filterResonance,
                         value
                     }
@@ -2473,7 +2598,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.attackTime,
                         value
                     }
@@ -2485,7 +2610,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.decayTime,
                         value
                     }
@@ -2497,7 +2622,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.releaseTime,
                         value
                     }
@@ -2511,7 +2636,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "modulationDepth",
                         value: cents
                     }
@@ -2525,7 +2650,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "pitchWheelRange",
                         value: centeredValue
                     }
@@ -2537,7 +2662,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "cc1",
                         value: value as MIDIController
                     }
@@ -2549,7 +2674,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "cc2",
                         value: value as MIDIController
                     }
@@ -2561,7 +2686,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.portamentoOnOff,
                         value: value === 1 ? 127 : 0
                     }
@@ -2573,7 +2698,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.portamentoTime,
                         value
                     }
@@ -2784,7 +2909,7 @@ function analyzeGS(
         return [
             {
                 type: "Channel MIDI Param",
-                channel: gsRxPortAddress(a3, port),
+                part: gsRxPortAddress(a3, port),
                 parameter: "rxPort",
                 value: rxPortFromSender(Math.max(port, 0), value)
             }
@@ -3355,7 +3480,7 @@ function analyzeGS(
                     // Tone number
                     const bank: AnalyzedMessage.ControllerChange = {
                         type: "Controller Change",
-                        channel,
+                        part: channel,
                         controller: MIDIControllers.bankSelect,
                         value
                     };
@@ -3366,7 +3491,7 @@ function analyzeGS(
                         bank,
                         {
                             type: "Program Change",
-                            channel,
+                            part: channel,
                             value: syx[8]
                         }
                     ];
@@ -3377,7 +3502,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "rxChannel",
                             // The raw value, without the port of the part
                             value: gsRxAddress(value, 0)
@@ -3390,7 +3515,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "polyMode",
                             value: value === 1
                         }
@@ -3402,7 +3527,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "assignMode",
                             value
                         }
@@ -3413,7 +3538,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "drumMap",
                             value
                         }
@@ -3424,7 +3549,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "keyShift",
                             value: value - 64
                         }
@@ -3436,7 +3561,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.mainVolume,
                             value
                         }
@@ -3448,7 +3573,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "velocitySenseDepth",
                             value
                         }
@@ -3460,7 +3585,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "velocitySenseOffset",
                             value
                         }
@@ -3474,7 +3599,7 @@ function analyzeGS(
                         return [
                             {
                                 type: "Channel MIDI Param",
-                                channel,
+                                part: channel,
                                 parameter: "randomPan",
                                 value: true
                             }
@@ -3483,7 +3608,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.pan,
                             value
                         }
@@ -3495,7 +3620,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "cc1",
                             value: value as MIDIController
                         }
@@ -3507,7 +3632,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "cc2",
                             value: value as MIDIController
                         }
@@ -3519,7 +3644,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.chorusDepth,
                             value
                         }
@@ -3531,7 +3656,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.reverbDepth,
                             value
                         }
@@ -3546,7 +3671,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "fineTune",
                             value: tuneCents
                         }
@@ -3558,7 +3683,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.variationDepth,
                             value
                         }
@@ -3570,7 +3695,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.vibratoRate,
                             value
                         }
@@ -3582,7 +3707,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.vibratoDepth,
                             value
                         }
@@ -3594,7 +3719,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.brightness,
                             value
                         }
@@ -3606,7 +3731,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.filterResonance,
                             value
                         }
@@ -3618,7 +3743,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.attackTime,
                             value
                         }
@@ -3630,7 +3755,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.decayTime,
                             value
                         }
@@ -3642,7 +3767,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.releaseTime,
                             value
                         }
@@ -3654,7 +3779,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.vibratoDelay,
                             value
                         }
@@ -3677,7 +3802,7 @@ function analyzeGS(
                         {
                             type: "Channel MIDI Param",
                             parameter: "modulationDepth",
-                            channel,
+                            part: channel,
                             value: cents
                         }
                     ];
@@ -3694,7 +3819,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "pitchWheelRange",
                             value: centeredValue
                         }
@@ -3717,7 +3842,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            channel,
+                            part: channel,
                             controller: MIDIControllers.bankSelectLSB,
                             value
                         }
@@ -3728,7 +3853,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "eqEnabled",
                             value: value === 1
                         }
@@ -3739,7 +3864,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            channel,
+                            part: channel,
                             parameter: "efxAssign",
                             value: value === 1
                         }

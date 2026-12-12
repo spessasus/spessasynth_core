@@ -175,7 +175,7 @@ export class PortTracker {
             analyzed.some(
                 (r) =>
                     r.type === "Other With Data" ||
-                    "channel" in r ||
+                    "part" in r ||
                     ("parameter" in r && r.parameter === "partNumber")
             )
         )

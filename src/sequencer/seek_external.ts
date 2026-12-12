@@ -85,7 +85,7 @@ function flushesAllKept(event: MIDIMessage, result: TrackerResult) {
             for (const entry of result.analyzed)
                 if (
                     entry.type === "Other With Data" ||
-                    (isValueEntry(entry) && !("channel" in entry))
+                    (isValueEntry(entry) && !("part" in entry))
                 )
                     return true;
             return false;

@@ -57,14 +57,14 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
         if (ctx.cursor.deleted) return;
 
         // Clear channel sysExes too
-        if ("channel" in syx && ctx.options.clearedChannels.has(syx.channel)) {
+        if ("part" in syx && ctx.options.clearedChannels.has(syx.part)) {
             // BEGONE, CHANNEL CHANGE!
             continue;
         }
         // Testcase: XG_[Th07] (MU2000EX Arrangements)/th07_19.mid
         if (
-            "channel" in syx &&
-            (syx.channel < 0 || syx.channel >= ctx.channels.length)
+            "part" in syx &&
+            (syx.part < 0 || syx.part >= ctx.channels.length)
         ) {
             // Kept as it is, the file has no such channel to track
             kept.push(syx);
@@ -114,10 +114,10 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
                 // The editor follows the synth here, it ignores the GS/XG receive switches
                 // (they analyze as Other With Data and stay in the file as they are)
                 // Do we delete it?
-                if (ctx.options.channelChanges.get(syx.channel)?.patch)
+                if (ctx.options.channelChanges.get(syx.part)?.patch)
                     // This channel has program change. BEGONE!
                     continue;
-                const sysExChannel = syx.channel;
+                const sysExChannel = syx.part;
                 relock.push(
                     ...trackXGDrumSetup(
                         ctx,
@@ -145,14 +145,10 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
             }
 
             case "Channel MIDI Param": {
-                const replacement = handleChannelMIDIParam(
-                    ctx,
-                    syx.channel,
-                    syx
-                );
+                const replacement = handleChannelMIDIParam(ctx, syx.part, syx);
                 if (replacement) {
                     kept.push({
-                        channel: syx.channel,
+                        channel: syx.part,
                         messages: replacement
                     });
                     replaced = true;
@@ -167,11 +163,11 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
                     ctx,
                     syx.controller,
                     syx.value,
-                    syx.channel
+                    syx.part
                 );
                 if (replacement) {
                     kept.push({
-                        channel: syx.channel,
+                        channel: syx.part,
                         messages: replacement
                     });
                     replaced = true;
@@ -221,18 +217,26 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
         // A channel message reaches only its channel's port, so one for another port (like GS block B) goes there.
         // A SysEx reaches its part from this track like the file's message.
         // An entry outside the file's channels is written back as SysEx on this track, as it was
+        // We write a part entry back as a channel message when it has one, like before parts and channels were apart.
+        // A channel message follows Rx while the SysEx reached the part directly. That only matters once a file
+        // Changes a part's Rx. channel, and the Rx work in the editor switches this to part messages.
         if (
-            "channel" in keep &&
-            keep.channel >= 0 &&
-            keep.channel < ctx.channels.length
+            "part" in keep &&
+            keep.part >= 0 &&
+            keep.part < ctx.channels.length
         ) {
+            const { part, ...entry } = keep;
             const channelMessages = MIDIUtils.encodeChannelMessage(
-                { ...keep, channel: keep.channel % 16 },
+                // A part parameter without a channel message gives no messages here
+                { ...entry, channel: part % 16 } as Extract<
+                    AnalyzedMessage.Any,
+                    AnalyzedMessage.ChannelAddress
+                >,
                 e.ticks,
                 MIDIUtils.DEFAULT_MIDI_ENCODE_OPTIONS.drumPitchStep
             );
             if (channelMessages) {
-                insertOnChannelPort(ctx, keep.channel, channelMessages);
+                insertOnChannelPort(ctx, part, channelMessages);
                 continue;
             }
         }

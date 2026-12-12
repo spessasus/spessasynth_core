@@ -25,6 +25,45 @@ import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channe
 import type { XGVariationConnection } from "../../synthesizer/audio_engine/effects/xg/interface/xg_variation_block";
 
 /**
+ * The part a System Exclusive part message addresses.
+ * It reaches that part whatever its Rx. channel is, like on the hardware.
+ */
+export interface PartAddress {
+    /**
+     * The part, numbered like the synthesizer's channels (it may be above 15 for multi-port setups).
+     * It is resolved from the port the message arrived on, in groups of 4 ports.
+     * It is -1 when the message reaches no part: the port is -1 (no channels),
+     * or an XG part number above 63.
+     */
+    part: number;
+}
+
+/**
+ * The MIDI channel of a channel message (a controller, a program change, an RPN or NRPN).
+ * It reaches every part that receives this channel (its Rx. channel).
+ */
+export interface ChannelAddress {
+    /**
+     * The MIDI channel number (it may be above 15 for multi-port MIDI setups, 16 is the first channel of port B).
+     */
+    channel: number;
+}
+
+/**
+ * The `Channel MIDI Param` parameters that have a channel message (a controller, an RPN or a channel voice message).
+ * Only these can be sent to a {@link ChannelAddress}, the rest are System Exclusive part messages only.
+ */
+export type ChannelMessageParameter =
+    | "pressure"
+    | "pitchWheel"
+    | "polyMode"
+    | "randomPan"
+    | "pitchWheelRange"
+    | "modulationDepth"
+    | "keyShift"
+    | "fineTune";
+
+/**
  * Represents an analyzed global MIDI parameter change message.
  */
 export type GlobalMIDIParam = {
@@ -45,14 +84,30 @@ export type GlobalMIDIParam = {
 }[keyof GlobalMIDIParameter];
 /**
  * Represents an analyzed channel MIDI parameter change message.
- *
- * > **Note**
- * >
- * > Channel number may be above 15 for multi-port MIDI setups.
+ * A System Exclusive sets it for a {@link PartAddress}, an RPN or a channel message for a {@link ChannelAddress}.
  */
 export type ChannelMIDIParam =
-    | {
+    | ({
           [P in keyof ChannelMIDIParameter]: {
+              /**
+               * The message type identifier.
+               */
+              type: "Channel MIDI Param";
+              /**
+               * The channel MIDI parameter being modified.
+               */
+              parameter: P;
+              /**
+               * The new value of the channel MIDI parameter.
+               * The value of `rxChannel` differs per system: GS gives the raw value of the message
+               * (a channel on the port the part listens to), XG an absolute channel (counted from the sender's group of 4 ports).
+               */
+              value: ChannelMIDIParameter[P];
+          };
+      }[keyof ChannelMIDIParameter] &
+          PartAddress)
+    | ({
+          [P in ChannelMessageParameter]: {
               /**
                * The message type identifier.
                */
@@ -65,16 +120,10 @@ export type ChannelMIDIParam =
                * The new value of the channel MIDI parameter.
                */
               value: ChannelMIDIParameter[P];
-              /**
-               * The MIDI channel number (it may be above 15 for multi-port MIDI setups).
-               * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
-               * The value of `rxChannel` differs per system: GS gives the raw value of the message
-               * (a channel on the port the part listens to), XG an absolute channel (counted from the sender's group of 4 ports).
-               */
-              channel: number;
           };
-      }[keyof ChannelMIDIParameter]
-    | {
+      }[ChannelMessageParameter] &
+          ChannelAddress)
+    | ({
           /**
            * The message type identifier.
            */
@@ -85,14 +134,10 @@ export type ChannelMIDIParam =
           parameter: "rxPort";
           /**
            * The absolute port the part listens to (counted from the sender's group of 4 ports).
+           * It means nothing when the message reaches no part.
            */
           value: number;
-          /**
-           * The part's channel, resolved from the sender's group of 4 ports. It is -1 when the message reaches no part:
-           * the port is -1 (no channels) or the address byte is above 0x3F. The value means nothing then.
-           */
-          channel: number;
-      };
+      } & PartAddress);
 /**
  * Represents an analyzed GS Reverb Processor change.
  */
@@ -521,7 +566,6 @@ export type ChannelDrumSetup = {
         type: "Channel Drum Setup";
         /**
          * The MIDI channel number (it may be above 15).
-         * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
          */
         channel: number;
         /**
@@ -574,7 +618,9 @@ export type MapDrumSetup = {
  * > Channel number may be above 15 for multi-port MIDI setups.
  */
 export type Parameter =
-    ChannelMIDIParam | ChannelDrumSetup | Other | ControllerChange;
+    | Extract<ChannelMIDIParam | ControllerChange, ChannelAddress>
+    | ChannelDrumSetup
+    | Other;
 /**
  * Represents an unrecognized RPN or NRPN parameter, from {@link MIDIUtils.analyzeRPN} and {@link MIDIUtils.analyzeNRPN}.
  * An unrecognized System Exclusive message is an {@link OtherWithData} instead.
@@ -603,9 +649,10 @@ export interface OtherWithData {
 }
 
 /**
- * Represents an analyzed controller change, set via NRPN or System Exclusive.
+ * Represents an analyzed controller change.
+ * An NRPN sets it for a {@link ChannelAddress}, a System Exclusive for a {@link PartAddress}.
  */
-export interface ControllerChange {
+export type ControllerChange = {
     /**
      * A standard MIDI controller change mapped from an NRPN or parameter.
      */
@@ -618,12 +665,7 @@ export interface ControllerChange {
      * The 7-bit controller value (0-127).
      */
     value: number;
-    /**
-     * The MIDI channel number (it may be above 15).
-     * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
-     */
-    channel: number;
-}
+} & (PartAddress | ChannelAddress);
 /**
  * The analysis result of a System Exclusive (SysEx) or (N)RPN MIDI message.
  *
@@ -632,6 +674,8 @@ export interface ControllerChange {
  */
 export type Any =
     | Parameter
+    | ChannelMIDIParam
+    | ControllerChange
     | OtherWithData
     | GSReverbParam
     | GSChorusParam
@@ -683,23 +727,19 @@ export type UserDrumSetup = {
     };
 }[keyof UserDrumSetParameter];
 /**
- * Represents an analyzed program change, set via System Exclusive.
+ * Represents an analyzed program change.
+ * A System Exclusive sets it for a {@link PartAddress}, a program change message for a {@link ChannelAddress}.
  */
-export interface ProgramChange {
+export type ProgramChange = {
     /**
-     * A MIDI program change message configured via System Exclusive.
+     * A MIDI program change message.
      */
     type: "Program Change";
-    /**
-     * The MIDI channel number (it may be above 15).
-     * For a system exclusive it is resolved from the port it arrived on, -1 when that port is -1 (no channels).
-     */
-    channel: number;
     /**
      * The MIDI program number (0-127).
      */
     value: number;
-}
+} & (PartAddress | ChannelAddress);
 /**
  * Represents an analyzed display data message.
  */
@@ -711,5 +751,6 @@ export interface DisplayData {
 }
 /**
  * The analysis result of a System Exclusive (SysEx) MIDI message.
+ * Its part messages always have a {@link PartAddress}.
  */
-export type SysEx = Exclude<Any, ChannelDrumSetup | Other>;
+export type SysEx = Exclude<Any, ChannelDrumSetup | Other | ChannelAddress>;

@@ -13,6 +13,7 @@ import {
 } from "../../src";
 import { fillWithDefaults } from "../../src/utils/fill_with_defaults";
 import { arrayToHexString } from "../../src/utils/other";
+import { CHANNEL_MESSAGE_PARAMETERS } from "../../src/midi/midi_tools/sysex_data";
 import { loadConfig } from "./config";
 
 const renderTestsConfig = await loadConfig();
@@ -152,11 +153,18 @@ export class MIDITestMaker extends MIDIBuilder {
         parameter: P,
         value: ChannelMIDIParameter[P]
     ) {
+        // A parameter with a channel message is sent as one, the rest as a part SysEx.
+        // Random pan on has no channel message
+        const address =
+            CHANNEL_MESSAGE_PARAMETERS.has(parameter) &&
+            !(parameter === "randomPan" && value)
+                ? { channel: this.channel }
+                : { part: this.channel };
         this.track.pushEvents(
             ...MIDIUtilities.fromAnalyzedMessage(
                 {
                     type: "Channel MIDI Param",
-                    channel: this.channel,
+                    ...address,
                     parameter,
                     value
                 } as AnalyzedMessage.ChannelMIDIParam,

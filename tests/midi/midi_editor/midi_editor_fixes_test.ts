@@ -339,7 +339,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 2,
+                part: 2,
                 parameter: "drumMap",
                 value: 0
             },
@@ -425,7 +425,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 9,
+                part: 9,
                 parameter: "drumMap",
                 value: 0
             },
@@ -591,7 +591,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 2,
+                part: 2,
                 parameter: "drumMap",
                 value: 0
             },
@@ -698,7 +698,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 10,
+                part: 10,
                 parameter: "drumMap",
                 value: 2
             },
@@ -1489,7 +1489,7 @@ for (const lockPatch of [false, true]) {
         "39. the locked drum map of a block B part is written again for that part",
         relock.length === 1 &&
             relock[0].type === "Channel MIDI Param" &&
-            relock[0].channel === 16 &&
+            relock[0].part === 16 &&
             relock[0].value === 2,
         JSON.stringify(relock)
     );

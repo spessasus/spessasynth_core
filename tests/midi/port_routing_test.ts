@@ -98,7 +98,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 10,
+                part: 10,
                 parameter: "drumMap",
                 value: 2
             },
@@ -111,7 +111,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 10,
+                part: 10,
                 parameter: "drumMap",
                 value: 1
             },
@@ -209,7 +209,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 10,
+                part: 10,
                 parameter: "drumMap",
                 value: 2
             },
@@ -618,7 +618,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const gs = [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19, 0x64, 0x32, 0xf7];
     const channelOf = (port: number) => {
         const r = MIDIUtils.analyzeSysEx(gs, port)[0];
-        return "channel" in r ? r.channel : undefined;
+        return "part" in r ? r.part : undefined;
     };
     check(
         "16. a GS part message from port B reaches channel 16, from a port without channels none",
@@ -2216,7 +2216,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel,
+                part: channel,
                 parameter: "velocitySenseDepth",
                 value: 80
             },
@@ -2244,7 +2244,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 20,
+                part: 20,
                 parameter: "dryLevel",
                 value: 50
             },
@@ -2255,7 +2255,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 84,
+                part: 84,
                 parameter: "dryLevel",
                 value: 50
             },
@@ -2267,7 +2267,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 84,
+                part: 84,
                 parameter: "dryLevel",
                 value: 50
             },
@@ -2280,7 +2280,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
-                channel: 64,
+                part: 64,
                 parameter: "velocitySenseDepth",
                 value: 80
             },
@@ -2296,8 +2296,8 @@ const sortedChannels = (midi: BasicMIDI) => {
             vsd(36, 2)[5] === 0x15 &&
             vsd(16, 0)[4] === 0x50 &&
             threw &&
-            "channel" in analyzedAgain &&
-            analyzedAgain.channel === 0 &&
+            "part" in analyzedAgain &&
+            analyzedAgain.part === 0 &&
             (cc.statusByte as number) === 0xb4 &&
             dry[3] === 0x08 &&
             dry[4] === 0x14 &&

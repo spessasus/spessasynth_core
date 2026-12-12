@@ -212,7 +212,7 @@ for (const t of timeline) {
 
                     case "Channel MIDI Param": {
                         console.info(
-                            `[CH ${analyzed.channel.toString().padStart(2, " ")}] MIDI Param Change SysEx: ${
+                            `[PART ${analyzed.part.toString().padStart(2, " ")}] MIDI Param Change SysEx: ${
                                 analyzed.parameter
                             } = ${
                                 typeof analyzed.value === "number"
@@ -225,14 +225,14 @@ for (const t of timeline) {
 
                     case "Program Change": {
                         console.info(
-                            `[CH ${analyzed.channel.toString().padStart(2, " ")}] Program Change SysEx: ${analyzed.value}`
+                            `[PART ${analyzed.part.toString().padStart(2, " ")}] Program Change SysEx: ${analyzed.value}`
                         );
                         break;
                     }
 
                     case "Controller Change": {
                         console.info(
-                            `[CH ${analyzed.channel.toString().padStart(2, " ")}] Controller Change SysEx: ${Object.keys(
+                            `[PART ${analyzed.part.toString().padStart(2, " ")}] Controller Change SysEx: ${Object.keys(
                                 MIDIControllers
                             ).find(
                                 (k) =>

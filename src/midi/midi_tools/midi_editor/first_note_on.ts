@@ -8,7 +8,11 @@ import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import { MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import type { DrumParameter } from "../../types";
-import { DEFAULT_XG_DRUM_MAP, MELODIC_MAP } from "../sysex_data";
+import {
+    CHANNEL_MESSAGE_PARAMETERS,
+    DEFAULT_XG_DRUM_MAP,
+    MELODIC_MAP
+} from "../sysex_data";
 import type { ClearableParameter, EditContext } from "./types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { MIDISystem } from "../../../soundbank/types";
@@ -68,7 +72,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "drumMap",
                         value: 1
                     },
@@ -92,7 +96,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        part: channel,
                         parameter: "drumMap",
                         value: MELODIC_MAP
                     },
@@ -211,11 +215,18 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 );
                 continue;
             }
+            // A parameter with a channel message is written as one, the rest as a part SysEx.
+            // Random pan on has no channel message
+            const address =
+                CHANNEL_MESSAGE_PARAMETERS.has(param) &&
+                !(param === "randomPan" && value)
+                    ? { channel }
+                    : { part: channel };
             ctx.cursor.insertBefore(
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel,
+                        ...address,
                         parameter: param,
                         // GS writes the receive channel as a channel on the part's port, XG absolute
                         value:
@@ -336,7 +347,7 @@ export function trackXGDrumSetup(
             {
                 type: "Channel MIDI Param",
                 // A part SysEx from this track, it reaches the part like the file's message
-                channel,
+                part: channel,
                 parameter: "drumMap",
                 value: locked
             },

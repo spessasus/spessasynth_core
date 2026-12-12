@@ -78,7 +78,7 @@ export function systemExclusive(
             }
 
             case "Controller Change": {
-                const part = this.partAt(entry.channel);
+                const part = this.partAt(entry.part);
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
                 // The synthesizer sends it to the addressed part through its controller handler.
@@ -93,7 +93,7 @@ export function systemExclusive(
             }
 
             case "Program Change": {
-                const part = this.partAt(entry.channel);
+                const part = this.partAt(entry.part);
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
                 this.programChange(part, entry.value);
@@ -112,7 +112,7 @@ export function systemExclusive(
                     parameter === "efxAssign"
                 )
                     result.routingChanged = true;
-                const part = this.partAt(entry.channel);
+                const part = this.partAt(entry.part);
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
                 this.wrote(part, channelParameterId(parameter));

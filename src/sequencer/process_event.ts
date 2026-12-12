@@ -61,7 +61,7 @@ export function externalSendPort(
         for (const r of analyzed)
             if (
                 r.type === "Other With Data" ||
-                ("channel" in r && (r.channel < 0 || r.channel >= count))
+                ("part" in r && (r.part < 0 || r.part >= count))
             )
                 return -1;
     }

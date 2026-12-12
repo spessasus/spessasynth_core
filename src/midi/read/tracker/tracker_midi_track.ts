@@ -297,7 +297,7 @@ export class TrackerMIDITrack {
                 ...MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
-                        channel: this.channel,
+                        part: this.channel,
                         parameter: "drumMap",
                         value: MELODIC_MAP
                     },

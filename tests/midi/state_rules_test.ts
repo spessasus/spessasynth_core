@@ -629,7 +629,7 @@ check(
         xgMono.type === "Channel MIDI Param" &&
             xgMono.parameter === "polyMode" &&
             !xgMono.value &&
-            xgMono.channel === 3 &&
+            xgMono.part === 3 &&
             xgPoly.type === "Channel MIDI Param" &&
             xgPoly.parameter === "polyMode" &&
             xgPoly.value
@@ -709,7 +709,7 @@ check(
                 !hasEquivalentChannelForm(
                     {
                         type: "Controller Change",
-                        channel: 0,
+                        part: 0,
                         controller: controller as MIDIController,
                         value: 0
                     },
@@ -720,7 +720,7 @@ check(
                 hasEquivalentChannelForm(
                     {
                         type: "Controller Change",
-                        channel: 0,
+                        part: 0,
                         controller: controller as MIDIController,
                         value: 0
                     },
@@ -733,7 +733,7 @@ check(
         !hasEquivalentChannelForm(
             {
                 type: "Controller Change",
-                channel: 0,
+                part: 0,
                 controller: MIDIControllers.mainVolume,
                 value: 200
             },
@@ -742,7 +742,7 @@ check(
             !hasEquivalentChannelForm(
                 {
                     type: "Program Change",
-                    channel: 0,
+                    part: 0,
                     value: 128
                 },
                 "gs"

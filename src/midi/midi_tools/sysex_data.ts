@@ -157,6 +157,52 @@ export const PartParamAddressMap = {
 >;
 
 /**
+ * The `Channel MIDI Param` parameters that have a channel message, see {@link AnalyzedMessage.ChannelMessageParameter}.
+ */
+export const CHANNEL_MESSAGE_PARAMETERS: ReadonlySet<string> =
+    new Set<AnalyzedMessage.ChannelMessageParameter>([
+        "pressure",
+        "pitchWheel",
+        "polyMode",
+        "randomPan",
+        "pitchWheelRange",
+        "modulationDepth",
+        "keyShift",
+        "fineTune"
+    ]);
+
+/**
+ * The SysEx addresses of the part parameters that the analyzer reads as a controller.
+ * `gs` is the upper nibble of the second address byte (1 patch part, 4 tone map) and the third address byte
+ * of the GS part block (`40 bx xx`), `xg` is the third address byte of XG MULTI PART (`08 nn xx`).
+ * A controller missing here has no part System Exclusive.
+ */
+export const PartControllerAddressMap: Partial<
+    Record<MIDIController, { gs?: readonly [number, number]; xg?: number }>
+> = {
+    // GS writes the bank with the program (tone number), a single data byte sets only the bank
+    [MIDIControllers.bankSelect]: { gs: [1, 0x00], xg: 0x01 },
+    [MIDIControllers.bankSelectLSB]: { gs: [4, 0x00], xg: 0x02 },
+    [MIDIControllers.mainVolume]: { gs: [1, 0x19], xg: 0x0b },
+    // A value of 0 is random pan in both
+    [MIDIControllers.pan]: { gs: [1, 0x1c], xg: 0x0e },
+    [MIDIControllers.chorusDepth]: { gs: [1, 0x21], xg: 0x12 },
+    [MIDIControllers.reverbDepth]: { gs: [1, 0x22], xg: 0x13 },
+    [MIDIControllers.variationDepth]: { gs: [1, 0x2c], xg: 0x14 },
+    [MIDIControllers.vibratoRate]: { gs: [1, 0x30], xg: 0x15 },
+    [MIDIControllers.vibratoDepth]: { gs: [1, 0x31], xg: 0x16 },
+    [MIDIControllers.vibratoDelay]: { gs: [1, 0x37], xg: 0x17 },
+    [MIDIControllers.brightness]: { gs: [1, 0x32], xg: 0x18 },
+    [MIDIControllers.filterResonance]: { gs: [1, 0x33], xg: 0x19 },
+    [MIDIControllers.attackTime]: { gs: [1, 0x34], xg: 0x1a },
+    [MIDIControllers.decayTime]: { gs: [1, 0x35], xg: 0x1b },
+    [MIDIControllers.releaseTime]: { gs: [1, 0x36], xg: 0x1c },
+    // XG writes the switch as 0 or 1
+    [MIDIControllers.portamentoOnOff]: { xg: 0x67 },
+    [MIDIControllers.portamentoTime]: { xg: 0x68 }
+};
+
+/**
  * The NRPN params that map to controllers.
  */
 export const NRPNPartParamControllerMap: Partial<
