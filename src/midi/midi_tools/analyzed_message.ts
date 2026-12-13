@@ -693,6 +693,7 @@ export type Any =
     | DisplayData
     | ControllerMatrix
     | ScaleTuning
+    | OctaveTuning
     | KeyTuning;
 
 /**
@@ -793,8 +794,7 @@ export type ControllerMatrix = {
 
 /**
  * Represents an analyzed scale tuning of one note of the octave on a part: every C, every C# and so on
- * play a few cents higher or lower. Set by the GS Scale Tuning (`40 1n 40` to `4B`) and the MIDI Tuning Standard
- * Octave Scale Tuning (which sets all 12 notes on several channels, one result each).
+ * play a few cents higher or lower. Set by the GS Scale Tuning (`40 1n 40` to `4B`), one result for each note.
  */
 export type ScaleTuning = {
     /**
@@ -806,10 +806,26 @@ export type ScaleTuning = {
      */
     note: number;
     /**
-     * The tuning in cents. GS goes from -64 to 63, the 2-byte MIDI Tuning Standard form from -100 to almost 100
-     * with a fraction.
+     * The tuning in cents, from -64 to 63.
      */
     value: number;
+} & PartAddress;
+
+/**
+ * Represents an analyzed octave tuning of a part: all 12 notes of the octave at once.
+ * Set by the MIDI Tuning Standard Scale/Octave Tuning (1-byte and 2-byte forms), one result for each channel it
+ * reaches.
+ */
+export type OctaveTuning = {
+    /**
+     * The message type identifier.
+     */
+    type: "Octave Tuning";
+    /**
+     * The tuning of each note in cents, 0 is C and 11 is B. The 1-byte form goes from -64 to 63, the 2-byte form
+     * from -100 to almost 100 with a fraction.
+     */
+    values: number[];
 } & PartAddress;
 
 /**

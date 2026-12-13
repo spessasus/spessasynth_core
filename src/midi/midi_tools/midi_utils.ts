@@ -37,6 +37,7 @@ import {
     GSInsertionAddressMap,
     GSReverbAddressMap,
     GSUserDrumParamMap,
+    gsDataByteCount,
     hasDataBytes,
     isWholeParameterMessage,
     NRPNDrumParamByMSB,
@@ -301,9 +302,9 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  * >
  * > {@link AnalyzedMessage.OtherWithData} and {@link AnalyzedMessage.DisplayData} ignore device ID and preferred system,
  * > they are written back as they came. A {@link AnalyzedMessage.ControllerMatrix} is written in its own system,
- * > a {@link AnalyzedMessage.ScaleTuning} always as GS (rounded and clamped to its -64 to 63 cents)
- * > and a {@link AnalyzedMessage.KeyTuning} always as a MIDI Tuning Standard realtime single note tuning change.
- * > So a MIDI Tuning Standard octave tuning comes back as GS scale tunings, and a bulk tuning dump as single note
+ * > an {@link AnalyzedMessage.OctaveTuning} always as a MIDI Tuning Standard realtime octave tuning for its channel
+ * > (the 1-byte form when the values are whole cents from -64 to 63) and a {@link AnalyzedMessage.KeyTuning} always
+ * > as a MIDI Tuning Standard realtime single note tuning change. So a bulk tuning dump comes back as single note
  * > changes, which also retune the notes that are already playing (a non-realtime dump does not).
  *
  * A message with a {@link AnalyzedMessage.ChannelAddress} is written as a channel message (a controller,
@@ -1361,16 +1362,53 @@ function encodeSysEx(
         }
 
         case "Scale Tuning": {
-            // Only GS sets a single note, the MIDI Tuning Standard octave tuning always sets all 12
             const { note } = msg;
             if (!Number.isSafeInteger(note) || note < 0 || note > 11) {
                 throw new Error(`Invalid Scale Tuning note: ${note}.`);
             }
-            // The cents are continuous (the 2-byte MIDI Tuning Standard form has fractions and goes to +-100),
-            // So they are rounded and clamped like the pitch wheel
-            return gsPart(msg.part, port, 1, 0x40 + note, [
-                fitRound(msg.value + 64, 127)
-            ]);
+            return gsPart(msg.part, port, 1, 0x40 + note, [msg.value + 64]);
+        }
+
+        case "Octave Tuning": {
+            const { values } = msg;
+            if (values.length !== 12) {
+                throw new Error(
+                    `Invalid Octave Tuning: ${values.length} values, expected 12.`
+                );
+            }
+            // The message reaches the channels of the port it is sent on
+            const channel = msg.part - port * 16;
+            if (!Number.isSafeInteger(channel) || channel < 0 || channel > 15) {
+                throw new Error(
+                    `Invalid Octave Tuning part: ${msg.part} is not on port ${port}.`
+                );
+            }
+            // Bit n of the joined mask bytes is channel n
+            const mask = 1 << channel;
+            const head = [mask >> 14, (mask >> 7) & 0x7f, mask & 0x7f];
+            // The 1-byte form when it holds the values exactly, the 2-byte one otherwise
+            if (
+                values.every(
+                    (v) => Number.isSafeInteger(v) && v >= -64 && v <= 63
+                )
+            ) {
+                return [
+                    0x7f,
+                    0x7f,
+                    0x08,
+                    0x08,
+                    ...head,
+                    ...values.map((v) => v + 64),
+                    0xf7
+                ];
+            }
+            const data = new Array<number>();
+            for (const v of values) {
+                // 0 is -100 cents, 8192 is 0 and 16383 is almost +100
+                const raw = fitRound(v * 81.92 + 8192, 16_383);
+                data.push(raw >> 7, raw & 0x7f);
+            }
+            return [0x7f, 0x7f, 0x08, 0x09, ...head, ...data, 0xf7];
         }
 
         case "Key Tuning": {
@@ -2064,14 +2102,11 @@ function analyzeTuning(
             for (let channel = 0; channel < 16; channel++) {
                 if (((mask >> channel) & 1) === 0) continue;
                 // Port -1 has no channels
-                const part = port < 0 ? -1 : port * 16 + channel;
-                for (let note = 0; note < 12; note++)
-                    analyzed.push({
-                        type: "Scale Tuning",
-                        part,
-                        note,
-                        value: cents[note]
-                    });
+                analyzed.push({
+                    type: "Octave Tuning",
+                    part: port < 0 ? -1 : port * 16 + channel,
+                    values: [...cents]
+                });
             }
             return analyzed;
         }
@@ -3723,8 +3758,10 @@ function analyzeGS(
         case 1: {
             // Scale tuning C to B, one byte per note. A message with more data bytes sets the next notes too
             if (a3 >= 0x40 && a3 <= 0x4b) {
-                // The data ends before the checksum and F7
-                const count = Math.max(1, Math.min(0x4c - a3, syx.length - 9));
+                const count = Math.max(
+                    1,
+                    Math.min(0x4c - a3, gsDataByteCount(syx, 7))
+                );
                 const analyzed = new Array<AnalyzedMessage.SysEx>();
                 for (let i = 0; i < count; i++) {
                     if (syx[7 + i] > 0x7f) return unrecognized(syx);

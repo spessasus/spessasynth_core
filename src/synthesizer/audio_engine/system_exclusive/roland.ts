@@ -17,6 +17,7 @@ import type { SysExAcceptedArray } from "../../../midi/types";
 import { ConsoleColors } from "../../../utils/other";
 import {
     DEFAULT_GS_DRUM_MAP,
+    gsDataByteCount,
     hasDataBytes,
     isWholeParameterMessage,
     MELODIC_MAP
@@ -1086,10 +1087,9 @@ export function rolandSystemExclusive(
                             case 0x49:
                             case 0x4a:
                             case 0x4b: {
-                                // The data ends before the checksum and F7
                                 const count = Math.max(
                                     1,
-                                    Math.min(0x4c - a3, syx.length - 9)
+                                    Math.min(0x4c - a3, gsDataByteCount(syx, 7))
                                 );
                                 const cents = new Array<number>();
                                 for (let i = 0; i < count; i++) {

@@ -34,9 +34,24 @@ export function isWholeParameterMessage(
 }
 
 /**
+ * Counts the data bytes of a GS message, which end before the checksum.
+ * The checksum is the last byte before the first F7. The length can't be used, as files write two F7 bytes.
+ * A checksum above 127 ends the data by itself.
+ * @param syx The message, without F0.
+ * @param first The index of the first data byte.
+ */
+export function gsDataByteCount(syx: SysExAcceptedArray, first: number) {
+    let end = first;
+    while (end < syx.length && syx[end] <= 0x7f) end++;
+    return syx[end] === 0xf7 || end === syx.length
+        ? end - first - 1
+        : end - first;
+}
+
+/**
  * If a GS or XG parameter message has all the data bytes of a parameter that takes more than one.
  * A message cut off after its first data byte would read F7 or the checksum as the next one.
- * GS data is followed by the checksum, which is a 7-bit byte too, so there the length decides.
+ * GS data is followed by the checksum, which is a 7-bit byte too, so there the checksum position decides.
  * Like the tone number, a GS message needs its checksum and F7 after the data.
  * @param syx The message, without F0.
  * @param first The index of the first data byte.
@@ -49,7 +64,7 @@ export function hasDataBytes(
     count: number,
     checksum: boolean
 ) {
-    if (checksum && syx.length < first + count + 2) return false;
+    if (checksum) return gsDataByteCount(syx, first) >= count;
     for (let i = first; i < first + count; i++)
         if (syx[i] === undefined || syx[i] > 0x7f) return false;
     return true;

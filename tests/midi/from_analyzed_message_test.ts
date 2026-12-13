@@ -346,7 +346,7 @@ checkEachResult(
 checkEachResult(
     [0x7f, 0x7f, 0x08, 0x08, 0x02, 0x02, 0x01, ...VALUES.slice(0, 12), 0xf7],
     "gm2",
-    36
+    3
 );
 // Short and cut off tuning messages are not recognized
 for (const syx of [
@@ -589,26 +589,41 @@ throws("Scale Tuning note 12", () =>
         value: 0
     })
 );
-// A Scale Tuning beyond the GS range is clamped, a fraction rounded
-{
-    checked++;
-    const [{ data }] = MIDIUtils.fromAnalyzedMessage({
+// A Scale Tuning beyond the GS range can't be written
+throws("Scale Tuning -65", () =>
+    MIDIUtils.fromAnalyzedMessage({
         type: "Scale Tuning",
         part: 0,
         note: 1,
-        value: -99.6
-    });
-    const [{ data: rounded }] = MIDIUtils.fromAnalyzedMessage({
-        type: "Scale Tuning",
-        part: 0,
-        note: 1,
-        value: 10.6
-    });
-    if (data[7] !== 0 || rounded[7] !== 75) {
-        failed++;
-        failures.set("Scale Tuning clamp", `${hex(data)} | ${hex(rounded)}`);
-    }
-}
+        value: -65
+    })
+);
+// An octave tuning with fractions comes back in the 2-byte form with the same values
+checkEachResult(
+    [
+        0x7e,
+        0x7f,
+        0x08,
+        0x09,
+        0x00,
+        0x00,
+        0x06,
+        ...[0, 0, 0x40, 0x00, 0x7f, 0x7f, 0x26, 0x41].concat(
+            new Array<number>(16).fill(0x40)
+        ),
+        0xf7
+    ],
+    "gm2",
+    2
+);
+// An octave tuning on a channel of another port can't be written from this one
+throws("Octave Tuning on port B from port A", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Octave Tuning",
+        part: 16,
+        values: new Array<number>(12).fill(0)
+    })
+);
 throws("controller on channel 16", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Controller Change",
