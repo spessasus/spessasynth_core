@@ -24,7 +24,11 @@ import {
     RegisteredParameterTypes
 } from "../enums";
 
-import type { MIDIEncodeOptions, SysExAcceptedArray } from "../types";
+import type {
+    DrumParameter,
+    MIDIEncodeOptions,
+    SysExAcceptedArray
+} from "../types";
 import type { MIDISystem } from "../../soundbank/types";
 import type * as AnalyzedMessage from "./analyzed_message";
 import {
@@ -48,7 +52,12 @@ import {
     PartParamAddressMap,
     XG_MATRIX_DESTINATIONS,
     XG_MATRIX_SOURCE_ADDRESSES,
-    XGDrumParamMap
+    XG_CHORUS_LAYOUT,
+    XG_INSERTION_LAYOUT,
+    XG_REVERB_LAYOUT,
+    XG_VARIATION_LAYOUT,
+    XGDrumParamMap,
+    type XGEffectLayout
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import type { GSInsertionParameter } from "../../synthesizer/audio_engine/effects/gs/interface/gs_insertion_block";
@@ -71,6 +80,97 @@ const GS_INSERTION_PARAMETER_BY_ADDRESS = new Map(
     Object.entries(GSInsertionAddressMap).map(
         ([name, address]) =>
             [address, name as keyof GSInsertionParameter] as const
+    )
+);
+
+/**
+ * The GS reverb, chorus and delay parameters by their address (`40 01 xx`).
+ */
+const GS_EFFECT_PARAMETER_BY_ADDRESS = new Map<
+    number,
+    {
+        type: "GS Reverb Param" | "GS Chorus Param" | "GS Delay Param";
+        parameter: string;
+    }
+>([
+    ...Object.entries(GSReverbAddressMap).map(
+        ([parameter, address]) =>
+            [address, { type: "GS Reverb Param", parameter }] as const
+    ),
+    ...Object.entries(GSChorusAddressMap).map(
+        ([parameter, address]) =>
+            [address, { type: "GS Chorus Param", parameter }] as const
+    ),
+    ...Object.entries(GSDelayAddressMap).map(
+        ([parameter, address]) =>
+            [address, { type: "GS Delay Param", parameter }] as const
+    )
+]);
+
+/**
+ * The GS drum parameters by the low nibble of the second address byte (`41 mx kk`).
+ */
+const GS_DRUM_PARAMETER_BY_ADDRESS = new Map(
+    Object.entries(GSDrumParamMap).map(
+        ([name, address]) => [address, name as keyof DrumParameter] as const
+    )
+);
+
+/**
+ * The XG drum parameters by the third address byte (`3n kk xx`).
+ */
+const XG_DRUM_PARAMETER_BY_ADDRESS = new Map(
+    Object.entries(XGDrumParamMap).map(
+        ([name, address]) => [address, name as keyof DrumParameter] as const
+    )
+);
+
+/**
+ * The part parameters that are a controller by their address: the third address byte of XG MULTI PART (`08 nn xx`),
+ * and for GS the block (upper nibble of the second address byte) times 256 plus the third address byte (`40 bx xx`).
+ */
+const XG_PART_CONTROLLER_BY_ADDRESS = new Map<number, MIDIController>();
+const GS_PART_CONTROLLER_BY_ADDRESS = new Map<number, MIDIController>();
+for (const [controller, address] of Object.entries(PartControllerAddressMap)) {
+    if (address.xg !== undefined)
+        XG_PART_CONTROLLER_BY_ADDRESS.set(
+            address.xg,
+            Number(controller) as MIDIController
+        );
+    if (address.gs !== undefined)
+        GS_PART_CONTROLLER_BY_ADDRESS.set(
+            (address.gs[0] << 8) | address.gs[1],
+            Number(controller) as MIDIController
+        );
+}
+
+/**
+ * The part parameters written as one plain data byte. The Rx. channel and random pan have their own rules.
+ */
+type PlainPartParameter = Exclude<
+    keyof typeof PartParamAddressMap,
+    "rxChannel" | "randomPan"
+>;
+
+const PLAIN_PART_PARAMETERS = Object.keys(PartParamAddressMap).filter(
+    (parameter) => parameter !== "rxChannel" && parameter !== "randomPan"
+) as PlainPartParameter[];
+
+/**
+ * The plain part parameters by the third address byte of XG MULTI PART (`08 nn xx`).
+ */
+const XG_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
+    PLAIN_PART_PARAMETERS.map(
+        (parameter) => [PartParamAddressMap[parameter].xg, parameter] as const
+    )
+);
+
+/**
+ * The plain part parameters by the third address byte of GS PATCH PART (`40 1x xx`).
+ */
+const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
+    PLAIN_PART_PARAMETERS.map(
+        (parameter) => [PartParamAddressMap[parameter].gs, parameter] as const
     )
 );
 
@@ -900,9 +1000,13 @@ function encodeSysEx(
                                     `Can not encode ${name}: ${v} means off in GS.`
                                 );
                             }
-                            return gsPart(channel, port, 1, 0x02, [
-                                v === -1 ? 0x10 : v
-                            ]);
+                            return gsPart(
+                                channel,
+                                port,
+                                1,
+                                PartParamAddressMap.rxChannel.gs,
+                                [v === -1 ? 0x10 : v]
+                            );
                         },
                         xg: () => {
                             if (msg.relative) {
@@ -910,15 +1014,20 @@ function encodeSysEx(
                                     `Can not encode ${name} as XG: the channel counts on the part's port, XG needs an absolute one.`
                                 );
                             }
-                            return xg(0x08, xgPartNumber(channel, port), 0x04, [
-                                v === -1
-                                    ? 0x7f
-                                    : xgPartNumber(
-                                          v,
-                                          port,
-                                          "XG receive channel"
-                                      )
-                            ]);
+                            return xg(
+                                0x08,
+                                xgPartNumber(channel, port),
+                                PartParamAddressMap.rxChannel.xg,
+                                [
+                                    v === -1
+                                        ? 0x7f
+                                        : xgPartNumber(
+                                              v,
+                                              port,
+                                              "XG receive channel"
+                                          )
+                                ]
+                            );
                         }
                     });
                 }
@@ -947,9 +1056,21 @@ function encodeSysEx(
                     // A part pan of 0 is random, setting the pan (centered, like the channel form) turns it off
                     const v = msg.value ? 0 : 64;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 1, 0x1c, [v]),
+                        gs: () =>
+                            gsPart(
+                                channel,
+                                port,
+                                1,
+                                PartParamAddressMap.randomPan.gs,
+                                [v]
+                            ),
                         xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x0e, [v])
+                            xg(
+                                0x08,
+                                xgPartNumber(channel, port),
+                                PartParamAddressMap.randomPan.xg,
+                                [v]
+                            )
                     });
                 }
 
@@ -1097,138 +1218,56 @@ function encodeSysEx(
         }
 
         case "XG Reverb Param": {
-            const { parameter, value } = msg;
-            switch (parameter) {
-                case "type": {
-                    return xg(0x02, 0x01, 0x00, [value >> 8, value & 0xff]);
-                }
-                case "return": {
-                    return xg(0x02, 0x01, 0x0c, [value]);
-                }
-                case "pan": {
-                    return xg(0x02, 0x01, 0x0d, [value]);
-                }
-                default: {
-                    checkXGEffectParameter("reverb", parameter);
-                    return xg(
-                        0x02,
-                        0x01,
-                        parameter + (parameter < 10 ? 0x02 : 0x06),
-                        [value]
-                    );
-                }
-            }
+            return writeXGEffect(
+                XG_REVERB_LAYOUT,
+                0x02,
+                0x01,
+                "reverb",
+                msg.parameter,
+                msg.value
+            );
         }
 
         case "XG Chorus Param": {
-            const { parameter, value } = msg;
-            switch (parameter) {
-                case "type": {
-                    return xg(0x02, 0x01, 0x20, [value >> 8, value & 0xff]);
-                }
-                case "return": {
-                    return xg(0x02, 0x01, 0x2c, [value]);
-                }
-                case "pan": {
-                    return xg(0x02, 0x01, 0x2d, [value]);
-                }
-                case "sendToReverb": {
-                    return xg(0x02, 0x01, 0x2e, [value]);
-                }
-                default: {
-                    checkXGEffectParameter("chorus", parameter);
-                    return xg(
-                        0x02,
-                        0x01,
-                        parameter + (parameter < 10 ? 0x22 : 0x26),
-                        [value]
-                    );
-                }
-            }
+            return writeXGEffect(
+                XG_CHORUS_LAYOUT,
+                0x02,
+                0x01,
+                "chorus",
+                msg.parameter,
+                msg.value
+            );
         }
 
         case "XG Variation Param": {
-            switch (msg.parameter) {
-                case "connection": {
-                    if (msg.value !== "system" && msg.value !== "insertion") {
-                        throw new Error(
-                            `Invalid XG variation connection: ${String(msg.value)}`
-                        );
-                    }
-                    // 0 = insertion, 1 = system
-                    return xg(0x02, 0x01, 0x5a, [
-                        msg.value === "system" ? 1 : 0
-                    ]);
+            if (msg.parameter === "connection") {
+                if (msg.value !== "system" && msg.value !== "insertion") {
+                    throw new Error(
+                        `Invalid XG variation connection: ${String(msg.value)}`
+                    );
                 }
-                case "type": {
-                    return xg(0x02, 0x01, 0x40, [
-                        msg.value >> 8,
-                        msg.value & 0xff
-                    ]);
-                }
-                case "return": {
-                    return xg(0x02, 0x01, 0x56, [msg.value]);
-                }
-                case "pan": {
-                    return xg(0x02, 0x01, 0x57, [msg.value]);
-                }
-                case "sendToReverb": {
-                    return xg(0x02, 0x01, 0x58, [msg.value]);
-                }
-                case "sendToChorus": {
-                    return xg(0x02, 0x01, 0x59, [msg.value]);
-                }
-                case "partNumber": {
-                    return xg(0x02, 0x01, 0x5b, [msg.value]);
-                }
-                default: {
-                    const { parameter, value } = msg;
-                    checkXGEffectParameter("variation", parameter);
-                    // Parameters 1-10 are 14-bit, 11-16 7-bit
-                    return parameter < 10
-                        ? xg(0x02, 0x01, 0x42 + parameter * 2, [
-                              value >> 7,
-                              value & 0x7f
-                          ])
-                        : xg(0x02, 0x01, 0x70 + parameter - 10, [value]);
-                }
+                // 0 = insertion, 1 = system
+                return xg(0x02, 0x01, 0x5a, [msg.value === "system" ? 1 : 0]);
             }
+            return writeXGEffect(
+                XG_VARIATION_LAYOUT,
+                0x02,
+                0x01,
+                "variation",
+                msg.parameter,
+                msg.value
+            );
         }
 
         case "XG Insertion Param": {
-            const { insertionNumber, parameter, value } = msg;
-            switch (parameter) {
-                case "type": {
-                    return xg(0x03, insertionNumber, 0x00, [
-                        value >> 8,
-                        value & 0xff
-                    ]);
-                }
-                case "partNumber": {
-                    return xg(0x03, insertionNumber, 0x0c, [value]);
-                }
-                default: {
-                    checkXGEffectParameter("insertion", parameter);
-                    if (parameter >= 10) {
-                        // Parameters 11-16 only have single byte addresses
-                        return xg(
-                            0x03,
-                            insertionNumber,
-                            0x20 + parameter - 10,
-                            [value]
-                        );
-                    }
-                    return value >> 7 === 0
-                        ? // Fits in the LSB alone: LSB-only address
-                          xg(0x03, insertionNumber, 0x02 + parameter, [value])
-                        : // Needs the MSB: two-byte [Ext.2] address
-                          // Yamaha XG spec v1.32, page 41.
-                          xg(0x03, insertionNumber, 0x30 + parameter * 2, [
-                              value >> 7,
-                              value & 0x7f
-                          ]);
-                }
-            }
+            return writeXGEffect(
+                XG_INSERTION_LAYOUT,
+                0x03,
+                msg.insertionNumber,
+                "insertion",
+                msg.parameter,
+                msg.value
+            );
         }
 
         case "Map Drum Setup": {
@@ -1460,10 +1499,47 @@ function encodeSysEx(
  * @param effect The effect name, for the error.
  * @param parameter The 0-based parameter number.
  */
-function checkXGEffectParameter(effect: string, parameter: number) {
-    if (!Number.isSafeInteger(parameter) || parameter < 0 || parameter > 15) {
+/**
+ * Writes an XG effect parameter at its address in the block's layout.
+ * @param layout The block's layout.
+ * @param a1 The first address byte of the block.
+ * @param a2 The second address byte of the block.
+ * @param effect The block's name, for errors.
+ * @param parameter The parameter: "type", a named one or 0-15.
+ * @param value The value.
+ */
+function writeXGEffect(
+    layout: XGEffectLayout,
+    a1: number,
+    a2: number,
+    effect: string,
+    parameter: string | number,
+    value: number
+) {
+    if (parameter === "type")
+        return xg(a1, a2, layout.type, [value >> 8, value & 0xff]);
+    if (typeof parameter === "string" && Object.hasOwn(layout.named, parameter))
+        return xg(a1, a2, layout.named[parameter], [value]);
+    if (
+        typeof parameter !== "number" ||
+        !Number.isSafeInteger(parameter) ||
+        parameter < 0 ||
+        parameter > 15
+    ) {
         throw new Error(`Invalid XG ${effect} parameter: ${parameter}`);
     }
+    if (parameter >= 10)
+        return xg(a1, a2, layout.extra + parameter - 10, [value]);
+    const { first, wide } = layout;
+    // The LSB alone when the block has that form and the value fits, MSB and LSB otherwise
+    if (wide !== undefined && (first === undefined || value >> 7 !== 0))
+        return xg(a1, a2, wide + parameter * 2, [value >> 7, value & 0x7f]);
+    if (first === undefined) {
+        throw new Error(
+            `XG ${effect} has no address for parameter ${parameter}`
+        );
+    }
+    return xg(a1, a2, first + parameter, [value]);
 }
 
 /**
@@ -2127,6 +2203,75 @@ function analyzeTuning(
     }
 }
 
+/**
+ * Reads a part parameter found in the shared address tables.
+ * Returns undefined if neither table has the address.
+ * @param part The part.
+ * @param controller The controller at the address.
+ * @param parameter The channel MIDI parameter at the address.
+ * @param value The data byte.
+ */
+function readPartTables(
+    part: number,
+    controller: MIDIController | undefined,
+    parameter: PlainPartParameter | undefined,
+    value: number
+): AnalyzedMessage.SysEx[] | undefined {
+    if (controller !== undefined)
+        return [{ type: "Controller Change", part, controller, value }];
+    if (parameter !== undefined)
+        return [
+            {
+                type: "Channel MIDI Param",
+                part,
+                parameter,
+                value
+            } as AnalyzedMessage.SysEx
+        ];
+    return undefined;
+}
+
+/**
+ * Reads an XG effect parameter by its address in the block's layout.
+ * Returns undefined if the address isn't in the layout, or the message is cut off before the second data byte
+ * of a parameter that takes two.
+ * @param layout The block's layout.
+ * @param syx The message, without F0.
+ * @param a3 The third address byte.
+ * @param value The first data byte.
+ */
+function readXGEffect(
+    layout: XGEffectLayout,
+    syx: SysExAcceptedArray,
+    a3: number,
+    value: number
+): { parameter: string | number; value: number } | undefined {
+    if (a3 === layout.type) {
+        return hasDataBytes(syx, 6, 2, false)
+            ? { parameter: "type", value: (value << 8) | syx[7] }
+            : undefined;
+    }
+    for (const parameter in layout.named)
+        if (layout.named[parameter] === a3) return { parameter, value };
+    if (layout.first !== undefined) {
+        const index = a3 - layout.first;
+        if (index >= 0 && index < 10) return { parameter: index, value };
+    }
+    if (layout.wide !== undefined) {
+        const offset = a3 - layout.wide;
+        if (offset >= 0 && offset < 20 && offset % 2 === 0) {
+            // 14-bit! Not 16-bit!
+            return hasDataBytes(syx, 6, 2, false)
+                ? { parameter: offset >> 1, value: (value << 7) | syx[7] }
+                : undefined;
+        }
+    }
+    const extra = a3 - layout.extra;
+    return extra >= 0 && extra < 6
+        ? { parameter: extra + 10, value }
+        : undefined;
+}
+
 function analyzeXG(
     syx: SysExAcceptedArray,
     port: number
@@ -2227,349 +2372,55 @@ function analyzeXG(
 
     // XG EFFECT 1
     if (a1 === 0x02 && a2 === 0x01) {
-        switch (a3) {
-            case 0x00: {
-                // Reverb type: 2 bytes MSB, LSB
-                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
-                return [
-                    {
-                        type: "XG Reverb Param",
-                        parameter: "type",
-                        value: (value << 8) | syx[7]
-                    }
-                ];
-            }
-
-            case 0x02:
-            case 0x03:
-            case 0x04:
-            case 0x05:
-            case 0x06:
-            case 0x07:
-            case 0x08:
-            case 0x09:
-            case 0x0a:
-            case 0x0b: {
-                return [
-                    {
-                        type: "XG Reverb Param",
-                        parameter: a3 - 0x02,
-                        value
-                    }
-                ];
-            }
-
-            case 0x0c: {
-                return [
-                    {
-                        type: "XG Reverb Param",
-                        parameter: "return",
-                        value
-                    }
-                ];
-            }
-            case 0x0d: {
-                return [
-                    {
-                        type: "XG Reverb Param",
-                        parameter: "pan",
-                        value
-                    }
-                ];
-            }
-
-            case 0x10:
-            case 0x11:
-            case 0x12:
-            case 0x13:
-            case 0x14:
-            case 0x15: {
-                return [
-                    {
-                        type: "XG Reverb Param",
-                        parameter: a3 - 0x06, // 0x10 -> 10 ... 0x15 -> 15
-                        value
-                    }
-                ];
-            }
-
-            case 0x20: {
-                // Chorus type: 2 bytes MSB, LSB
-                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
-                return [
-                    {
-                        type: "XG Chorus Param",
-                        parameter: "type",
-                        value: (value << 8) | syx[7]
-                    }
-                ];
-            }
-
-            case 0x22:
-            case 0x23:
-            case 0x24:
-            case 0x25:
-            case 0x26:
-            case 0x27:
-            case 0x28:
-            case 0x29:
-            case 0x2a:
-            case 0x2b: {
-                return [
-                    {
-                        type: "XG Chorus Param",
-                        parameter: a3 - 0x22,
-                        value
-                    }
-                ];
-            }
-
-            case 0x2c: {
-                return [
-                    {
-                        type: "XG Chorus Param",
-                        parameter: "return",
-                        value
-                    }
-                ];
-            }
-            case 0x2d: {
-                return [
-                    {
-                        type: "XG Chorus Param",
-                        parameter: "pan",
-                        value
-                    }
-                ];
-            }
-            case 0x2e: {
-                return [
-                    {
-                        type: "XG Chorus Param",
-                        parameter: "sendToReverb",
-                        value
-                    }
-                ];
-            }
-
-            case 0x30:
-            case 0x31:
-            case 0x32:
-            case 0x33:
-            case 0x34:
-            case 0x35: {
-                return [
-                    {
-                        type: "XG Chorus Param",
-                        parameter: a3 - 0x26, // 0x30 -> 10 ... 0x35 -> 15
-                        value
-                    }
-                ];
-            }
-
-            case 0x40: {
-                // Variation type: 2 bytes MSB, LSB
-                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "type",
-                        value: (value << 8) | syx[7]
-                    }
-                ];
-            }
-
-            case 0x42:
-            case 0x44:
-            case 0x46:
-            case 0x48:
-            case 0x4a:
-            case 0x4c:
-            case 0x4e:
-            case 0x50:
-            case 0x52:
-            case 0x54: {
-                // Variation params 1-10: 14-bit! Not 16-bit!
-                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
-                return [
-                    {
-                        type: "XG Variation Param",
-                        // Bit shift by 1 because address increases by two
-                        parameter: (a3 - 0x42) >> 1, // 0x42 -> 0 ... 0x54 -> 9
-                        value: (value << 7) | syx[7]
-                    }
-                ];
-            }
-
-            case 0x56: {
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "return",
-                        value
-                    }
-                ];
-            }
-            case 0x57: {
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "pan",
-                        value
-                    }
-                ];
-            }
-            case 0x58: {
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "sendToReverb",
-                        value
-                    }
-                ];
-            }
-            case 0x59: {
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "sendToChorus",
-                        value
-                    }
-                ];
-            }
-            case 0x5a: {
-                // 0 = insertion, 1 = system. The MU2000 keeps only the lowest bit of other values,
-                // 02 is insertion and 7F system (verified on the MU2000 firmware)
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "connection",
-                        value: (value & 1) === 0 ? "insertion" : "system"
-                    }
-                ];
-            }
-            case 0x5b: {
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: "partNumber",
-                        value
-                    }
-                ];
-            }
-
-            case 0x70:
-            case 0x71:
-            case 0x72:
-            case 0x73:
-            case 0x74:
-            case 0x75: {
-                return [
-                    {
-                        type: "XG Variation Param",
-                        parameter: a3 - 0x66, // 0x70 -> 10 ... 0x75 -> 15
-                        value
-                    }
-                ];
-            }
-
-            default: {
-                return unrecognized(syx);
-            }
+        if (a3 === 0x5a) {
+            // Variation connection: 0 = insertion, 1 = system. The MU2000 keeps only the lowest bit of other values,
+            // 02 is insertion and 7F system (verified on the MU2000 firmware)
+            return [
+                {
+                    type: "XG Variation Param",
+                    parameter: "connection",
+                    value: (value & 1) === 0 ? "insertion" : "system"
+                }
+            ];
         }
+        const reverb = readXGEffect(XG_REVERB_LAYOUT, syx, a3, value);
+        if (reverb)
+            return [
+                {
+                    type: "XG Reverb Param",
+                    ...reverb
+                } as AnalyzedMessage.XGReverbParam
+            ];
+        const chorus = readXGEffect(XG_CHORUS_LAYOUT, syx, a3, value);
+        if (chorus)
+            return [
+                {
+                    type: "XG Chorus Param",
+                    ...chorus
+                } as AnalyzedMessage.XGChorusParam
+            ];
+        const variation = readXGEffect(XG_VARIATION_LAYOUT, syx, a3, value);
+        if (variation)
+            return [
+                {
+                    type: "XG Variation Param",
+                    ...variation
+                } as AnalyzedMessage.XGVariationParam
+            ];
+        return unrecognized(syx);
     }
 
     // XG EFFECT 2 (insertion, a2 = insertion effect number)
     if (a1 === 0x03) {
-        const insertionNumber = a2;
-        switch (a3) {
-            case 0x00: {
-                // Insertion type: 2 bytes MSB, LSB
-                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
-                return [
-                    {
-                        type: "XG Insertion Param",
-                        insertionNumber,
-                        parameter: "type",
-                        value: (value << 8) | syx[7]
-                    }
-                ];
-            }
-
-            case 0x02:
-            case 0x03:
-            case 0x04:
-            case 0x05:
-            case 0x06:
-            case 0x07:
-            case 0x08:
-            case 0x09:
-            case 0x0a:
-            case 0x0b: {
-                return [
-                    {
-                        type: "XG Insertion Param",
-                        insertionNumber,
-                        parameter: a3 - 0x02,
-                        value
-                    }
-                ];
-            }
-
-            case 0x0c: {
-                return [
-                    {
-                        type: "XG Insertion Param",
-                        insertionNumber,
-                        parameter: "partNumber",
-                        value
-                    }
-                ];
-            }
-
-            case 0x20:
-            case 0x21:
-            case 0x22:
-            case 0x23:
-            case 0x24:
-            case 0x25: {
-                return [
-                    {
-                        type: "XG Insertion Param",
-                        insertionNumber,
-                        parameter: a3 - 0x16, // 0x20 -> 10 ... 0x25 -> 15
-                        value
-                    }
-                ];
-            }
-
-            case 0x30:
-            case 0x32:
-            case 0x34:
-            case 0x36:
-            case 0x38:
-            case 0x3a:
-            case 0x3c:
-            case 0x3e:
-            case 0x40:
-            case 0x42: {
-                // Insertion params 1-10, full MSB/LSB form (14-bit)
-                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
-                return [
-                    {
-                        type: "XG Insertion Param",
-                        insertionNumber,
-                        // Bit shift by 1 because address increases by two
-                        parameter: (a3 - 0x30) >> 1, // 0x30 -> 0 ... 0x42 -> 9
-                        value: (value << 7) | syx[7]
-                    }
-                ];
-            }
-
-            default: {
-                return unrecognized(syx);
-            }
-        }
+        const insertion = readXGEffect(XG_INSERTION_LAYOUT, syx, a3, value);
+        if (!insertion) return unrecognized(syx);
+        return [
+            {
+                type: "XG Insertion Param",
+                insertionNumber: a2,
+                ...insertion
+            } as AnalyzedMessage.XGInsertionParam
+        ];
     }
 
     // XG MULTI PART
@@ -2578,6 +2429,14 @@ function analyzeXG(
         const channel = xgPartAddress(a2, port);
         switch (a3) {
             default: {
+                // The cases here have their own rules, the rest is read from the tables shared with the encoder
+                const plain = readPartTables(
+                    channel,
+                    XG_PART_CONTROLLER_BY_ADDRESS.get(a3),
+                    XG_PART_PARAMETER_BY_ADDRESS.get(a3),
+                    value
+                );
+                if (plain) return plain;
                 // The controller matrix, 6 depths per source. The pitch wheel on the pitch (23) and the
                 // Modulation wheel on the LFO1 pitch (20) are the pitch wheel range and modulation depth above
                 for (let source = 0; source < 6; source++) {
@@ -2595,30 +2454,6 @@ function analyzeXG(
                     ];
                 }
                 return unrecognized(syx);
-            }
-
-            case 0x01: {
-                // Bank Select MSB
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.bankSelect,
-                        value
-                    }
-                ];
-            }
-
-            case 0x02: {
-                // Bank Select LSB
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.bankSelectLSB,
-                        value
-                    }
-                ];
             }
 
             case 0x03: {
@@ -2659,30 +2494,6 @@ function analyzeXG(
                 ];
             }
 
-            case 0x06: {
-                // Same Note Number Key On Assign
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        part: channel,
-                        parameter: "assignMode",
-                        value
-                    }
-                ];
-            }
-
-            case 0x07: {
-                // Part mode
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        part: channel,
-                        parameter: "drumMap",
-                        value
-                    }
-                ];
-            }
-
             case 0x08: {
                 // Note shift
                 return [
@@ -2691,42 +2502,6 @@ function analyzeXG(
                         part: channel,
                         parameter: "keyShift",
                         value: value - 64
-                    }
-                ];
-            }
-
-            case 0x0b: {
-                // Volume
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.mainVolume,
-                        value
-                    }
-                ];
-            }
-
-            case 0x0c: {
-                // Velocity sense depth
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        part: channel,
-                        parameter: "velocitySenseDepth",
-                        value
-                    }
-                ];
-            }
-
-            case 0x0d: {
-                // Velocity sense offset
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        part: channel,
-                        parameter: "velocitySenseOffset",
-                        value
                     }
                 ];
             }
@@ -2766,138 +2541,6 @@ function analyzeXG(
                 ];
             }
 
-            case 0x12: {
-                // Chorus
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.chorusDepth,
-                        value
-                    }
-                ];
-            }
-
-            case 0x13: {
-                // Reverb
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.reverbDepth,
-                        value
-                    }
-                ];
-            }
-
-            case 0x14: {
-                // Variation
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.variationDepth,
-                        value
-                    }
-                ];
-            }
-
-            case 0x15: {
-                // Vibrato rate
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.vibratoRate,
-                        value
-                    }
-                ];
-            }
-
-            case 0x16: {
-                // Vibrato depth
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.vibratoDepth,
-                        value
-                    }
-                ];
-            }
-
-            case 0x17: {
-                // Vibrato delay
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.vibratoDelay,
-                        value
-                    }
-                ];
-            }
-
-            case 0x18: {
-                // Filter cutoff
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.brightness,
-                        value
-                    }
-                ];
-            }
-
-            case 0x19: {
-                // Filter resonance
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.filterResonance,
-                        value
-                    }
-                ];
-            }
-
-            case 0x1a: {
-                // Attack time
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.attackTime,
-                        value
-                    }
-                ];
-            }
-
-            case 0x1b: {
-                // Decay time
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.decayTime,
-                        value
-                    }
-                ];
-            }
-
-            case 0x1c: {
-                // Release time
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.releaseTime,
-                        value
-                    }
-                ];
-            }
-
             case 0x20: {
                 // MW LFO PMOD Depth (alias to modulation wheel range)
                 // Sets the modulation depth range (RPN 5) to value * 5 cents, so the default 10 is 50 cents.
@@ -2927,30 +2570,6 @@ function analyzeXG(
                 ];
             }
 
-            case 0x59: {
-                // AC1 controller number
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        part: channel,
-                        parameter: "cc1",
-                        value: value as MIDIController
-                    }
-                ];
-            }
-
-            case 0x60: {
-                // AC2 controller number
-                return [
-                    {
-                        type: "Channel MIDI Param",
-                        part: channel,
-                        parameter: "cc2",
-                        value: value as MIDIController
-                    }
-                ];
-            }
-
             case 0x67: {
                 // Portamento switch
                 return [
@@ -2962,167 +2581,29 @@ function analyzeXG(
                     }
                 ];
             }
-
-            case 0x68: {
-                // Portamento time
-                return [
-                    {
-                        type: "Controller Change",
-                        part: channel,
-                        controller: MIDIControllers.portamentoTime,
-                        value
-                    }
-                ];
-            }
         }
     }
 
     // Drum part setup
     if (a1 >> 4 === 3) {
-        const drumMap = (a1 & 0xf) + DEFAULT_XG_DRUM_MAP;
-        switch (a3) {
-            // Pitch coarse
-            case 0x00: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "pitchCoarse",
-                        value: value - 64,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Pitch fine
-            case 0x01: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "pitchFine",
-                        value: value - 64,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Level
-            case 0x02: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "level",
-                        value: value,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Assign Group
-            case 0x03: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "assignGroup",
-                        value: value,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Pan
-            case 0x04: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "pan",
-                        value: value,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Reverb Send
-            case 0x05: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "reverbSend",
-                        value: value,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Chorus Send
-            case 0x06: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "chorusSend",
-                        value: value,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Variation Send
-            case 0x07: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "variationSend",
-                        value: value,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Rev Note Off
-            case 0x09: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "rxNoteOff",
-                        value: value === 1,
-                        drumMap
-                    }
-                ];
-            }
-
-            // Rev Note On
-            case 0x0a: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "xg",
-                        key: a2,
-                        parameter: "rxNoteOn",
-                        value: value === 1,
-                        drumMap
-                    }
-                ];
-            }
-        }
+        const parameter = XG_DRUM_PARAMETER_BY_ADDRESS.get(a3);
+        if (parameter === undefined) return unrecognized(syx);
+        return [
+            {
+                type: "Map Drum Setup",
+                system: "xg",
+                drumMap: (a1 & 0xf) + DEFAULT_XG_DRUM_MAP,
+                key: a2,
+                parameter,
+                value:
+                    parameter === "pitchCoarse" || parameter === "pitchFine"
+                        ? value - 64
+                        : parameter === "rxNoteOff" || parameter === "rxNoteOn"
+                          ? value === 1
+                          : value
+            } as AnalyzedMessage.MapDrumSetup
+        ];
     }
-
     return unrecognized(syx);
 }
 
@@ -3267,141 +2748,26 @@ function analyzeGS(
 
     // Drum Setup
     if (a1 === 0x41 || a1 === 0x51) {
-        const drumMap = (a2 >> 4) + DEFAULT_GS_DRUM_MAP;
-        switch (a2 & 0xf) {
-            // Drum map name, shown on the display
-            case 0x0: {
-                return [{ type: "Display Data", data: syx }];
-            }
-
-            // Play Note Number (Pitch Coarse)
-            case 0x1: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "pitchCoarse",
-                        // Semitones, assuming the SC-88 resolution (50 cents per step)
-                        value: (value - 60) * 0.5
-                    }
-                ];
-            }
-
-            // Level
-            case 0x2: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "level",
-                        value
-                    }
-                ];
-            }
-
-            // Assign Group
-            case 0x3: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "assignGroup",
-                        value
-                    }
-                ];
-            }
-
-            // Pan
-            case 0x4: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "pan",
-                        value
-                    }
-                ];
-            }
-
-            // Reverb Send
-            case 0x5: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "reverbSend",
-                        value
-                    }
-                ];
-            }
-
-            // Chorus Send
-            case 0x6: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "chorusSend",
-                        value
-                    }
-                ];
-            }
-
-            // Rx. Note Off
-            case 0x7: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "rxNoteOff",
-                        value: value === 1
-                    }
-                ];
-            }
-
-            // Rx. Note On
-            case 0x8: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "rxNoteOn",
-                        value: value === 1
-                    }
-                ];
-            }
-
-            // Delay Send Level
-            case 0x9: {
-                return [
-                    {
-                        type: "Map Drum Setup",
-                        system: "gs",
-                        drumMap,
-                        key: a3,
-                        parameter: "variationSend",
-                        value
-                    }
-                ];
-            }
-        }
-        return unrecognized(syx);
+        // Drum map name, shown on the display
+        if ((a2 & 0xf) === 0) return [{ type: "Display Data", data: syx }];
+        const parameter = GS_DRUM_PARAMETER_BY_ADDRESS.get(a2 & 0xf);
+        if (parameter === undefined) return unrecognized(syx);
+        return [
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: (a2 >> 4) + DEFAULT_GS_DRUM_MAP,
+                key: a3,
+                parameter,
+                value:
+                    parameter === "pitchCoarse"
+                        ? // Semitones, assuming the SC-88 resolution (50 cents per step)
+                          (value - 60) * 0.5
+                        : parameter === "rxNoteOff" || parameter === "rxNoteOn"
+                          ? value === 1
+                          : value
+            } as AnalyzedMessage.MapDrumSetup
+        ];
     }
 
     // User Drum Set
@@ -3464,267 +2830,18 @@ function analyzeGS(
 
     // Effects
     if (a2 === 0x01) {
-        switch (a3) {
-            default: {
-                return unrecognized(syx);
-            }
-            // Patch name, shown on the display
-            case 0x00: {
-                return [{ type: "Display Data", data: syx }];
-            }
-            case 0x30: {
-                return [{ type: "GS Reverb Param", parameter: "macro", value }];
-            }
-            case 0x31: {
-                return [
-                    {
-                        type: "GS Reverb Param",
-                        parameter: "character",
-                        value
-                    }
-                ];
-            }
-
-            case 0x32: {
-                return [
-                    {
-                        type: "GS Reverb Param",
-                        parameter: "preLowpass",
-                        value
-                    }
-                ];
-            }
-
-            case 0x33: {
-                return [{ type: "GS Reverb Param", parameter: "level", value }];
-            }
-
-            case 0x34: {
-                return [{ type: "GS Reverb Param", parameter: "time", value }];
-            }
-
-            case 0x35: {
-                return [
-                    {
-                        type: "GS Reverb Param",
-                        parameter: "delayFeedback",
-                        value
-                    }
-                ];
-            }
-
-            // 0x36 is intentionally gone as it was reverb send to chorus in SC-55
-
-            case 0x37: {
-                return [
-                    {
-                        type: "GS Reverb Param",
-                        parameter: "preDelayTime",
-                        value
-                    }
-                ];
-            }
-
-            case 0x38: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "macro",
-                        value
-                    }
-                ];
-            }
-
-            case 0x39: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "preLowpass",
-                        value
-                    }
-                ];
-            }
-
-            case 0x3a: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "level",
-                        value
-                    }
-                ];
-            }
-
-            case 0x3b: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "feedback",
-                        value
-                    }
-                ];
-            }
-
-            case 0x3c: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "delay",
-                        value
-                    }
-                ];
-            }
-
-            case 0x3d: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "rate",
-                        value
-                    }
-                ];
-            }
-
-            case 0x3e: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "depth",
-                        value
-                    }
-                ];
-            }
-
-            case 0x3f: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "sendLevelToReverb",
-                        value
-                    }
-                ];
-            }
-
-            case 0x40: {
-                return [
-                    {
-                        type: "GS Chorus Param",
-                        parameter: "sendLevelToDelay",
-                        value
-                    }
-                ];
-            }
-
-            case 0x50: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "macro",
-                        value
-                    }
-                ];
-            }
-
-            case 0x51: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "preLowpass",
-                        value
-                    }
-                ];
-            }
-
-            case 0x52: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "timeCenter",
-                        value
-                    }
-                ];
-            }
-
-            case 0x53: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "timeRatioLeft",
-                        value
-                    }
-                ];
-            }
-
-            case 0x54: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "timeRatioRight",
-                        value
-                    }
-                ];
-            }
-
-            case 0x55: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "levelCenter",
-                        value
-                    }
-                ];
-            }
-
-            case 0x56: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "levelLeft",
-                        value
-                    }
-                ];
-            }
-
-            case 0x57: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "levelRight",
-                        value
-                    }
-                ];
-            }
-
-            case 0x58: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "level",
-                        value
-                    }
-                ];
-            }
-
-            case 0x59: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "feedback",
-                        value
-                    }
-                ];
-            }
-
-            case 0x5a: {
-                return [
-                    {
-                        type: "GS Delay Param",
-                        parameter: "sendLevelToReverb",
-                        value
-                    }
-                ];
-            }
-        }
+        // Patch name, shown on the display
+        if (a3 === 0x00) return [{ type: "Display Data", data: syx }];
+        // 0x36 is intentionally gone as it was reverb send to chorus in SC-55
+        const effect = GS_EFFECT_PARAMETER_BY_ADDRESS.get(a3);
+        if (effect === undefined) return unrecognized(syx);
+        return [
+            {
+                type: effect.type,
+                parameter: effect.parameter,
+                value
+            } as AnalyzedMessage.SysEx
+        ];
     }
 
     // Equalizer
@@ -3813,7 +2930,15 @@ function analyzeGS(
             }
             switch (a3) {
                 default: {
-                    return unrecognized(syx);
+                    // The cases here have their own rules, the rest is read from the tables shared with the encoder
+                    return (
+                        readPartTables(
+                            channel,
+                            GS_PART_CONTROLLER_BY_ADDRESS.get((1 << 8) | a3),
+                            GS_PART_PARAMETER_BY_ADDRESS.get(a3),
+                            value
+                        ) ?? unrecognized(syx)
+                    );
                 }
 
                 case 0x00: {
@@ -3862,29 +2987,6 @@ function analyzeGS(
                     ];
                 }
 
-                case 0x14: {
-                    // Assign mode
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            part: channel,
-                            parameter: "assignMode",
-                            value
-                        }
-                    ];
-                }
-
-                case 0x15: {
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            part: channel,
-                            parameter: "drumMap",
-                            value
-                        }
-                    ];
-                }
-
                 case 0x16: {
                     return [
                         {
@@ -3892,42 +2994,6 @@ function analyzeGS(
                             part: channel,
                             parameter: "keyShift",
                             value: value - 64
-                        }
-                    ];
-                }
-
-                case 0x19: {
-                    // Part level (cc#7)
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.mainVolume,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x1a: {
-                    // Velocity Sense Depth
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            part: channel,
-                            parameter: "velocitySenseDepth",
-                            value
-                        }
-                    ];
-                }
-
-                case 0x1b: {
-                    // Velocity Sense Offset
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            part: channel,
-                            parameter: "velocitySenseOffset",
-                            value
                         }
                     ];
                 }
@@ -3955,54 +3021,6 @@ function analyzeGS(
                     ];
                 }
 
-                case 0x1f: {
-                    // CC1 Controller number
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            part: channel,
-                            parameter: "cc1",
-                            value: value as MIDIController
-                        }
-                    ];
-                }
-
-                case 0x20: {
-                    // CC2 Controller number
-                    return [
-                        {
-                            type: "Channel MIDI Param",
-                            part: channel,
-                            parameter: "cc2",
-                            value: value as MIDIController
-                        }
-                    ];
-                }
-
-                case 0x21: {
-                    // Chorus send
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.chorusDepth,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x22: {
-                    // Reverb send
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.reverbDepth,
-                            value
-                        }
-                    ];
-                }
-
                 case 0x2a: {
                     // Fine tune
                     // 0-16384
@@ -4016,114 +3034,6 @@ function analyzeGS(
                             part: channel,
                             parameter: "fineTune",
                             value: tuneCents
-                        }
-                    ];
-                }
-
-                case 0x2c: {
-                    // Delay send
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.variationDepth,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x30: {
-                    // Vibrato rate
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.vibratoRate,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x31: {
-                    // Vibrato depth
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.vibratoDepth,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x32: {
-                    // Filter cutoff
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.brightness,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x33: {
-                    // Filter resonance
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.filterResonance,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x34: {
-                    // Attack time
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.attackTime,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x35: {
-                    // Decay time
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.decayTime,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x36: {
-                    // Release time
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.releaseTime,
-                            value
-                        }
-                    ];
-                }
-
-                case 0x37: {
-                    // Vibrato delay
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.vibratoDelay,
-                            value
                         }
                     ];
                 }
@@ -4193,22 +3103,17 @@ function analyzeGS(
         case 4: {
             switch (a3) {
                 default: {
-                    return unrecognized(syx);
+                    return (
+                        readPartTables(
+                            channel,
+                            GS_PART_CONTROLLER_BY_ADDRESS.get((4 << 8) | a3),
+                            undefined,
+                            value
+                        ) ?? unrecognized(syx)
+                    );
                 }
 
                 // TONE MAP-0 NUMBER (01) is not handled, like in the synth
-                case 0x00: {
-                    // Tone map number (cc#32)
-                    return [
-                        {
-                            type: "Controller Change",
-                            part: channel,
-                            controller: MIDIControllers.bankSelectLSB,
-                            value
-                        }
-                    ];
-                }
-
                 case 0x20: {
                     return [
                         {

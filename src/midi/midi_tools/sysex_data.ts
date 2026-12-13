@@ -90,6 +90,74 @@ export const XG_MATRIX_DESTINATIONS: MatrixDestination[] = [
     MatrixDestinations.lfo1Amplitude
 ];
 
+/**
+ * Where the parameters of an XG effect block are, in XG EFFECT 1 (`02 01 xx`) or EFFECT 2 (`03 nn xx`).
+ * The type takes two data bytes (MSB, LSB).
+ */
+export interface XGEffectLayout {
+    /**
+     * The address of the effect type.
+     */
+    type: number;
+    /**
+     * The address of parameter 1. Parameters 1-10 take one address and one data byte each.
+     */
+    first?: number;
+    /**
+     * The address of parameter 1 as MSB and LSB. Parameters 1-10 take two addresses and two data bytes each.
+     */
+    wide?: number;
+    /**
+     * The address of parameter 11. Parameters 11-16 take one address and one data byte each.
+     */
+    extra: number;
+    /**
+     * The addresses of the named parameters, one data byte each.
+     */
+    named: Readonly<Record<string, number>>;
+}
+
+export const XG_REVERB_LAYOUT = {
+    type: 0x00,
+    first: 0x02,
+    extra: 0x10,
+    named: { return: 0x0c, pan: 0x0d }
+} as const satisfies XGEffectLayout;
+
+export const XG_CHORUS_LAYOUT = {
+    type: 0x20,
+    first: 0x22,
+    extra: 0x30,
+    named: { return: 0x2c, pan: 0x2d, sendToReverb: 0x2e }
+} as const satisfies XGEffectLayout;
+
+/**
+ * The connection (5A) is not here, its value is read on its own.
+ */
+export const XG_VARIATION_LAYOUT = {
+    type: 0x40,
+    wide: 0x42,
+    extra: 0x70,
+    named: {
+        return: 0x56,
+        pan: 0x57,
+        sendToReverb: 0x58,
+        sendToChorus: 0x59,
+        partNumber: 0x5b
+    }
+} as const satisfies XGEffectLayout;
+
+/**
+ * Parameters 1-10 have both forms: the LSB alone (`first`) and MSB with LSB (`wide`, Yamaha XG spec v1.32, page 41).
+ */
+export const XG_INSERTION_LAYOUT = {
+    type: 0x00,
+    first: 0x02,
+    wide: 0x30,
+    extra: 0x20,
+    named: { partNumber: 0x0c }
+} as const satisfies XGEffectLayout;
+
 export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
     pitchCoarse: 1,
     // Should never be used
