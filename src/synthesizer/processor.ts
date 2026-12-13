@@ -55,10 +55,7 @@ import {
     setMIDIParameterInternal
 } from "./audio_engine/parameters/midi";
 import type { UserDrumSetChangeEvent } from "./events";
-import {
-    applyAnalyzed,
-    logAnalyzed
-} from "./audio_engine/system_exclusive/apply_sysex";
+import { applySysExInternal } from "./audio_engine/system_exclusive/apply_sysex";
 import { analyzeSysEx } from "../midi/midi_tools/midi_utils";
 import { sysExAction } from "../midi/midi_tools/state_tracker/system_rules";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
@@ -602,6 +599,11 @@ export class SpessaSynthProcessor {
      */
     private readonly receiversOf: typeof receiversOfInternal;
     /**
+     * Applies an analyzed System Exclusive (see {@link applySysExInternal}).
+     * @internal
+     */
+    public readonly applySysEx: typeof applySysExInternal;
+    /**
      * The port an F5 port select chose for live input (processMessage), -1 for none.
      * It replaces the port of every later live message until the next F5. Resets keep it, because the player
      * sends it once before the song, whose own resets must not undo it.
@@ -666,6 +668,7 @@ export class SpessaSynthProcessor {
         this.setSystemParameter = setSystemParameterInternal.bind(this);
         this.setMIDIParameter = setMIDIParameterInternal.bind(this);
         this.receiversOf = receiversOfInternal.bind(this);
+        this.applySysEx = applySysExInternal.bind(this);
 
         this.setSystemParameter("effectsEnabled", options.effectsEnabled);
         this.setSystemParameter("eventsEnabled", options.eventsEnabled);
@@ -876,10 +879,8 @@ export class SpessaSynthProcessor {
             return;
         }
 
-        // The analyzer is the only decoder, the results are applied in order
-        const analyzed = analyzeSysEx(syx, port);
-        logAnalyzed(syx, analyzed);
-        for (const entry of analyzed) applyAnalyzed.call(this, entry, port);
+        // The analyzer is the only decoder
+        this.applySysEx(syx, analyzeSysEx(syx, port), port);
     }
 
     /**

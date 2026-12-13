@@ -292,16 +292,18 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  *
  * > **Warning**
  * >
- * > An analyzed message does not record the system it came from.
+ * > Most analyzed messages do not record the system they came from.
  * > To write a result of an XG message back as XG, pass `preferredSystem: "xg"`
  * > (and `"gm"` for Universal ones), the default is GS.
- * > This matters for the messages both systems have, like `Map Drum Setup` (the GS map numbers and the XG setup
- * > numbers overlap) and the part parameters.
+ * > This matters for the messages both systems have, like the part parameters.
+ * > A Rx. channel (`Channel MIDI Param` `rxChannel`) only fits the system its `relative` flag names
+ * > (GS counts it on the part's port, XG absolutely) and throws in the other one.
  *
  * > **Important**
  * >
  * > {@link AnalyzedMessage.OtherWithData} and {@link AnalyzedMessage.DisplayData} ignore device ID and preferred system,
- * > they are written back as they came. A {@link AnalyzedMessage.ControllerMatrix} is written in its own system,
+ * > they are written back as they came. A {@link AnalyzedMessage.ControllerMatrix} and a
+ * > {@link AnalyzedMessage.MapDrumSetup} are written in their own system,
  * > an {@link AnalyzedMessage.OctaveTuning} always as a MIDI Tuning Standard realtime octave tuning for its channel
  * > (the 1-byte form when the values are whole cents from -64 to 63) and a {@link AnalyzedMessage.KeyTuning} always
  * > as a MIDI Tuning Standard realtime single note tuning change. So a bulk tuning dump comes back as single note
@@ -886,6 +888,11 @@ function encodeSysEx(
                     const v = msg.value;
                     return pickForm(system, name, {
                         gs: () => {
+                            if (!msg.relative) {
+                                throw new Error(
+                                    `Can not encode ${name} as GS: the channel is absolute, GS counts it on the part's port.`
+                                );
+                            }
                             // GS reads 16 and above as off, so receiving on another port
                             // (like an XG part on port B) can not be written
                             if (v >= 16) {
@@ -897,8 +904,13 @@ function encodeSysEx(
                                 v === -1 ? 0x10 : v
                             ]);
                         },
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x04, [
+                        xg: () => {
+                            if (msg.relative) {
+                                throw new Error(
+                                    `Can not encode ${name} as XG: the channel counts on the part's port, XG needs an absolute one.`
+                                );
+                            }
+                            return xg(0x08, xgPartNumber(channel, port), 0x04, [
                                 v === -1
                                     ? 0x7f
                                     : xgPartNumber(
@@ -906,7 +918,8 @@ function encodeSysEx(
                                           port,
                                           "XG receive channel"
                                       )
-                            ])
+                            ]);
+                        }
                     });
                 }
 
@@ -1221,7 +1234,8 @@ function encodeSysEx(
         case "Map Drum Setup": {
             const { drumMap, key, parameter, value } = msg;
             const name = `Map Drum Setup ${parameter}`;
-            return pickForm(system, name, {
+            // Written in its own system: the GS map numbers and the XG setup numbers overlap
+            return pickForm(msg.system, name, {
                 gs: () => {
                     if (parameter === "pitchFine") {
                         throw new Error(

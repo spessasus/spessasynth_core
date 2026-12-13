@@ -137,6 +137,28 @@ export function systemExclusive(
                 }
                 break;
             }
+
+            // These change nothing the tracker follows
+            case "GS Reverb Param":
+            case "GS Chorus Param":
+            case "GS Delay Param":
+            case "GS Equalizer Param":
+            case "XG Reverb Param":
+            case "XG Chorus Param":
+            case "User Drum Setup":
+            case "Display Data":
+            case "Controller Matrix":
+            case "Scale Tuning":
+            case "Octave Tuning":
+            case "Key Tuning":
+            case "Other With Data": {
+                break;
+            }
+
+            default: {
+                // A new result type has to be handled above
+                entry satisfies never;
+            }
         }
     }
 }

@@ -1,10 +1,33 @@
 import type { SpessaSynthProcessor } from "../../processor";
 import type * as AnalyzedMessage from "../../../midi/midi_tools/analyzed_message";
+import type { SysExAcceptedArray } from "../../../midi/types";
 import { MIDIControllers } from "../../../midi/enums";
 import { drumSetupReaches } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { xgPartAddress } from "../../../midi/midi_tools/midi_utils";
 import { SpessaLog } from "../../../utils/loggin";
 import { arrayToHexString } from "../../../utils/other";
+
+/**
+ * Applies an analyzed System Exclusive to the synthesizer, after the resets and the device ID were decided
+ * (see {@link SpessaSynthProcessor.systemExclusive}). The seek passes the results it already has.
+ * @param syx The message, for the log.
+ * @param analyzed The results of {@link MIDIUtils.analyzeSysEx} for the message and port.
+ * @param port The port the message arrived on.
+ * @internal
+ */
+export function applySysExInternal(
+    this: SpessaSynthProcessor,
+    syx: SysExAcceptedArray,
+    analyzed: readonly AnalyzedMessage.SysEx[],
+    port: number
+) {
+    if (SpessaLog.infoEnabled)
+        SpessaLog.info(
+            `System Exclusive ${arrayToHexString(syx)}:`,
+            analyzed.length === 1 ? analyzed[0] : analyzed
+        );
+    for (const entry of analyzed) applyAnalyzed.call(this, entry, port);
+}
 
 /**
  * Applies one result of {@link MIDIUtils.analyzeSysEx} to the synthesizer.
@@ -14,7 +37,7 @@ import { arrayToHexString } from "../../../utils/other";
  * @param port The port the message arrived on. XG part numbers of the effect blocks count from its group.
  * @internal
  */
-export function applyAnalyzed(
+function applyAnalyzed(
     this: SpessaSynthProcessor,
     message: AnalyzedMessage.SysEx,
     port: number
@@ -66,7 +89,8 @@ export function applyAnalyzed(
                 }
 
                 case "modulationDepth": {
-                    // The range is in 1/128 semitones
+                    // The range is in 1/128 semitones, so the synth stores the nearest RPN step
+                    // (5 cents become 4.6875), like an RPN of the same depth
                     ch.setModulationDepthRange(
                         Math.round(message.value * 1.28)
                     );
@@ -361,22 +385,10 @@ export function applyAnalyzed(
             );
             return;
         }
-    }
-}
 
-/**
- * Logs what a System Exclusive was read as, once per message.
- * @param syx The message.
- * @param analyzed Its analysis.
- * @internal
- */
-export function logAnalyzed(
-    syx: ArrayLike<number>,
-    analyzed: readonly AnalyzedMessage.SysEx[]
-) {
-    if (!SpessaLog.infoEnabled) return;
-    SpessaLog.info(
-        `System Exclusive ${arrayToHexString(syx)}:`,
-        analyzed.length === 1 ? analyzed[0] : analyzed
-    );
+        default: {
+            // A new result type has to be handled above
+            message satisfies never;
+        }
+    }
 }

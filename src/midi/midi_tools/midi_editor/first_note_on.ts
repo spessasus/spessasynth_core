@@ -234,7 +234,10 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                             value !== -1 &&
                             ctx.system !== "xg"
                                 ? value % 16
-                                : value
+                                : value,
+                        ...(param === "rxChannel" && {
+                            relative: ctx.system !== "xg"
+                        })
                     } as AnalyzedMessage.ChannelMIDIParam,
                     { ticks, preferredSystem: ctx.system, port: channel >> 4 }
                 )
