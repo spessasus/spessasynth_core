@@ -3183,7 +3183,8 @@ function analyzeGS(
     // Data = syx[7]
     const value = syx[7];
 
-    // CHANNEL MSG RX PORT: the part (of the sender's group) listens to port vv of the group
+    // CHANNEL MSG RX PORT (measured on hardware): the part (of the sender's group) listens to port vv of the group.
+    // Only the group of the arrival port counts, not its position
     if (a1 === 0x00 && a2 === 0x01) {
         if (!acceptsRxPort(value)) return unrecognized(syx);
         return [
@@ -3399,7 +3400,8 @@ function analyzeGS(
     }
 
     // User Drum Set Bulk Dump (SC-88 and up)
-    // Each packet carries one raw byte per key, starting at key a3
+    // Each packet carries one raw byte per key, starting at key a3 (real units always send 0).
+    // Guessed by analyzing 95043-2.KYC.mid, verified on hardware
     if (a1 === 0x29) {
         // Packet B is the 12 character name (plus 4 zero bytes), shown on the display
         if ((a2 & 0x0f) === 0xb)

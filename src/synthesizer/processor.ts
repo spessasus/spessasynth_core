@@ -55,9 +55,11 @@ import {
     setMIDIParameterInternal
 } from "./audio_engine/parameters/midi";
 import type { UserDrumSetChangeEvent } from "./events";
-import { universalSystemExclusive } from "./audio_engine/system_exclusive/universal";
-import { rolandSystemExclusive } from "./audio_engine/system_exclusive/roland";
-import { yamahaSystemExclusive } from "./audio_engine/system_exclusive/yamaha";
+import {
+    applyAnalyzed,
+    logAnalyzed
+} from "./audio_engine/system_exclusive/apply_sysex";
+import { analyzeSysEx } from "../midi/midi_tools/midi_utils";
 import { sysExAction } from "../midi/midi_tools/state_tracker/system_rules";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
@@ -874,36 +876,10 @@ export class SpessaSynthProcessor {
             return;
         }
 
-        switch (manufacturer) {
-            default: {
-                SpessaLog.unsupported(
-                    "System Exclusive",
-                    syx,
-                    `Unknown manufacturer: ${manufacturer}`
-                );
-                break;
-            }
-
-            // Non realtime GM
-            case 0x7e:
-            // Realtime GM
-            case 0x7f: {
-                universalSystemExclusive.call(this, syx, port);
-                break;
-            }
-
-            // Roland
-            case 0x41: {
-                rolandSystemExclusive.call(this, syx, port);
-                break;
-            }
-
-            // Yamaha
-            case 0x43: {
-                yamahaSystemExclusive.call(this, syx, port);
-                break;
-            }
-        }
+        // The analyzer is the only decoder, the results are applied in order
+        const analyzed = analyzeSysEx(syx, port);
+        logAnalyzed(syx, analyzed);
+        for (const entry of analyzed) applyAnalyzed.call(this, entry, port);
     }
 
     /**
