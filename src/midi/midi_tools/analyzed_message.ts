@@ -88,7 +88,7 @@ export type GlobalMIDIParam = {
  */
 export type ChannelMIDIParam =
     | ({
-          [P in keyof ChannelMIDIParameter]: {
+          [P in Exclude<keyof ChannelMIDIParameter, "rxChannel">]: {
               /**
                * The message type identifier.
                */
@@ -99,13 +99,30 @@ export type ChannelMIDIParam =
               parameter: P;
               /**
                * The new value of the channel MIDI parameter.
-               * The value of `rxChannel` differs per system: GS gives the raw value of the message
-               * (a channel on the port the part listens to), XG an absolute channel (counted from the sender's group of 4 ports).
                */
               value: ChannelMIDIParameter[P];
           };
-      }[keyof ChannelMIDIParameter] &
+      }[Exclude<keyof ChannelMIDIParameter, "rxChannel">] &
           PartAddress)
+    | ({
+          /**
+           * The message type identifier.
+           */
+          type: "Channel MIDI Param";
+          /**
+           * The channel the part receives (Rx. channel).
+           */
+          parameter: "rxChannel";
+          /**
+           * The channel, -1 is off.
+           */
+          value: number;
+          /**
+           * If the value is a channel (0-15) on the port the part listens to, like GS writes it.
+           * Otherwise it is an absolute channel, like XG writes it (counted from the sender's group of 4 ports).
+           */
+          relative: boolean;
+      } & PartAddress)
     | ({
           [P in ChannelMessageParameter]: {
               /**
@@ -596,6 +613,10 @@ export type MapDrumSetup = {
          */
         drumMap: number;
         /**
+         * The system the message came from. It decides the GS `pitchCoarse` steps, see `value`.
+         */
+        system: "gs" | "xg";
+        /**
          * The MIDI drum note number being modified.
          */
         key: number;
@@ -606,6 +627,7 @@ export type MapDrumSetup = {
         /**
          * The value for the drum parameter.
          * GS `pitchCoarse` is converted to semitones assuming the SC-88 resolution (50 cents per step).
+         * A part on the SC-55 map (bank LSB 1) plays twice that, as its steps are 100 cents.
          */
         value: DrumParameter[K];
     };

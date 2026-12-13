@@ -2627,6 +2627,7 @@ function analyzeXG(
                         type: "Channel MIDI Param",
                         part: channel,
                         parameter: "rxChannel",
+                        relative: false,
                         value: rx
                     }
                 ];
@@ -2885,8 +2886,9 @@ function analyzeXG(
 
             case 0x20: {
                 // MW LFO PMOD Depth (alias to modulation wheel range)
-                // Sets the modulation depth range (RPN 5) to value * 5 cents
-                const cents = value * 5;
+                // Sets the modulation depth range (RPN 5) to value * 5 cents, so the default 10 is 50 cents.
+                // XG engines stop at about 200 cents (measured on S-YXG50)
+                const cents = Math.min(value, 40) * 5;
                 return [
                     {
                         type: "Channel MIDI Param",
@@ -2970,6 +2972,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "pitchCoarse",
                         value: value - 64,
@@ -2983,6 +2986,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "pitchFine",
                         value: value - 64,
@@ -2996,6 +3000,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "level",
                         value: value,
@@ -3009,6 +3014,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "assignGroup",
                         value: value,
@@ -3022,6 +3028,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "pan",
                         value: value,
@@ -3035,6 +3042,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "reverbSend",
                         value: value,
@@ -3048,6 +3056,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "chorusSend",
                         value: value,
@@ -3061,6 +3070,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "variationSend",
                         value: value,
@@ -3074,6 +3084,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "rxNoteOff",
                         value: value === 1,
@@ -3087,6 +3098,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "xg",
                         key: a2,
                         parameter: "rxNoteOn",
                         value: value === 1,
@@ -3230,8 +3242,8 @@ function analyzeGS(
                     {
                         type: "Global MIDI Param",
                         parameter: "pan",
-                        // 63, it ranges from 1 to 127, NOT 0 to 127!
-                        value: (value - 64) / 63
+                        // 63, it ranges from 1 to 127, NOT 0 to 127! 0 is left like 1
+                        value: Math.max(-1, (value - 64) / 63)
                     }
                 ];
             }
@@ -3252,6 +3264,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "pitchCoarse",
@@ -3266,6 +3279,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "level",
@@ -3279,6 +3293,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "assignGroup",
@@ -3292,6 +3307,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "pan",
@@ -3305,6 +3321,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "reverbSend",
@@ -3318,6 +3335,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "chorusSend",
@@ -3331,6 +3349,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "rxNoteOff",
@@ -3344,6 +3363,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "rxNoteOn",
@@ -3357,6 +3377,7 @@ function analyzeGS(
                 return [
                     {
                         type: "Map Drum Setup",
+                        system: "gs",
                         drumMap,
                         key: a3,
                         parameter: "variationSend",
@@ -3806,6 +3827,7 @@ function analyzeGS(
                             type: "Channel MIDI Param",
                             part: channel,
                             parameter: "rxChannel",
+                            relative: true,
                             // The raw value, without the port of the part
                             value: gsRxAddress(value, 0)
                         }

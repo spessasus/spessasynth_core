@@ -226,6 +226,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
+                system: "gs",
                 drumMap: 1,
                 key: 38,
                 parameter: "pitchCoarse",
@@ -352,6 +353,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
+                system: "gs",
                 drumMap: 1,
                 key: 36,
                 parameter: "level",
@@ -512,6 +514,7 @@ function newFile() {
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
+                system: "gs",
                 drumMap: 1,
                 key: 38,
                 parameter: "level",

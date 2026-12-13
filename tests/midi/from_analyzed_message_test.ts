@@ -698,7 +698,8 @@ throws("GS receive channel 16", () =>
         type: "Channel MIDI Param",
         part: 0,
         parameter: "rxChannel",
-        value: 16
+        value: 16,
+        relative: true
     })
 );
 throws("GS receive channel 17 (GS reads it as off too)", () =>
@@ -706,7 +707,8 @@ throws("GS receive channel 17 (GS reads it as off too)", () =>
         type: "Channel MIDI Param",
         part: 0,
         parameter: "rxChannel",
-        value: 17
+        value: 17,
+        relative: true
     })
 );
 throws("drum key 128", () =>
@@ -747,6 +749,7 @@ throws("XG drum setup out of range", () =>
     MIDIUtils.fromAnalyzedMessage(
         {
             type: "Map Drum Setup",
+            system: "xg",
             drumMap: 18,
             key: 36,
             parameter: "level",
@@ -758,6 +761,7 @@ throws("XG drum setup out of range", () =>
 throws("GS drum map out of range", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Map Drum Setup",
+        system: "gs",
         drumMap: 9,
         key: 36,
         parameter: "level",

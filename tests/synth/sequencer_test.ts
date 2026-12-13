@@ -483,7 +483,8 @@ synth.onEventCall = onSynthEvent;
                 type: "Channel MIDI Param",
                 part: 2,
                 parameter: "rxChannel",
-                value: 1
+                value: 1,
+                relative: true
             },
             { ticks: 10 }
         ),
