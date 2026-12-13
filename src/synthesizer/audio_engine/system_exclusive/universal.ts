@@ -1,7 +1,9 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { readBinaryString } from "../../../utils/byte_functions/string";
 import type { SpessaSynthProcessor } from "../../processor";
+import type { MIDIChannel } from "../channel/midi_channel";
 import type { SysExAcceptedArray } from "../../../midi/types";
+import { hasDataBytes } from "../../../midi/midi_tools/sysex_data";
 
 /**
  * Calculates frequency for MIDI Tuning Standard.
@@ -21,6 +23,17 @@ function getTuning(byte1: number, byte2: number, byte3: number): number {
     const fraction = (byte2 << 7) | byte3; // Combine byte2 and byte3 into a 14-bit number
     // The fraction is in 1/16384 semitone units (100/16384 cents)
     return midiNote + fraction / 16_384;
+}
+
+/**
+ * Sets all 12 notes of the scale tuning of a channel, if the synth has it.
+ * @param channel The channel.
+ * @param tuning The cents of the 12 notes.
+ */
+function setOctaveTuning(channel: MIDIChannel | undefined, tuning: Int8Array) {
+    if (!channel) return;
+    for (let note = 0; note < 12; note++)
+        channel.setScaleTuning(note, tuning[note]);
 }
 
 /**
@@ -246,6 +259,11 @@ export function universalSystemExclusive(
                         SpessaLog.gmFail("MIDI Tuning Standard", syx);
                         break;
                     }
+                    // The program, the name and 3 bytes for each of the 128 notes
+                    if (!hasDataBytes(syx, 4, 17 + 128 * 3, false)) {
+                        SpessaLog.gmFail("Bulk Tuning Dump (cut off)", syx);
+                        return;
+                    }
                     const program = syx[currentMessageIndex++];
                     // Read the name
                     const tuningName = readBinaryString(
@@ -254,21 +272,16 @@ export function universalSystemExclusive(
                         currentMessageIndex
                     );
                     currentMessageIndex += 16;
-                    // 21 header bytes and 3 bytes for each of the 128 notes
-                    if (syx.length < 405) {
-                        SpessaLog.warn(
-                            `The Bulk Tuning Dump is too short! (${syx.length} bytes, at least 405 are expected)`
-                        );
-                        return;
-                    }
                     // 128 frequencies follow
                     for (let midiNote = 0; midiNote < 128; midiNote++) {
-                        // Set the given tuning to the program
-                        this.tunings[program * 128 + midiNote] = getTuning(
+                        // Set the given tuning to the program, "no change" keeps the key as it is
+                        const tune = getTuning(
                             syx[currentMessageIndex++],
                             syx[currentMessageIndex++],
                             syx[currentMessageIndex++]
                         );
+                        if (tune >= 0)
+                            this.tunings[program * 128 + midiNote] = tune;
                     }
                     SpessaLog.gmInfo(
                         "Bulk Tuning Dump",
@@ -290,18 +303,32 @@ export function universalSystemExclusive(
                         // Skip the bank
                         currentMessageIndex++;
                     }
+                    // A short message would write NaN, so it is dropped whole
+                    if (
+                        !hasDataBytes(syx, currentMessageIndex, 2, false) ||
+                        !hasDataBytes(
+                            syx,
+                            currentMessageIndex + 2,
+                            syx[currentMessageIndex + 1] * 4,
+                            false
+                        )
+                    ) {
+                        SpessaLog.gmFail("Single Note Tuning (cut off)", syx);
+                        return;
+                    }
                     // Get program and number of changes
                     const tuningProgram = syx[currentMessageIndex++];
                     const numberOfChanges = syx[currentMessageIndex++];
                     for (let i = 0; i < numberOfChanges; i++) {
                         const midiNote = syx[currentMessageIndex++];
-                        // Set the given tuning to the program
-                        this.tunings[tuningProgram * 128 + midiNote] =
-                            getTuning(
-                                syx[currentMessageIndex++],
-                                syx[currentMessageIndex++],
-                                syx[currentMessageIndex++]
-                            );
+                        // Set the given tuning to the program, "no change" keeps the key as it is
+                        const tune = getTuning(
+                            syx[currentMessageIndex++],
+                            syx[currentMessageIndex++],
+                            syx[currentMessageIndex++]
+                        );
+                        if (tune >= 0)
+                            this.tunings[tuningProgram * 128 + midiNote] = tune;
                     }
                     SpessaLog.gmInfo(
                         "Single Note Tuning",
@@ -314,6 +341,12 @@ export function universalSystemExclusive(
                 // And octave tuning (2 bytes)
                 case 0x09:
                 case 0x08: {
+                    if (
+                        !hasDataBytes(syx, 4, syx[3] === 0x08 ? 15 : 27, false)
+                    ) {
+                        SpessaLog.gmFail("Octave Scale Tuning (cut off)", syx);
+                        return;
+                    }
                     // Get tuning:
                     const newOctaveTuning = new Int8Array(12);
                     // Start from bit 7
@@ -335,12 +368,14 @@ export function universalSystemExclusive(
                     const channelOffset = port * 16;
                     // Bit 1: 14 and 15
                     if ((syx[4] & 1) === 1) {
-                        this.midiChannels[14 + channelOffset]?.setOctaveTuning(
+                        setOctaveTuning(
+                            this.midiChannels[14 + channelOffset],
                             newOctaveTuning
                         );
                     }
                     if (((syx[4] >> 1) & 1) === 1) {
-                        this.midiChannels[15 + channelOffset]?.setOctaveTuning(
+                        setOctaveTuning(
+                            this.midiChannels[15 + channelOffset],
                             newOctaveTuning
                         );
                     }
@@ -349,9 +384,10 @@ export function universalSystemExclusive(
                     for (let i = 0; i < 7; i++) {
                         const bit = (syx[5] >> i) & 1;
                         if (bit === 1) {
-                            this.midiChannels[
-                                7 + i + channelOffset
-                            ]?.setOctaveTuning(newOctaveTuning);
+                            setOctaveTuning(
+                                this.midiChannels[7 + i + channelOffset],
+                                newOctaveTuning
+                            );
                         }
                     }
 
@@ -359,9 +395,10 @@ export function universalSystemExclusive(
                     for (let i = 0; i < 7; i++) {
                         const bit = (syx[6] >> i) & 1;
                         if (bit === 1) {
-                            this.midiChannels[
-                                i + channelOffset
-                            ]?.setOctaveTuning(newOctaveTuning);
+                            setOctaveTuning(
+                                this.midiChannels[i + channelOffset],
+                                newOctaveTuning
+                            );
                         }
                     }
 

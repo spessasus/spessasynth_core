@@ -129,10 +129,13 @@ function isValueEntry(entry: AnalyzedMessage.SysEx) {
         case "XG Reverb Param":
         case "XG Chorus Param":
         case "XG Variation Param":
-        case "XG Insertion Param": {
+        case "XG Insertion Param":
+        case "Controller Matrix": {
             return true;
         }
 
+        // The tunings keep their place: a GS scale tuning can write several notes at once and the
+        // MIDI Tuning Standard messages several keys or channels, so the key of one message doesn't name one value
         default: {
             return false;
         }

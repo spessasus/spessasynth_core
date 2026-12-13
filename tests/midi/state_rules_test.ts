@@ -93,13 +93,18 @@ check(
         sysExResetSystem(modeSet(1)) === "gs" &&
         sysExResetSystem(modeSet(2)) === undefined &&
         sysExResetSystem(modeSet(0x81)) === undefined &&
+        // GS exit is a GS reset, no device goes to GM (verified on hardware)
         sysExResetSystem([
             0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x7f, 0x42, 0xf7
         ]) === "gs" &&
-        // GS exit is a GS reset, no device goes to GM (verified on hardware)
+        // A data byte above 127 or a cut off message is not a reset, like it sets no other parameter
         sysExResetSystem([
             0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0x85, 0x00, 0xf7
-        ]) === "gs" &&
+        ]) === undefined &&
+        sysExResetSystem([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x7f, 0xf7]) ===
+            undefined &&
+        sysExResetSystem([0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0xf7]) ===
+            undefined &&
         sysExResetSystem([
             0x41, 0x10, 0x42, 0x12, 0x50, 0x00, 0x7f, 0x00, 0x31, 0xf7
         ]) === "gs" &&

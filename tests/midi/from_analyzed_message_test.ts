@@ -180,7 +180,7 @@ function checkEncoding(
 
 /**
  * Encodes every single-result analysis of a System Exclusive message and analyzes it again.
- * Messages with several results (bulk dumps, the tone number) are decode-only.
+ * Messages with several results (bulk dumps, the tone number) are decode-only here, see checkEachResult.
  */
 function checkSysExEncoding(
     syx: number[],
@@ -189,6 +189,29 @@ function checkSysExEncoding(
     const results = MIDIUtils.analyzeSysEx(syx);
     if (results.length !== 1) return;
     checkEncoding(results[0], hex(syx), { preferredSystem, deviceID: syx[1] });
+}
+
+/**
+ * Encodes each result of a System Exclusive message with several results on its own and analyzes it again,
+ * for the messages whose results are single parameters (scale tuning, key tuning).
+ */
+function checkEachResult(
+    syx: number[],
+    preferredSystem: MIDIEncodeOptions["preferredSystem"],
+    expectedCount: number
+) {
+    const results = MIDIUtils.analyzeSysEx(syx);
+    checked++;
+    if (results.length !== expectedCount) {
+        failed++;
+        failures.set(
+            `result count ${hex(syx)}`,
+            `${results.length} results, expected ${expectedCount}`
+        );
+        return;
+    }
+    for (const result of results)
+        checkEncoding(result, hex(syx), { preferredSystem });
 }
 
 // Data values: the edges and a few in between
@@ -267,6 +290,120 @@ for (const subID of [0x01, 0x02, 0x03]) {
     checkSysExEncoding([0x7e, 0x7f, 0x09, subID, 0xf7], "gm");
 }
 
+// Roland model 16 (MT-32) master volume, read as the master volume
+for (const v of [0, 50, 100]) {
+    const syx = MIDIUtils.gs(0x10, 0x00, 0x16, [v]);
+    syx[2] = 0x16;
+    const [result] = MIDIUtils.analyzeSysEx(syx);
+    checked++;
+    if (
+        result.type !== "Global MIDI Param" ||
+        result.parameter !== "volume" ||
+        result.value !== v / 100
+    ) {
+        failed++;
+        failures.set(`model 16 volume ${v}`, normalize(result));
+    }
+    // It is written back as the GS master volume, 0 to 127, so only the ends come back exactly
+    if (v !== 50) checkEncoding(result, hex(syx), {});
+}
+
+// GS scale tuning with several notes in one message, up to B
+checkEachResult(MIDIUtils.gs(0x40, 0x11, 0x40, VALUES.slice(0, 12)), "gs", 12);
+checkEachResult(MIDIUtils.gs(0x50, 0x13, 0x49, [0, 64, 127, 5]), "gs", 3);
+
+// MIDI Tuning Standard: single note tuning (with and without a bank), keys with "no change" are left out
+const SINGLE_NOTE = [
+    [60, 61, 0x00, 0x00],
+    [61, 60, 0x40, 0x00],
+    [62, 0x7f, 0x7f, 0x7f],
+    [127, 0x7f, 0x7f, 0x7e],
+    [0, 0x00, 0x00, 0x01]
+];
+checkEachResult(
+    [0x7f, 0x7f, 0x08, 0x02, 0x05, 5, ...SINGLE_NOTE.flat(), 0xf7],
+    "gm2",
+    4
+);
+checkEachResult(
+    [0x7e, 0x7f, 0x08, 0x07, 0x02, 0x05, 5, ...SINGLE_NOTE.flat(), 0xf7],
+    "gm2",
+    4
+);
+// The bulk tuning dump: every key but one moved up by a quarter tone
+{
+    const keys = new Array<number>();
+    for (let key = 0; key < 128; key++)
+        keys.push(...(key === 64 ? [0x7f, 0x7f, 0x7f] : [key, 0x20, 0x00]));
+    const name = Array.from("Quarter tones   ", (c) => c.charCodeAt(0));
+    checkEachResult(
+        [0x7e, 0x7f, 0x08, 0x01, 0x07, ...name, ...keys, 0x00, 0xf7],
+        "gm2",
+        127
+    );
+}
+// Octave scale tuning 1-byte form on channels 1, 9 and 16
+checkEachResult(
+    [0x7f, 0x7f, 0x08, 0x08, 0x02, 0x02, 0x01, ...VALUES.slice(0, 12), 0xf7],
+    "gm2",
+    36
+);
+// Short and cut off tuning messages are not recognized
+for (const syx of [
+    // A single note tuning with fewer keys than it says
+    [0x7f, 0x7f, 0x08, 0x02, 0x05, 2, 60, 61, 0x00, 0x00, 0xf7],
+    // An octave scale tuning with 11 notes
+    [0x7f, 0x7f, 0x08, 0x08, 0x00, 0x00, 0x01, ...VALUES.slice(0, 11), 0xf7],
+    // A 2-byte octave scale tuning cut off in its last note
+    [
+        0x7e,
+        0x7f,
+        0x08,
+        0x09,
+        0x00,
+        0x00,
+        0x01,
+        ...new Array<number>(23).fill(0x40),
+        0xf7
+    ],
+    // A bulk tuning dump without its last key
+    [
+        0x7e,
+        0x7f,
+        0x08,
+        0x01,
+        0x00,
+        ...new Array<number>(16 + 127 * 3).fill(0x20),
+        0xf7
+    ]
+]) {
+    checked++;
+    const results = MIDIUtils.analyzeSysEx(syx);
+    if (results.length === 1 && results[0].type === "Other With Data") continue;
+    failed++;
+    failures.set(`cut off ${hex(syx.slice(0, 8))}`, JSON.stringify(results));
+}
+
+// Two-byte parameters cut off after their first data byte are not recognized
+for (const syx of [
+    // XG reverb type with F7 where the LSB goes
+    [0x43, 0x10, 0x4c, 0x02, 0x01, 0x00, 0x01, 0xf7],
+    [0x43, 0x10, 0x4c, 0x02, 0x01, 0x00, 0x01, 0xf7, 0xf7],
+    // XG master tune with two of its four nibbles
+    [0x43, 0x10, 0x4c, 0x00, 0x00, 0x00, 0x00, 0x04, 0xf7],
+    // GS EFX type and part fine tune with one data byte and the checksum
+    MIDIUtils.gs(0x40, 0x03, 0x00, [0x01]),
+    MIDIUtils.gs(0x40, 0x11, 0x2a, [0x40]),
+    // GS master tune with two of its four nibbles
+    MIDIUtils.gs(0x40, 0x00, 0x00, [0x00, 0x04])
+]) {
+    checked++;
+    const results = MIDIUtils.analyzeSysEx(syx);
+    if (results.length === 1 && results[0].type === "Other With Data") continue;
+    failed++;
+    failures.set(`cut off ${hex(syx)}`, JSON.stringify(results));
+}
+
 // RPNs: every parameter the analyzer knows, the pitch wheel range cents stay below 100
 const DATA_14 = [
     0, 1, 99, 127, 128, 1000, 8191, 8192, 8193, 12_000, 16_255, 16_383
@@ -334,9 +471,143 @@ throws("Other", () => MIDIUtils.fromAnalyzedMessage({ type: "Other" }));
         );
     }
 }
-throws("Display Data", () =>
-    MIDIUtils.fromAnalyzedMessage({ type: "Display Data" })
+// Display data and the names shown on the display are written back as they came, device ID and all
+for (const syx of [
+    [0x41, 0x11, 0x45, 0x12, 0x10, 0x00, 0x00, 0x41, 0x42, 0x2d, 0xf7],
+    [0x43, 0x10, 0x4c, 0x06, 0x00, 0x00, 0x41, 0x42, 0xf7],
+    MIDIUtils.gs(
+        0x40,
+        0x01,
+        0x00,
+        Array.from("Patch", (c) => c.charCodeAt(0))
+    ),
+    MIDIUtils.gs(
+        0x51,
+        0x10,
+        0x00,
+        Array.from("Map", (c) => c.charCodeAt(0))
+    ),
+    MIDIUtils.gs(
+        0x21,
+        0x10,
+        0x00,
+        Array.from("Set", (c) => c.charCodeAt(0))
+    ),
+    MIDIUtils.gs(
+        0x29,
+        0x0b,
+        0x00,
+        Array.from("Dump", (c) => c.charCodeAt(0))
+    )
+]) {
+    const [result] = MIDIUtils.analyzeSysEx(syx);
+    checked++;
+    const encoded = MIDIUtils.fromAnalyzedMessage(result, {
+        ticks: 5,
+        preferredSystem: "xg",
+        deviceID: 0x13
+    });
+    const bytes = encoded.map((m) => Array.from(m.toBytes()).join(","));
+    const expected = [[0xf0, ...syx].join(",")];
+    if (
+        result.type === "Display Data" &&
+        encoded[0].ticks === 5 &&
+        JSON.stringify(bytes) === JSON.stringify(expected)
+    )
+        continue;
+    failed++;
+    failures.set(
+        `Display Data ${hex(syx.slice(0, 6))}`,
+        `${result.type}: ${bytes.join(" | ")} at ${encoded[0]?.ticks}`
+    );
+}
+// The User Drum names of sets 2 to 7 are not display data, the Sound Canvas only has two sets
+{
+    checked++;
+    const [result] = MIDIUtils.analyzeSysEx(
+        MIDIUtils.gs(0x21, 0x20, 0x00, [0x41])
+    );
+    if (result.type !== "Other With Data") {
+        failed++;
+        failures.set("User Drum Set 2 name", normalize(result));
+    }
+}
+throws("Controller Matrix modulation wheel on LFO1 pitch", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Controller Matrix",
+        part: 0,
+        system: "gs",
+        source: 0,
+        destination: 4,
+        value: 64
+    })
 );
+throws("Controller Matrix pitch wheel on pitch", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Controller Matrix",
+        part: 0,
+        system: "xg",
+        source: 1,
+        destination: 0,
+        value: 64
+    })
+);
+throws("Controller Matrix XG LFO1 rate", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Controller Matrix",
+        part: 0,
+        system: "xg",
+        source: 2,
+        destination: 3,
+        value: 64
+    })
+);
+throws("Controller Matrix source 6", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Controller Matrix",
+        part: 0,
+        system: "gs",
+        source: 6,
+        destination: 0,
+        value: 64
+    })
+);
+throws("Key Tuning of no change", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Key Tuning",
+        program: 0,
+        key: 0,
+        value: 127 + 16_383 / 16_384
+    })
+);
+throws("Scale Tuning note 12", () =>
+    MIDIUtils.fromAnalyzedMessage({
+        type: "Scale Tuning",
+        part: 0,
+        note: 12,
+        value: 0
+    })
+);
+// A Scale Tuning beyond the GS range is clamped, a fraction rounded
+{
+    checked++;
+    const [{ data }] = MIDIUtils.fromAnalyzedMessage({
+        type: "Scale Tuning",
+        part: 0,
+        note: 1,
+        value: -99.6
+    });
+    const [{ data: rounded }] = MIDIUtils.fromAnalyzedMessage({
+        type: "Scale Tuning",
+        part: 0,
+        note: 1,
+        value: 10.6
+    });
+    if (data[7] !== 0 || rounded[7] !== 75) {
+        failed++;
+        failures.set("Scale Tuning clamp", `${hex(data)} | ${hex(rounded)}`);
+    }
+}
 throws("controller on channel 16", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Controller Change",

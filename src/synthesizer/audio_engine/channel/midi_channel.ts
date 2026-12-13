@@ -828,18 +828,14 @@ export class MIDIChannel {
      */
 
     /**
-     * Sets the octave tuning for a given channel.
-     * @param tuning The tuning array of 12 values, each representing the tuning for a note in the octave.
-     * @remarks
-     * Cent tunings are relative.
+     * Sets the scale tuning of one note of the octave: that note plays this many cents off in every octave.
+     * @param note The note of the octave, 0 is C and 11 is B.
+     * @param cents The tuning in cents, stored as a whole number (the fraction is dropped).
      * @internal
      */
-    public setOctaveTuning(tuning: Int8Array) {
-        if (tuning.length !== 12) {
-            throw new Error("Tuning is not the length of 12.");
-        }
-        for (let index = 0; index < 128; index++) {
-            this.octaveTuning[index] = tuning[index % 12];
+    public setScaleTuning(note: number, cents: number) {
+        for (let index = note; index < 128; index += 12) {
+            this.octaveTuning[index] = cents;
         }
     }
 

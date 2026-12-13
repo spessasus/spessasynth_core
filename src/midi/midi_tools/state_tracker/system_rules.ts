@@ -1,20 +1,33 @@
 import type { SysExAcceptedArray } from "../../types";
 import type { MIDISystem } from "../../../soundbank/types";
+import { isWholeParameterMessage } from "../sysex_data";
 
 /**
- * A Roland GS data set (DT1).
+ * A Roland GS data set (DT1) with its whole address and data byte.
+ * A cut off message is not a reset, like it sets no other parameter.
  * @param syx The message without the F0 byte.
  */
 function isGSDataSet(syx: SysExAcceptedArray) {
-    return syx[0] === 0x41 && syx[2] === 0x42 && syx[3] === 0x12;
+    return (
+        syx[0] === 0x41 &&
+        syx[2] === 0x42 &&
+        syx[3] === 0x12 &&
+        isWholeParameterMessage(syx, 4)
+    );
 }
 
 /**
- * A Yamaha XG parameter change (1n). Bulk dumps (0n) and requests (2n, 3n) are laid out differently.
+ * A Yamaha XG parameter change (1n) with its whole address and data byte.
+ * Bulk dumps (0n) and requests (2n, 3n) are laid out differently.
  * @param syx The message without the F0 byte.
  */
 function isXGParameterChange(syx: SysExAcceptedArray) {
-    return syx[0] === 0x43 && syx[2] === 0x4c && (syx[1] & 0xf0) === 0x10;
+    return (
+        syx[0] === 0x43 &&
+        syx[2] === 0x4c &&
+        (syx[1] & 0xf0) === 0x10 &&
+        isWholeParameterMessage(syx, 3)
+    );
 }
 
 /**
@@ -22,7 +35,7 @@ function isXGParameterChange(syx: SysExAcceptedArray) {
  * @param syx The message without the F0 byte.
  */
 function isGSModeSet(syx: SysExAcceptedArray) {
-    const data = Math.min(syx[7], 127);
+    const data = syx[7];
     return (
         syx[4] === 0x00 &&
         syx[5] === 0x00 &&
@@ -65,7 +78,7 @@ export function sysExResetSystem(syx: SysExAcceptedArray) {
     if (isGSDataSet(syx)) {
         // GS reset, also the double module mode
         if (isGSModeSet(syx)) return "gs";
-        const data = Math.min(syx[7], 127);
+        const data = syx[7];
         // The mode set of the system parameters, 50 means block B.
         // GS mode off (GS exit, 7F) resets like a GS reset on the SC-88 and SC-88Pro, no device goes to GM
         // (verified on hardware). The SC-55, SC-55mkII, SC-8850 and SC-VA ignore it

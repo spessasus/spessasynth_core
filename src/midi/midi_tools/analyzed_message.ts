@@ -690,11 +690,13 @@ export type Any =
     | UserDrumSetup
     | MapDrumSetup
     | ProgramChange
-    | DisplayData;
+    | DisplayData
+    | ControllerMatrix
+    | ScaleTuning
+    | KeyTuning;
 
 /**
  * The messages {@link MIDIUtils.fromAnalyzedMessage} accepts: everything but the `Other` of an unknown RPN or NRPN.
- * `Display Data` does not carry its letters or bitmap yet, so encoding it still throws.
  */
 export type Encodable = Exclude<Any, Other>;
 
@@ -741,13 +743,102 @@ export type ProgramChange = {
     value: number;
 } & (PartAddress | ChannelAddress);
 /**
- * Represents an analyzed display data message.
+ * Represents an analyzed display data message: the Roland display (model 45) and the Yamaha XG display letters and
+ * bitmap, and the names the Sound Canvas shows (the GS patch name, drum map names and User Drum set names).
+ * The analyzer does not decode the letters or the bitmap, it passes the message as it came.
  */
 export interface DisplayData {
     /**
-     * A System Exclusive display data message (e.g., Roland GS or Yamaha XG LCD text or graphic display data).
+     * The message type identifier.
      */
     type: "Display Data";
+
+    /**
+     * The data of the System Exclusive message, excluding the starting F0 byte.
+     * It is the array that was analyzed, not a copy.
+     */
+    data: SysExAcceptedArray;
+}
+
+/**
+ * Represents an analyzed controller matrix cell of a part: how much a source (like the modulation wheel)
+ * moves a destination (like the pitch), set by the GS `40 2n` and XG `08 nn` controller parameters.
+ *
+ * The two cells that GS and XG treat as other parameters are `Channel MIDI Param` messages instead: the modulation
+ * wheel on the LFO1 pitch depth is `modulationDepth`, the pitch wheel on the pitch is `pitchWheelRange`.
+ */
+export type ControllerMatrix = {
+    /**
+     * The message type identifier.
+     */
+    type: "Controller Matrix";
+    /**
+     * The system that sent the depth. GS and XG scale some depths differently, so the raw byte only means something
+     * together with its system.
+     */
+    system: "gs" | "xg";
+    /**
+     * The source, in the order of the GS and XG blocks: 0 modulation wheel, 1 pitch wheel, 2 channel pressure,
+     * 3 polyphonic key pressure, 4 the first assignable controller (GS CC1, XG AC1), 5 the second (GS CC2, XG AC2).
+     */
+    source: number;
+    /**
+     * The destination, in the GS order: 0 pitch, 1 filter cutoff, 2 amplitude, 3 LFO1 rate, 4 LFO1 pitch depth,
+     * 5 LFO1 filter depth, 6 LFO1 amplitude depth, 7 LFO2 rate, 8 LFO2 pitch depth, 9 LFO2 filter depth,
+     * 10 LFO2 amplitude depth. XG has only 0, 1, 2, 4, 5 and 6.
+     */
+    destination: number;
+    /**
+     * The raw depth byte (0-127, 64 is no change for most destinations).
+     */
+    value: number;
+} & PartAddress;
+
+/**
+ * Represents an analyzed scale tuning of one note of the octave on a part: every C, every C# and so on
+ * play a few cents higher or lower. Set by the GS Scale Tuning (`40 1n 40` to `4B`) and the MIDI Tuning Standard
+ * Octave Scale Tuning (which sets all 12 notes on several channels, one result each).
+ */
+export type ScaleTuning = {
+    /**
+     * The message type identifier.
+     */
+    type: "Scale Tuning";
+    /**
+     * The note of the octave, 0 is C and 11 is B.
+     */
+    note: number;
+    /**
+     * The tuning in cents. GS goes from -64 to 63, the 2-byte MIDI Tuning Standard form from -100 to almost 100
+     * with a fraction.
+     */
+    value: number;
+} & PartAddress;
+
+/**
+ * Represents an analyzed MIDI Tuning Standard key tuning: a key of a tuning program plays another pitch.
+ * Set by the Single Note Tuning Change messages and the Bulk Tuning Dump (one result per key).
+ *
+ * The synthesizer uses the tuning program that matches the program number of the part's preset.
+ * A tuning bank (of the Single Note Tuning Change with bank) is not kept.
+ */
+export interface KeyTuning {
+    /**
+     * The message type identifier.
+     */
+    type: "Key Tuning";
+    /**
+     * The tuning program (0-127).
+     */
+    program: number;
+    /**
+     * The key that is tuned (0-127).
+     */
+    key: number;
+    /**
+     * The pitch the key plays, in semitones with a fraction: 60.5 is a quarter tone above the middle C.
+     */
+    value: number;
 }
 /**
  * The analysis result of a System Exclusive (SysEx) MIDI message.

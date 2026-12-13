@@ -11,6 +11,7 @@ import type { SpessaSynthProcessor } from "../../processor";
 import type { SysExAcceptedArray } from "../../../midi/types";
 import {
     DEFAULT_XG_DRUM_MAP,
+    hasDataBytes,
     isWholeParameterMessage,
     MELODIC_MAP
 } from "../../../midi/midi_tools/sysex_data";
@@ -57,6 +58,10 @@ export function yamahaSystemExclusive(
                 // Master tune
                 case 0x00: {
                     {
+                        if (!hasDataBytes(syx, 6, 4, false)) {
+                            SpessaLog.xgFail("Master Tune", syx, "Cut off.");
+                            return;
+                        }
                         const tune =
                             ((syx[6] & 15) << 12) |
                             ((syx[7] & 15) << 8) |
@@ -119,6 +124,10 @@ export function yamahaSystemExclusive(
                 }
 
                 case 0x00: {
+                    if (!hasDataBytes(syx, 6, 2, false)) {
+                        SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+                        return;
+                    }
                     const type = (data << 8) | syx[7];
                     this.xgReverbBlock.setType(type);
                     SpessaLog.xgInfo("Reverb Type", type.toString(16));
@@ -189,6 +198,10 @@ export function yamahaSystemExclusive(
                 }
 
                 case 0x20: {
+                    if (!hasDataBytes(syx, 6, 2, false)) {
+                        SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+                        return;
+                    }
                     const type = (data << 8) | syx[7];
                     this.xgChorusBlock.setType(type);
                     SpessaLog.xgInfo("Chorus Type", type.toString(16));
@@ -271,6 +284,10 @@ export function yamahaSystemExclusive(
                 }
 
                 case 0x40: {
+                    if (!hasDataBytes(syx, 6, 2, false)) {
+                        SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+                        return;
+                    }
                     const type = (data << 8) | syx[7];
                     this.xgVariationBlock.setType(type);
                     SpessaLog.xgInfo("Variation Type", type.toString(16));
@@ -293,6 +310,10 @@ export function yamahaSystemExclusive(
                 case 0x52:
                 case 0x54: {
                     // Params are 14-bit!
+                    if (!hasDataBytes(syx, 6, 2, false)) {
+                        SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+                        return;
+                    }
                     const value = (data << 7) | syx[7];
                     // Bit shift by 1 because address increases by two
                     this.xgVariationBlock.setParameter((a3 - 0x42) >> 1, value);
@@ -353,15 +374,18 @@ export function yamahaSystemExclusive(
                 }
 
                 case 0x5a: {
-                    this.xgVariationBlock.insertionMode = data === 0;
+                    // The MU2000 keeps only the lowest bit, 02 is insertion and 7F system
+                    // (verified on the MU2000 firmware)
+                    const insertion = (data & 1) === 0;
+                    this.xgVariationBlock.insertionMode = insertion;
                     SpessaLog.xgInfo(
                         "Variation Connection",
-                        data === 0 ? "INSERTION" : "SYSTEM"
+                        insertion ? "INSERTION" : "SYSTEM"
                     );
                     this.callEvent("effectChange", {
                         effect: "xgVariation",
                         parameter: "connection",
-                        value: data === 0 ? "insertion" : "system"
+                        value: insertion ? "insertion" : "system"
                     });
                     return;
                 }
@@ -419,6 +443,10 @@ export function yamahaSystemExclusive(
                 }
 
                 case 0x00: {
+                    if (!hasDataBytes(syx, 6, 2, false)) {
+                        SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+                        return;
+                    }
                     const type = (data << 8) | syx[7];
                     insertion.setType(type);
                     SpessaLog.xgInfo(`Insertion ${a2} Type`, type.toString(16));
@@ -503,6 +531,10 @@ export function yamahaSystemExclusive(
                 case 0x3e:
                 case 0x40:
                 case 0x42: {
+                    if (!hasDataBytes(syx, 6, 2, false)) {
+                        SpessaLog.xgFail("System Exclusive", syx, "Cut off.");
+                        return;
+                    }
                     const value = (data << 7) | syx[7];
                     // Bit shift by 1 because address increases by two
                     insertion.setParameter((a3 - 0x30) >> 1, value);

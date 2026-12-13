@@ -35,6 +35,7 @@ import {
     GSInsertionAddressMap,
     GSReverbAddressMap,
     GSUserDrumParamMap,
+    hasDataBytes,
     isWholeParameterMessage,
     NRPNDrumParamByMSB,
     type NRPNDrumParameter,
@@ -42,6 +43,8 @@ import {
     NRPNPartParamControllerMap,
     PartControllerAddressMap,
     PartParamAddressMap,
+    XG_MATRIX_DESTINATIONS,
+    XG_MATRIX_SOURCE_ADDRESSES,
     XGDrumParamMap
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
@@ -136,7 +139,7 @@ export function analyzeSysEx(
 
         case UNIVERSAL_NON_REALTIME_ID:
         case UNIVERSAL_REALTIME_ID: {
-            return analyzeGM(syx);
+            return analyzeGM(syx, port);
         }
 
         case ROLAND_ID: {
@@ -294,7 +297,11 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  *
  * > **Important**
  * >
- * > {@link AnalyzedMessage.OtherWithData} ignores device ID and preferred system.
+ * > {@link AnalyzedMessage.OtherWithData} and {@link AnalyzedMessage.DisplayData} ignore device ID and preferred system,
+ * > they are written back as they came. A {@link AnalyzedMessage.ControllerMatrix} is written in its own system,
+ * > a {@link AnalyzedMessage.ScaleTuning} always as GS (rounded and clamped to its -64 to 63 cents)
+ * > and a {@link AnalyzedMessage.KeyTuning} always as a
+ * > MIDI Tuning Standard message.
  *
  * A message with a {@link AnalyzedMessage.ChannelAddress} is written as a channel message (a controller,
  * a program change, an RPN or NRPN) that reaches every part receiving the channel.
@@ -333,7 +340,7 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  * );
  * ```
  * @throws Error if the message can not be encoded at all
- * (like `Display Data`, or a drum parameter that has no NRPN),
+ * (like a drum parameter that has no NRPN),
  * the port is not a whole number of 0 or more,
  * a channel message is for a channel outside the port (pass the port the channel is on),
  * a part message can not reach its part from the port, a channel has no channel message for it
@@ -349,7 +356,8 @@ export function fromAnalyzedMessage(
     if (!Number.isSafeInteger(port) || port < 0) {
         throw new Error(`Invalid MIDI port: ${port}.`);
     }
-    if (message.type === "Other With Data") {
+    // An unrecognized message and display data are written back as they came, device ID and all
+    if (message.type === "Other With Data" || message.type === "Display Data") {
         return [MIDIMessage.systemExclusive(ticks, [...message.data])];
     }
     const name = `${message.type}${"parameter" in message ? ` (${message.parameter})` : ""}`;
@@ -739,10 +747,6 @@ function encodeSysEx(
 ) {
     const universal = system === "gm" || system === "gm2";
     switch (msg.type) {
-        case "Display Data": {
-            throw new Error(`${msg.type} can not be encoded.`);
-        }
-
         case "Global MIDI Param": {
             const name = `Global MIDI Param ${msg.parameter}`;
             switch (msg.parameter) {
@@ -1306,6 +1310,92 @@ function encodeSysEx(
                 [v]
             );
         }
+
+        case "Controller Matrix": {
+            const { source, destination, value } = msg;
+            const name = `Controller Matrix ${source} ${destination}`;
+            if (!Number.isSafeInteger(source) || source < 0 || source > 5) {
+                throw new Error(`Invalid ${name}: no source ${source}.`);
+            }
+            // These two cells are other parameters for GS and XG, and are analyzed as those
+            if (source === 0 && destination === 4) {
+                throw new Error(
+                    `${name} is the modulation depth, encode a Channel MIDI Param modulationDepth instead.`
+                );
+            }
+            if (source === 1 && destination === 0) {
+                throw new Error(
+                    `${name} is the pitch wheel range, encode a Channel MIDI Param pitchWheelRange instead.`
+                );
+            }
+            // The raw depth means something else in the other system, so it is written in its own
+            if (msg.system === "gs") {
+                if (
+                    !Number.isSafeInteger(destination) ||
+                    destination < 0 ||
+                    destination > 0x0a
+                ) {
+                    throw new Error(
+                        `Invalid ${name}: no destination ${destination}.`
+                    );
+                }
+                return gsPart(msg.part, port, 2, (source << 4) | destination, [
+                    value
+                ]);
+            }
+            const index = XG_MATRIX_DESTINATIONS.indexOf(destination);
+            if (index === -1) {
+                throw new Error(
+                    `Invalid ${name}: XG has no destination ${destination}.`
+                );
+            }
+            return xg(
+                0x08,
+                xgPartNumber(msg.part, port),
+                XG_MATRIX_SOURCE_ADDRESSES[source] + index,
+                [value]
+            );
+        }
+
+        case "Scale Tuning": {
+            // Only GS sets a single note, the MIDI Tuning Standard octave tuning always sets all 12
+            const { note } = msg;
+            if (!Number.isSafeInteger(note) || note < 0 || note > 11) {
+                throw new Error(`Invalid Scale Tuning note: ${note}.`);
+            }
+            // The cents are continuous (the 2-byte MIDI Tuning Standard form has fractions and goes to +-100),
+            // So they are rounded and clamped like the pitch wheel
+            return gsPart(msg.part, port, 1, 0x40 + note, [
+                fitRound(msg.value + 64, 127)
+            ]);
+        }
+
+        case "Key Tuning": {
+            // MIDI Tuning Standard single note tuning change (realtime) for one key
+            const semitone = Math.floor(msg.value);
+            const fraction = Math.round((msg.value - semitone) * 16_384);
+            // A fraction that rounds up is the next semitone
+            const xx = fraction === 16_384 ? semitone + 1 : semitone;
+            const yyzz = fraction === 16_384 ? 0 : fraction;
+            if (xx === 0x7f && yyzz === 0x3f_ff) {
+                throw new Error(
+                    "Key Tuning 127.99994 can not be encoded, 7F 7F 7F means no change."
+                );
+            }
+            return [
+                0x7f,
+                0x7f,
+                0x08,
+                0x02,
+                msg.program,
+                0x01,
+                msg.key,
+                xx,
+                yyzz >> 7,
+                yyzz & 0x7f,
+                0xf7
+            ];
+        }
     }
     throw new Error(`Unknown analyzed message: ${JSON.stringify(msg)}`);
 }
@@ -1640,9 +1730,17 @@ function resetData(system: MIDISystem) {
     }
 }
 
-function analyzeGM(syx: SysExAcceptedArray): AnalyzedMessage.SysEx[] {
+function analyzeGM(
+    syx: SysExAcceptedArray,
+    port: number
+): AnalyzedMessage.SysEx[] {
     if (syx.length < 4) return unrecognized(syx);
     const isRealtime = syx[0] === 0x7f;
+
+    // MIDI Tuning Standard
+    if (syx[2] === 0x08) {
+        return analyzeTuning(syx, port, isRealtime) ?? unrecognized(syx);
+    }
 
     if (
         // Device control (realtime)
@@ -1865,6 +1963,118 @@ function analyzeGM(syx: SysExAcceptedArray): AnalyzedMessage.SysEx[] {
     }
 }
 
+/**
+ * Reads the key tuning of a MIDI Tuning Standard frequency entry (xx yy zz).
+ * @param syx The message.
+ * @param program The tuning program.
+ * @param key The key.
+ * @param index The index of the first byte.
+ * @returns The result, or undefined for "no change" (7F 7F 7F).
+ */
+function keyTuning(
+    syx: SysExAcceptedArray,
+    program: number,
+    key: number,
+    index: number
+): AnalyzedMessage.KeyTuning | undefined {
+    const semitone = syx[index];
+    const fraction = (syx[index + 1] << 7) | syx[index + 2];
+    if (semitone === 0x7f && fraction === 0x3f_ff) return undefined;
+    // The fraction is in 1/16384 semitone units
+    return {
+        type: "Key Tuning",
+        program,
+        key,
+        value: semitone + fraction / 16_384
+    };
+}
+
+/**
+ * Analyzes a MIDI Tuning Standard message (sub-ID 08).
+ * https://midi.org/midi-tuning-updated-specification
+ * @param syx The message.
+ * @param port The port, the octave tuning reaches its channels.
+ * @param isRealtime If it is a realtime message.
+ * @returns The results, or undefined if it is not recognized, short or cut off.
+ */
+function analyzeTuning(
+    syx: SysExAcceptedArray,
+    port: number,
+    isRealtime: boolean
+): AnalyzedMessage.SysEx[] | undefined {
+    const analyzed = new Array<AnalyzedMessage.SysEx>();
+    switch (syx[3]) {
+        default: {
+            return undefined;
+        }
+
+        // Bulk tuning dump (non-realtime): the program, a 16 letter name and all 128 keys
+        case 0x01: {
+            if (isRealtime || !hasDataBytes(syx, 4, 17 + 128 * 3, false))
+                return undefined;
+            const program = syx[4];
+            for (let key = 0; key < 128; key++) {
+                const result = keyTuning(syx, program, key, 21 + key * 3);
+                if (result) analyzed.push(result);
+            }
+            return analyzed;
+        }
+
+        // Single note tuning change (realtime, non-realtime 02 is a bulk dump request)
+        // And the same with a bank, which is not kept
+        case 0x02:
+        case 0x07: {
+            if (syx[3] === 0x02 && !isRealtime) return undefined;
+            const start = syx[3] === 0x07 ? 5 : 4;
+            // The program and the number of changes
+            if (!hasDataBytes(syx, start, 2, false)) return undefined;
+            const program = syx[start];
+            const changes = syx[start + 1];
+            if (!hasDataBytes(syx, start + 2, changes * 4, false))
+                return undefined;
+            for (let i = 0; i < changes; i++) {
+                const index = start + 2 + i * 4;
+                const result = keyTuning(syx, program, syx[index], index + 1);
+                if (result) analyzed.push(result);
+            }
+            return analyzed;
+        }
+
+        // Scale/octave tuning, 1-byte and 2-byte forms
+        case 0x08:
+        case 0x09: {
+            const twoBytes = syx[3] === 0x09;
+            if (!hasDataBytes(syx, 4, 3 + (twoBytes ? 24 : 12), false))
+                return undefined;
+            const cents = new Array<number>(12);
+            for (let note = 0; note < 12; note++) {
+                cents[note] = twoBytes
+                    ? // 0 is -100 cents, 8192 is 0 and 16383 is almost +100
+                      (((syx[7 + note * 2] << 7) | syx[8 + note * 2]) - 8192) /
+                      81.92
+                    : // 0 is -64 cents, 64 is 0 and 127 is +63
+                      syx[7 + note] - 64;
+            }
+            // The channels of the port: 15 and 16 in the first byte, 8 to 14 in the second and 1 to 7 in the third
+            // So bit n of the joined bytes is channel n
+            const mask = (syx[4] << 14) | (syx[5] << 7) | syx[6];
+            for (let channel = 0; channel < 16; channel++) {
+                if (((mask >> channel) & 1) === 0) continue;
+                // Port -1 has no channels
+                const part = port < 0 ? -1 : port * 16 + channel;
+                for (let note = 0; note < 12; note++)
+                    analyzed.push({
+                        type: "Scale Tuning",
+                        part,
+                        note,
+                        value: cents[note]
+                    });
+            }
+            return analyzed;
+        }
+    }
+}
+
 function analyzeXG(
     syx: SysExAcceptedArray,
     port: number
@@ -1882,7 +2092,7 @@ function analyzeXG(
         a1 === 0x06 || // Display letters
         a1 === 0x07 // Display bitmap
     ) {
-        return [{ type: "Display Data" }];
+        return [{ type: "Display Data", data: syx }];
     }
 
     const a2 = syx[4]; // Address 2
@@ -1898,7 +2108,8 @@ function analyzeXG(
             }
 
             case 0x00: {
-                // MASTER TUNE
+                // MASTER TUNE, four nibbles
+                if (!hasDataBytes(syx, 6, 4, false)) return unrecognized(syx);
                 const tune =
                     ((syx[6] & 15) << 12) |
                     ((syx[7] & 15) << 8) |
@@ -1967,7 +2178,7 @@ function analyzeXG(
         switch (a3) {
             case 0x00: {
                 // Reverb type: 2 bytes MSB, LSB
-                if (syx.length < 9) return unrecognized(syx);
+                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
                 return [
                     {
                         type: "XG Reverb Param",
@@ -2032,7 +2243,7 @@ function analyzeXG(
 
             case 0x20: {
                 // Chorus type: 2 bytes MSB, LSB
-                if (syx.length < 9) return unrecognized(syx);
+                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
                 return [
                     {
                         type: "XG Chorus Param",
@@ -2106,7 +2317,7 @@ function analyzeXG(
 
             case 0x40: {
                 // Variation type: 2 bytes MSB, LSB
-                if (syx.length < 9) return unrecognized(syx);
+                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
                 return [
                     {
                         type: "XG Variation Param",
@@ -2127,7 +2338,7 @@ function analyzeXG(
             case 0x52:
             case 0x54: {
                 // Variation params 1-10: 14-bit! Not 16-bit!
-                if (syx.length < 9) return unrecognized(syx);
+                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
                 return [
                     {
                         type: "XG Variation Param",
@@ -2175,26 +2386,15 @@ function analyzeXG(
                 ];
             }
             case 0x5a: {
-                // 0 = insertion, 1 = system
-                if (value === 0) {
-                    return [
-                        {
-                            type: "XG Variation Param",
-                            parameter: "connection",
-                            value: "insertion"
-                        }
-                    ];
-                }
-                if (value === 1) {
-                    return [
-                        {
-                            type: "XG Variation Param",
-                            parameter: "connection",
-                            value: "system"
-                        }
-                    ];
-                }
-                return unrecognized(syx);
+                // 0 = insertion, 1 = system. The MU2000 keeps only the lowest bit of other values,
+                // 02 is insertion and 7F system (verified on the MU2000 firmware)
+                return [
+                    {
+                        type: "XG Variation Param",
+                        parameter: "connection",
+                        value: (value & 1) === 0 ? "insertion" : "system"
+                    }
+                ];
             }
             case 0x5b: {
                 return [
@@ -2233,7 +2433,7 @@ function analyzeXG(
         switch (a3) {
             case 0x00: {
                 // Insertion type: 2 bytes MSB, LSB
-                if (syx.length < 9) return unrecognized(syx);
+                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
                 return [
                     {
                         type: "XG Insertion Param",
@@ -2302,7 +2502,7 @@ function analyzeXG(
             case 0x40:
             case 0x42: {
                 // Insertion params 1-10, full MSB/LSB form (14-bit)
-                if (syx.length < 9) return unrecognized(syx);
+                if (!hasDataBytes(syx, 6, 2, false)) return unrecognized(syx);
                 return [
                     {
                         type: "XG Insertion Param",
@@ -2326,6 +2526,22 @@ function analyzeXG(
         const channel = xgPartAddress(a2, port);
         switch (a3) {
             default: {
+                // The controller matrix, 6 depths per source. The pitch wheel on the pitch (23) and the
+                // Modulation wheel on the LFO1 pitch (20) are the pitch wheel range and modulation depth above
+                for (let source = 0; source < 6; source++) {
+                    const index = a3 - XG_MATRIX_SOURCE_ADDRESSES[source];
+                    if (index < 0 || index > 5) continue;
+                    return [
+                        {
+                            type: "Controller Matrix",
+                            part: channel,
+                            system: "xg",
+                            source,
+                            destination: XG_MATRIX_DESTINATIONS[index],
+                            value
+                        }
+                    ];
+                }
                 return unrecognized(syx);
             }
 
@@ -2862,7 +3078,21 @@ function analyzeGS(
         // Model ID (Display Data)
         syx[2] === 0x45
     )
-        return [{ type: "Display Data" }];
+        return [{ type: "Display Data", data: syx }];
+
+    // Model ID 16 (MT-32 and the like): only the master volume (10 00 16, 0-100) is read
+    // This message gets emitted by Falcosoft MIDI Player
+    if (syx[2] === 0x16) {
+        return syx[4] === 0x10 && syx[5] === 0x00 && syx[6] === 0x16
+            ? [
+                  {
+                      type: "Global MIDI Param",
+                      parameter: "volume",
+                      value: syx[7] / 100
+                  }
+              ]
+            : unrecognized(syx);
+    }
 
     if (
         // Model ID (GS)
@@ -2919,8 +3149,9 @@ function analyzeGS(
     // Patch common parameters (50 is block B, the same system parameters)
     if ((a1 === 0x40 || a1 === 0x50) && a2 === 0x00) {
         switch (a3) {
-            // Master Tune
+            // Master Tune, four nibbles
             case 0x00: {
+                if (!hasDataBytes(syx, 7, 4, true)) return unrecognized(syx);
                 const tune =
                     (value << 12) | (syx[8] << 8) | (syx[9] << 4) | syx[10];
                 const cents = (tune - 1024) / 10;
@@ -2973,6 +3204,11 @@ function analyzeGS(
     if (a1 === 0x41 || a1 === 0x51) {
         const drumMap = (a2 >> 4) + DEFAULT_GS_DRUM_MAP;
         switch (a2 & 0xf) {
+            // Drum map name, shown on the display
+            case 0x0: {
+                return [{ type: "Display Data", data: syx }];
+            }
+
             // Play Note Number (Pitch Coarse)
             case 0x1: {
                 return [
@@ -3096,6 +3332,9 @@ function analyzeGS(
 
     // User Drum Set
     if (a1 === 0x21) {
+        // The set name, shown on the display
+        if ((a2 & 0x0f) === 0 && a2 >> 4 <= 1)
+            return [{ type: "Display Data", data: syx }];
         const result = handleSingleUserDrum(a2, a3, value);
         return result ? [result] : unrecognized(syx);
     }
@@ -3103,8 +3342,11 @@ function analyzeGS(
     // User Drum Set Bulk Dump (SC-88 and up)
     // Each packet carries one raw byte per key, starting at key a3
     if (a1 === 0x29) {
-        // Packet B is the 12 character name (plus 4 zero bytes), not per key
-        if ((a2 & 0x0f) === 0xb) return unrecognized(syx);
+        // Packet B is the 12 character name (plus 4 zero bytes), shown on the display
+        if ((a2 & 0x0f) === 0xb)
+            return a2 >> 4 <= 1
+                ? [{ type: "Display Data", data: syx }]
+                : unrecognized(syx);
         const dataLength = syx.length - 9;
         // Packets 0 to A match the real time parameters, packet 6 holds both Rx flags
         const actualDrumParam = [1, 2, 3, 4, 5, 6, -1, 9, 0xa, 0xb, 0xc][
@@ -3150,6 +3392,10 @@ function analyzeGS(
         switch (a3) {
             default: {
                 return unrecognized(syx);
+            }
+            // Patch name, shown on the display
+            case 0x00: {
+                return [{ type: "Display Data", data: syx }];
             }
             case 0x30: {
                 return [{ type: "GS Reverb Param", parameter: "macro", value }];
@@ -3423,6 +3669,7 @@ function analyzeGS(
     if (a2 === 0x03) {
         switch (a3) {
             case 0x00: {
+                if (!hasDataBytes(syx, 7, 2, true)) return unrecognized(syx);
                 return [
                     {
                         type: "GS Insertion Param",
@@ -3471,6 +3718,22 @@ function analyzeGS(
     switch (a2 >> 4) {
         // Patch part parameter
         case 1: {
+            // Scale tuning C to B, one byte per note. A message with more data bytes sets the next notes too
+            if (a3 >= 0x40 && a3 <= 0x4b) {
+                // The data ends before the checksum and F7
+                const count = Math.max(1, Math.min(0x4c - a3, syx.length - 9));
+                const analyzed = new Array<AnalyzedMessage.SysEx>();
+                for (let i = 0; i < count; i++) {
+                    if (syx[7 + i] > 0x7f) return unrecognized(syx);
+                    analyzed.push({
+                        type: "Scale Tuning",
+                        part: channel,
+                        note: a3 - 0x40 + i,
+                        value: syx[7 + i] - 64
+                    });
+                }
+                return analyzed;
+            }
             switch (a3) {
                 default: {
                     return unrecognized(syx);
@@ -3484,9 +3747,8 @@ function analyzeGS(
                         controller: MIDIControllers.bankSelect,
                         value
                     };
-                    // With a single data byte, syx[8] is the checksum and only the bank is set.
-                    // Like every length check here, this counts the closing F7
-                    if (syx.length < 11) return [bank];
+                    // With a single data byte, syx[8] is the checksum and only the bank is set
+                    if (!hasDataBytes(syx, 7, 2, true)) return [bank];
                     return [
                         bank,
                         {
@@ -3666,6 +3928,8 @@ function analyzeGS(
                 case 0x2a: {
                     // Fine tune
                     // 0-16384
+                    if (!hasDataBytes(syx, 7, 2, true))
+                        return unrecognized(syx);
                     const tune = (value << 7) | syx[8];
                     const tuneCents = (tune - 8192) / 81.92;
                     return [
@@ -3822,6 +4086,23 @@ function analyzeGS(
                             part: channel,
                             parameter: "pitchWheelRange",
                             value: centeredValue
+                        }
+                    ];
+                }
+
+                // The rest of the controller matrix: the source in the high nibble, the destination in the low
+                default: {
+                    const source = a3 >> 4;
+                    const destination = a3 & 0x0f;
+                    if (source > 5 || destination > 0x0a) break;
+                    return [
+                        {
+                            type: "Controller Matrix",
+                            part: channel,
+                            system: "gs",
+                            source,
+                            destination,
+                            value
                         }
                     ];
                 }

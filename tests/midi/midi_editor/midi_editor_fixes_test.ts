@@ -1047,7 +1047,7 @@ function newFile() {
     );
     check(
         "28. the name packet is a single message, not per key",
-        name.length === 1 && name[0].type === "Other With Data",
+        name.length === 1 && name[0].type === "Display Data",
         JSON.stringify(name)
     );
 

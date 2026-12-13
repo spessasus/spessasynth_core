@@ -31,6 +31,40 @@ export function isWholeParameterMessage(
     return true;
 }
 
+/**
+ * If a GS or XG parameter message has all the data bytes of a parameter that takes more than one.
+ * A message cut off after its first data byte would read F7 or the checksum as the next one.
+ * GS data is followed by the checksum, which is a 7-bit byte too, so there the length decides.
+ * Like the tone number, a GS message needs its checksum and F7 after the data.
+ * @param syx The message, without F0.
+ * @param first The index of the first data byte.
+ * @param count The number of data bytes the parameter takes.
+ * @param checksum If the message is a GS message, which has a checksum after its data.
+ */
+export function hasDataBytes(
+    syx: SysExAcceptedArray,
+    first: number,
+    count: number,
+    checksum: boolean
+) {
+    if (checksum && syx.length < first + count + 2) return false;
+    for (let i = first; i < first + count; i++)
+        if (syx[i] === undefined || syx[i] > 0x7f) return false;
+    return true;
+}
+
+/**
+ * The XG controller matrix (08 nn xx): the address of the first of the 6 depths of each source, in the source order
+ * (modulation wheel, pitch wheel, channel pressure, polyphonic key pressure, AC1, AC2).
+ */
+export const XG_MATRIX_SOURCE_ADDRESSES = [0x1d, 0x23, 0x4d, 0x53, 0x5a, 0x61];
+
+/**
+ * The destinations of the 6 depths of an XG controller matrix source, in address order, as GS matrix destination
+ * numbers: pitch, cutoff, amplitude, LFO1 pitch, LFO1 filter and LFO1 amplitude.
+ */
+export const XG_MATRIX_DESTINATIONS = [0, 1, 2, 4, 5, 6];
+
 export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
     pitchCoarse: 1,
     // Should never be used

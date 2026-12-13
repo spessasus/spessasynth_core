@@ -13,6 +13,7 @@ import type { SysExAcceptedArray } from "../../../midi/types";
 import { ConsoleColors } from "../../../utils/other";
 import {
     DEFAULT_GS_DRUM_MAP,
+    hasDataBytes,
     isWholeParameterMessage,
     MELODIC_MAP
 } from "../../../midi/midi_tools/sysex_data";
@@ -196,7 +197,15 @@ export function rolandSystemExclusive(
                     if (a2 === 0x00) {
                         switch (a3) {
                             case 0x00: {
-                                // Roland GS master tune
+                                // Roland GS master tune, four nibbles
+                                if (!hasDataBytes(syx, 7, 4, true)) {
+                                    SpessaLog.gsFail(
+                                        "Master Tune",
+                                        syx,
+                                        "Cut off."
+                                    );
+                                    return;
+                                }
                                 const tune =
                                     (data << 12) |
                                     (syx[8] << 8) |
@@ -639,6 +648,14 @@ export function rolandSystemExclusive(
 
                             case 0x00: {
                                 // EFX Type
+                                if (!hasDataBytes(syx, 7, 2, true)) {
+                                    SpessaLog.gsFail(
+                                        "EFX Type",
+                                        syx,
+                                        "Cut off."
+                                    );
+                                    return;
+                                }
                                 const type = (data << 8) | syx[8];
                                 SpessaLog.gsInfo("EFX Type", type.toString(16));
                                 insertion.setType(type);
@@ -786,9 +803,9 @@ export function rolandSystemExclusive(
                                     true,
                                     true
                                 );
-                                // With a single data byte, syx[8] is the checksum and only the bank is set.
-                                // Like every length check here, this counts the closing F7
-                                if (syx.length >= 11) ch.programChange(syx[8]);
+                                // With a single data byte, syx[8] is the checksum and only the bank is set
+                                if (hasDataBytes(syx, 7, 2, true))
+                                    ch.programChange(syx[8]);
                                 break;
                             }
 
@@ -948,6 +965,14 @@ export function rolandSystemExclusive(
                             case 0x2a: {
                                 // Fine tune
                                 // 0-16384
+                                if (!hasDataBytes(syx, 7, 2, true)) {
+                                    SpessaLog.gsFail(
+                                        `Fine tuning for ${channel}`,
+                                        syx,
+                                        "Cut off."
+                                    );
+                                    return;
+                                }
                                 const tune = (data << 7) | syx[8];
                                 const cents = (tune - 8192) / 81.92;
                                 ch.setMIDIParameter("fineTune", cents);
@@ -1042,18 +1067,41 @@ export function rolandSystemExclusive(
                                 break;
                             }
 
-                            case 0x40: {
-                                // Scale tuning: up to 12 bytes
-                                const tuningBytes = syx.length - 9; // Data starts at 7, minus checksum and f7
-                                // Read em bytes
-                                const newTuning = new Int8Array(12);
-                                for (let i = 0; i < tuningBytes; i++) {
-                                    newTuning[i] = syx[i + 7] - 64;
+                            // Scale tuning C to B, one byte per note (SC-88 manual).
+                            // A message with more data bytes sets the next notes too
+                            case 0x40:
+                            case 0x41:
+                            case 0x42:
+                            case 0x43:
+                            case 0x44:
+                            case 0x45:
+                            case 0x46:
+                            case 0x47:
+                            case 0x48:
+                            case 0x49:
+                            case 0x4a:
+                            case 0x4b: {
+                                // The data ends before the checksum and F7
+                                const count = Math.max(
+                                    1,
+                                    Math.min(0x4c - a3, syx.length - 9)
+                                );
+                                const cents = new Array<number>();
+                                for (let i = 0; i < count; i++) {
+                                    if (syx[7 + i] > 0x7f) {
+                                        SpessaLog.gsFail(
+                                            `Scale Tuning for ${channel}`,
+                                            syx
+                                        );
+                                        return;
+                                    }
+                                    cents.push(syx[7 + i] - 64);
                                 }
-                                ch.setOctaveTuning(newTuning);
+                                for (let i = 0; i < count; i++)
+                                    ch.setScaleTuning(a3 - 0x40 + i, cents[i]);
                                 SpessaLog.gsInfo(
-                                    `Octave Scale Tuning for ${channel}`,
-                                    newTuning.join(", ")
+                                    `Scale Tuning for ${channel} from note ${a3 - 0x40}`,
+                                    cents.join(", ")
                                 );
                                 break;
                             }
@@ -1506,16 +1554,16 @@ export function rolandSystemExclusive(
                 // 0x10: Sound Canvas Display
                 // 0x20: SC-8850 160x64 display
                 // Thanks to midi-movie-player for details on this message
-                if (syx[4] === 0x10 || syx[4] === 0x20) {
-                    this.callEvent("displayMessage", [...syx]);
-                }
+                // Every display message is passed on, the app decides which it shows
+                this.callEvent("displayMessage", [...syx]);
                 return;
             }
 
             // Some Roland
             // This sysEx gets emitted by Falcosoft MIDI Player
             case 0x16: {
-                if (syx[4] === 0x10) {
+                // MT-32 master volume (10 00 16, 0-100)
+                if (syx[4] === 0x10 && syx[5] === 0x00 && syx[6] === 0x16) {
                     // This is a roland master volume message
                     this.setMIDIParameter("volume", syx[7] / 100);
                     SpessaLog.coolInfo("Roland Master Volume Control", syx[7]);
