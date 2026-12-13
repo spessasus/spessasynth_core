@@ -7,6 +7,8 @@ import type * as AnalyzedMessage from "./analyzed_message";
 import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
 import type { GSInsertionParameter } from "../../synthesizer/audio_engine/effects/gs/interface/gs_insertion_block";
 import {
+    type MatrixDestination,
+    MatrixDestinations,
     type MIDIController,
     MIDIControllers,
     NonRegisteredParameterTypesLSB,
@@ -57,13 +59,21 @@ export function hasDataBytes(
  * The XG controller matrix (08 nn xx): the address of the first of the 6 depths of each source, in the source order
  * (modulation wheel, pitch wheel, channel pressure, polyphonic key pressure, AC1, AC2).
  */
-export const XG_MATRIX_SOURCE_ADDRESSES = [0x1d, 0x23, 0x4d, 0x53, 0x5a, 0x61];
+export const XG_MATRIX_SOURCE_ADDRESSES = [
+    0x1d, 0x23, 0x4d, 0x53, 0x5a, 0x61
+] as const;
 
 /**
- * The destinations of the 6 depths of an XG controller matrix source, in address order, as GS matrix destination
- * numbers: pitch, cutoff, amplitude, LFO1 pitch, LFO1 filter and LFO1 amplitude.
+ * The destinations of the 6 depths of an XG controller matrix source, in address order.
  */
-export const XG_MATRIX_DESTINATIONS = [0, 1, 2, 4, 5, 6];
+export const XG_MATRIX_DESTINATIONS: MatrixDestination[] = [
+    MatrixDestinations.pitch,
+    MatrixDestinations.cutoff,
+    MatrixDestinations.amplitude,
+    MatrixDestinations.lfo1Pitch,
+    MatrixDestinations.lfo1Filter,
+    MatrixDestinations.lfo1Amplitude
+];
 
 export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
     pitchCoarse: 1,

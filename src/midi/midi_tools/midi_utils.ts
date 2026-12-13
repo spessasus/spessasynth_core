@@ -15,6 +15,8 @@ import {
 } from "./state_tracker/part_rules";
 import { MIDIMessage } from "../midi_message";
 import {
+    type MatrixDestination,
+    type MatrixSource,
     type MIDIController,
     MIDIControllers,
     MIDIMessageTypes,
@@ -300,8 +302,9 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  * > {@link AnalyzedMessage.OtherWithData} and {@link AnalyzedMessage.DisplayData} ignore device ID and preferred system,
  * > they are written back as they came. A {@link AnalyzedMessage.ControllerMatrix} is written in its own system,
  * > a {@link AnalyzedMessage.ScaleTuning} always as GS (rounded and clamped to its -64 to 63 cents)
- * > and a {@link AnalyzedMessage.KeyTuning} always as a
- * > MIDI Tuning Standard message.
+ * > and a {@link AnalyzedMessage.KeyTuning} always as a MIDI Tuning Standard realtime single note tuning change.
+ * > So a MIDI Tuning Standard octave tuning comes back as GS scale tunings, and a bulk tuning dump as single note
+ * > changes, which also retune the notes that are already playing (a non-realtime dump does not).
  *
  * A message with a {@link AnalyzedMessage.ChannelAddress} is written as a channel message (a controller,
  * a program change, an RPN or NRPN) that reaches every part receiving the channel.
@@ -2536,7 +2539,7 @@ function analyzeXG(
                             type: "Controller Matrix",
                             part: channel,
                             system: "xg",
-                            source,
+                            source: source as MatrixSource,
                             destination: XG_MATRIX_DESTINATIONS[index],
                             value
                         }
@@ -4100,8 +4103,9 @@ function analyzeGS(
                             type: "Controller Matrix",
                             part: channel,
                             system: "gs",
-                            source,
-                            destination,
+                            // Both checked above
+                            source: source as MatrixSource,
+                            destination: destination as MatrixDestination,
                             value
                         }
                     ];

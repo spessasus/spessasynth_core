@@ -7,7 +7,7 @@ import {
     MATRIX_CHANNEL_ROW,
     MATRIX_DESTINATION_COUNT
 } from "./controller_matrix";
-import { MatrixDestinations } from "./enums";
+import { MatrixDestinations } from "../../../midi/enums";
 import { GS_SENDS_GAIN } from "../synth_constants";
 
 const TWO_PI = Math.PI * 2;

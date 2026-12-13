@@ -15,7 +15,7 @@ import type {
     GSReverbParameter
 } from "../../synthesizer/audio_engine/effects/gs/types";
 import type { GlobalMIDIParameter } from "../../synthesizer/audio_engine/parameters/midi";
-import type { MIDIController } from "../enums";
+import type { MatrixDestination, MatrixSource, MIDIController } from "../enums";
 import type {
     DrumParameter,
     SysExAcceptedArray,
@@ -778,16 +778,13 @@ export type ControllerMatrix = {
      */
     system: "gs" | "xg";
     /**
-     * The source, in the order of the GS and XG blocks: 0 modulation wheel, 1 pitch wheel, 2 channel pressure,
-     * 3 polyphonic key pressure, 4 the first assignable controller (GS CC1, XG AC1), 5 the second (GS CC2, XG AC2).
+     * The source, see {@link MatrixSources}.
      */
-    source: number;
+    source: MatrixSource;
     /**
-     * The destination, in the GS order: 0 pitch, 1 filter cutoff, 2 amplitude, 3 LFO1 rate, 4 LFO1 pitch depth,
-     * 5 LFO1 filter depth, 6 LFO1 amplitude depth, 7 LFO2 rate, 8 LFO2 pitch depth, 9 LFO2 filter depth,
-     * 10 LFO2 amplitude depth. XG has only 0, 1, 2, 4, 5 and 6.
+     * The destination, see {@link MatrixDestinations}. XG has only the pitch, cutoff, amplitude and the LFO1 depths.
      */
-    destination: number;
+    destination: MatrixDestination;
     /**
      * The raw depth byte (0-127, 64 is no change for most destinations).
      */

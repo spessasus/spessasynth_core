@@ -28,7 +28,7 @@ import {
     xgPartModeAction
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { ControllerMatrix } from "./controller_matrix";
-import type { MatrixDestination, MatrixSource } from "./enums";
+import type { MatrixDestination, MatrixSource } from "../../../midi/enums";
 import {
     computeModulator,
     computeModulators
@@ -830,12 +830,13 @@ export class MIDIChannel {
     /**
      * Sets the scale tuning of one note of the octave: that note plays this many cents off in every octave.
      * @param note The note of the octave, 0 is C and 11 is B.
-     * @param cents The tuning in cents, stored as a whole number (the fraction is dropped).
+     * @param cents The tuning in cents, stored as a whole number (rounded down).
      * @internal
      */
     public setScaleTuning(note: number, cents: number) {
+        const whole = Math.floor(cents);
         for (let index = note; index < 128; index += 12) {
-            this.octaveTuning[index] = cents;
+            this.octaveTuning[index] = whole;
         }
     }
 

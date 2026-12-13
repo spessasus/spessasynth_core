@@ -3,9 +3,9 @@ import {
     type MatrixDestination,
     MatrixDestinations,
     type MatrixSource,
-    MatrixSources
-} from "./enums";
-import { MIDIControllers } from "../../../midi/enums";
+    MatrixSources,
+    MIDIControllers
+} from "../../../midi/enums";
 import { SOURCE_VALUE_14_BIT } from "../../../soundbank/basic_soundbank/modulator_curve";
 
 const SOURCE_COUNT = 6;

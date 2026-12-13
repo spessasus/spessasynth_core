@@ -4,8 +4,12 @@ import {
     rxPortFromSender
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { SpessaLog } from "../../../utils/loggin";
-import { type MIDIController, MIDIControllers } from "../../../midi/enums";
-import type { MatrixDestination, MatrixSource } from "../channel/enums";
+import {
+    type MatrixDestination,
+    type MatrixSource,
+    type MIDIController,
+    MIDIControllers
+} from "../../../midi/enums";
 import { readBinaryString } from "../../../utils/byte_functions/string";
 import type { SpessaSynthProcessor } from "../../processor";
 import * as MIDIUtils from "../../../midi/midi_tools/midi_utils";
@@ -25,7 +29,6 @@ function handleUserDrum(
     data: number,
     syx: SysExAcceptedArray
 ) {
-    if (this.systemParameters.userDrumLock) return;
     const drumSet = a2 >> 4;
     // The address allows sets 0 to 7, but the Sound Canvas only has two (programs 65 and 66)
     if (drumSet >= this.soundBankManager.userDrumSets.length) {
@@ -34,6 +37,8 @@ function handleUserDrum(
     }
     const midiNote = a3;
     const command = a2 & 0xf;
+    // The name is only shown on the display, which the lock doesn't cover
+    if (this.systemParameters.userDrumLock && command !== 0) return;
     switch (command) {
         default: {
             SpessaLog.gsFail("User Drum set", syx);
@@ -1264,12 +1269,13 @@ export function rolandSystemExclusive(
                 if (a1 === 0x41 || a1 === 0x51) {
                     // 51 means BLOCK B (+16 channels)
                     // Testcase: 95043-2.KYC.mid
-                    if (this.systemParameters.drumLock) return;
                     // In gs, the map is offset by the default (e.g. 1)
                     // So 0 means drum map 1, 1 means drum map 2, etc.
                     const map = (a2 >> 4) + DEFAULT_GS_DRUM_MAP;
                     const drumKey = a3;
                     const param = a2 & 0xf;
+                    // The name is only shown on the display, which the lock doesn't cover
+                    if (this.systemParameters.drumLock && param !== 0) return;
                     switch (param) {
                         default: {
                             SpessaLog.gsFail("Drum Setup", [param]);

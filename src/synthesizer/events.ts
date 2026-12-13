@@ -577,7 +577,8 @@ export interface SynthesizerEvent {
      *
      * Notable messages that can trigger this event:
      *
-     * - GS Display Data (Model ID `0x45`) messages with the first address byte `0x10` or `0x20`
+     * - Roland Display Data (Model ID `0x45`) messages, all of them (`0x10` is the Sound Canvas display,
+     *   `0x20` the SC-8850 one)
      * - GS Patch Name
      * - GS Drum Map Name
      * - GS User Drum Set Name

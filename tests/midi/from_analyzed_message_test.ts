@@ -567,6 +567,7 @@ throws("Controller Matrix source 6", () =>
         type: "Controller Matrix",
         part: 0,
         system: "gs",
+        // @ts-expect-error Testing if it throws
         source: 6,
         destination: 0,
         value: 64

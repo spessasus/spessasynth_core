@@ -6,7 +6,11 @@ export {
     MIDIMessageTypes,
     RegisteredParameterTypes,
     NonRegisteredParameterTypesLSB,
-    NonRegisteredParameterTypesMSB
+    NonRegisteredParameterTypesMSB,
+    MatrixSources,
+    type MatrixSource,
+    MatrixDestinations,
+    type MatrixDestination
 } from "./enums";
 
 export { MIDIMessage } from "./midi_message";

@@ -1,30 +1,21 @@
 import { drumSetupReaches } from "../../../midi/midi_tools/state_tracker/part_rules";
-import {
-    type MatrixDestination,
-    MatrixDestinations,
-    type MatrixSource,
-    MatrixSources
-} from "../channel/enums";
 import { SpessaLog } from "../../../utils/loggin";
-import { type MIDIController, MIDIControllers } from "../../../midi/enums";
+import {
+    type MatrixSource,
+    MatrixSources,
+    type MIDIController,
+    MIDIControllers
+} from "../../../midi/enums";
 import type { SpessaSynthProcessor } from "../../processor";
 import type { SysExAcceptedArray } from "../../../midi/types";
 import {
     DEFAULT_XG_DRUM_MAP,
     hasDataBytes,
     isWholeParameterMessage,
-    MELODIC_MAP
+    MELODIC_MAP,
+    XG_MATRIX_DESTINATIONS
 } from "../../../midi/midi_tools/sysex_data";
 import * as MIDIUtils from "../../../midi/midi_tools/midi_utils";
-
-const XG_MATRIX_DESTINATIONS: MatrixDestination[] = [
-    MatrixDestinations.pitch,
-    MatrixDestinations.cutoff,
-    MatrixDestinations.amplitude,
-    MatrixDestinations.lfo1Pitch,
-    MatrixDestinations.lfo1Filter,
-    MatrixDestinations.lfo1Amplitude
-];
 
 /**
  * Handles a Yamaha XG system exclusive
