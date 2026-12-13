@@ -355,6 +355,13 @@ export class SpessaSynthSequencer {
      * > **Tip**
      * >
      * > While the song loops, a time after the loop end stops at the loop end, playback never gets past it.
+     *
+     * > **Tip**
+     * >
+     * > Setting the time resets the synthesizer and plays the file up to the new time without its notes,
+     * > with only the last value of each controller and parameter. The synthesizer gets these messages like an external
+     * > device would (see {@link externalMIDIPlayback}). Notes held from before the new time don't sound until they
+     * > are played again, and a held sostenuto pedal holds no notes.
      * @param time the time to set in seconds.
      */
     public set currentTime(time) {
