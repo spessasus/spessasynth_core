@@ -35,15 +35,15 @@ export function isWholeParameterMessage(
 
 /**
  * Counts the data bytes of a GS message, which end before the checksum.
- * The checksum is the last byte before the first F7. The length can't be used, as files write two F7 bytes.
- * A checksum above 127 ends the data by itself.
+ * The checksum is the last byte before the first F7, or before F0 when a file runs into the next message without F7.
+ * The length can't be used, as files write two F7 bytes. A checksum above 127 ends the data by itself.
  * @param syx The message, without F0.
  * @param first The index of the first data byte.
  */
 export function gsDataByteCount(syx: SysExAcceptedArray, first: number) {
     let end = first;
     while (end < syx.length && syx[end] <= 0x7f) end++;
-    return syx[end] === 0xf7 || end === syx.length
+    return syx[end] === 0xf7 || syx[end] === 0xf0 || end === syx.length
         ? end - first - 1
         : end - first;
 }
