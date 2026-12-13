@@ -59,7 +59,7 @@ export function voiceMessage(
     switch (event.statusByte & 0xf0) {
         case MIDIMessageTypes.noteOn: {
             // Velocity 0 is a note off
-            if (data[1] > 0) this.noteOn(part, data[0]);
+            if (data[1] > 0) this.noteOn(part, data[0], data[1]);
             else this.noteOff(part, data[0]);
             break;
         }
@@ -285,14 +285,16 @@ export function programChange(
 
 /**
  * Mirrors the bookkeeping of MIDIChannel.noteOn (channel/note_on.ts): a note the part plays becomes the portamento
- * start note, a held key, and the note of a mono part.
+ * start note, a held key, and the note and velocity of a mono part.
  * @param part The part.
  * @param note The MIDI note number.
+ * @param velocity The received velocity.
  */
 export function noteOn(
     this: MIDIStateTracker,
     part: TrackedPart,
-    note: number
+    note: number,
+    velocity: number
 ) {
     if (!part.hasPreset || note > 127 || note < 0) return;
     // The key shift may push the note out of range (with the default system key shift parameters)
@@ -317,7 +319,9 @@ export function noteOn(
     part.portamentoNote = note;
     part.portamentoNoteFromNote = true;
     part.playingNotes[note] = true;
-    if (isMonoPart(part.polyMode, part.drumFlag)) part.lastMonoNote = note;
+    if (!isMonoPart(part.polyMode, part.drumFlag)) return;
+    part.lastMonoNote = note;
+    part.lastMonoVelocity = velocity;
 }
 
 /**
@@ -335,5 +339,5 @@ export function noteOff(
     part.playingNotes[note] = false;
     if (!isMonoPart(part.polyMode, part.drumFlag)) return;
     const restore = monoRestoreNote(part.playingNotes, part.lastMonoNote, note);
-    if (restore !== -1) this.noteOn(part, restore);
+    if (restore !== -1) this.noteOn(part, restore, part.lastMonoVelocity);
 }

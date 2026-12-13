@@ -1272,6 +1272,27 @@ export class MIDIChannel {
     }
 
     /**
+     * Sets the note state that only notes change: the portamento start note, the pending portamento (CC 84),
+     * and the note and velocity of mono mode. No events are sent.
+     * @param lastPortamentoNote The portamento start note, -1 is none.
+     * @param portamentoForce If the next note glides even with portamento off (a pending CC 84).
+     * @param lastMonoNote The note mono mode plays, -1 is none.
+     * @param lastMonoVelocity The velocity of that note (as received, before the velocity sense).
+     * @internal
+     */
+    public setNoteState(
+        lastPortamentoNote: number,
+        portamentoForce: boolean,
+        lastMonoNote: number,
+        lastMonoVelocity: number
+    ) {
+        this.lastPortamentoNote = lastPortamentoNote;
+        this.portamentoForce = portamentoForce;
+        this.lastMonoNote = lastMonoNote;
+        this.lastMonoVelocity = lastMonoVelocity;
+    }
+
+    /**
      *
      * @param sourceUsesCC what modulators should be computed, -1 means all, 0 means modulator source enum 1 means midi controller.
      * @param sourceIndex
@@ -1281,8 +1302,7 @@ export class MIDIChannel {
         // Every matrix source goes through here
         if (this.matrix.active) this.recomputeMatrix();
         let vc = 0;
-        // A seek replays many controllers, the sounding voices are updated once when it ends
-        if (this._voiceCount > 0 && !this.synthCore.seeking)
+        if (this._voiceCount > 0)
             for (const v of this.synthCore.voices) {
                 if (!(v.channel === this.channel && v.isActive)) {
                     continue;

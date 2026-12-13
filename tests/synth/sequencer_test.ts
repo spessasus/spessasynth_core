@@ -1,7 +1,9 @@
 import {
     BasicMIDI,
     MIDIBuilder,
+    MIDIControllers,
     MIDIMessageTypes,
+    MIDIUtils,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
@@ -468,5 +470,122 @@ synth.stopAll(true);
     );
 }
 synth.onEventCall = onSynthEvent;
+
+// A seek sends everything it keeps before every message that goes out at once.
+// That keeps the order right for a part that receives another channel (Rx), which the seek's tracker doesn't follow.
+// Part 2 receives channel 1, a part SysEx sets its bend range to 12, then an RPN on channel 1 sets 2: playback ends at 2
+{
+    const song = new MIDIBuilder({ name: "Rx order", timeDivision: 480 });
+    song.tracks[0].pushEvents(
+        MIDIUtils.reset(0, "gs"),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 2,
+                parameter: "rxChannel",
+                value: 1
+            },
+            { ticks: 10 }
+        ),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 2,
+                parameter: "pitchWheelRange",
+                value: 12
+            },
+            { ticks: 20 }
+        ),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 1,
+                parameter: "pitchWheelRange",
+                value: 2
+            },
+            { ticks: 30 }
+        )
+    );
+    song.noteOn(1920, 0, 0, 60, 100);
+    song.noteOff(2400, 0, 0, 60);
+    song.flush();
+    const rxSynth = new SpessaSynthProcessor(SAMPLE_RATE);
+    const rxSeq = new SpessaSynthSequencer(rxSynth);
+    rxSeq.loadNewSongList([BasicMIDI.fromArrayBuffer(song.writeMIDI())]);
+    rxSeq.pause();
+    // The first note comes after the seek target
+    rxSeq.skipToFirstNoteOn = false;
+    rxSeq.currentTime = 1;
+    const range = rxSynth.midiChannels[2].midiParameters.pitchWheelRange;
+    check(
+        range === 2,
+        `A seek keeps the order for a part that receives another channel (bend range ${range})`
+    );
+}
+
+// A reset leaves CC 84 in the controller table, so a seek gives the synth the CC 84 the file sent before it
+{
+    const song = new MIDIBuilder({
+        name: "CC 84 and reset",
+        timeDivision: 480
+    });
+    song.controllerChange(0, 0, 0, MIDIControllers.portamentoControl, 60);
+    song.addEvent(
+        10,
+        0,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00])
+    );
+    song.controllerChange(960, 0, 0, MIDIControllers.portamentoControl, 72);
+    song.noteOn(2880, 0, 0, 60, 100);
+    song.noteOff(3360, 0, 0, 60);
+    song.flush();
+    const portaSynth = new SpessaSynthProcessor(SAMPLE_RATE);
+    const portaSeq = new SpessaSynthSequencer(portaSynth);
+    portaSeq.loadNewSongList([BasicMIDI.fromArrayBuffer(song.writeMIDI())]);
+    portaSeq.pause();
+    portaSeq.skipToFirstNoteOn = false;
+    // After the second CC 84, then back before it
+    portaSeq.currentTime = 1.5;
+    portaSeq.currentTime = 0.5;
+    const cc84 =
+        portaSynth.midiChannels[0].midiControllers[
+            MIDIControllers.portamentoControl
+        ] >> 7;
+    check(cc84 === 60, `A seek keeps the CC 84 a reset leaves (CC 84 ${cc84})`);
+}
+
+// A seek gives the synth everything it keeps before a reset: the synth may ignore the reset (another device ID),
+// While the seek's tracker accepts every device ID. Playback keeps CC 7 = 40 here
+{
+    const song = new MIDIBuilder({
+        name: "Other device ID",
+        timeDivision: 480
+    });
+    song.controllerChange(0, 0, 0, MIDIControllers.mainVolume, 40);
+    song.addEvent(
+        10,
+        0,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00], 0x11)
+    );
+    song.noteOn(2880, 0, 0, 60, 100);
+    song.noteOff(3360, 0, 0, 60);
+    song.flush();
+    const idSynth = new SpessaSynthProcessor(SAMPLE_RATE);
+    idSynth.setSystemParameter("deviceID", 0x10);
+    const idSeq = new SpessaSynthSequencer(idSynth);
+    idSeq.loadNewSongList([BasicMIDI.fromArrayBuffer(song.writeMIDI())]);
+    idSeq.pause();
+    idSeq.skipToFirstNoteOn = false;
+    idSeq.currentTime = 1;
+    const volume =
+        idSynth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >>
+        7;
+    check(
+        volume === 40,
+        `A seek keeps the values before a reset the synth ignores (volume ${volume})`
+    );
+}
 
 finish("sequencer_test");

@@ -507,8 +507,9 @@ interface ProtectedChannel {
     lastMonoNote: number;
 }
 
-// Plays the file into a synth with a sequencer seek to its end, walks the tracker to the same index
-// And returns the differences
+// Plays every event of the file into a synth through the sequencer's playback dispatch, up to where a seek to the end
+// Stops, walks the tracker to the same index and returns the differences.
+// Not a seek: a seek takes the note state from its own tracker, so it couldn't show a tracker mistake
 function synthDiffs(
     midi: BasicMIDI,
     withBank: boolean,
@@ -517,14 +518,20 @@ function synthDiffs(
     const synth = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
     if (withBank) synth.soundBankManager.addSoundBank(bank, "main");
     const seq = new SpessaSynthSequencer(synth);
+    seq.skipToFirstNoteOn = false;
     seq.loadNewSongList([midi]);
-    seq.currentTime = midi.duration;
-    const stop = (seq as unknown as { index: number }).index;
+    seq.pause();
+    const internal = seq as unknown as {
+        seekStopIndex: (time: number, ticks: number | undefined) => number;
+        processEvent: (event: MIDIMessage, track: number) => void;
+    };
+    const stop = internal.seekStopIndex(midi.duration, undefined);
+    for (let i = 0; i < stop; i++) {
+        const { tr, ev } = midi.timeline[i];
+        internal.processEvent(midi.tracks[tr].events[ev], tr);
+    }
     const tracker = new MIDIStateTracker(midi, options);
     walk(tracker, midi, stop);
-    // A seek that reaches the end lets go of the sustain on every channel the synth has (sendMIDIAllOff)
-    for (const p of tracker.parts)
-        p.controllers[MIDIControllers.sustainPedal] = 0;
     return compareStates(tracker, synth, midi.midiChannelCount);
 }
 

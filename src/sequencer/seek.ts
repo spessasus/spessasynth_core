@@ -12,6 +12,8 @@ import {
 } from "../midi/enums";
 import type { SpessaSynthSequencer } from "./sequencer";
 import { analyzeSysEx } from "../midi/midi_tools/midi_utils";
+import { synthSeekTarget } from "./seek_target_synth";
+import { externalSeekTarget } from "./seek_target_external";
 import {
     KEPT_CHANNEL_PRESSURE,
     KEPT_PITCH_WHEEL,
@@ -207,41 +209,96 @@ function sysExValueKey(
 }
 
 /**
- * Plays the MIDI file to a specific time or ticks with external MIDI playback.
+ * Where a seek sends its messages: the synthesizer ({@link synthSeekTarget}) or the external MIDI output
+ * ({@link externalSeekTarget}). A seek uses one target from its start to its end.
+ * @internal
+ */
+export interface SeekTarget {
+    /**
+     * If CC 88 and the note stops are kept as values and CC 84 goes out in file order. The synthesizer writes every
+     * controller into its table, a device gets none of them (they belong to notes the seek doesn't send).
+     */
+    readonly keepsOneShots: boolean;
+    /**
+     * If everything kept goes out before every MIDI message sent at once, resets included. Otherwise only the
+     * kept values the message needs go out first (KeptValues.flushFor) and a reset forgets them, which saves
+     * messages on a slow MIDI cable but trusts the tracker's guess of the parts a message reaches.
+     */
+    readonly flushesBeforeEveryMessage: boolean;
+    /**
+     * The device port a message goes out on, or -1 when the target doesn't get it.
+     * The tracker and the kept values don't see a message the target doesn't get.
+     * @param event The message.
+     * @param trackIndex Its track.
+     * @param analyzed Its analysis, for a SysEx.
+     */
+    sendPort(
+        event: MIDIMessage,
+        trackIndex: number,
+        analyzed: readonly AnalyzedMessage.SysEx[] | undefined
+    ): number;
+    /**
+     * Sends a message of the file at once (a meta event is only reported).
+     * @param event The message.
+     * @param trackIndex Its track.
+     * @param sendPort The device port from {@link sendPort}.
+     */
+    sendAtOnce(event: MIDIMessage, trackIndex: number, sendPort: number): void;
+    /**
+     * Sends a kept value.
+     * @param message The message bytes: a channel message for the channel on the port, or a SysEx with its F0 byte.
+     * @param port The device port.
+     */
+    sendKept(message: number[], port: number): void;
+    /**
+     * Restores what the notes left (the seek sends no notes), after everything kept went out.
+     * @param tracker The seek's tracker, at the seek's target.
+     */
+    finish(tracker: MIDIStateTracker): void;
+}
+
+/**
+ * Plays the MIDI file to a specific time or ticks, for the synthesizer or for external MIDI playback.
+ * The synthesizer knows nothing about seeking: it gets reduced messages like a device would.
  * A MIDI port carries only about a thousand messages a second, so every message can't be sent again.
- * The state tracker follows the file like the synthesizer. The values whose last write is all that matters are
- * kept in their original form (controllers, pitch wheels and pressures per channel, GS, XG and universal parameter
- * SysEx per address), everything else goes out at once in file order. Notes, CC 84 and the High Resolution Velocity
- * Prefix (CC 88, which belongs to the next note) never do. Neither do All Sound Off, All Notes Off and the omni
- * mode messages (CC 120 and 123-125): they only stop notes, and no note plays after the seek.
- * A kept value is dropped only by a reset, a later write of the same key, or the superseded skip: a message sent
- * at once first sends the kept values up to the newest kept write of what it writes, leaving out a channel value
- * (not a poly pressure) it replaces on every part the value reached. Otherwise kept values only go out later than
- * in the file, in write order (see {@link KeptValues}).
- * A message the tracker can't follow first sends everything kept (see flushesAllKept). A reset forgets it all.
+ * The state tracker follows the file on its own, like it would for any device: it never reads the synthesizer.
+ * The values whose last write is all that matters are kept in their original form (controllers, pitch wheels
+ * and pressures per channel, GS, XG and universal parameter SysEx per address), everything else goes out at once
+ * in file order. Notes never do. For a device, CC 84, the High Resolution Velocity Prefix (CC 88, which belongs to
+ * the next note) and All Sound Off, All Notes Off and the omni mode messages (CC 120 and 123-125, they only stop
+ * notes) don't either (see {@link SeekTarget.keepsOneShots}).
+ * A kept value is dropped only by a reset, a later write of the same key, or the superseded skip of a device
+ * target: a message sent at once first sends the kept values up to the newest kept write of what it writes,
+ * leaving out a channel value (not a poly pressure) it replaces on every part the value reached. Otherwise kept
+ * values only go out later than in the file, in write order (see {@link KeptValues}).
+ * A message the tracker can't follow first sends everything kept (see flushesAllKept). A reset forgets it all for a
+ * device, the synthesizer gets it before the reset (see resetKept).
  * A SysEx escape carrying a whole SysEx goes to the tracker as a SysEx too, the device reads it.
- * At the end, every channel gets CC 84 when its part wants a note: the note of a pending CC 84 (the synthesizer
- * clears it only when a note glides), or the last note of a part with portamento on.
+ * At the end the target restores what the notes left ({@link SeekTarget.finish}).
  * A reset on any port forgets the kept values of every port, like the synthesizer (one device) and the hardware
  * (a reset on any port resets the whole device, verified on 88emu).
+ * The end follows the boundary rule of the playback: without an active loop it plays the whole last
+ * tick and leaves the position at the end, so the next tick finishes the song. With an active loop, a seek to the
+ * loop end or later stops before the loop end's tick, and the next tick goes on like playback.
+ * Event listeners are called during the seek and must not change the sequencer (see
+ * {@link SpessaSynthSequencer.onEventCall}).
  * Known limits:
- * - With several external devices on different ports, a reset on one port drops the other ports' kept values.
  * - Rx is not followed yet: the tracker treats part N as channel N. The kept values still go out on their own
- *   channels and Rx and RX PORT messages in file order (everything kept goes out before them), so the device routes them like
- *   the file. But the CC 84 note and the kept values a message replaces are decided by the part with the channel's
- *   number, so a part the file moves with Rx can get a wrong CC 84, or lose a kept value only another part replaced.
- * - A part on a device port no port of the file addresses doesn't get CC 84, the file can't send there.
- * - The last note goes out as CC 84 only when portamento is on at the seek point, so a CC 65 turned on after the
- *   seek point doesn't glide from a note before it. That CC 84 sets the portamento force, which the synthesizer
- *   doesn't have then, and it stays in the controller table.
- * - Real devices may use up a CC 84 on any next note, glide or not. The seek follows the synthesizer's rule.
+ *   channels and Rx and RX PORT messages in file order (everything kept goes out before them), so the device routes
+ *   them like the file. But the note state (CC 84 for a device), and for a device the kept values a message
+ *   replaces, are decided by the part with the channel's number.
  * - The sostenuto pedal is kept as a value, it holds no notes after the seek.
- * The end follows the same boundary rule as the internal seek.
+ * - The tracker doesn't know the synthesizer's own settings, so the note state set at the end can differ from
+ *   playback with a locked controller (CC 5, 65 or 84), a locked system, a muted channel, a preset lock, black MIDI
+ *   mode, a preset the host gives through onMissingPreset, drum keys with note on reception off, MIDI Tuning
+ *   Standard tunings, the host's key shift settings, or a device ID the synthesizer is set to (the tracker accepts
+ *   the SysEx of every device ID).
+ * - The device limits of {@link externalSeekTarget}.
  * @param time in seconds, the clock is set to it after the seek.
  * @param ticks optional MIDI ticks, when given they decide where the seek stops instead of time.
  * @returns true if the MIDI file is not finished.
  */
-export function setTimeToExternal(
+export function seek(
     this: SpessaSynthSequencer,
     time: number,
     ticks: number | undefined = undefined
@@ -250,6 +307,9 @@ export function setTimeToExternal(
     if (!midi) {
         return false;
     }
+    const target = this.externalMIDIPlayback
+        ? externalSeekTarget.call(this)
+        : synthSeekTarget.call(this);
     // Reset everything
     this.sendMIDIReset();
     this.index = 0;
@@ -260,15 +320,13 @@ export function setTimeToExternal(
     let kept = this.keptValues;
     if (tracker?.parts.length !== midi.midiChannelCount || !kept) {
         tracker = new MIDIStateTracker(midi, { ports: this.ports });
-        kept = new KeptValues(midi.midiChannelCount, (message, port) =>
-            this.sendMIDIMessage(message, port)
-        );
+        kept = new KeptValues(midi.midiChannelCount);
         this.seekTracker = tracker;
         this.keptValues = kept;
     }
     // Starts the parts and the ports like a fresh playback
     tracker.reset();
-    kept.start();
+    kept.start((message, port) => target.sendKept(message, port));
 
     // Save tempo changes
     // Testcase:
@@ -286,17 +344,13 @@ export function setTimeToExternal(
         const event = tracks[trackIndex].events[ev];
         const status = event.statusByte;
 
-        // The tracker models the external device here: a message external playback doesn't send
-        // (above the song's channels, a SysEx the filter drops, a port select) never reaches it or the kept values
-        // A SysEx is analyzed once, for the send decision and the tracker
+        // A SysEx is analyzed once, for the target's send decision and the tracker
+        const devicePort = tracker.devicePort(trackIndex);
         const analyzed =
             status === MIDIMessageTypes.systemExclusive
-                ? analyzeSysEx(event.data, tracker.devicePort(trackIndex))
+                ? analyzeSysEx(event.data, devicePort)
                 : undefined;
-        const sendPort =
-            status >= 0x80
-                ? this.externalSendPort(event, trackIndex, analyzed)
-                : 0;
+        const sendPort = target.sendPort(event, trackIndex, analyzed);
         if (sendPort < 0) continue;
         // A SysEx escape carrying a whole SysEx goes out as it is and the device reads it,
         // So the tracker gets it as a SysEx (rare, the allocation is fine). It sends everything kept first, or resets
@@ -319,7 +373,7 @@ export function setTimeToExternal(
             )
                 kept.flushAll();
             else kept.forgetAll();
-            this.sendMIDIMessage(Array.from(event.toBytes()), sendPort);
+            target.sendAtOnce(event, trackIndex, sendPort);
             continue;
         }
 
@@ -329,6 +383,9 @@ export function setTimeToExternal(
 
         switch (result.kind) {
             case "voice": {
+                // A voice message on a port without the song's channels reaches nothing, playback drops it too
+                // (only the synthesizer target gets here with one, external playback doesn't send it)
+                if (result.channel < 0) break;
                 // A message the seek sends with a data byte of 128 or more (a damaged file) goes out as it is,
                 // Like playback sends it. It is never kept, a controller or key number like that would land
                 // In another slot. What the seek doesn't send (notes, CC 84 and 88, the note stops) stays dropped
@@ -343,21 +400,29 @@ export function setTimeToExternal(
 
                     case MIDIMessageTypes.controllerChange: {
                         const controller = data[0];
-                        if (KEPT_CCS.has(controller) && !damaged)
+                        const isOneShot =
+                            controller === MIDIControllers.portamentoControl ||
+                            controller === MIDIControllers.undefinedCC88 ||
+                            NOTE_STOP_CCS.has(controller as MIDIController);
+                        // A target that keeps the one-shots gets CC 84 in file order: a reset leaves CC 84 in the
+                        // Controller table but would forget a kept one. The note state is set at the end anyway
+                        const keep =
+                            KEPT_CCS.has(controller) ||
+                            (isOneShot &&
+                                target.keepsOneShots &&
+                                controller !==
+                                    MIDIControllers.portamentoControl);
+                        if (keep && !damaged)
                             kept.writeChannel(
                                 channel,
                                 controller,
                                 data[1],
                                 written
                             );
-                        // CC 84 is a one-shot the end of the seek restores, the velocity prefix (CC 88) belongs to
-                        // A note the seek doesn't send, the note stops do nothing after it
-                        else if (
-                            controller !== MIDIControllers.portamentoControl &&
-                            controller !== MIDIControllers.undefinedCC88 &&
-                            !NOTE_STOP_CCS.has(controller as MIDIController)
-                        )
-                            this.sendInFileOrder(
+                        else if (!isOneShot || target.keepsOneShots)
+                            sendInFileOrder(
+                                target,
+                                kept,
                                 event,
                                 trackIndex,
                                 result,
@@ -368,7 +433,9 @@ export function setTimeToExternal(
 
                     case MIDIMessageTypes.pitchWheel: {
                         if (damaged) {
-                            this.sendInFileOrder(
+                            sendInFileOrder(
+                                target,
+                                kept,
                                 event,
                                 trackIndex,
                                 result,
@@ -387,7 +454,9 @@ export function setTimeToExternal(
 
                     case MIDIMessageTypes.channelPressure: {
                         if (damaged) {
-                            this.sendInFileOrder(
+                            sendInFileOrder(
+                                target,
+                                kept,
                                 event,
                                 trackIndex,
                                 result,
@@ -406,7 +475,9 @@ export function setTimeToExternal(
 
                     case MIDIMessageTypes.polyPressure: {
                         if (damaged) {
-                            this.sendInFileOrder(
+                            sendInFileOrder(
+                                target,
+                                kept,
                                 event,
                                 trackIndex,
                                 result,
@@ -429,7 +500,9 @@ export function setTimeToExternal(
                     Testcase: (GS88Pro)Th19_1S(KR.Palto47)
                      */
                     default: {
-                        this.sendInFileOrder(
+                        sendInFileOrder(
+                            target,
+                            kept,
                             event,
                             trackIndex,
                             result,
@@ -448,9 +521,8 @@ export function setTimeToExternal(
                     action !== "apply" &&
                     action !== "ignore"
                 ) {
-                    // A reset makes everything kept before it meaningless
-                    kept.forgetAll();
-                    this.sendMIDIMessage(Array.from(event.toBytes()), sendPort);
+                    resetKept(target, kept);
+                    target.sendAtOnce(event, trackIndex, sendPort);
                     break;
                 }
                 const key =
@@ -466,13 +538,20 @@ export function setTimeToExternal(
                     kept.writeSysEx(key, event, sendPort, written);
                     break;
                 }
-                this.sendInFileOrder(event, trackIndex, result, sendPort);
+                sendInFileOrder(
+                    target,
+                    kept,
+                    event,
+                    trackIndex,
+                    result,
+                    sendPort
+                );
                 break;
             }
 
             case "reset": {
-                kept.forgetAll();
-                this.sendMIDIMessage(Array.from(event.toBytes()), sendPort);
+                resetKept(target, kept);
+                target.sendAtOnce(event, trackIndex, sendPort);
                 break;
             }
 
@@ -487,7 +566,14 @@ export function setTimeToExternal(
                     savedTempo = event;
                     savedTempoTrack = trackIndex;
                 } else
-                    this.sendInFileOrder(event, trackIndex, result, sendPort);
+                    sendInFileOrder(
+                        target,
+                        kept,
+                        event,
+                        trackIndex,
+                        result,
+                        sendPort
+                    );
                 break;
             }
         }
@@ -495,30 +581,9 @@ export function setTimeToExternal(
 
     // Everything still kept, in write order
     kept.flushAll();
-
-    // CC 84 for each part that wants a note, on the part's own channel (Rx is not followed yet, see the limits above)
-    for (const part of tracker.parts) {
-        const channel = part.channel;
-        // The file can't send on a device port none of its ports addresses
-        if (!tracker.channelHasFilePort(channel)) continue;
-        // A pending CC 84, or the last note of a part with portamento on
-        const note =
-            part.portamentoForce ||
-            (part.portamentoNoteFromNote &&
-                part.controllers[MIDIControllers.portamentoOnOff] >= 8192)
-                ? part.portamentoNote
-                : -1;
-        // A damaged CC 84 (a value of 128 or more) can't be sent as one, the synthesizer keeps it as it is
-        if (note < 0 || note > 0x7f) continue;
-        this.sendMIDIMessage(
-            [
-                MIDIMessageTypes.controllerChange | (channel & 0x0f),
-                MIDIControllers.portamentoControl,
-                note
-            ],
-            channel >> 4
-        );
-    }
+    // The notes held at the target never sounded, resuming must not strike them again
+    for (const notes of this.playingNotes) notes.clear();
+    target.finish(tracker);
 
     // Restoring tempo
     if (savedTempo) {
@@ -532,25 +597,42 @@ export function setTimeToExternal(
 }
 
 /**
- * Sends a message at once in file order. Before it goes out, everything kept goes out when the tracker can't follow it
- * (flushesAllKept), otherwise the kept values up to the newest kept write of what it writes (KeptValues.flushFor).
+ * Before a reset: a target that gets everything kept before every message ({@link SeekTarget.flushesBeforeEveryMessage},
+ * the synthesizer) gets it before the reset too. That is right whether it applies the reset or not: the tracker
+ * accepts every device ID, the synthesizer may ignore a reset for another one.
+ * Otherwise the reset makes everything kept before it meaningless and it is forgotten, which saves messages.
+ * @param target The seek's target.
+ * @param kept The seek's kept values.
+ */
+function resetKept(target: SeekTarget, kept: KeptValues) {
+    if (target.flushesBeforeEveryMessage) kept.flushAll();
+    else kept.forgetAll();
+}
+
+/**
+ * Sends a message at once in file order. Before it goes out, everything kept goes out when the target wants that
+ * ({@link SeekTarget.flushesBeforeEveryMessage}) or the tracker can't follow the message (flushesAllKept),
+ * otherwise the kept values up to the newest kept write of what it writes (KeptValues.flushFor).
+ * @param target The seek's target.
+ * @param kept The seek's kept values.
  * @param event The message.
  * @param trackIndex Its track.
  * @param result The tracker's result for it.
- * @param sendPort The device port external playback sends it on (decided once per event), unused for a meta event.
+ * @param sendPort The device port from {@link SeekTarget.sendPort}.
  */
-export function sendInFileOrder(
-    this: SpessaSynthSequencer,
+function sendInFileOrder(
+    target: SeekTarget,
+    kept: KeptValues,
     event: MIDIMessage,
     trackIndex: number,
     result: TrackerResult,
     sendPort: number
 ) {
-    const kept = this.keptValues!;
-    if (flushesAllKept(event, result)) kept.flushAll();
+    if (
+        (target.flushesBeforeEveryMessage && event.statusByte >= 0x80) ||
+        flushesAllKept(event, result)
+    )
+        kept.flushAll();
     else kept.flushFor(result.written);
-    if (event.statusByte >= 0x80)
-        this.sendMIDIMessage(Array.from(event.toBytes()), sendPort);
-    // A meta event is reported (and a port event can't get here, the tracker took it)
-    else this.processEvent(event, trackIndex);
+    target.sendAtOnce(event, trackIndex, sendPort);
 }

@@ -69,7 +69,7 @@ export function externalSendPort(
 }
 
 /**
- * Processes a MIDI event.
+ * Processes a MIDI event: external playback sends its bytes, otherwise {@link dispatchEvent} plays it.
  * @param event The MIDI event to process.
  * @param trackIndex The index of the track the event belongs to.
  */
@@ -78,13 +78,6 @@ export function processEventInternal(
     event: MIDIMessage,
     trackIndex: number
 ) {
-    // Undefined when the song has no channels on the track's device port: its voice messages are dropped.
-    // Its SysEx still reaches the synth from that port, so the global parameters (resets, master settings) apply.
-    // A reset on any port resets the whole device. Verified on 88emu.
-    // Testcase: 43551.KYC.mid (a GS reset for an unused port B resets port A's drum part too)
-    const portOffset = this.ports!.offset(trackIndex);
-    const devicePort = this.ports!.devicePort(trackIndex);
-
     if (
         this.externalMIDIPlayback && // Do not send meta events
         event.statusByte >= 0x80
@@ -98,8 +91,27 @@ export function processEventInternal(
             );
         return;
     }
+    this.dispatchEvent(event, trackIndex);
+}
+
+/**
+ * Plays a MIDI event on the synthesizer, or reports a meta event.
+ * @param event The MIDI event.
+ * @param trackIndex The index of the track the event belongs to.
+ */
+export function dispatchEventInternal(
+    this: SpessaSynthSequencer,
+    event: MIDIMessage,
+    trackIndex: number
+) {
     // The synth would ignore a file's port select with a log, every seek replays it, so it stops here
     if (isFilePortSelect(event)) return;
+    // Undefined when the song has no channels on the track's device port: its voice messages are dropped.
+    // Its SysEx still reaches the synth from that port, so the global parameters (resets, master settings) apply.
+    // A reset on any port resets the whole device. Verified on 88emu.
+    // Testcase: 43551.KYC.mid (a GS reset for an unused port B resets port A's drum part too)
+    const portOffset = this.ports!.offset(trackIndex);
+    const devicePort = this.ports!.devicePort(trackIndex);
 
     const offset = portOffset ?? this.synth.midiChannels.length;
     let status: MIDIMessageType;

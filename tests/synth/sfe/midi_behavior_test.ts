@@ -1906,36 +1906,6 @@ const XG_ON = [0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7];
     );
 }
 
-// A note replayed during a sequencer seek doesn't cut a tail still releasing from before it (mono mode)
-{
-    const bank = makeBank(sineSample(), {
-        [GeneratorTypes.releaseVolEnv]: 1200
-    });
-    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
-        effectsEnabled: false,
-        eventsEnabled: false
-    });
-    synth.soundBankManager.addSoundBank(bank, "main");
-    await synth.ready;
-    const channel = synth.midiChannels[0];
-    channel.controllerChange(MIDIControllers.monoModeOn, 1);
-    channel.noteOn(40, 100);
-    channel.noteOff(40);
-    // A seek replays a note on and its note off, then ends
-    synth.seeking = true;
-    channel.noteOn(41, 100);
-    channel.noteOn(40, 100);
-    channel.noteOff(40);
-    synth.endSeek();
-    const left = new Float32Array(128);
-    const right = new Float32Array(128);
-    for (let q = 0; q < 35; q++) synth.process(left, right);
-    check(
-        synth.voices.some((v) => v.isActive && v.midiNote === 40),
-        "a note replayed during a seek keeps the releasing tail from before it"
-    );
-}
-
 // Each part listens to its own port, GS Rx is a channel on that port, resets and snapshots keep it.
 // A locked Rx channel keeps the port through a reset
 {

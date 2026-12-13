@@ -46,7 +46,7 @@ export function completeSeek(
     this.index = stopIndex;
     const finished = !this.loopActive && stopIndex >= this.timing.endIndex;
     if (finished) {
-        // Outside the seeking mode and after any restored values, so the stop really stops
+        // After every restored value, so the stop really stops
         this.sendMIDIAllOff();
         time = m.duration;
     }

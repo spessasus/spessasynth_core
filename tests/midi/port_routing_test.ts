@@ -763,7 +763,8 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     }
 }
 
-// 22. After an internal seek, the controller events report the values the synth has (a reset in between changed them),
+// 22. After an internal seek, the events end like playback's: a value set before a reset comes before the reset's
+// Event, so a listener that follows them in order ends with the reset's value like the synth.
 // And a note held at the seek point isn't struck when playback resumes
 {
     const m = new MIDIBuilder({ name: "seek events", format: 1 });
@@ -786,14 +787,19 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const seq = new SpessaSynthSequencer(synth);
     seq.loadNewSongList([parsed]);
     seq.pause();
-    let pan: number | undefined;
+    // The event order: the index of the last pan event and of the last reset event
+    let count = 0;
+    let lastPan = -1;
+    let lastReset = -1;
     synth.onEventCall = (e) => {
+        count++;
+        if (e.type === "reset") lastReset = count;
         if (
             e.type === "controllerChange" &&
             e.data.channel === 0 &&
             e.data.controller === MIDIControllers.pan
         )
-            pan = e.data.value;
+            lastPan = count;
     };
     seq.currentTime = parsed.midiTicksToSeconds(500);
     // Play strikes the notes the sequencer holds as playing (no sound bank here, so it is checked directly)
@@ -809,9 +815,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     }
     const struck = held > 0;
     check(
-        "22. seek events carry the final values and held notes are not struck again",
-        pan === 64 && !struck,
-        `pan event ${pan}, note struck ${struck}`
+        "22. seek events end like playback (a value before a reset comes before it) and held notes are not struck again",
+        lastReset > lastPan &&
+            synth.midiChannels[0].midiControllers[MIDIControllers.pan] >> 7 ===
+                64 &&
+            !struck,
+        `last pan event ${lastPan}, last reset event ${lastReset}, synth pan ${synth.midiChannels[0].midiControllers[MIDIControllers.pan] >> 7}, note struck ${struck}`
     );
 }
 

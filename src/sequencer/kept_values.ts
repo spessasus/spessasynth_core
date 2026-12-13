@@ -39,7 +39,7 @@ interface KeptSysEx {
 }
 
 /**
- * The values the external seek keeps instead of sending them at once, each with the counter of its last write.
+ * The values the seek keeps instead of sending them at once, each with the counter of its last write.
  * Channel values are kept per absolute channel (the device port and the channel) in numeric slots,
  * SysEx values per numeric key (the device port, device ID, address and length).
  * A kept value is dropped only in three cases: a reset, a later write of the same key, and the superseded skip below.
@@ -50,10 +50,16 @@ interface KeptSysEx {
  * when the message writes its parameter on the channel's part. A poly pressure never is, its parameter
  * covers every key.
  * Rx is not followed here yet: a channel value counts for the part with the channel's number, like in the tracker.
+ * The seek for the synthesizer doesn't use {@link flushFor}: it sends everything kept before every message that goes
+ * out at once, because the part guesses (Rx, locks and muted channels aren't followed) would put the values in the
+ * wrong order, and the synthesizer has no limit on how many messages it takes.
  * @internal
  */
 export class KeptValues {
-    private readonly send;
+    /**
+     * Sends a message on a device port, given by the seek in {@link start}.
+     */
+    private send!: (message: number[], port: number) => void;
     private readonly values;
     private readonly counters;
     /**
@@ -84,13 +90,8 @@ export class KeptValues {
 
     /**
      * @param count The song's channel count (the seek's state tracker has as many parts).
-     * @param send Sends a message on a device port.
      */
-    public constructor(
-        count: number,
-        send: (message: number[], port: number) => void
-    ) {
-        this.send = send;
+    public constructor(count: number) {
         this.values = new Uint16Array(count * SLOTS_PER_CHANNEL);
         this.counters = new Uint32Array(count * SLOTS_PER_CHANNEL);
         this.lastWrite = new Uint32Array(count * PART_PARAMETER_COUNT);
@@ -99,8 +100,10 @@ export class KeptValues {
 
     /**
      * Starts a seek with nothing kept.
+     * @param send Sends a message on a device port, to the seek's target.
      */
-    public start() {
+    public start(send: (message: number[], port: number) => void) {
+        this.send = send;
         this.counters.fill(0);
         this.lastWrite.fill(0);
         this.superseded.fill(0);

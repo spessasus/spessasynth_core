@@ -1,11 +1,14 @@
-import { externalSendPort, processEventInternal } from "./process_event";
+import {
+    dispatchEventInternal,
+    externalSendPort,
+    processEventInternal
+} from "./process_event";
 import { processTick } from "./process_tick";
 import { loadNewSequenceInternal } from "./load_new_sequence";
 import type { PortTracker } from "../midi/midi_tools/port_tracker";
 import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
 import type { KeptValues } from "./kept_values";
 import { setTimeToInternal } from "./set_time_to";
-import { sendInFileOrder } from "./seek_external";
 import { completeSeek, seekStopIndex } from "./seek_end";
 import { SongTiming } from "./song_timing";
 import { BasicMIDI } from "../midi/basic_midi";
@@ -105,6 +108,12 @@ export class SpessaSynthSequencer {
      * This property can be defined as a function that listens for events.
      * All events are defined in {@link SequencerEvent}.
      *
+     * > **Warning**
+     * >
+     * > It is also called in the middle of a seek, which sends messages and reports events like playback.
+     * > It must not change the sequencer (seek, change or load songs, switch {@link externalMIDIPlayback}):
+     * > the seek running at that moment would end up in a wrong state.
+     *
      * @param event The event that occurred.
      */
     public onEventCall?: (event: SequencerEventCallback) => unknown;
@@ -160,16 +169,17 @@ export class SpessaSynthSequencer {
      */
     protected ports?: PortTracker;
     /**
-     * The state tracker of the external seek, created for the current song on its first external seek.
+     * The state tracker of the seek, created for the current song on its first seek.
      * It shares {@link ports}.
      * @internal
      */
     protected seekTracker?: MIDIStateTracker;
     /**
-     * The values the external seek keeps, created with {@link seekTracker}.
+     * The values the seek keeps, created with {@link seekTracker}.
      * @internal
      */
     protected keptValues?: KeptValues;
+
     /**
      * @internal
      */
@@ -181,11 +191,11 @@ export class SpessaSynthSequencer {
     /**
      * @internal
      */
-    protected externalSendPort = externalSendPort.bind(this);
+    protected dispatchEvent = dispatchEventInternal.bind(this);
     /**
      * @internal
      */
-    protected sendInFileOrder = sendInFileOrder.bind(this);
+    protected externalSendPort = externalSendPort.bind(this);
     /**
      * @internal
      */

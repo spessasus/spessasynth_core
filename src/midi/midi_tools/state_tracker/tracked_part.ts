@@ -90,6 +90,11 @@ export class TrackedPart {
      * The note a mono part plays, MIDIChannel.lastMonoNote. -1 is none.
      */
     public lastMonoNote = -1;
+    /**
+     * The velocity of the last note a mono part played, MIDIChannel.lastMonoVelocity (the received velocity,
+     * before the velocity sense). A reset keeps it, like the synthesizer.
+     */
+    public lastMonoVelocity = 0;
 
     /**
      * @param channel The absolute part index.
@@ -125,6 +130,7 @@ export class TrackedPart {
         this.polyMode = DEFAULT_CHANNEL_MIDI_PARAMETERS.polyMode;
         this.playingNotes.fill(false);
         this.lastMonoNote = -1;
+        this.lastMonoVelocity = 0;
     }
 
     /**
