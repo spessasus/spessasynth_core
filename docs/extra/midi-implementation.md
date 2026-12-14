@@ -331,6 +331,7 @@ General rules:
 - A GS or XG message needs its whole address and first data byte (all 7-bit), or it is ignored.
   A parameter that takes more than one data byte needs all of them. GS data ends at the checksum,
   the last 7-bit byte before `F7` (or before the next `F0` when a file leaves `F7` out).
+  A checksum above `7F` ends the data by itself.
 - The effect messages are skipped while their effect is locked, the drum setup messages while
   {@link GlobalSystemParameter.drumLock `drumLock`} is on and the User Drum Set messages while
   {@link GlobalSystemParameter.userDrumLock `userDrumLock`} is on.

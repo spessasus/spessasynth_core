@@ -24,11 +24,7 @@ import {
     RegisteredParameterTypes
 } from "../enums";
 
-import type {
-    DrumParameter,
-    MIDIEncodeOptions,
-    SysExAcceptedArray
-} from "../types";
+import type { MIDIEncodeOptions, SysExAcceptedArray } from "../types";
 import type { MIDISystem } from "../../soundbank/types";
 import type * as AnalyzedMessage from "./analyzed_message";
 import {
@@ -57,122 +53,19 @@ import {
     XG_REVERB_LAYOUT,
     XG_VARIATION_LAYOUT,
     XGDrumParamMap,
-    type XGEffectLayout
+    type XGEffectLayout,
+    GS_DRUM_PARAMETER_BY_ADDRESS,
+    GS_EFFECT_PARAMETER_BY_ADDRESS,
+    GS_EQUALIZER_PARAMETER_BY_ADDRESS,
+    GS_INSERTION_PARAMETER_BY_ADDRESS,
+    GS_PART_CONTROLLER_BY_ADDRESS,
+    GS_PART_PARAMETER_BY_ADDRESS,
+    type PlainPartParameter,
+    XG_DRUM_PARAMETER_BY_ADDRESS,
+    XG_PART_CONTROLLER_BY_ADDRESS,
+    XG_PART_PARAMETER_BY_ADDRESS
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
-import type { GSInsertionParameter } from "../../synthesizer/audio_engine/effects/gs/interface/gs_insertion_block";
-import type { GSEqualizerParameter } from "../../synthesizer/audio_engine/effects/gs/interface/gs_equalizer_processor";
-
-/**
- * The GS equalizer parameters by their address (`40 02 xx`).
- */
-const GS_EQUALIZER_PARAMETER_BY_ADDRESS = new Map(
-    Object.entries(GSEqualizerAddressMap).map(
-        ([name, address]) =>
-            [address, name as keyof GSEqualizerParameter] as const
-    )
-);
-
-/**
- * The named GS insertion parameters by their address (`40 03 xx`).
- */
-const GS_INSERTION_PARAMETER_BY_ADDRESS = new Map(
-    Object.entries(GSInsertionAddressMap).map(
-        ([name, address]) =>
-            [address, name as keyof GSInsertionParameter] as const
-    )
-);
-
-/**
- * The GS reverb, chorus and delay parameters by their address (`40 01 xx`).
- */
-const GS_EFFECT_PARAMETER_BY_ADDRESS = new Map<
-    number,
-    {
-        type: "GS Reverb Param" | "GS Chorus Param" | "GS Delay Param";
-        parameter: string;
-    }
->([
-    ...Object.entries(GSReverbAddressMap).map(
-        ([parameter, address]) =>
-            [address, { type: "GS Reverb Param", parameter }] as const
-    ),
-    ...Object.entries(GSChorusAddressMap).map(
-        ([parameter, address]) =>
-            [address, { type: "GS Chorus Param", parameter }] as const
-    ),
-    ...Object.entries(GSDelayAddressMap).map(
-        ([parameter, address]) =>
-            [address, { type: "GS Delay Param", parameter }] as const
-    )
-]);
-
-/**
- * The GS drum parameters by the low nibble of the second address byte (`41 mx kk`).
- */
-const GS_DRUM_PARAMETER_BY_ADDRESS = new Map(
-    Object.entries(GSDrumParamMap).map(
-        ([name, address]) => [address, name as keyof DrumParameter] as const
-    )
-);
-
-/**
- * The XG drum parameters by the third address byte (`3n kk xx`).
- */
-const XG_DRUM_PARAMETER_BY_ADDRESS = new Map(
-    Object.entries(XGDrumParamMap).map(
-        ([name, address]) => [address, name as keyof DrumParameter] as const
-    )
-);
-
-/**
- * The part parameters that are a controller by their address: the third address byte of XG MULTI PART (`08 nn xx`),
- * and for GS the block (upper nibble of the second address byte) times 256 plus the third address byte (`40 bx xx`).
- */
-const XG_PART_CONTROLLER_BY_ADDRESS = new Map<number, MIDIController>();
-const GS_PART_CONTROLLER_BY_ADDRESS = new Map<number, MIDIController>();
-for (const [controller, address] of Object.entries(PartControllerAddressMap)) {
-    if (address.xg !== undefined)
-        XG_PART_CONTROLLER_BY_ADDRESS.set(
-            address.xg,
-            Number(controller) as MIDIController
-        );
-    if (address.gs !== undefined)
-        GS_PART_CONTROLLER_BY_ADDRESS.set(
-            (address.gs[0] << 8) | address.gs[1],
-            Number(controller) as MIDIController
-        );
-}
-
-/**
- * The part parameters written as one plain data byte. The Rx. channel and random pan have their own rules.
- */
-type PlainPartParameter = Exclude<
-    keyof typeof PartParamAddressMap,
-    "rxChannel" | "randomPan"
->;
-
-const PLAIN_PART_PARAMETERS = Object.keys(PartParamAddressMap).filter(
-    (parameter) => parameter !== "rxChannel" && parameter !== "randomPan"
-) as PlainPartParameter[];
-
-/**
- * The plain part parameters by the third address byte of XG MULTI PART (`08 nn xx`).
- */
-const XG_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
-    PLAIN_PART_PARAMETERS.map(
-        (parameter) => [PartParamAddressMap[parameter].xg, parameter] as const
-    )
-);
-
-/**
- * The plain part parameters by the third address byte of GS PATCH PART (`40 1x xx`).
- */
-const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
-    PLAIN_PART_PARAMETERS.map(
-        (parameter) => [PartParamAddressMap[parameter].gs, parameter] as const
-    )
-);
 
 const OTHER = Object.freeze({ type: "Other" as const }) as {
     type: "Other";
@@ -1495,11 +1388,6 @@ function encodeSysEx(
 }
 
 /**
- * Checks the number of an XG effect type parameter.
- * @param effect The effect name, for the error.
- * @param parameter The 0-based parameter number.
- */
-/**
  * Writes an XG effect parameter at its address in the block's layout.
  * @param layout The block's layout.
  * @param a1 The first address byte of the block.
@@ -1508,16 +1396,17 @@ function encodeSysEx(
  * @param parameter The parameter: "type", a named one or 0-15.
  * @param value The value.
  */
-function writeXGEffect(
-    layout: XGEffectLayout,
+function writeXGEffect<Named extends string>(
+    layout: XGEffectLayout<Named>,
     a1: number,
     a2: number,
     effect: string,
-    parameter: string | number,
+    parameter: Named | "type" | number,
     value: number
 ) {
     if (parameter === "type")
         return xg(a1, a2, layout.type, [value >> 8, value & 0xff]);
+    // A caller without types may pass any name
     if (typeof parameter === "string" && Object.hasOwn(layout.named, parameter))
         return xg(a1, a2, layout.named[parameter], [value]);
     if (
@@ -1530,16 +1419,12 @@ function writeXGEffect(
     }
     if (parameter >= 10)
         return xg(a1, a2, layout.extra + parameter - 10, [value]);
-    const { first, wide } = layout;
-    // The LSB alone when the block has that form and the value fits, MSB and LSB otherwise
-    if (wide !== undefined && (first === undefined || value >> 7 !== 0))
-        return xg(a1, a2, wide + parameter * 2, [value >> 7, value & 0x7f]);
-    if (first === undefined) {
-        throw new Error(
-            `XG ${effect} has no address for parameter ${parameter}`
-        );
-    }
-    return xg(a1, a2, first + parameter, [value]);
+    if (layout.wide === undefined)
+        return xg(a1, a2, layout.first + parameter, [value]);
+    // Both forms: the LSB alone when the value fits
+    if (layout.first !== undefined && value >> 7 === 0)
+        return xg(a1, a2, layout.first + parameter, [value]);
+    return xg(a1, a2, layout.wide + parameter * 2, [value >> 7, value & 0x7f]);
 }
 
 /**
@@ -2240,12 +2125,12 @@ function readPartTables(
  * @param a3 The third address byte.
  * @param value The first data byte.
  */
-function readXGEffect(
-    layout: XGEffectLayout,
+function readXGEffect<Named extends string>(
+    layout: XGEffectLayout<Named>,
     syx: SysExAcceptedArray,
     a3: number,
     value: number
-): { parameter: string | number; value: number } | undefined {
+): { parameter: Named | "type" | number; value: number } | undefined {
     if (a3 === layout.type) {
         return hasDataBytes(syx, 6, 2, false)
             ? { parameter: "type", value: (value << 8) | syx[7] }
@@ -2389,7 +2274,7 @@ function analyzeXG(
                 {
                     type: "XG Reverb Param",
                     ...reverb
-                } as AnalyzedMessage.XGReverbParam
+                }
             ];
         const chorus = readXGEffect(XG_CHORUS_LAYOUT, syx, a3, value);
         if (chorus)
@@ -2397,7 +2282,7 @@ function analyzeXG(
                 {
                     type: "XG Chorus Param",
                     ...chorus
-                } as AnalyzedMessage.XGChorusParam
+                }
             ];
         const variation = readXGEffect(XG_VARIATION_LAYOUT, syx, a3, value);
         if (variation)
@@ -2405,7 +2290,7 @@ function analyzeXG(
                 {
                     type: "XG Variation Param",
                     ...variation
-                } as AnalyzedMessage.XGVariationParam
+                }
             ];
         return unrecognized(syx);
     }
@@ -2419,7 +2304,7 @@ function analyzeXG(
                 type: "XG Insertion Param",
                 insertionNumber: a2,
                 ...insertion
-            } as AnalyzedMessage.XGInsertionParam
+            }
         ];
     }
 
@@ -2834,14 +2719,9 @@ function analyzeGS(
         if (a3 === 0x00) return [{ type: "Display Data", data: syx }];
         // 0x36 is intentionally gone as it was reverb send to chorus in SC-55
         const effect = GS_EFFECT_PARAMETER_BY_ADDRESS.get(a3);
-        if (effect === undefined) return unrecognized(syx);
-        return [
-            {
-                type: effect.type,
-                parameter: effect.parameter,
-                value
-            } as AnalyzedMessage.SysEx
-        ];
+        return effect === undefined
+            ? unrecognized(syx)
+            : [{ ...effect, value }];
     }
 
     // Equalizer

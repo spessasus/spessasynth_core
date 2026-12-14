@@ -92,21 +92,15 @@ export const XG_MATRIX_DESTINATIONS: MatrixDestination[] = [
 
 /**
  * Where the parameters of an XG effect block are, in XG EFFECT 1 (`02 01 xx`) or EFFECT 2 (`03 nn xx`).
- * The type takes two data bytes (MSB, LSB).
+ * The type takes two data bytes (MSB, LSB). Parameters 1-10 have one form or both:
+ * `first` is the address of parameter 1 with one address and one data byte each,
+ * `wide` the address of parameter 1 as MSB and LSB, with two addresses and two data bytes each.
  */
-export interface XGEffectLayout {
+export type XGEffectLayout<Named extends string = string> = {
     /**
      * The address of the effect type.
      */
     type: number;
-    /**
-     * The address of parameter 1. Parameters 1-10 take one address and one data byte each.
-     */
-    first?: number;
-    /**
-     * The address of parameter 1 as MSB and LSB. Parameters 1-10 take two addresses and two data bytes each.
-     */
-    wide?: number;
     /**
      * The address of parameter 11. Parameters 11-16 take one address and one data byte each.
      */
@@ -114,22 +108,34 @@ export interface XGEffectLayout {
     /**
      * The addresses of the named parameters, one data byte each.
      */
-    named: Readonly<Record<string, number>>;
-}
+    named: Readonly<Record<Named, number>>;
+} & ({ first: number; wide?: undefined } | { first?: number; wide: number });
+
+/**
+ * The named parameters of an XG effect block, everything but the type, the numbered ones and the given ones.
+ */
+type XGNamed<P, Other extends string = never> = Exclude<
+    P,
+    number | "type" | Other
+>;
 
 export const XG_REVERB_LAYOUT = {
     type: 0x00,
     first: 0x02,
     extra: 0x10,
     named: { return: 0x0c, pan: 0x0d }
-} as const satisfies XGEffectLayout;
+} as const satisfies XGEffectLayout<
+    XGNamed<AnalyzedMessage.XGReverbParam["parameter"]>
+>;
 
 export const XG_CHORUS_LAYOUT = {
     type: 0x20,
     first: 0x22,
     extra: 0x30,
     named: { return: 0x2c, pan: 0x2d, sendToReverb: 0x2e }
-} as const satisfies XGEffectLayout;
+} as const satisfies XGEffectLayout<
+    XGNamed<AnalyzedMessage.XGChorusParam["parameter"]>
+>;
 
 /**
  * The connection (5A) is not here, its value is read on its own.
@@ -145,7 +151,9 @@ export const XG_VARIATION_LAYOUT = {
         sendToChorus: 0x59,
         partNumber: 0x5b
     }
-} as const satisfies XGEffectLayout;
+} as const satisfies XGEffectLayout<
+    XGNamed<AnalyzedMessage.XGVariationParam["parameter"], "connection">
+>;
 
 /**
  * Parameters 1-10 have both forms: the LSB alone (`first`) and MSB with LSB (`wide`, Yamaha XG spec v1.32, page 41).
@@ -156,7 +164,9 @@ export const XG_INSERTION_LAYOUT = {
     wide: 0x30,
     extra: 0x20,
     named: { partNumber: 0x0c }
-} as const satisfies XGEffectLayout;
+} as const satisfies XGEffectLayout<
+    XGNamed<AnalyzedMessage.XGInsertionParam["parameter"]>
+>;
 
 export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
     pitchCoarse: 1,
@@ -299,7 +309,8 @@ export const CHANNEL_MESSAGE_PARAMETERS: ReadonlySet<string> =
     ]);
 
 /**
- * The SysEx addresses of the part parameters that the analyzer reads as a controller.
+ * The SysEx addresses of the part parameters that are a controller, for the analyzer and the encoder.
+ * The analyzer reads some of them with its own rule (see {@link OWN_RULE_PART_CONTROLLERS}).
  * `gs` is the upper nibble of the second address byte (1 patch part, 4 tone map) and the third address byte
  * of the GS part block (`40 bx xx`), `xg` is the third address byte of XG MULTI PART (`08 nn xx`).
  * A controller missing here has no part System Exclusive.
@@ -371,12 +382,7 @@ export type NRPNDrumParameter = keyof typeof NRPNDrumParamMap;
 /**
  * {@link NRPNDrumParamMap} reversed: the drum parameter by its NRPN MSB.
  */
-export const NRPNDrumParamByMSB = new Map<number, NRPNDrumParameter>(
-    Object.entries(NRPNDrumParamMap).map(([parameter, msb]) => [
-        msb,
-        parameter as NRPNDrumParameter
-    ])
-);
+export const NRPNDrumParamByMSB = reverseMap(NRPNDrumParamMap);
 
 /**
  * In GS, 0 is melodic and 1 is the first drum map.
@@ -391,3 +397,144 @@ export const DEFAULT_XG_DRUM_MAP = 2;
  * Shared by GS and XG.
  */
 export const MELODIC_MAP = 0;
+
+/**
+ * Turns a table of addresses around: the name by its address.
+ * @param table The address of each name.
+ */
+export function reverseMap<K extends string>(
+    table: Readonly<Record<K, number>>
+) {
+    const map = new Map<number, K>();
+    for (const name in table) map.set(table[name], name);
+    return map;
+}
+
+/**
+ * The GS equalizer parameters by their address (`40 02 xx`).
+ */
+export const GS_EQUALIZER_PARAMETER_BY_ADDRESS = reverseMap(
+    GSEqualizerAddressMap
+);
+
+/**
+ * The named GS insertion parameters by their address (`40 03 xx`).
+ */
+export const GS_INSERTION_PARAMETER_BY_ADDRESS = reverseMap(
+    GSInsertionAddressMap
+);
+
+/**
+ * The GS reverb, chorus and delay parameters by their address (`40 01 xx`).
+ */
+export const GS_EFFECT_PARAMETER_BY_ADDRESS = new Map<
+    number,
+    | {
+          type: "GS Reverb Param";
+          parameter: AnalyzedMessage.GSReverbParam["parameter"];
+      }
+    | {
+          type: "GS Chorus Param";
+          parameter: AnalyzedMessage.GSChorusParam["parameter"];
+      }
+    | {
+          type: "GS Delay Param";
+          parameter: AnalyzedMessage.GSDelayParam["parameter"];
+      }
+>();
+for (const [address, parameter] of reverseMap(GSReverbAddressMap))
+    GS_EFFECT_PARAMETER_BY_ADDRESS.set(address, {
+        type: "GS Reverb Param",
+        parameter
+    });
+for (const [address, parameter] of reverseMap(GSChorusAddressMap))
+    GS_EFFECT_PARAMETER_BY_ADDRESS.set(address, {
+        type: "GS Chorus Param",
+        parameter
+    });
+for (const [address, parameter] of reverseMap(GSDelayAddressMap))
+    GS_EFFECT_PARAMETER_BY_ADDRESS.set(address, {
+        type: "GS Delay Param",
+        parameter
+    });
+
+/**
+ * The GS drum parameters by the low nibble of the second address byte (`41 mx kk`).
+ */
+export const GS_DRUM_PARAMETER_BY_ADDRESS = reverseMap(GSDrumParamMap);
+
+/**
+ * The XG drum parameters by the third address byte (`3n kk xx`).
+ */
+export const XG_DRUM_PARAMETER_BY_ADDRESS = reverseMap(XGDrumParamMap);
+
+/**
+ * The part controllers whose address the analyzer reads with its own rule, so the lookup maps below leave them out:
+ * the GS tone number (the bank with the program), pan (`0` is random pan) and the XG portamento switch (`0` or `1`).
+ */
+export const OWN_RULE_PART_CONTROLLERS = {
+    gs: [MIDIControllers.bankSelect, MIDIControllers.pan],
+    xg: [MIDIControllers.pan, MIDIControllers.portamentoOnOff]
+} as const satisfies Record<"gs" | "xg", readonly MIDIController[]>;
+
+/**
+ * The part controllers read straight from {@link PartControllerAddressMap}, by the third address byte of
+ * XG MULTI PART (`08 nn xx`).
+ */
+export const XG_PART_CONTROLLER_BY_ADDRESS = new Map<number, MIDIController>();
+/**
+ * The part controllers read straight from {@link PartControllerAddressMap}, by the block (upper nibble of the second
+ * address byte) times 256 plus the third address byte (`40 bx xx`).
+ */
+export const GS_PART_CONTROLLER_BY_ADDRESS = new Map<number, MIDIController>();
+for (const key in PartControllerAddressMap) {
+    const controller = Number(key) as MIDIController;
+    const address = PartControllerAddressMap[controller];
+    if (
+        address?.xg !== undefined &&
+        !(OWN_RULE_PART_CONTROLLERS.xg as readonly number[]).includes(
+            controller
+        )
+    )
+        XG_PART_CONTROLLER_BY_ADDRESS.set(address.xg, controller);
+    if (
+        address?.gs !== undefined &&
+        !(OWN_RULE_PART_CONTROLLERS.gs as readonly number[]).includes(
+            controller
+        )
+    )
+        GS_PART_CONTROLLER_BY_ADDRESS.set(
+            (address.gs[0] << 8) | address.gs[1],
+            controller
+        );
+}
+
+/**
+ * The part parameters written as one plain data byte. The Rx. channel and random pan have their own rules.
+ */
+export type PlainPartParameter = Exclude<
+    keyof typeof PartParamAddressMap,
+    "rxChannel" | "randomPan"
+>;
+
+const PLAIN_PART_PARAMETERS = Object.keys(PartParamAddressMap).filter(
+    (parameter) => parameter !== "rxChannel" && parameter !== "randomPan"
+) as PlainPartParameter[];
+
+/**
+ * The plain part parameters by the third address byte of XG MULTI PART (`08 nn xx`).
+ */
+export const XG_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
+    PLAIN_PART_PARAMETERS.map(
+        (parameter) => [PartParamAddressMap[parameter].xg, parameter] as const
+    )
+);
+
+/**
+ * The plain part parameters by the third address byte of GS PATCH PART (`40 1x xx`).
+ */
+export const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
+    PLAIN_PART_PARAMETERS.map(
+        (parameter) => [PartParamAddressMap[parameter].gs, parameter] as const
+    )
+);
