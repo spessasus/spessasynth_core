@@ -60,8 +60,8 @@ The `midi_tools/` directory.
 - `apply_snapshot.ts` - applies the locked presets and controllers of a synthesizer snapshot to a MIDI file.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.
 - `used_programs_and_keys.ts` - determines the presets and keys used by a MIDI file (`BasicMIDI.getUsedProgramsAndKeys`).
-  It runs the `MIDIStateTracker` with the sound bank's preset lookup, counts every note for the part of its channel
-  and resolves the GS user drum sets itself.
+  It runs the `MIDIStateTracker` with the sound bank's preset lookup, counts every note for each part that receives
+  it and resolves the GS user drum sets itself.
 - `state_tracker/` - the shared state rules of the synth and the MIDI state tracker. `system_rules.ts` decides the
   system resets and which System Exclusives the synth accepts (`sysExAction`, in the synth's order). `part_rules.ts`
   decides the bank selects and NRPN data entries (GM ignores the channel messages), program changes, drum parts,
@@ -69,9 +69,13 @@ The `midi_tools/` directory.
   an equivalent channel message.
   `controller_rules.ts` holds the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values),
   the channel reset actions, the 14-bit controller table and the parameter selection. `receive_rules.ts` builds the receive table (which parts receive each channel).
+  `rx_targets.ts` collects the channels each part could receive through Rx CHANNEL and RX PORT, which decide
+  `BasicMIDI.midiChannelCount`.
     - `midi_state_tracker.ts` - `MIDIStateTracker` (internal), follows a `BasicMIDI` event by event like the synth
       does (part state, system), through the rules and the SysEx analyzer. It follows Rx CHANNEL and RX PORT, so a message
       reaches every part that receives its channel. Its class JSDoc lists the limits.
+      `BasicMIDI` runs it when parsing for `usedParts` and `firstNoteOn`, the raw note ports
+      (`playedDevicePorts`) decide `isMultiPort` and the silent ports of external playback.
     - `tracked_part.ts` - `TrackedPart`, the state the tracker keeps per part.
     - `tracker_channel.ts` - the voice message handlers (controllers, data entry, program change, notes).
     - `tracker_sysex.ts` - the System Exclusive acceptance and the analyzed entries.

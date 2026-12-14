@@ -58,7 +58,7 @@ console.info("---");
 console.group("--- Used Channels ---");
 
 // The synthesizer channels with the MIDI ports applied, like the sequencer routes them
-console.info([...mid.usedChannels].join(", "));
+console.info([...mid.usedParts].join(", "));
 
 console.groupEnd();
 console.info("---");

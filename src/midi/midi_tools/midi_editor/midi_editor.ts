@@ -3,6 +3,7 @@ import { ConsoleColors } from "../../../utils/other";
 import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
 import type { BasicMIDI } from "../../basic_midi";
 import { isNoteOn } from "../../midi_message";
+import { MIDIMessageTypes } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import { PortTracker } from "../port_tracker";
 import type { EditContext, ModifyMIDIOptions, ResetPosition } from "./types";
@@ -30,6 +31,11 @@ export class MIDIEditor {
     private readonly ctx: EditContext;
 
     /**
+     * The tick of the first note on of the file before the edit (see the constructor).
+     */
+    private readonly firstNoteTicks: number;
+
+    /**
      * Allows easy editing of the file by removing channels, changing programs,
      * changing controllers and transposing channels, plus lots of other parameters.
      * Note that this modifies the MIDI in-place.
@@ -43,6 +49,24 @@ export class MIDIEditor {
             "%cApplying changes to the MIDI file...",
             ConsoleColors.info
         );
+
+        // The first note on of the file before the edit, without Rx: the earliest note on with a velocity above 0,
+        // Or the earliest note on of any velocity when there is none. We don't use BasicMIDI.firstNoteOn here,
+        // It follows Rx and leaves out the notes of a part with Rx OFF, but the editor treats part N as
+        // Channel N (Rx is not followed in the editor yet), so those notes would play before the setup
+        let firstNoteTicks = Infinity;
+        let firstAnyNoteTicks = Infinity;
+        for (const { events } of midi.tracks) {
+            for (const e of events) {
+                if ((e.statusByte & 0xf0) !== MIDIMessageTypes.noteOn) continue;
+                firstAnyNoteTicks = Math.min(firstAnyNoteTicks, e.ticks);
+                if (e.data[1] > 0)
+                    firstNoteTicks = Math.min(firstNoteTicks, e.ticks);
+            }
+        }
+        if (firstNoteTicks === Infinity) firstNoteTicks = firstAnyNoteTicks;
+        if (firstNoteTicks === Infinity) firstNoteTicks = 0;
+        this.firstNoteTicks = firstNoteTicks;
 
         // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer.
         // Always at least 16 channels, even if the file has no notes
@@ -151,7 +175,7 @@ export class MIDIEditor {
         // Insert the locked setup once instead, right before the first note
         // (on the first track, or for format 2 on the track of the first note)
         if (requestedSystem === "clear") {
-            let targetTicks = Math.max(0, this.midi.firstNoteOn);
+            let targetTicks = Math.max(0, this.firstNoteTicks);
             // Format 2 tracks play one after another, so the first track may end before the first note.
             // The setup goes on the track of the first note there (it only holds global parameters, no channels).
             // The note is found in the edited tracks, so notes of cleared channels don't count

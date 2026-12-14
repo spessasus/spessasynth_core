@@ -330,7 +330,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     );
 }
 
-// 9. usedChannels routes like the sequencer: a track starting on a port without notes counts where it plays.
+// 9. usedParts routes like the sequencer: a track starting on a port without notes counts where it plays.
 // Testcase: GEOCITIES_MIDI_ARCHIVE/5/5x.MID (starts on port 9, plays on ports 0 to 3)
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -343,7 +343,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     m.noteOff(720, 1, 2, 62);
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
-    const used = parsed.usedChannels;
+    const used = parsed.usedParts;
     check(
         "9. the used channels are port 0 channel 1 and port 1 channel 3",
         used.size === 2 &&
@@ -509,7 +509,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     const copy = new MetadataOnly();
     copy.copyMetadata(parsed);
-    const used = copy.usedChannels;
+    const used = copy.usedParts;
     check(
         "13. the copy reports the used channel without a timeline",
         copy.timeline.length === 0 && used.size === 1 && used.has(18),
@@ -1659,7 +1659,7 @@ for (const action of ["switch", "pause", "seek"] as const) {
 
 // The used channels in order
 const sortedChannels = (midi: BasicMIDI) => {
-    const channels = [...midi.usedChannels];
+    const channels = [...midi.usedParts];
     channels.sort((a, b) => a - b);
     return channels.join(",");
 };
@@ -1723,17 +1723,17 @@ const sortedChannels = (midi: BasicMIDI) => {
     check(
         "30. port names place the port-less tracks",
         sortedChannels(named) === "0,1,16,17",
-        [...named.usedChannels].join(",")
+        [...named.usedParts].join(",")
     );
     check(
         "30. one unnamed port-less track: all of them use the lowest note port",
         sortedChannels(unnamed) === "16,17",
-        [...unnamed.usedChannels].join(",")
+        [...unnamed.usedParts].join(",")
     );
     check(
         "30. an unnamed port-less track without notes doesn't stop the names",
         sortedChannels(withSetup) === "0,16" && withSetup.tracks[1].port === 0,
-        [...withSetup.usedChannels].join(",")
+        [...withSetup.usedParts].join(",")
     );
 
     // A format 0 file sends its setup, then port 1 and port 0 at the same tick: the setup reaches the notes.
@@ -1772,7 +1772,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     check(
         "30. a port event above 127 is ignored",
         highParsed.midiChannelCount === 16 &&
-            highParsed.usedChannels.has(3) &&
+            highParsed.usedParts.has(3) &&
             highParsed.getPortOffset(200) === undefined
     );
 
@@ -1804,17 +1804,17 @@ const sortedChannels = (midi: BasicMIDI) => {
     rx.noteOff(240, 1, 0, 60);
     rx.flush();
     const { parsed: rxParsed, synths } = run(rx);
-    // Rx is not followed for the channel count: the layered part on the silent port B gets no channel
     check(
-        "30. XG Rx doesn't make the silent port B need channels, only channel 0 counts",
-        rxParsed.midiChannelCount === 16 && sortedChannels(rxParsed) === "0",
+        "30. XG Rx makes the silent port B need channels, the layered part plays",
+        rxParsed.midiChannelCount === 32 && rxParsed.usedParts.has(16),
         `${rxParsed.midiChannelCount} ${sortedChannels(rxParsed)}`
     );
     for (const [i, s] of synths.entries())
         check(
-            `30. the synth has 16 channels and channel 0 plays the program (${i === 0 ? "playback" : "seek"})`,
-            s.midiChannels.length === 16 &&
-                s.midiChannels[0].patch.program === 33,
+            `30. the layered part plays the program (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 32 &&
+                s.midiChannels[16].midiParameters.rxChannel === 0 &&
+                s.midiChannels[16].patch.program === 33,
             `channels ${s.midiChannels.length}`
         );
 }
@@ -1880,18 +1880,18 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         "32. FF is no port and the later port event in a track wins",
-        parsed.usedChannels.has(5) &&
-            parsed.usedChannels.has(39) &&
-            !parsed.usedChannels.has(23),
-        [...parsed.usedChannels].join(",")
+        parsed.usedParts.has(5) &&
+            parsed.usedParts.has(39) &&
+            !parsed.usedParts.has(23),
+        [...parsed.usedParts].join(",")
     );
     check(
         "32. a 5-byte Yamaha event is no port event, a later value above 127 keeps the port",
         parsed.tracks[6].port === 1 &&
-            parsed.usedChannels.has(24) &&
-            !parsed.usedChannels.has(40) &&
-            !parsed.usedChannels.has(8),
-        [...parsed.usedChannels].join(",")
+            parsed.usedParts.has(24) &&
+            !parsed.usedParts.has(40) &&
+            !parsed.usedParts.has(8),
+        [...parsed.usedParts].join(",")
     );
     for (const [i, s] of synths.entries())
         check(
@@ -2090,8 +2090,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         "31c. after an in-place edit, port B's SysEx stays on the now played port B",
-        parsed.usedChannels.has(16) && volume?.port === 1,
-        `used ${[...parsed.usedChannels].join(",")}, volume on ${volume?.port}`
+        parsed.usedParts.has(16) && volume?.port === 1,
+        `used ${[...parsed.usedParts].join(",")}, volume on ${volume?.port}`
     );
 }
 
@@ -2317,8 +2317,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 25b. Rx is not followed for the channel count: an XG Rcv CHANNEL from port B that layers part 32 onto channel 1
-// Adds no channels, the file needs port A only and channel 1 counts as its own part
+// 25b. The channel count counts an XG Rcv CHANNEL from port B once: part 16 of group 0 receiving channel 1
+// Needs port B only (a double port offset would also count channel 17 and miss the layer)
 {
     const m = new MIDIBuilder({ name: "xg rx from B", format: 1 });
     m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -2336,8 +2336,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "25b. XG Rx from port B adds no channels, channel 1 counts as its own part",
-        parsed.midiChannelCount === 16 && sortedChannels(parsed) === "1",
+        "25b. XG Rx from port B layers part 32 onto channel 1, the file needs ports A to C",
+        parsed.midiChannelCount === 48 && parsed.usedParts.has(32),
         `${parsed.midiChannelCount} ${sortedChannels(parsed)}`
     );
 }
@@ -2446,8 +2446,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 29. Rx is not followed for the channel count: RX PORT from the silent port B adds no channels. Port B is then
-// Above the song's channels, so external playback drops its part messages like the RX PORT message
+// 29. RX PORT makes a silent port's part need channels, and external playback sends it because it reaches a channel
 {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -2465,15 +2464,19 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const { parsed, synths } = run(m);
     check(
-        "29. RX PORT adds no channels, only A01 counts",
-        parsed.midiChannelCount === 16 && sortedChannels(parsed) === "0",
+        "29. RX PORT makes port B need channels, B01 and A01 both play the notes",
+        parsed.midiChannelCount === 32 &&
+            parsed.usedParts.has(16) &&
+            parsed.usedParts.has(0),
         `${parsed.midiChannelCount} ${sortedChannels(parsed)}`
     );
     for (const [i, s] of synths.entries())
         check(
-            `29. the synth has 16 channels and A01 plays the program (${i === 0 ? "playback" : "seek"})`,
-            s.midiChannels.length === 16 &&
-                s.midiChannels[0].patch.program === 21
+            `29. B01 listens to port A and takes its program (${i === 0 ? "playback" : "seek"})`,
+            s.midiChannels.length === 32 &&
+                s.midiChannels[16].rxPort === 0 &&
+                s.midiChannels[16].midiParameters.rxChannel === 0 &&
+                s.midiChannels[16].patch.program === 21
         );
     const synth = new SpessaSynthProcessor(44_100);
     const seq = new SpessaSynthSequencer(synth);
@@ -2487,10 +2490,10 @@ const sortedChannels = (midi: BasicMIDI) => {
     seq.play();
     playFor(seq, synth, 400);
     check(
-        "29. external playback doesn't send the RX PORT message",
-        sent.every((s) =>
-            [0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11, 0x00].some(
-                (b, j) => s[j] !== b
+        "29. external playback sends the RX PORT message",
+        sent.some((s) =>
+            [0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11, 0x00].every(
+                (b, j) => s[j] === b
             )
         )
     );
@@ -2539,7 +2542,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 33. Rx is not followed for the used channels: a part with Rx OFF still counts as the part of its channel
+// 33. A part with Rx OFF plays nothing: no used channels, and the first note on falls back to the first note event
 {
     const m = new MIDIBuilder({ name: "rx off", format: 1 });
     m.addTrack("A", 0);
@@ -2550,8 +2553,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "33. Rx OFF is ignored: channel 0 is used, the first note on is its note",
-        sortedChannels(parsed) === "0" && parsed.firstNoteOn === 30,
+        "33. Rx OFF: no used channels, first note on from the note events",
+        parsed.usedParts.size === 0 && parsed.firstNoteOn === 30,
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn}`
     );
 }
@@ -2572,8 +2575,29 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
-// 35. Rx is not followed for the used channels: the note before the GS reset counts for channel 0 although part 1
-// Receives channel 1 there
+// 34b. A file without Rx or RX PORT messages: every part gets its own channel's notes, a velocity 0 note on
+// Is no first note on, and a port change moves the later notes to the other port
+{
+    const m = new MIDIBuilder({ name: "no rx", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B", 1);
+    m.noteOn(5, 1, 3, 60, 0);
+    m.noteOn(15, 1, 3, 62, 100);
+    m.noteOff(100, 1, 3, 62);
+    m.noteOn(20, 2, 5, 60, 100);
+    m.noteOff(100, 2, 5, 60);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    check(
+        "34b. without Rx the used channels are the note channels, the first note on is the first real note",
+        sortedChannels(parsed) === "3,21" &&
+            parsed.firstNoteOn === 15 &&
+            parsed.midiChannelCount === 32,
+        `${sortedChannels(parsed)} / ${parsed.firstNoteOn} / ${parsed.midiChannelCount}`
+    );
+}
+
+// 35. A reset restores Rx: part 1 receives channel 1 only until the GS reset, the note before it reaches nobody
 {
     const m = new MIDIBuilder({ name: "rx reset", format: 1 });
     m.addTrack("A", 0);
@@ -2586,15 +2610,14 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
-        "35. the Rx message is ignored, the first note on is the note before the reset",
-        sortedChannels(parsed) === "0" && parsed.firstNoteOn === 5,
+        "35. after a reset the part receives its own channel again",
+        sortedChannels(parsed) === "0" && parsed.firstNoteOn === 20,
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn}`
     );
 }
 
-// 36. External playback decides the silent ports from the note events:
-// Check 29's file with a global SysEx on port B, which moves to port A because no note is sent on port B.
-// The RX PORT message is a part message from port B, which is above the song's channels, so it isn't sent
+// 36. External playback decides the silent ports from the note events, not from the parts that play:
+// Check 29's file with a global SysEx on port B, which moves to port A because no note is sent on port B
 {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -2623,8 +2646,8 @@ const sortedChannels = (midi: BasicMIDI) => {
     const rxPort = portOf([0xf0, 0x41, 0x10, 0x42, 0x12, 0x00, 0x01, 0x11]);
     const volume = portOf([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04]);
     check(
-        "36. the RX PORT message isn't sent, the master volume goes out on port A",
-        rxPort === undefined && volume === 0,
+        "36. the RX PORT message stays on port B, the master volume goes out on port A",
+        rxPort === 1 && volume === 0,
         `${rxPort} / ${volume}`
     );
 }

@@ -24,6 +24,8 @@ import { ConsoleColors, formatTime } from "../utils/other";
 import { MIDIControllers, MIDIMessageTypes } from "./enums";
 import { MIDIMessage } from "./midi_message";
 import { PortTracker } from "./midi_tools/port_tracker";
+import { MIDIStateTracker } from "./midi_tools/state_tracker/midi_state_tracker";
+import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
 import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
@@ -161,7 +163,7 @@ export class BasicMIDI {
     /**
      * The MIDI tick time of the first note-on event in the MIDI sequence with a velocity above 0.
      * If there is none, it is the tick of the first note-on event of any velocity.
-     * Receive channel messages are not followed here yet, so a note on a part with Rx OFF counts too.
+     * Only a note on that a part receives counts (Rx and RX PORT are followed), so a note on a part with Rx OFF doesn't.
      */
     public firstNoteOn = 0;
 
@@ -190,7 +192,7 @@ export class BasicMIDI {
      * Every port the file names has an entry, the silent ones (without notes) included.
      * The other indexes below the highest named port are set to 0, and a port above it has no entry (`undefined`).
      * A silent port's offset can be at or above {@link midiChannelCount}, the song has no channels there.
-     * Use {@link usedChannels} for the channels that play.
+     * Use {@link usedParts} for the parts that play.
      *
      * > **Note**
      * >
@@ -199,9 +201,9 @@ export class BasicMIDI {
     public portChannelOffsetMap: number[] = [0];
 
     /**
-     * The number of MIDI channels the file needs: 16 per device port, up to the highest device port with notes.
-     * Receive channel messages (Rx and RX PORT) are not followed here yet: a part that only plays through them
-     * on a port without notes gets no channel, and external playback drops that port's part messages.
+     * The number of MIDI channels the file needs: 16 per device port, up to the highest device port where a part can
+     * play. That is a port with notes, or a silent port with a part that Rx or RX PORT makes receive a channel with
+     * notes (the order of the messages doesn't matter for this).
      *
      * > **Note**
      * >
@@ -311,19 +313,22 @@ export class BasicMIDI {
      */
     public embeddedSoundBank?: ArrayBuffer;
     /**
-     * The channels that get a note on (velocity above 0) from this file: the port's channel offset plus the
-     * MIDI channel, routed like the sequencer does.
-     * Receive channel messages (Rx and RX PORT System Exclusives) are not followed here yet,
-     * so each channel counts as the part with its number.
+     * The parts that receive a note on (velocity above 0) from this file, numbered like the synthesizer's channels.
+     * The file is followed like the synthesizer plays it, Rx and RX PORT included: a note counts for every part
+     * that receives it at that moment, so several parts can be in the set for one channel (layering).
+     * A part with Rx OFF or one that listens to another channel counts only for the notes it receives.
+     * A file without Rx or RX PORT messages gives the channels the notes are sent on:
+     * the port's channel offset plus the MIDI channel.
      * Tracks that switch ports count for every port they play on.
      * Computed when the file is parsed or flushed (and copied with the metadata),
      * so call {@link BasicMIDI.flush} after editing the tracks.
      */
-    public usedChannels = new Set<number>();
+    public usedParts = new Set<number>();
     /**
-     * The device ports where the file sends a note on (velocity above 0), routed like the sequencer, in order.
-     * External playback decides its silent ports by the messages it sends, so the receive channels never matter here.
-     * @internal
+     * The device ports where the file sends a note on (velocity above 0), routed like the sequencer, sorted.
+     * Rx and RX PORT don't change it, a port counts only when a note is sent on it.
+     * Use it to know which outputs need notes.
+     * Computed when the file is parsed or flushed (and copied with the metadata).
      */
     public playedDevicePorts = new Array<number>();
     /**
@@ -545,11 +550,7 @@ export class BasicMIDI {
      * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`.
      *   A GS user drum set is resolved to the presets and keys it plays, it never appears in the result itself.
      *
-     * > **Warning**
-     * >
-     * > Receive channel messages (Rx and RX PORT) are not followed here yet: notes count for the part with the
-     * > channel's number. The synthesizer follows them, so a sound bank trimmed with this result can miss presets
-     * > that a part moved with Rx plays.
+     * A note counts for every part that receives it (Rx and RX PORT are followed), like the synthesizer plays it.
      */
     public getUsedProgramsAndKeys<T extends MIDIPatchFull>(
         soundbank: CallableSoundBank<T>
@@ -1118,7 +1119,7 @@ export class BasicMIDI {
         this.portChannelOffsetMap = [...mid.portChannelOffsetMap];
         this.namedPorts = new Set(mid.namedPorts);
         this.midiChannelCount = mid.midiChannelCount;
-        this.usedChannels = new Set(mid.usedChannels);
+        this.usedParts = new Set(mid.usedParts);
         this.playedDevicePorts = [...mid.playedDevicePorts];
         this.binaryName = mid.binaryName?.slice();
 
@@ -1159,7 +1160,7 @@ export class BasicMIDI {
         this.portChannelOffsetMap = [0];
         this.namedPorts = new Set([0]);
         this.midiChannelCount = 16;
-        this.usedChannels = new Set();
+        this.usedParts = new Set();
         this.playedDevicePorts = [];
         this.loop = { start: 0, end: 0, type: "hard" };
         // Do not reset RMIDI info (parsed in MIDI loader)
@@ -1666,30 +1667,61 @@ export class BasicMIDI {
             this.portChannelOffsetMap = [0];
         this.namedPorts = namedPorts;
 
-        // The channels that get notes and the first note on, routed like the sequencer (the device ports are stored,
-        // The timeline is not always copied).
-        // Rx is not followed here yet, each channel counts as the part with its number. A part that a receive
-        // Channel message moves to a channel with notes, on a port without notes, gets no channel then
-        this.usedChannels.clear();
-        let firstNoteOn = -1;
+        // The channels that get notes, routed like the sequencer without Rx (the device ports are stored,
+        // The timeline is not always copied)
+        const noteChannels = new Set<number>();
         const ports = new PortTracker(this);
         for (const { tr: track, ev } of this.timeline) {
             const e = this.tracks[track].events[ev];
             if (ports.update(e, track) || !isNoteOn(e)) continue;
-            this.usedChannels.add(
+            noteChannels.add(
                 ports.devicePort(track) * 16 + (e.statusByte & 0xf)
             );
-            if (firstNoteOn === -1) firstNoteOn = e.ticks;
         }
         this.playedDevicePorts = [
-            ...new Set([...this.usedChannels].map((c) => c >> 4))
+            ...new Set([...noteChannels].map((c) => c >> 4))
         ];
         this.playedDevicePorts.sort((a, b) => a - b);
         this.isMultiPort = this.playedDevicePorts.length >= 2;
 
-        // The channels the file needs: up to the highest device port with notes
-        this.midiChannelCount =
-            (Math.max(0, ...this.playedDevicePorts) + 1) * 16;
+        // The channels the file needs: up to the highest device port where a part can play,
+        // A silent port counts when a receive channel message makes one of its parts receive a channel with notes
+        let highest = Math.max(0, ...this.playedDevicePorts);
+        const rxTargets = collectRxTargets(this);
+        for (const [part, channels] of rxTargets) {
+            if (part >> 4 <= highest) continue;
+            for (const c of channels)
+                if (noteChannels.has(c)) {
+                    highest = part >> 4;
+                    break;
+                }
+        }
+        this.midiChannelCount = (highest + 1) * 16;
+
+        this.usedParts.clear();
+        let firstNoteOn = -1;
+        if (rxTargets.size === 0) {
+            // Without an Rx or RX PORT message every part receives its own channel for the whole song
+            // (a reset restores that), so the tracker would find the same channels. We skip it to save the time
+            for (const { tr: track, ev } of this.timeline) {
+                const e = this.tracks[track].events[ev];
+                if (!isNoteOn(e)) continue;
+                firstNoteOn = e.ticks;
+                break;
+            }
+            for (const c of noteChannels) this.usedParts.add(c);
+        } else {
+            // The parts that get notes and the first note on, followed like the synthesizer plays the file
+            // (Rx and RX PORT included, a note counts for every part that receives it)
+            const tracker = new MIDIStateTracker(this);
+            for (const { tr: track, ev } of this.timeline) {
+                const e = this.tracks[track].events[ev];
+                const result = tracker.process(e, track);
+                if (result.receivers.length === 0 || !isNoteOn(e)) continue;
+                for (const part of result.receivers) this.usedParts.add(part);
+                if (firstNoteOn === -1) firstNoteOn = e.ticks;
+            }
+        }
         if (this.isMultiPort)
             SpessaLog.info(`%cMIDI Ports detected!`, ConsoleColors.recognized);
         else

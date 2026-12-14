@@ -1902,5 +1902,35 @@ for (const [name, setup] of [
     );
 }
 
+// 48. A cleared system puts the setup before the first note on of the file, Rx OFF parts included.
+// The editor doesn't follow Rx, so notes on a part with Rx OFF still play before the setup otherwise
+{
+    const midi = newFile();
+    // Part 1 (channel 0) receives nothing
+    midi.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x10]));
+    midi.noteOn(30, 1, 0, 60, 100);
+    midi.noteOff(60, 1, 0, 60);
+    midi.noteOn(100, 1, 1, 62, 100);
+    midi.noteOff(150, 1, 1, 62);
+    midi.flush();
+    midi.modify({
+        midiParams: { system: "clear", volume: 100 },
+        channels: new Map([[0, { midiParams: { rxChannel: 0 } }]])
+    });
+    const setupTicks = sysExResults(midi)
+        .filter(({ results }) =>
+            results.some(
+                (r) =>
+                    r.type === "Global MIDI Param" && r.parameter === "volume"
+            )
+        )
+        .map(({ e }) => e.ticks);
+    check(
+        "48. the setup goes before the first note on, also a note on a part with Rx OFF",
+        setupTicks.length > 0 && setupTicks.every((t) => t <= 30),
+        `master volume at ${setupTicks.join(", ")}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);
