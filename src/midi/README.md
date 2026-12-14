@@ -51,8 +51,11 @@ The `midi_tools/` directory.
 - `midi_builder.ts` - `MIDIBuilder`, inherits from `BasicMIDI`. Used for building MIDI files from scratch.
 - `midi_editor/` - `MIDIEditor`, the event-level editor behind `BasicMIDI.modify`.
 - `midi_utils.ts` - `MIDIUtils`, analyzes and creates MIDI messages (RPN/NRPN, GS/XG/universal System Exclusives, resets).
+  `analyzeSysEx` is the only System Exclusive decoder, the synth applies its results.
 - `analyzed_message.ts` - the types of the messages returned by the `MIDIUtils` analysis.
-- `sysex_data.ts` - the GS/XG System Exclusive address maps and constants.
+- `sysex_data.ts` - the GS/XG System Exclusive address tables read by both the analyzer and the encoder (effect, drum
+  and part parameter addresses, the XG effect block layouts) and constants. Addresses with their own value rules
+  stay code in `midi_utils.ts`.
 - `parameter_tracker.ts` - `ParameterTracker`, tracks the RPN/NRPN state of a channel.
 - `apply_snapshot.ts` - applies the locked presets and controllers of a synthesizer snapshot to a MIDI file.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.

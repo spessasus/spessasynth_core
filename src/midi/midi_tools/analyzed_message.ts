@@ -4,6 +4,10 @@
  *
  * Each type matches the `type` string of its messages, like `GSReverbParam` for `"GS Reverb Param"`.
  *
+ * The synthesizer reads every System Exclusive through {@link MIDIUtils.analyzeSysEx} and applies these results
+ * (after its resets, device ID check and locks), so a message it acts on always has a type here.
+ * Every result can be written back with {@link MIDIUtils.fromAnalyzedMessage}, except `Other` (an unknown RPN or NRPN).
+ *
  * @group MIDI.Protocol
  * @module
  */

@@ -2277,7 +2277,7 @@ function analyzeXG(
     port: number
 ): AnalyzedMessage.SysEx[] {
     // Ensure XG, and a parameter change (1n). Bulk dumps (0n) and requests (2n, 3n) are laid out differently.
-    // Cut off messages are skipped like the synthesizer does
+    // Cut off messages are skipped
     if (
         syx[2] !== 0x4c ||
         (syx[1] & 0xf0) !== 0x10 ||
@@ -2614,7 +2614,7 @@ function analyzeGS(
     if (
         // 0x12: DT1 (Device Transmit)
         syx[3] !== 0x12 ||
-        // A cut off message, skipped like the synthesizer does
+        // A cut off message is skipped
         !isWholeParameterMessage(syx, 4)
     )
         return unrecognized(syx);
@@ -2657,7 +2657,7 @@ function analyzeGS(
     // This has been separated from 40 00 because 00 00 05 was erroneously
     // Decoded as "master key shift" even though it means "SC-88 output assign"
     // Testcase: FADED88.mid
-    // 00 00 7F, 40 00 7F and 50 00 7F, decided like the synth (block B from ports C and D is dropped above)
+    // 00 00 7F, 40 00 7F and 50 00 7F, decided by sysExAction (block B from ports C and D is dropped above)
     if (
         (a1 === 0x00 || a1 === 0x40 || a1 === 0x50) &&
         a2 === 0x00 &&
@@ -3113,7 +3113,7 @@ function analyzeGS(
                     );
                 }
 
-                // TONE MAP-0 NUMBER (01) is not handled, like in the synth
+                // TONE MAP-0 NUMBER (01) is not handled
                 case 0x20: {
                     return [
                         {

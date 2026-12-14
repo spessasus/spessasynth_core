@@ -44,7 +44,7 @@ function applyAnalyzed(
 ) {
     const system = this.systemParameters;
     switch (message.type) {
-        // Logged with the whole message in logAnalyzed
+        // Logged with the whole message in applySysExInternal
         case "Other With Data": {
             return;
         }
