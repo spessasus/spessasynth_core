@@ -70,8 +70,8 @@ The `midi_tools/` directory.
   `controller_rules.ts` holds the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values),
   the channel reset actions, the 14-bit controller table and the parameter selection. `receive_rules.ts` builds the receive table (which parts receive each channel).
     - `midi_state_tracker.ts` - `MIDIStateTracker` (internal), follows a `BasicMIDI` event by event like the synth
-      does (part state, system), through the rules and the SysEx analyzer. Rx is not followed yet, part N receives
-      channel N. Its class JSDoc lists the limits.
+      does (part state, system), through the rules and the SysEx analyzer. It follows Rx CHANNEL and RX PORT, so a message
+      reaches every part that receives its channel. Its class JSDoc lists the limits.
     - `tracked_part.ts` - `TrackedPart`, the state the tracker keeps per part.
     - `tracker_channel.ts` - the voice message handlers (controllers, data entry, program change, notes).
     - `tracker_sysex.ts` - the System Exclusive acceptance and the analyzed entries.

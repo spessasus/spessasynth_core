@@ -311,6 +311,22 @@ export function rxChannelAfterRxPort(rxChannel: number, rxPort: number) {
 }
 
 /**
+ * The absolute receive channel an Rx CHANNEL message sets.
+ * GS counts the channel on the port the part listens to, XG gives it absolute, OFF (-1) stays OFF.
+ * @param value The value of the analyzed entry (absolute, -1 is OFF) or the GS channel number.
+ * @param relative If the value counts on the port the part listens to (GS).
+ * @param rxPort The port the part listens to.
+ * @internal
+ */
+export function rxChannelFromEntry(
+    value: number,
+    relative: boolean,
+    rxPort: number
+) {
+    return relative && value >= 0 ? rxPort * 16 + value : value;
+}
+
+/**
  * The receive channel a part starts with: its own channel.
  * @param channel The absolute channel number.
  * @internal

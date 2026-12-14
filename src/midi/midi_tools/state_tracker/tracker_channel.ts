@@ -37,8 +37,7 @@ import { GS_USER_DRUM_SET_PROGRAMS } from "../../../synthesizer/audio_engine/syn
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 
 /**
- * Routes a voice message to the part of its absolute channel, like the sequencer does.
- * Rx is not followed in tracking yet: part N receives channel N, whatever Rx or RX PORT the file sends.
+ * Routes a voice message to the parts that receive it, like the sequencer and the processor do.
  * The song's channels end below its channel count, a message on a port above them reaches nothing.
  * @param event The voice message.
  * @param track The index of its track.
@@ -51,54 +50,72 @@ export function voiceMessage(
     const offset = this.ports.offset(track);
     if (offset === undefined) return;
     const channel = offset + (event.statusByte & 0x0f);
-    const part = this.parts[channel];
     // The parts are made with the tracker, a song that gets more channels later needs a new tracker
-    if (!part) return;
+    if (channel >= this.parts.length) return;
     this.result.channel = channel;
+    const receivers = this.receiversOf(channel);
+    this.result.receivers = receivers;
     const data = event.data;
     switch (event.statusByte & 0xf0) {
         case MIDIMessageTypes.noteOn: {
             // Velocity 0 is a note off
-            if (data[1] > 0) this.noteOn(part, data[0], data[1]);
-            else this.noteOff(part, data[0]);
+            if (data[1] > 0)
+                for (const p of receivers)
+                    this.noteOn(this.parts[p], data[0], data[1]);
+            else
+                for (const p of receivers) this.noteOff(this.parts[p], data[0]);
             break;
         }
 
         case MIDIMessageTypes.noteOff: {
-            this.noteOff(part, data[0]);
+            for (const p of receivers) this.noteOff(this.parts[p], data[0]);
             break;
         }
 
         case MIDIMessageTypes.controllerChange: {
-            this.controllerChange(part, data[0] as MIDIController, data[1]);
+            for (const p of receivers)
+                this.controllerChange(
+                    this.parts[p],
+                    data[0] as MIDIController,
+                    data[1]
+                );
             break;
         }
 
         case MIDIMessageTypes.programChange: {
-            this.programChange(part, data[0]);
+            for (const p of receivers)
+                this.programChange(this.parts[p], data[0]);
             break;
         }
 
         case MIDIMessageTypes.pitchWheel: {
             // The synthesizer keeps the pitch wheel a whole 0 to 16383 (setMIDIParameter)
-            part.pitchWheel = Math.min(
+            const pitch = Math.min(
                 16_383,
                 Math.max(0, (data[1] << 7) | data[0])
             );
-            this.wrote(part, PITCH_WHEEL_PARAMETER);
+            for (const p of receivers) {
+                const part = this.parts[p];
+                part.pitchWheel = pitch;
+                this.wrote(part, PITCH_WHEEL_PARAMETER);
+            }
             break;
         }
 
         case MIDIMessageTypes.channelPressure: {
-            part.pressure = data[0];
-            this.wrote(part, PRESSURE_PARAMETER);
+            for (const p of receivers) {
+                const part = this.parts[p];
+                part.pressure = data[0];
+                this.wrote(part, PRESSURE_PARAMETER);
+            }
             break;
         }
 
         // Not tracked, only reported. A key above 127 (a damaged file) changes nothing in the synthesizer
         case MIDIMessageTypes.polyPressure: {
             if (data[0] > 127) break;
-            this.wrote(part, POLY_PRESSURE_PARAMETER);
+            for (const p of receivers)
+                this.wrote(this.parts[p], POLY_PRESSURE_PARAMETER);
             break;
         }
     }

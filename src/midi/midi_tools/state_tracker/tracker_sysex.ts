@@ -4,7 +4,11 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import { analyzeSysEx } from "../midi_utils";
 import { sysExAction } from "./system_rules";
 import { channelParameterId } from "./part_parameters";
-import { drumSetupReaches } from "./part_rules";
+import {
+    drumSetupReaches,
+    rxChannelAfterRxPort,
+    rxChannelFromEntry
+} from "./part_rules";
 
 /**
  * Decides a System Exclusive like the synthesizer (systemExclusive in processor.ts) and applies the analyzer's
@@ -102,9 +106,6 @@ export function systemExclusive(
 
             case "Channel MIDI Param": {
                 const parameter = entry.parameter;
-                // Rx and RX PORT still count as a routing change, so a replay keeps them in file order
-                // Against the values around them. That is only about the order of the messages, the tracker
-                // Doesn't follow them (see below)
                 if (
                     parameter === "rxChannel" ||
                     parameter === "rxPort" ||
@@ -116,9 +117,29 @@ export function systemExclusive(
                 if (!part) break;
                 if (!reached.includes(part.channel)) reached.push(part.channel);
                 this.wrote(part, channelParameterId(parameter));
-                // Rx and RX PORT change nothing here: Rx is not followed in tracking yet,
-                // Part N keeps receiving channel N whatever the file sends
                 switch (parameter) {
+                    case "rxChannel": {
+                        this.setRxChannel(
+                            part,
+                            rxChannelFromEntry(
+                                entry.value,
+                                entry.relative,
+                                part.rxPort
+                            )
+                        );
+                        break;
+                    }
+
+                    case "rxPort": {
+                        // Mirrors MIDIChannel.setRxPort: the same channel number on the new port
+                        part.rxPort = entry.value;
+                        this.setRxChannel(
+                            part,
+                            rxChannelAfterRxPort(part.rxChannel, entry.value)
+                        );
+                        break;
+                    }
+
                     case "drumMap": {
                         if (this.setPartMode(part, entry.value))
                             this.partModeParts.push(part.channel);

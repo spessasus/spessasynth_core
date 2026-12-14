@@ -93,7 +93,7 @@ function walkTo(tracker: MIDIStateTracker, midi: BasicMIDI, index: number) {
 const same = (a: readonly number[], b: number[]) =>
     a.length === b.length && a.every((v, i) => v === b[i]);
 
-// Check 29's file of the port routing test: B01 (channel 16) listens to port A, sent from the silent port B
+// B01 (channel 16) listens to port A, sent from port B, which only has a note on channel 5
 function rxPortLayerFile() {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -102,53 +102,237 @@ function rxPortLayerFile() {
     m.programChange(10, 1, 0, 21);
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(480, 1, 0, 60);
+    // A note on port B keeps its channels in the song (the channel count does not follow Rx yet)
+    m.noteOn(30, 2, 5, 60, 100);
+    m.noteOff(480, 2, 5, 60);
     return parse(m);
 }
 
 // Step 1: unit checks
 
-// Tracking ignores Rx: part 2 listens to channel 0 in the synth, but the tracker routes channel 0 to part 1 only
+// Receivers follow Rx
 {
     const m = new MIDIBuilder({ name: "rx", format: 1 });
     m.addTrack("A", 0);
     sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
-    m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
-    m.programChange(6, 1, 0, 16);
+    sysex(m, 10, 1, resetOf("gs"));
     m.noteOn(20, 1, 0, 60, 100);
     m.noteOff(480, 1, 0, 60);
     const midi = parse(m);
     const tracker = new MIDIStateTracker(midi);
     const rx = indexOfSysEx(midi, [0x41, 0x10, 0x42, 0x12, 0x40, 0x12]);
-    const result = walkTo(tracker, midi, rx);
-    const routing = result.routingChanged;
-    const reached = [...result.parts];
+    walk(tracker, midi, rx + 1);
+    const before = [...tracker.receiversOf(0)];
     walk(tracker, midi);
     check(
-        "tracking ignores Rx",
-        routing &&
-            same(reached, [1]) &&
-            tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
-                50 << 7 &&
-            tracker.parts[0].patch.program === 16 &&
-            tracker.parts[1].controllers[MIDIControllers.mainVolume] ===
-                100 << 7 &&
-            tracker.parts[1].patch.program === 0,
-        `${routing} ${reached.join(",")} ${tracker.parts[1].patch.program}`
+        "receivers follow Rx",
+        same(before, [0, 1]) && same(tracker.receiversOf(0), [0]),
+        `${before.join(",")} / ${tracker.receiversOf(0).join(",")}`
     );
 }
 
-// RX PORT is ignored too: the file needs port A only, part N is channel N
+// RX PORT layer: port B has a note, so the song has its channels
 {
     const midi = rxPortLayerFile();
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
-        "RX PORT ignored",
-        tracker.parts.length === 16 &&
-            tracker.parts[0].patch.program === 21 &&
-            tracker.soleChannelOf(0) === 0 &&
-            tracker.soleChannelOf(16) === undefined,
-        `${tracker.parts.length} ${tracker.soleChannelOf(0)} ${tracker.soleChannelOf(16)}`
+        "RX PORT layer",
+        tracker.parts.length === 32 &&
+            tracker.parts[16].rxPort === 0 &&
+            same(tracker.receiversOf(0), [0, 16]) &&
+            tracker.soleChannelOf(16) === undefined &&
+            tracker.soleChannelOf(0) === undefined &&
+            tracker.soleChannelOf(17) === 17,
+        `${tracker.parts[16]?.rxPort} ${tracker.receiversOf(0).join(",")} ${tracker.soleChannelOf(16)} ${tracker.soleChannelOf(0)} ${tracker.soleChannelOf(17)}`
+    );
+}
+
+// Layer: part 11 listens to channel 0 too, a note reaches both parts and sets both portamento notes
+{
+    const m = new MIDIBuilder({ name: "layer", format: 1 });
+    m.addTrack("A", 0);
+    sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x1a, 0x02, [0]));
+    m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    const seen = new Array<string>();
+    tracker.reset();
+    for (const { tr, ev } of midi.timeline) {
+        const e = midi.tracks[tr].events[ev];
+        const r = tracker.process(e, tr);
+        if (r.kind === "voice") seen.push(r.receivers.join("+"));
+    }
+    check(
+        "layer",
+        same(tracker.receiversOf(0), [0, 10]) &&
+            seen.join(",") === "0+10,0+10,0+10" &&
+            tracker.parts[0].portamentoNote === 60 &&
+            tracker.parts[10].portamentoNote === 60 &&
+            tracker.parts[10].controllers[MIDIControllers.mainVolume] ===
+                50 << 7,
+        `${seen.join(",")} ${tracker.parts[0].portamentoNote} ${tracker.parts[10].portamentoNote}`
+    );
+}
+
+// Off values: GS 0x10 and above are OFF, an XG value 0x7f is OFF, XG 0x40 and RX PORT 4 are ignored
+{
+    const m = new MIDIBuilder({ name: "off values", format: 1 });
+    m.addTrack("A", 0);
+    sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x1f, 0x02, [0x11]));
+    sysex(m, 1, 1, MIDIUtils.xg(0x08, 0x02, 0x04, [0x7f]));
+    sysex(m, 2, 1, MIDIUtils.xg(0x08, 0x03, 0x04, [0x40]));
+    sysex(m, 2, 1, MIDIUtils.gs(0x00, 0x01, 0x04, [4]));
+    m.noteOn(20, 1, 15, 60, 100);
+    m.noteOff(480, 1, 15, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    walk(tracker, midi);
+    const t = tracker.parts;
+    check(
+        "off values",
+        t[15].rxChannel === -1 &&
+            same(tracker.receiversOf(15), []) &&
+            t[2].rxChannel === -1 &&
+            t[3].rxChannel === 3 &&
+            t[3].rxPort === 0 &&
+            t[15].portamentoNote === -1,
+        `${t[15].rxChannel} ${t[2].rxChannel} ${t[3].rxChannel} ${t[3].rxPort}`
+    );
+}
+
+// Mid-song: Rx changes between two notes, the first reaches the old receivers and the second the new ones
+{
+    const m = new MIDIBuilder({ name: "mid-song", format: 1 });
+    m.addTrack("A", 0);
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(100, 1, 0, 60);
+    sysex(m, 200, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+    sysex(m, 200, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x10]));
+    m.noteOn(300, 1, 0, 62, 100);
+    m.noteOff(400, 1, 0, 62);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    const seen = new Array<string>();
+    tracker.reset();
+    for (const { tr, ev } of midi.timeline) {
+        const e = midi.tracks[tr].events[ev];
+        const r = tracker.process(e, tr);
+        if (r.kind === "voice" && e.statusByte >> 4 === 0x9)
+            seen.push(r.receivers.join("+"));
+    }
+    check(
+        "mid-song",
+        seen.join(",") === "0,1" &&
+            tracker.parts[0].portamentoNote === 60 &&
+            tracker.parts[1].portamentoNote === 62,
+        seen.join(",")
+    );
+}
+
+// Resets: every reset puts a moved part back on its own channel and port
+{
+    // The system reset event (FF) can't be in a file, the tracker gets it after the song
+    const resets: [string, ((m: MIDIBuilder, ticks: number) => void) | null][] =
+        [
+            ["GS reset", (m, t) => sysex(m, t, 1, resetOf("gs"))],
+            ["GM System On", (m, t) => sysex(m, t, 1, GM_ON)],
+            ["GM2 System On", (m, t) => sysex(m, t, 1, GM2_ON)],
+            ["XG System On", (m, t) => sysex(m, t, 1, resetOf("xg"))],
+            ["system reset event", null]
+        ];
+    for (const [name, reset] of resets) {
+        const m = new MIDIBuilder({ name: "resets", format: 1 });
+        m.addTrack("A", 0);
+        m.addTrack("B", 1);
+        // Part 1 listens to port B (channel 16), part 2 to channel 0, part 3 is OFF
+        sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+        sysex(m, 0, 1, MIDIUtils.gs(0x00, 0x01, 0x01, [1]));
+        sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0x10]));
+        m.noteOn(5, 2, 0, 60, 100);
+        m.noteOff(6, 2, 0, 60);
+        reset?.(m, 10);
+        m.noteOn(20, 1, 0, 60, 100);
+        m.noteOff(480, 1, 0, 60);
+        const midi = parse(m);
+        const tracker = new MIDIStateTracker(midi);
+        const moved = indexOfSysEx(midi, [0x41, 0x10, 0x42, 0x12, 0x40, 0x13]);
+        walk(tracker, midi, moved + 1);
+        const t = tracker.parts;
+        const isMoved =
+            t[0].rxChannel === 16 &&
+            t[0].rxPort === 1 &&
+            t[1].rxChannel === 0 &&
+            t[2].rxChannel === -1;
+        walk(tracker, midi);
+        if (!reset)
+            tracker.process(
+                new MIDIMessage(500, MIDIMessageTypes.reset, new Uint8Array(0)),
+                1
+            );
+        check(
+            `resets: ${name}`,
+            isMoved &&
+                t.every((p) => p.rxChannel === p.channel) &&
+                t.every((p) => p.rxPort === p.channel >> 4) &&
+                same(tracker.receiversOf(0), [0]),
+            `${isMoved} ${t[0].rxChannel} ${t[0].rxPort} ${t[1].rxChannel} ${t[2].rxChannel}`
+        );
+    }
+}
+
+// A target at or above the channel count: the part receives nothing the song can send
+{
+    const m = new MIDIBuilder({ name: "past", format: 1 });
+    m.addTrack("A", 0);
+    sysex(m, 0, 1, MIDIUtils.gs(0x00, 0x01, 0x02, [1]));
+    m.noteOn(20, 1, 1, 60, 100);
+    m.noteOff(480, 1, 1, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    walk(tracker, midi);
+    check(
+        "rx past the channels",
+        midi.midiChannelCount === 16 &&
+            tracker.parts[1].rxChannel === 17 &&
+            same(tracker.receiversOf(1), []) &&
+            tracker.soleChannelOf(1) === undefined &&
+            tracker.parts[1].portamentoNote === -1,
+        `${tracker.parts[1].rxChannel} ${tracker.soleChannelOf(1)}`
+    );
+}
+
+// Sole: undefined for both parts of a layer, the moved channel for a moved part,
+// And undefined for a part that listens to a device port that no port of the file addresses
+{
+    const m = new MIDIBuilder({ name: "sole moved", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("C", 2);
+    // Part 2 listens to channel 0 (layer with part 1), part 3 to channel 7 (part 8 is OFF),
+    // Part 4 to port B, which no port of the file addresses
+    sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+    sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [7]));
+    sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x18, 0x02, [0x10]));
+    sysex(m, 0, 1, MIDIUtils.gs(0x00, 0x01, 0x04, [1]));
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.noteOn(20, 2, 0, 60, 100);
+    m.noteOff(480, 2, 0, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi);
+    walk(tracker, midi);
+    check(
+        "sole moved",
+        midi.midiChannelCount === 48 &&
+            tracker.soleChannelOf(0) === undefined &&
+            tracker.soleChannelOf(1) === undefined &&
+            tracker.soleChannelOf(2) === 7 &&
+            tracker.soleChannelOf(3) === undefined &&
+            tracker.soleChannelOf(4) === 4 &&
+            tracker.soleChannelOf(7) === undefined,
+        [0, 1, 2, 3, 4, 7].map((p) => tracker.soleChannelOf(p)).join(",")
     );
 }
 
@@ -168,6 +352,7 @@ function rxPortLayerFile() {
     const action = result.sysExAction;
     const parts = result.parts.length;
     const analyzed = result.analyzed.length;
+    const rxInGM = tracker.parts[1].rxChannel;
     const gmSystem = tracker.system;
     walk(tracker, midi);
     check(
@@ -175,9 +360,11 @@ function rxPortLayerFile() {
         gmSystem === "gm" &&
             action === "apply" &&
             parts === 1 &&
+            rxInGM === 0 &&
             analyzed === 1 &&
-            tracker.system === "gs",
-        `${gmSystem} ${action} ${parts} ${tracker.system}`
+            tracker.system === "gs" &&
+            tracker.parts[1].rxChannel === 1,
+        `${gmSystem} ${action} ${parts} ${rxInGM} ${tracker.system}`
     );
 }
 
@@ -369,19 +556,20 @@ function rxPortLayerFile() {
         const r = tracker.process(e, tr);
         if (e.statusByte === MIDIMessageTypes.systemExclusive)
             seen.push(`${r.kind} ${r.sysExAction} ${r.analyzed.length}`);
-        if (tr === 2 && r.kind === "voice") seen.push(`voice ${r.channel}`);
+        if (tr === 2 && r.kind === "voice")
+            seen.push(`voice ${r.channel} ${r.receivers.length}`);
     }
     check(
         "dropped",
         midi.midiChannelCount === 16 &&
-            seen.join(",") === "sysex ignore 0,voice -1" &&
+            seen.join(",") === "sysex ignore 0,voice -1 0" &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
                 100 << 7,
         seen.join(",")
     );
 }
 
-// Channel: a dropped voice message has channel -1, a part with Rx OFF still gets its channel (Rx is ignored)
+// Channel: a dropped voice message has channel -1, one that no part listens to keeps its channel
 {
     const m = new MIDIBuilder({ name: "channel", format: 1 });
     m.addTrack("A", 0);
@@ -399,14 +587,14 @@ function rxPortLayerFile() {
         const e = midi.tracks[tr].events[ev];
         const r = tracker.process(e, tr);
         if (r.kind === "voice" && e.statusByte >> 4 === 0xb)
-            seen.push(String(r.channel));
+            seen.push(`${r.channel}:${r.receivers.length}`);
     }
     check(
         "voice channel",
         midi.midiChannelCount === 16 &&
-            seen.join(",") === "0,-1" &&
+            seen.join(",") === "0:0,-1:0" &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
-                50 << 7,
+                100 << 7,
         seen.join(",")
     );
 }
@@ -526,13 +714,34 @@ function synthDiffs(
         processEvent: (event: MIDIMessage, track: number) => void;
     };
     const stop = internal.seekStopIndex(midi.duration, undefined);
+    const tracker = new MIDIStateTracker(midi, options);
+    tracker.reset();
+    const synthTable = synth as unknown as {
+        receiversOf: (channel: number) => { channel: number }[];
+    };
+    const tableDiffs = new Array<string>();
     for (let i = 0; i < stop; i++) {
         const { tr, ev } = midi.timeline[i];
-        internal.processEvent(midi.tracks[tr].events[ev], tr);
+        const event = midi.tracks[tr].events[ev];
+        internal.processEvent(event, tr);
+        tracker.process(event, tr);
+        // The receive tables must agree after every event, not only at the end of the song
+        for (let c = 0; c < midi.midiChannelCount; c++) {
+            const mine = tracker.receiversOf(c).join(",");
+            const theirs = synthTable
+                .receiversOf(c)
+                .map((ch) => ch.channel)
+                .join(",");
+            if (mine !== theirs)
+                tableDiffs.push(
+                    `event ${i} channel ${c}: tracker [${mine}], synth [${theirs}]`
+                );
+        }
     }
-    const tracker = new MIDIStateTracker(midi, options);
-    walk(tracker, midi, stop);
-    return compareStates(tracker, synth, midi.midiChannelCount);
+    return [
+        ...compareStates(tracker, synth, midi.midiChannelCount),
+        ...tableDiffs.slice(0, 4)
+    ];
 }
 
 function compareStates(
@@ -566,6 +775,8 @@ function compareStates(
         diff(`${p} GM/GS drum`, t.patch.isGMGSDrum, ch.patch.isGMGSDrum);
         diff(`${p} drum flag`, t.drumFlag, ch.drumChannel);
         diff(`${p} drum map`, t.drumMap, ch.midiParameters.drumMap);
+        diff(`${p} rx channel`, t.rxChannel, ch.midiParameters.rxChannel);
+        diff(`${p} rx port`, t.rxPort, ch.rxPort);
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
         diff(`${p} pitch wheel`, t.pitchWheel, ch.midiParameters.pitchWheel);
         diff(`${p} pressure`, t.pressure, ch.midiParameters.pressure);
@@ -600,6 +811,141 @@ const bankOptions: Partial<MIDIStateTrackerOptions> = {
 };
 
 const cases: [string, () => BasicMIDI][] = [
+    [
+        "rx off then rx port",
+        () => {
+            const m = new MIDIBuilder({ name: "rx off port", format: 1 });
+            m.addTrack("A", 0);
+            m.addTrack("B", 1);
+            // Part 2 is OFF, RX PORT 1 keeps it OFF. Part 3 listens to channel 3, RX PORT 1 gives channel 19
+            sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x10]));
+            sysex(m, 1, 1, MIDIUtils.gs(0x00, 0x01, 0x02, [1]));
+            sysex(m, 2, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [3]));
+            sysex(m, 3, 1, MIDIUtils.gs(0x00, 0x01, 0x03, [1]));
+            m.programChange(5, 2, 3, 20);
+            m.controllerChange(6, 2, 3, MIDIControllers.mainVolume, 60);
+            m.noteOn(20, 2, 3, 60, 100);
+            m.noteOff(480, 2, 3, 60);
+            m.noteOn(20, 1, 1, 60, 100);
+            m.noteOff(480, 1, 1, 60);
+            return parse(m);
+        }
+    ],
+    [
+        "rx past the channels",
+        () => {
+            const m = new MIDIBuilder({ name: "rx past", format: 1 });
+            m.addTrack("A", 0);
+            // The song has 16 channels, part 2 listens to port B and receives nothing
+            sysex(m, 0, 1, MIDIUtils.gs(0x00, 0x01, 0x02, [1]));
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0x05]));
+            m.controllerChange(5, 1, 1, MIDIControllers.mainVolume, 60);
+            m.noteOn(20, 1, 1, 60, 100);
+            m.noteOff(480, 1, 1, 60);
+            return parse(m);
+        }
+    ],
+    [
+        "gs rx after xg and xg rcv after gs",
+        () => {
+            const m = new MIDIBuilder({ name: "mixed rx", format: 1 });
+            m.addTrack("A", 0);
+            sysex(m, 0, 1, resetOf("xg"));
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+            m.noteOn(5, 1, 0, 60, 100);
+            m.noteOff(6, 1, 0, 60);
+            sysex(m, 10, 1, resetOf("gs"));
+            sysex(m, 11, 1, MIDIUtils.xg(0x08, 0x03, 0x04, [0x00]));
+            m.programChange(12, 1, 0, 9);
+            m.noteOn(20, 1, 0, 62, 100);
+            m.noteOff(480, 1, 0, 62);
+            return parse(m);
+        }
+    ],
+    [
+        "layer programs from part sysex",
+        () => {
+            const m = new MIDIBuilder({ name: "layer programs", format: 1 });
+            m.addTrack("A", 0);
+            // Part 11 layers part 1, each gets its own program from the GS tone number
+            sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x1a, 0x02, [0]));
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x11, 0x00, [0, 5]));
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x1a, 0x00, [8, 16]));
+            m.controllerChange(5, 1, 0, MIDIControllers.pan, 20);
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(480, 1, 0, 60);
+            return parse(m);
+        }
+    ],
+    [
+        "rx after reset",
+        () => {
+            const m = new MIDIBuilder({ name: "rx after reset", format: 1 });
+            m.addTrack("A", 0);
+            // Part 2 (channel 1) listens to channel 0, part 3 (channel 2) to nothing
+            sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+            sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0x10]));
+            m.controllerChange(5, 1, 0, MIDIControllers.mainVolume, 50);
+            m.programChange(6, 1, 0, 16);
+            sysex(m, 10, 1, resetOf("gs"));
+            m.controllerChange(15, 1, 0, MIDIControllers.pan, 20);
+            m.programChange(16, 1, 1, 16);
+            sysex(m, 17, 1, MIDIUtils.gs(0x40, 0x14, 0x02, [0x01]));
+            m.controllerChange(18, 1, 1, MIDIControllers.expression, 90);
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(480, 1, 0, 60);
+            return parse(m);
+        }
+    ],
+    [
+        "rx port",
+        () => {
+            const m = new MIDIBuilder({ name: "rx port", format: 1 });
+            m.addTrack("A", 0);
+            m.addTrack("B", 1);
+            // B01 listens to port A from port B, B02 to port D (value 3) of the group
+            sysex(m, 0, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [0]));
+            sysex(m, 0, 2, MIDIUtils.gs(0x00, 0x01, 0x12, [3]));
+            // A value above 3 is ignored
+            sysex(m, 0, 2, MIDIUtils.gs(0x00, 0x01, 0x13, [4]));
+            // Rx of B01 on the port it listens to (block A from port B)
+            sysex(m, 1, 2, MIDIUtils.gs(0x40, 0x11, 0x02, [0x05]));
+            m.programChange(10, 1, 5, 16);
+            m.controllerChange(11, 1, 5, MIDIControllers.mainVolume, 77);
+            m.noteOn(20, 1, 5, 60, 100);
+            m.noteOn(20, 2, 2, 60, 100);
+            m.noteOff(480, 1, 5, 60);
+            m.noteOff(480, 2, 2, 60);
+            // A GS reset puts everything back
+            sysex(m, 500, 1, resetOf("gs"));
+            sysex(m, 510, 2, MIDIUtils.gs(0x00, 0x01, 0x14, [0]));
+            m.noteOn(520, 1, 0, 60, 100);
+            m.noteOff(600, 1, 0, 60);
+            return parse(m);
+        }
+    ],
+    [
+        "xg rcv channel",
+        () => {
+            const m = new MIDIBuilder({ name: "xg rcv channel", format: 1 });
+            m.addTrack("A", 0);
+            m.addTrack("B", 1);
+            sysex(m, 0, 1, resetOf("xg"));
+            // XG part 3 receives channel 0 and part 5 is OFF, an XG value 0x40 is ignored
+            sysex(m, 1, 1, MIDIUtils.xg(0x08, 0x03, 0x04, [0x00]));
+            sysex(m, 1, 1, MIDIUtils.xg(0x08, 0x05, 0x04, [0x7f]));
+            sysex(m, 1, 1, MIDIUtils.xg(0x08, 0x06, 0x04, [0x40]));
+            m.programChange(5, 1, 0, 16);
+            m.controllerChange(6, 1, 0, MIDIControllers.mainVolume, 70);
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOn(20, 1, 5, 62, 100);
+            m.noteOn(20, 2, 0, 64, 100);
+            m.noteOff(480, 1, 0, 60);
+            m.noteOff(480, 1, 5, 62);
+            m.noteOff(480, 2, 0, 64);
+            return parse(m);
+        }
+    ],
     [
         "gm sysex",
         () => {

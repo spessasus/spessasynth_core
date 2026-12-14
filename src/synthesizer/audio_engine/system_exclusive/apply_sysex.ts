@@ -2,7 +2,10 @@ import type { SpessaSynthProcessor } from "../../processor";
 import type * as AnalyzedMessage from "../../../midi/midi_tools/analyzed_message";
 import type { SysExAcceptedArray } from "../../../midi/types";
 import { MIDIControllers } from "../../../midi/enums";
-import { drumSetupReaches } from "../../../midi/midi_tools/state_tracker/part_rules";
+import {
+    drumSetupReaches,
+    rxChannelFromEntry
+} from "../../../midi/midi_tools/state_tracker/part_rules";
 import { xgPartAddress } from "../../../midi/midi_tools/midi_utils";
 import { SpessaLog } from "../../../utils/loggin";
 import { arrayToHexString } from "../../../utils/other";
@@ -75,11 +78,14 @@ function applyAnalyzed(
 
                 case "rxChannel": {
                     // GS counts the channel on the port the part listens to
-                    const value =
-                        message.relative && message.value >= 0
-                            ? ch.rxPort * 16 + message.value
-                            : message.value;
-                    ch.setMIDIParameter("rxChannel", value);
+                    ch.setMIDIParameter(
+                        "rxChannel",
+                        rxChannelFromEntry(
+                            message.value,
+                            message.relative,
+                            ch.rxPort
+                        )
+                    );
                     return;
                 }
 

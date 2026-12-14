@@ -22,6 +22,8 @@ import {
     applySetDrums,
     defaultDrumMap,
     defaultPortamentoNote,
+    defaultRxChannel,
+    defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     PART_MODE_REFUSED,
@@ -52,8 +54,6 @@ export function resetSystem(this: MIDIStateTracker, system: MIDISystem) {
 /**
  * Mirrors resetChannelInternal (channel/reset.ts) for the tracked state, in the same order.
  * The controllers replay through the controller handler, so a data entry LSB still applies the selected parameter.
- * The receive channel and port are left out: Rx is not followed in tracking yet, the part always receives
- * its own channel.
  * @param part The part.
  */
 export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
@@ -73,6 +73,7 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
         this.controllerChange(part, cc as MIDIController, resetValue >> 7);
     }
 
+    part.rxPort = defaultRxPort(part.channel);
     for (const parameter of PART_RESET_PARAMETERS) {
         switch (parameter) {
             case "pressure": {
@@ -82,6 +83,11 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
 
             case "pitchWheel": {
                 part.pitchWheel = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchWheel;
+                break;
+            }
+
+            case "rxChannel": {
+                this.setRxChannel(part, defaultRxChannel(part.channel));
                 break;
             }
 
