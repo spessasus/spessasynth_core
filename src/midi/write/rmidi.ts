@@ -1,4 +1,9 @@
-import { PortTracker } from "../midi_tools/port_tracker";
+import {
+    insertOnPort,
+    PortTracker,
+    portEvent,
+    type PortWrap
+} from "../midi_tools/port_tracker";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import { getStringBytes } from "../../utils/byte_functions/string";
@@ -28,7 +33,8 @@ const DEFAULT_COPYRIGHT = "Created using SpessaSynth";
 
 /**
  * A bank select in the written file: a channel bank select or the bank byte of a part System Exclusive.
- * It reaches one part: the part of its channel (Rx is not followed here yet) or the part its entry addresses.
+ * It reaches the parts that receive its channel or the part its entry addresses.
+ * Every part it reached shares it, so an edit reaches them all.
  */
 interface BankSource {
     readonly event: MIDIMessage;
@@ -126,21 +132,31 @@ function appliesNRPN(part: TrackedPart, system: MIDISystem) {
 }
 
 /**
- * Writes a bank or program byte. A Roland message gets its checksum updated.
+ * Writes a bank or program byte. A Roland message with a valid checksum gets it updated.
  * @param event The event.
  * @param index The index of the byte in the data.
  * @param value The new value.
  */
 function writeByte(event: MIDIMessage, index: number, value: number) {
     const data = event.data;
+    // Nothing changes, so the message stays as the file has it (also a wrong checksum)
+    if (data[index] === value) return;
+    const isRoland =
+        event.statusByte === MIDIMessageTypes.systemExclusive &&
+        data[0] === 0x41;
+    // The checksum is the byte before the first F7 after the data (a file can end with more than one F7),
+    // It covers the address and the data
+    let end = data.indexOf(0xf7, index + 1);
+    if (end === -1) end = data.length;
+    let valid = false;
+    if (isRoland) {
+        let sum = 0;
+        for (let i = 4; i < end - 1; i++) sum += data[i];
+        valid = data[end - 1] === ((128 - (sum % 128)) & 0x7f);
+    }
     data[index] = value;
-    if (
-        event.statusByte !== MIDIMessageTypes.systemExclusive ||
-        data[0] !== 0x41
-    )
-        return;
-    // The checksum is the byte before F7, it covers the address and the data
-    const end = data.at(-1) === 0xf7 ? data.length - 1 : data.length;
+    // A message whose checksum was wrong stays wrong, the device ignores it
+    if (!valid) return;
     let sum = 0;
     for (let i = 4; i < end - 1; i++) sum += data[i];
     data[end - 1] = (128 - (sum % 128)) & 0x7f;
@@ -251,13 +267,18 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  *
  * A part's selection is corrected where the synthesizer selects a preset: a program change of the file is corrected
  * in place, and after a reset or a part mode change the corrected selection goes right after it.
- * When no channel of the track's port reaches the part there, it goes as part System Exclusives or on another track,
- * otherwise right before the first later event that reaches the part.
  * Anything in between would be undone by the program change (drum parameters, the XG drum setup).
+ * An inserted selection always goes on the track of the event it follows, the only place that comes right after
+ * that event in the written stream (`BasicMIDI.iterate` plays one tick track by track).
+ * The output tracker decides how, as it has the written stream up to that place: on a channel of the track's port
+ * that only the part receives, as part System Exclusives from the track's port, or between two MIDI Port events for
+ * another port the file names (the port of such a channel, otherwise a port whose part System Exclusives address
+ * the part). When none of them works, the selection waits and goes right before the first later event that reaches
+ * the part, decided the same way there.
  *
- * Rx is not followed here yet: both trackers treat part N as channel N, so a file that moves parts with Rx or
- * RX PORT gets the corrections of the parts on the messages' own channels. Such a file keeps its part System
- * Exclusives and gets its inserted selections as part System Exclusives, a channel message could reach other parts.
+ * Both trackers follow Rx CHANNEL and RX PORT, so a channel message reaches the parts that receive it. Parts that
+ * share a channel (layers) can need different banks for one program change. The program change then keeps the
+ * file's bank and each part that needs another preset gets its own selection right after it.
  *
  * GM ignores channel bank selects and NRPN, so the embedded bank can't be reached in GM. With a bank offset above 0
  * every GM System On becomes a GS reset (at offset 0 only in a file that ends in GM). The source tracker still
@@ -267,6 +288,18 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  * GS and XG System Exclusives are received in GM too, so they stay.
  *
  * Limits, where the right preset and the rest of the part's state can't both be kept:
+ * - A selection that needs MIDI Port events waits on a track with notes and no MIDI Port event at all, as its first
+ *   port event would change the ports `BasicMIDI` gives the tracks without one. It needs them when the track's port
+ *   can't address the part, like a GS layer on a part of port C or D in a file that routes its ports by track name
+ *   (XG part System Exclusives reach every part of the port's group of 4 ports). The part can play the wrong preset
+ *   until an event of a track that can carry the selection reaches it.
+ * - A GS part on a device port that no port of the file names (only RX PORT reaches it) has no message of its own
+ *   when no named port addresses it with part System Exclusives and another part receives its channel too.
+ *   Its selection waits, and the part plays what the file selects. When no notes play on a named port, every port
+ *   shares the first 16 channels, so no MIDI Port event can reach such a part either.
+ * - A layer in a GM span that becomes GS can't keep both parts right when one part needs a data entry as an RPN
+ *   and another would read it as an NRPN only in the written file. The data entry stays and the second part reads
+ *   it as an NRPN, as no channel message reaches only one part of a layer.
  * - A part in a GM span that stays GM (a bank offset of 0 in a file that doesn't end in GM) keeps the file's
  *   selection, GM ignores the bank selects a correction would need.
  * - A GS drum part on the SC-55 map (bank LSB 1) gets the sound bank's kit, usually on LSB 0, so its drum pitch
@@ -359,11 +392,9 @@ function correctBankOffsetInternal(
             channel10
         );
 
-    // The parts a program change event selects for. A program change reaches the part of its channel
-    // (Rx is not followed here yet)
+    // The parts a program change event selects for
     const programPartsOf = (result: TrackerResult) => {
-        if (result.kind === "voice")
-            return result.channel >= 0 ? [result.channel] : [];
+        if (result.kind === "voice") return result.receivers;
         const parts = new Array<number>();
         for (const entry of result.analyzed)
             if (
@@ -378,37 +409,12 @@ function correctBankOffsetInternal(
     // Which selections a note plays: every selection raises the part's selection count, a note on records it.
     // Only a selection a note plays gets corrected
     const heard = new Set<number>();
-    // A file that moves parts with Rx or RX PORT: the synthesizer follows them, the trackers don't.
-    // A channel message there can reach other parts than the one it is written for,
-    // So no part gets one in place of a part System Exclusive (see channelOf)
-    let movesParts = false;
     {
         const selectionCounts = new Int32Array(partCount);
         // The same preset lookup as the main walk: the XG part mode depends on the drum flag the preset sets
         const notes = new MIDIStateTracker(mid, { getPreset });
         mid.iterate((e, track) => {
             const result = notes.process(e, track);
-            // A part set to its own channel or port (like a setup dump of every part) moves nothing.
-            // GS gives the Rx channel on the part's port, XG the absolute channel
-            const isGS = e.statusByte === 0xf0 && e.data[0] === 0x41;
-            if (
-                result.analyzed.some(
-                    (entry) =>
-                        entry.type === "Channel MIDI Param" &&
-                        entry.part >= 0 &&
-                        ((entry.parameter === "rxPort" &&
-                            entry.value !==
-                                PartRules.defaultRxPort(entry.part)) ||
-                            (entry.parameter === "rxChannel" &&
-                                entry.value !==
-                                    (isGS
-                                        ? entry.part % 16
-                                        : PartRules.defaultRxChannel(
-                                              entry.part
-                                          ))))
-                )
-            )
-                movesParts = true;
             const selection = selectionOf(e, result);
             switch (selection) {
                 case "reset": {
@@ -426,23 +432,19 @@ function correctBankOffsetInternal(
                 }
                 // No default
             }
-            if (result.kind === "voice" && result.channel >= 0 && isNoteOn(e))
-                heard.add(
-                    selectionCounts[result.channel] * partCount + result.channel
-                );
+            if (result.kind === "voice" && isNoteOn(e))
+                for (const p of result.receivers)
+                    heard.add(selectionCounts[p] * partCount + p);
         });
     }
     // The main walk raises the selection counts the same way
     const selectionCounts = new Int32Array(partCount);
-    // The channel that reaches only the part, for a channel message written in place of a part System Exclusive
-    const channelOf = (part: number) =>
-        movesParts ? undefined : tracker.soleChannelOf(part);
 
-    const ports = new PortTracker(mid);
     // The source as written
-    const tracker = new MIDIStateTracker(mid, { ports, getPreset });
+    const tracker = new MIDIStateTracker(mid, { getPreset });
     // The written stream, every event in output order. It selects nothing itself, the sources are its bank bytes
-    const output = new MIDIStateTracker(mid);
+    const outputPorts = new PortTracker(mid);
+    const output = new MIDIStateTracker(mid, { ports: outputPorts });
     // The events that set each part's bank MSB and LSB in the written stream, undefined when the rules set them
     const msbSources = new Array<BankSource | undefined>(partCount);
     const lsbSources = new Array<BankSource | undefined>(partCount);
@@ -489,19 +491,23 @@ function correctBankOffsetInternal(
             (event.statusByte & 0xf0) === MIDIMessageTypes.controllerChange
         ) {
             const [controller, value] = event.data;
-            const p = result.channel;
-            if (p < 0) return;
-            // A bank select the part refuses changes nothing
-            if (
-                controller === MIDIControllers.bankSelect &&
-                PartRules.acceptsBankMSB(false, system, p, value)
-            )
-                msbSources[p] = { event, index: 1, used: false };
-            else if (
-                controller === MIDIControllers.bankSelectLSB &&
-                PartRules.acceptsBankLSB(false, system)
-            )
-                lsbSources[p] = { event, index: 1, used: false };
+            let source: BankSource | undefined;
+            for (const p of result.receivers) {
+                // A bank select the part refuses changes nothing
+                if (
+                    controller === MIDIControllers.bankSelect &&
+                    PartRules.acceptsBankMSB(false, system, p, value)
+                ) {
+                    source ??= { event, index: 1, used: false };
+                    msbSources[p] = source;
+                } else if (
+                    controller === MIDIControllers.bankSelectLSB &&
+                    PartRules.acceptsBankLSB(false, system)
+                ) {
+                    source ??= { event, index: 1, used: false };
+                    lsbSources[p] = source;
+                }
+            }
             return;
         }
         if (result.kind !== "sysex" || result.sysExAction !== "apply") return;
@@ -623,21 +629,21 @@ function correctBankOffsetInternal(
     };
 
     /**
-     * The messages that select a patch on a part through its channel:
-     * a bank select MSB and LSB where the part needs them, then a program change.
-     * @param part The part.
+     * The messages that select a patch on the parts a channel reaches:
+     * a bank select MSB and LSB where the parts need them, then a program change.
+     * @param parts The parts the channel reaches.
      * @param target The selection.
      * @param channel The channel (0-15).
      * @param ticks The tick time.
      */
     const channelSelection = (
-        part: number,
+        parts: readonly number[],
         target: Selection,
         channel: number,
         ticks: number
     ) => {
         const events = new Array<MIDIMessage>();
-        if (registerOf(part, "msb") !== target.msb)
+        if (parts.some((p) => registerOf(p, "msb") !== target.msb))
             events.push(
                 MIDIMessage.controllerChange(
                     ticks,
@@ -646,7 +652,7 @@ function correctBankOffsetInternal(
                     target.msb
                 )
             );
-        if (registerOf(part, "lsb") !== target.lsb)
+        if (parts.some((p) => registerOf(p, "lsb") !== target.lsb))
             events.push(
                 MIDIMessage.controllerChange(
                     ticks,
@@ -656,11 +662,15 @@ function correctBankOffsetInternal(
                 )
             );
         events.push(MIDIMessage.programChange(ticks, channel, target.program));
+        return events;
+    };
+
+    // Logs a selection that went in
+    const logSelection = (parts: readonly number[], target: Selection) => {
         SpessaLog.info(
-            `%cAdded a program change for part ${part}: ${target.msb}:${target.lsb}:${target.program}`,
+            `%cAdded a selection for parts ${parts.join(", ")}: ${target.msb}:${target.lsb}:${target.program}`,
             ConsoleColors.info
         );
-        return events;
     };
 
     /**
@@ -690,45 +700,78 @@ function correctBankOffsetInternal(
     };
 
     /**
-     * Corrects a program change for its part, after the source tracker processed it
+     * Corrects a program change for the parts it reaches, after the source tracker processed it
      * and before the output tracker gets it.
-     * @param part The part.
+     * When the parts need different selections, the file's bank and program stay and each part that then plays
+     * the wrong preset gets its own selection right after the program change.
+     * @param parts The parts.
      * @param fileProgram The program the file selects.
      * @param program The program byte, undefined if it can't change.
-     * @param registers The bank selects of the part when the program change applies them.
+     * @param registers The bank selects of the parts when the program change applies them.
      * @param insertBank Puts a bank select right before the program change.
+     * @param layered Gets the selections of the layered parts. They go in right after the program change,
+     * once the output tracker has it. Undefined for the program change of a System Exclusive.
      */
     const programChange = (
-        part: number,
+        parts: readonly number[],
         fileProgram: number,
         program: { event: MIDIMessage; index: number } | undefined,
         registers: (p: number, key: "msb" | "lsb") => number,
-        insertBank: BankInserter
+        insertBank: BankInserter,
+        layered?: { part: number; target: Selection }[]
     ) => {
-        const target = targetOf(
-            part,
-            registers(part, "msb"),
-            registers(part, "lsb")
-        );
-        if (target && !program && target.program !== fileProgram)
-            SpessaLog.warn(
-                `The program change of part ${part} can't be corrected, it stays as it is.`
-            );
-        else if (target) {
+        const targets = new Array<Selection>();
+        let agree = true;
+        for (const p of parts) {
+            const msb = registers(p, "msb");
+            const lsb = registers(p, "lsb");
+            const t = targetOf(p, msb, lsb) ?? {
+                msb,
+                lsb,
+                program: fileProgram
+            };
+            if (targets.length > 0 && !sameSelection(targets[0], t))
+                agree = false;
+            targets.push(t);
+        }
+        const target = targets.at(0);
+        if (!target) return;
+        if (agree && !program && target.program !== fileProgram) agree = false;
+        if (agree && !isSelectionByte(target)) agree = false;
+        if (agree) {
             if (program)
                 writeByte(program.event, program.index, target.program);
             for (const key of ["msb", "lsb"] as const) {
                 const value = target[key];
-                if (registers(part, key) === value) continue;
-                const source = (key === "msb" ? msbSources : lsbSources)[part];
-                // The bank select can take the value when no program change used it yet.
-                // A bank select reaches only the part of its channel, so no other part changes with it
-                if (source && !source.used) {
+                if (parts.every((p) => registers(p, key) === value)) continue;
+                const sources = parts.map((p) =>
+                    key === "msb" ? msbSources[p] : lsbSources[p]
+                );
+                const first = sources[0];
+                // The bank select can take the value when no program change used it yet
+                // And it is the bank select of these parts and of no other part, which would change with it
+                const holders = (key === "msb" ? msbSources : lsbSources)
+                    .map((s, p) => (s === first ? p : -1))
+                    .filter((p) => p >= 0);
+                if (
+                    first &&
+                    !first.used &&
+                    sources.every((s) => s === first) &&
+                    holders.every((p) => parts.includes(p))
+                ) {
                     // The output tracker got it with the old value, which no program change used yet,
-                    // So only the part's bank register changes
-                    writeByte(source.event, source.index, value);
-                    if (key === "msb") output.parts[part].patch.bankMSB = value;
-                    else output.parts[part].patch.bankLSB = value;
+                    // So only the bank registers of the parts that have it change
+                    writeByte(first.event, first.index, value);
+                    for (let p = 0; p < partCount; p++) {
+                        if (
+                            (key === "msb" ? msbSources : lsbSources)[p] !==
+                            first
+                        )
+                            continue;
+                        if (key === "msb")
+                            output.parts[p].patch.bankMSB = value;
+                        else output.parts[p].patch.bankLSB = value;
+                    }
                     continue;
                 }
                 insertBank(
@@ -740,53 +783,145 @@ function correctBankOffsetInternal(
             }
         }
         // The program change uses the bank selects, they are never edited again
-        useSources([part]);
+        useSources(parts);
+        if (agree) return;
+        if (!layered) {
+            SpessaLog.warn(
+                `The program change of parts ${parts.join(", ")} can't be corrected, it stays as it is.`
+            );
+            return;
+        }
+        SpessaLog.info(
+            `%cThe parts ${parts.join(", ")} need different banks for one program change, each gets its own selection after it.`,
+            ConsoleColors.info
+        );
+        for (const [i, p] of parts.entries()) {
+            const t = targets[i];
+            const plays = {
+                msb: registers(p, "msb"),
+                lsb: registers(p, "lsb"),
+                program: fileProgram
+            };
+            if (sameSelection(t, plays) || !isSelectionByte(t)) continue;
+            layered.push({ part: p, target: t });
+        }
     };
 
-    // The selections that went in on another track, by the part they select, for the walk to skip
-    const insertedFor = new Map<MIDIMessage, number>();
+    // The last wrap of MIDI Port events the walk put in, so the next one for the same port can join it
+    let lastWrap: PortWrap | undefined;
 
     /**
-     * Puts a part's selection at a selection point on another track, at the same tick: by channel on a track
-     * whose port has the part's own channel, otherwise as part System Exclusives from a port that addresses it.
-     * The walk meets the events later and only feeds them to the output tracker.
+     * Inserts events into the walk's current track, around its current event, and feeds them to the output tracker.
+     * The walk's index of the track moves past each one, so the walk skips them: it stays on the current event
+     * for an insert before it, or moves to the last event put in after it.
+     * @param trackNum The current track.
+     * @param eventIndexes The walk's event indexes.
+     * @param index Where the first event goes: the index of the current event (right before it),
+     * or the next one (right after it and after what went in after it already).
+     * @param events The events.
+     * @param port The port the events are for when they are wrapped in MIDI Port events.
+     */
+    const insertAt = (
+        trackNum: number,
+        eventIndexes: number[],
+        index: number,
+        events: MIDIMessage[],
+        port?: number
+    ) => {
+        for (const event of events) {
+            // A joined wrap goes in place of its old restore, which the output tracker already has,
+            // So the track goes back to the wrapped port there. A port event changes nothing else
+            if (port !== undefined && outputPorts.port(trackNum) !== port)
+                feed(portEvent(event.ticks, port), trackNum);
+            mid.tracks[trackNum].addEvents(index++, event);
+            eventIndexes[trackNum]++;
+            feed(event, trackNum);
+        }
+    };
+
+    /**
+     * Puts a part's selection into the walk's current track, right before or right after the current event.
+     * The output tracker decides how, it has the written stream up to that place. In this order:
+     * on a channel of the track's port that only the part receives, as part System Exclusives from the track's port,
+     * or between two MIDI Port events for another port the file names: on such a channel, otherwise as part
+     * System Exclusives from a port that addresses the part (its own device port first).
      * @param part The part.
      * @param target The selection.
-     * @param ticks The tick of the selection point.
-     * @param current The track of the selection point.
-     * @param eventIndexes The walk's next event of each track.
-     * @returns False if no track can carry the selection.
+     * @param trackNum The current track.
+     * @param eventIndexes The walk's event indexes.
+     * @param ticks The tick time of the current event.
+     * @param after If the selection goes right after the current event, which the output tracker has then.
+     * @returns False if nothing can carry the selection there (see the limits), it has to wait for a later event.
      */
-    const selectOnOtherTrack = (
+    const placeSelection = (
         part: number,
         target: Selection,
+        trackNum: number,
+        eventIndexes: number[],
         ticks: number,
-        current: number,
-        eventIndexes: number[]
+        after: boolean
     ) => {
-        const sole = channelOf(part);
-        for (let t = 0; t < mid.tracks.length; t++) {
-            if (t === current) continue;
-            const offset = ports.offset(t);
-            const events =
-                sole !== undefined &&
-                offset !== undefined &&
-                sole >= offset &&
-                sole < offset + 16
-                    ? channelSelection(part, target, sole - offset, ticks)
-                    : sysExSelection(
-                          part,
-                          target,
-                          ticks,
-                          tracker.devicePort(t)
-                      );
-            if (!events) continue;
-            // The track's next events come at this tick or later, so the order holds
-            mid.tracks[t].addEvents(eventIndexes[t], ...events);
-            for (const event of events) insertedFor.set(event, part);
+        const index = eventIndexes[trackNum] + (after ? 1 : 0);
+        const offset = outputPorts.offset(trackNum);
+        const sole = output.soleChannelOf(part);
+        let events: MIDIMessage[] | undefined;
+        if (
+            sole !== undefined &&
+            offset !== undefined &&
+            sole >= offset &&
+            sole < offset + 16
+        )
+            events = channelSelection([part], target, sole - offset, ticks);
+        events ??= sysExSelection(
+            part,
+            target,
+            ticks,
+            outputPorts.devicePort(trackNum)
+        );
+        if (events) {
+            insertAt(trackNum, eventIndexes, index, events);
+            logSelection([part], target);
             return true;
         }
-        return false;
+        // Another port of the file. A channel that only the part receives always has one
+        let port: number | undefined;
+        if (sole === undefined) {
+            const devicePorts = [part >> 4];
+            const highest = Math.max(...mid.portChannelOffsetMap) / 16;
+            for (let d = 0; d <= highest; d++)
+                if (d !== part >> 4) devicePorts.push(d);
+            for (const devicePort of devicePorts) {
+                port = outputPorts.portWithOffset(devicePort * 16);
+                if (port === undefined) continue;
+                events = sysExSelection(part, target, ticks, devicePort);
+                if (events) break;
+            }
+        } else {
+            port = outputPorts.portWithOffset(sole & ~0x0f);
+            events = channelSelection([part], target, sole & 0x0f, ticks);
+        }
+        if (port === undefined || !events) return false;
+        const track = mid.tracks[trackNum];
+        const wrap = insertOnPort(
+            track.events,
+            index,
+            port,
+            outputPorts.port(trackNum),
+            events,
+            lastWrap,
+            (i, inserted, insertedPort) => {
+                insertAt(trackNum, eventIndexes, i, inserted, insertedPort);
+            },
+            (i) => {
+                // Only the restore of the last wrap, right before the insert, which the walk has passed
+                track.deleteEvent(i);
+                eventIndexes[trackNum]--;
+            }
+        );
+        if (!wrap) return false;
+        lastWrap = wrap;
+        logSelection([part], target);
+        return true;
     };
 
     // Marks the bank selects the parts' program changes rely on as used
@@ -804,34 +939,34 @@ function correctBankOffsetInternal(
         const devicePort = tracker.devicePort(trackNum);
         // Puts events right before the current one in the written stream, which then stays the current one
         const insertBefore = (events: MIDIMessage[]) => {
-            track.addEvents(eventIndexes[trackNum], ...events);
-            eventIndexes[trackNum] += events.length;
-            for (const event of events) feed(event, trackNum);
+            insertAt(trackNum, eventIndexes, eventIndexes[trackNum], events);
         };
-        // Events that go right after the current one, put in after it went to the output tracker
-        const after = new Array<MIDIMessage>();
-
-        // A selection that went in on this track for a part of its port: only the written stream has it
-        const insertedPart = insertedFor.get(e);
-        if (insertedPart !== undefined) {
-            feed(e, trackNum);
-            useSources([insertedPart]);
-            return;
-        }
 
         const result = tracker.process(e, trackNum);
         // In a GM span that becomes GS the written file reads the NRPN data entries GM ignored.
         // The source tracker already processed the data entry, which changes nothing there, and the output tracker
-        // Gets it later. A data entry the part reads as an NRPN only in the written file goes, so the file sounds
-        // The same. The bank selects GM ignored are corrected below instead
-        const part = result.kind === "voice" ? result.channel : -1;
+        // Gets it later. A data entry that the receiving parts ignore in the source and one of them would read as an
+        // NRPN only in the written file goes, so the file sounds the same. A data entry a part needs as an RPN stays,
+        // And the other parts then read it as an NRPN (see the limits).
+        // The bank selects GM ignored are corrected below instead
         if (
-            part >= 0 &&
+            result.kind === "voice" &&
             (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
             (e.data[0] === MIDIControllers.dataEntryMSB ||
                 e.data[0] === MIDIControllers.dataEntryLSB) &&
-            appliesNRPN(output.parts[part], output.system) &&
-            !appliesNRPN(tracker.parts[part], tracker.system)
+            result.receivers.some(
+                (p) =>
+                    appliesNRPN(output.parts[p], output.system) &&
+                    !appliesNRPN(tracker.parts[p], tracker.system)
+            ) &&
+            result.receivers.every((p) => {
+                const part = tracker.parts[p];
+                // The null RPN is the default selection, a part with it ignores a data entry
+                const needsRPN =
+                    part.isRegistered &&
+                    selectedParameter(part.controllers, true) !== 0x3f_ff;
+                return !needsRPN && !appliesNRPN(part, tracker.system);
+            })
         ) {
             // The deleted data entry MSB also stays out of the written file's controller table, so a later lone
             // CC 38 under an RPN (after a GS reset) combines with another MSB than in the source.
@@ -860,61 +995,76 @@ function correctBankOffsetInternal(
         for (const p of cleared) pending[p] = undefined;
 
         // A pending selection goes right before the first event that reaches its part:
-        // By channel before a voice message (it reaches the part of its channel), otherwise as part System Exclusives.
-        // A file that moves parts gets part System Exclusives before the voice message too, the channel only
-        // When the port can't address the part (better than the part playing on with the wrong preset)
-        if (result.kind === "voice") {
-            const target = part >= 0 ? pending[part] : undefined;
-            if (target) {
-                const channel = e.statusByte & 0x0f;
+        // By channel when the event's channel reaches only pending parts that need the same selection,
+        // Otherwise each part on its own like at the selection point
+        const reached =
+            result.kind === "voice" ? result.receivers : result.parts;
+        const waiting = reached.filter((p) => pending[p] !== undefined);
+        if (waiting.length > 0) {
+            const first = pending[waiting[0]]!;
+            if (
+                result.kind === "voice" &&
+                waiting.length === reached.length &&
+                waiting.every((p) => sameSelection(pending[p]!, first))
+            ) {
                 insertBefore(
-                    (movesParts
-                        ? sysExSelection(part, target, e.ticks, devicePort)
-                        : undefined) ??
-                        channelSelection(part, target, channel, e.ticks)
+                    channelSelection(
+                        waiting,
+                        first,
+                        e.statusByte & 0x0f,
+                        e.ticks
+                    )
                 );
-                useSources([part]);
-                pending[part] = undefined;
-            }
-        } else {
-            for (const p of result.parts) {
-                const target = pending[p];
-                if (!target) continue;
-                const events = sysExSelection(p, target, e.ticks, devicePort);
-                // A part this port can't address keeps waiting for an event that can reach it
-                if (!events) {
-                    warnOnce(
-                        p,
-                        "late selection",
-                        `Part ${p} can't get its selection before an event from port ${devicePort} that reaches it, ` +
-                            "the selection later may undo that event."
-                    );
-                    continue;
+                logSelection(waiting, first);
+                useSources(waiting);
+                for (const p of waiting) pending[p] = undefined;
+            } else {
+                for (const p of waiting) {
+                    // The output tracker doesn't have the event yet, so a System Exclusive that moves the part
+                    // With Rx is not applied there. A part nothing can carry here keeps waiting for another event
+                    if (
+                        placeSelection(
+                            p,
+                            pending[p]!,
+                            trackNum,
+                            eventIndexes,
+                            e.ticks,
+                            false
+                        )
+                    ) {
+                        useSources([p]);
+                        pending[p] = undefined;
+                    } else
+                        warnOnce(
+                            p,
+                            "late selection",
+                            `Part ${p} can't get its selection before an event from port ${devicePort} that reaches it, ` +
+                                "it waits for another event, and the part may play the wrong preset until then."
+                        );
                 }
-                insertBefore(events);
-                useSources([p]);
-                pending[p] = undefined;
             }
         }
 
+        // The selections of the parts a layered program change can't select right, they go in right after it
+        const layered = new Array<{ part: number; target: Selection }>();
         if (result.kind === "voice" && selection === "program") {
             const channel = e.statusByte & 0x0f;
-            if (part >= 0)
-                programChange(
-                    part,
-                    e.data[0],
-                    { event: e, index: 0 },
-                    registerOf,
-                    (controller, value) => {
-                        const event = MIDIMessage.controllerChange(
-                            e.ticks,
-                            channel,
-                            controller,
-                            value
-                        );
-                        insertBefore([event]);
-                    }
-                );
+            programChange(
+                result.receivers,
+                e.data[0],
+                { event: e, index: 0 },
+                registerOf,
+                (controller, value) => {
+                    const event = MIDIMessage.controllerChange(
+                        e.ticks,
+                        channel,
+                        controller,
+                        value
+                    );
+                    insertBefore([event]);
+                },
+                layered
+            );
         } else if (
             result.kind === "sysex" &&
             result.sysExAction === "gm" &&
@@ -939,6 +1089,19 @@ function correctBankOffsetInternal(
         }
 
         feed(track.events[eventIndexes[trackNum]], trackNum);
+        // A part nothing can carry here waits for an event that reaches it
+        for (const { part, target } of layered)
+            if (
+                !placeSelection(
+                    part,
+                    target,
+                    trackNum,
+                    eventIndexes,
+                    e.ticks,
+                    true
+                )
+            )
+                pending[part] = target;
         // The program change of the selection point already ran, so a corrected selection right after it
         // Changes nothing but the preset
         if (selection === "reset" || selection === "partMode") {
@@ -948,7 +1111,6 @@ function correctBankOffsetInternal(
                     : result.partModeParts;
             if (selection === "reset")
                 for (let p = 0; p < partCount; p++) selectionCounts[p]++;
-            const offset = ports.offset(trackNum);
             for (const p of parts) {
                 if (selection === "partMode") selectionCounts[p]++;
                 if (!heard.has(selectionCounts[p] * partCount + p)) continue;
@@ -957,29 +1119,15 @@ function correctBankOffsetInternal(
                 const selected = { msb: bankMSB, lsb: bankLSB, program };
                 const target = targetOf(p, selected.msb, selected.lsb);
                 if (!target || sameSelection(target, selected)) continue;
-                const sole = channelOf(p);
+                // Otherwise the selection waits for the first event that reaches the part
                 if (
-                    sole !== undefined &&
-                    offset !== undefined &&
-                    sole >= offset &&
-                    sole < offset + 16
-                ) {
-                    after.push(
-                        ...channelSelection(p, target, sole - offset, e.ticks)
-                    );
-                    continue;
-                }
-                // Part System Exclusives from this port, then a track of a port that reaches the part,
-                // At the same tick. Otherwise the selection waits for the first event that reaches the part
-                const events = sysExSelection(p, target, e.ticks, devicePort);
-                if (events) after.push(...events);
-                else if (
-                    !selectOnOtherTrack(
+                    !placeSelection(
                         p,
                         target,
-                        e.ticks,
                         trackNum,
-                        eventIndexes
+                        eventIndexes,
+                        e.ticks,
+                        true
                     )
                 )
                     pending[p] = target;
@@ -987,13 +1135,10 @@ function correctBankOffsetInternal(
         } else if (selection === "program") {
             for (const p of programPartsOf(result)) selectionCounts[p]++;
         }
-        if (after.length > 0) {
-            track.addEvents(eventIndexes[trackNum] + 1, ...after);
-            eventIndexes[trackNum] += after.length;
-            for (const event of after) feed(event, trackNum);
-        }
-        // The selections that went in after a selection point are used by their program changes
-        if (selection === "reset" || selection === "partMode")
+        // The selections that went in after the event are used by their program changes:
+        // The selections of the layered parts after a program change, and the selections after a selection point
+        if (selection === "program") useSources(programPartsOf(result));
+        else if (selection === "reset" || selection === "partMode")
             useSources(
                 selection === "reset"
                     ? tracker.parts.map((_, p) => p)
@@ -1018,7 +1163,7 @@ function correctBankOffsetInternal(
         // The message becomes channel messages when every entry has an equivalent one on a channel of this track's
         // Port that reaches only the entry's part. Otherwise it stays, its bank and program bytes corrected.
         // The analyzer gives several part entries only for the GS TONE NUMBER, which has both on one part
-        const offset = ports.offset(trackNum);
+        const offset = outputPorts.offset(trackNum);
         const replaced = new Array<
             Extract<
                 | AnalyzedMessage.ControllerChange
@@ -1034,7 +1179,8 @@ function correctBankOffsetInternal(
                 !PartRules.hasEquivalentChannelForm(entry, outputSystem())
             )
                 break;
-            const sole = channelOf(entry.part);
+            // The output tracker doesn't have the message yet, which has no Rx (Rx has no channel form)
+            const sole = output.soleChannelOf(entry.part);
             if (sole === undefined || sole < offset || sole >= offset + 16)
                 break;
             replaced.push(entry);
@@ -1058,7 +1204,7 @@ function correctBankOffsetInternal(
                         entry.value
                     );
                     programChange(
-                        entry.part,
+                        [entry.part],
                         entry.value,
                         { event, index: 0 },
                         registerOf,
@@ -1138,7 +1284,7 @@ function correctBankOffsetInternal(
             if (entry.type !== "Program Change") continue;
             const byte = partSysExByte(e.data, -1);
             programChange(
-                part,
+                [part],
                 entry.value,
                 byte === undefined ? undefined : { event: e, index: byte },
                 (p, key) => {

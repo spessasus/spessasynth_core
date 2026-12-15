@@ -1,10 +1,95 @@
 import type { BasicMIDI } from "../basic_midi";
-import type { MIDIMessage } from "../midi_message";
+import { isNoteOn, MIDIMessage } from "../midi_message";
 import type { MIDITrack } from "../midi_track";
 import { MIDIMessageTypes } from "../enums";
 import type * as AnalyzedMessage from "./analyzed_message";
 import type { SysExAcceptedArray } from "../types";
 import { analyzeSysEx } from "./midi_utils";
+
+/**
+ * A MIDI Port event.
+ * @param ticks The MIDI ticks.
+ * @param port The port.
+ * @internal
+ */
+export const portEvent = (ticks: number, port: number) =>
+    new MIDIMessage(ticks, MIDIMessageTypes.midiPort, new Uint8Array([port]));
+
+/**
+ * The port and the closing MIDI Port event of a wrap {@link insertOnPort} put in, so the next one can join it.
+ * @internal
+ */
+export interface PortWrap {
+    readonly port: number;
+    readonly restore: MIDIMessage;
+}
+
+/**
+ * Inserts messages for another port into a track, used by the MIDI editor and the RMIDI writer.
+ * They are written as `MIDI Port <port>`, the messages, `MIDI Port <trackPort>`, on the ticks of the messages,
+ * so the track's port stays the same for everything else.
+ * A wrap right after the previous one for the same port joins it, as nothing sits between them.
+ * A joined wrap can span several ticks, the track is on the other port in between.
+ * A wrap at the track's start tick is not joined across ticks, its restore must stay the last port event there.
+ * That's fine as long as the caller only inserts around the event it is at, never inside an earlier wrap.
+ * @param events The events of the track.
+ * @param index Where the messages go.
+ * @param port The port the messages are for.
+ * @param trackPort The port of the track at the index.
+ * @param messages The messages to insert, at least one.
+ * @param last The previous wrap, so this one can join it.
+ * @param insert Inserts events at an index of the track IN ORDER they are in the array,
+ * with the port they are for (undefined for the track's port).
+ * @param remove Deletes the event at an index of the track.
+ * @returns The new wrap, or undefined if nothing was inserted because a port event would change the file's port routing.
+ * @internal
+ */
+export function insertOnPort(
+    events: readonly MIDIMessage[],
+    index: number,
+    port: number,
+    trackPort: number,
+    messages: MIDIMessage[],
+    last: PortWrap | undefined,
+    insert: (index: number, events: MIDIMessage[], port?: number) => unknown,
+    remove: (index: number) => unknown
+) {
+    const ticks = messages[0].ticks;
+    // A track starts on the last MIDI Port event at the tick of its first one, the events before it included.
+    // A wrap's port events share one tick and its restore comes last there, so the track keeps its start.
+    // A join across ticks moves the restore to the new tick, so it never joins a wrap at the start tick
+    const firstPort = events.findIndex(
+        (e) => PortTracker.portOf(e) !== undefined
+    );
+    const joins =
+        last?.port === port &&
+        events[index - 1] === last.restore &&
+        (last.restore.ticks === ticks ||
+            last.restore.ticks !== events[firstPort]?.ticks);
+    // A track with notes and no port event at all gets its port from the file
+    // (the lowest port with notes, or its track name). Its first port event would change how
+    // `BasicMIDI` assigns the ports of the tracks without a port event, for the whole file
+    if (firstPort === -1 && events.some((e) => isNoteOn(e))) return undefined;
+    const restore = portEvent(ticks, trackPort);
+    let at = index;
+    if (joins) {
+        // The messages go in place of the old restore. A new one closes the wrap,
+        // The old one could have earlier ticks and would sort before the messages
+        remove(index - 1);
+        at--;
+    } else {
+        const start = [portEvent(ticks, port)];
+        // Without a port event before this one, the track would start on the wrapped port,
+        // So the track's port goes first. That's safe for a track without notes, it plays nothing.
+        if (firstPort === -1 || firstPort >= index)
+            start.unshift(portEvent(ticks, trackPort));
+        insert(at, start);
+        at += start.length;
+    }
+    insert(at, messages, port);
+    insert(at + messages.length, [restore]);
+    return { port, restore };
+}
 
 /**
  * Follows the MIDI port of every track and resolves the channel offset of its events, the same way everywhere

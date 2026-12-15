@@ -1,15 +1,6 @@
-import { isNoteOn, MIDIMessage } from "../../midi_message";
+import type { MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
-import { MIDIMessageTypes } from "../../enums";
-import { PortTracker } from "../port_tracker";
-
-/**
- * A MIDI Port event.
- * @param ticks The MIDI ticks.
- * @param port The port.
- */
-export const portEvent = (ticks: number, port: number) =>
-    new MIDIMessage(ticks, MIDIMessageTypes.midiPort, new Uint8Array([port]));
+import { insertOnPort, type PortWrap } from "../port_tracker";
 
 /**
  * The editor's position in `BasicMIDI.iterate`, with the inserts and deletes around the current event.
@@ -49,7 +40,7 @@ export class EventCursor {
     /**
      * The port and the closing MIDI Port event of the last {@link insertBeforeOnPort}, so the next one can join it.
      */
-    private lastWrap?: { port: number; restore: MIDIMessage };
+    private lastWrap?: PortWrap;
 
     /**
      * @param midi The file being edited.
@@ -129,12 +120,8 @@ export class EventCursor {
 
     /**
      * Adds channel messages for another port before the current event, like {@link insertBefore}.
-     * They are written as `MIDI Port <port>`, the messages, `MIDI Port <trackPort>`, on the ticks of the messages,
-     * so the track's port stays the same for everything else.
-     * A wrap right after the previous one for the same port joins it, as nothing sits between them.
-     * A joined wrap can span several ticks, the track is on the other port in between.
-     * A wrap at the track's start tick is not joined across ticks, its restore must stay the last port event there.
-     * That's fine because the cursor only inserts around the current event, never inside an earlier wrap.
+     * They are wrapped in MIDI Port events by {@link insertOnPort}, which has the rules for joining wraps
+     * and for the track's start tick. The cursor only inserts around the current event, never inside an earlier wrap.
      * The setup for a cleared system goes in after the walk, after the meta events at its tick,
      * so it can land inside a wrap there. That's fine too because it only has global parameters.
      * @param port The port the messages are for.
@@ -148,46 +135,24 @@ export class EventCursor {
         ...events: MIDIMessage[]
     ) {
         if (events.length === 0) return true;
-        const ticks = events[0].ticks;
-        const trackEvents = this.midi.tracks[this.currentTrack].events;
-        // Where insertBefore puts the events
-        const index = this.index + (this.currentDeleted ? 1 : 0);
-        const last = this.lastWrap;
-        // A track starts on the last MIDI Port event at the tick of its first one, the events before it included.
-        // A wrap's port events share one tick and its restore comes last there, so the track keeps its start.
-        // A join across ticks moves the restore to the new tick, so it never joins a wrap at the start tick
-        const firstPort = trackEvents.findIndex(
-            (e) => PortTracker.portOf(e) !== undefined
+        const track = this.currentTrack;
+        const wrap = insertOnPort(
+            this.midi.tracks[track].events,
+            // Where insertBefore puts the events
+            this.index + (this.currentDeleted ? 1 : 0),
+            port,
+            trackPort,
+            events,
+            this.lastWrap,
+            (index, inserted, insertedPort) => {
+                this.insertAt(track, index, inserted, insertedPort);
+            },
+            (index) => {
+                this.deleteAt(track, index);
+            }
         );
-        const joins =
-            last?.port === port &&
-            trackEvents[index - 1] === last.restore &&
-            (last.restore.ticks === ticks ||
-                last.restore.ticks !== trackEvents[firstPort]?.ticks);
-        // A track with notes and no port event at all gets its port from the file
-        // (the lowest port with notes, or its track name). Its first port event would change how
-        // `BasicMIDI` assigns the ports of the tracks without a port event, for the whole file
-        if (firstPort === -1 && trackEvents.some((e) => isNoteOn(e)))
-            return false;
-        const restore = portEvent(ticks, trackPort);
-        this.lastWrap = { port, restore };
-        let at = index;
-        if (joins) {
-            // The events go in place of the old restore. A new one closes the wrap,
-            // The old one could have earlier ticks and would sort before the events
-            this.deleteAt(this.currentTrack, index - 1);
-            at--;
-        } else {
-            const start = [portEvent(ticks, port)];
-            // Without a port event before this one, the track would start on the wrapped port,
-            // So the track's port goes first. That's safe for a track without notes, it plays nothing.
-            if (firstPort === -1 || firstPort >= index)
-                start.unshift(portEvent(ticks, trackPort));
-            this.insertAt(this.currentTrack, at, start);
-            at += start.length;
-        }
-        this.insertAt(this.currentTrack, at, events, port);
-        this.insertAt(this.currentTrack, at + events.length, [restore]);
+        if (!wrap) return false;
+        this.lastWrap = wrap;
         return true;
     }
 

@@ -1,7 +1,7 @@
 import type { MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
 import { SpessaLog } from "../../../utils/loggin";
-import { portEvent } from "./event_cursor";
+import { portEvent } from "../port_tracker";
 import type { MIDISystem } from "../../../soundbank/types";
 import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/parameters/midi";
 import * as MIDIUtils from "../midi_utils";
