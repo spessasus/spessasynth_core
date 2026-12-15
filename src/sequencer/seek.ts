@@ -286,10 +286,8 @@ export interface SeekTarget {
  * Event listeners are called during the seek and must not change the sequencer (see
  * {@link SpessaSynthSequencer.onEventCall}).
  * Known limits:
- * - Rx is not followed yet: the tracker treats part N as channel N. The kept values still go out on their own
- *   channels and Rx and RX PORT messages in file order (everything kept goes out before them), so the device routes
- *   them like the file. But the note state (CC 84 for a device), and for a device the kept values a message
- *   replaces, are decided by the part with the channel's number.
+ * - A channel whose receiving parts want different notes, or where some want none, gets no CC 84 from a device
+ *   seek, and neither does a part that listens to a device port no port of the file addresses.
  * - The sostenuto pedal is kept as a value, it holds no notes after the seek.
  * - The tracker doesn't know the synthesizer's own settings, so the note state set at the end can differ from
  *   playback with a locked controller (CC 5, 65 or 84), a locked system, a muted channel, a preset lock, black MIDI
@@ -323,7 +321,7 @@ export function seek(
     let kept = this.keptValues;
     if (tracker?.parts.length !== midi.midiChannelCount || !kept) {
         tracker = new MIDIStateTracker(midi, { ports: this.ports });
-        kept = new KeptValues(midi.midiChannelCount);
+        kept = new KeptValues(tracker);
         this.seekTracker = tracker;
         this.keptValues = kept;
     }

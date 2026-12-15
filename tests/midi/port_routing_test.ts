@@ -3355,5 +3355,181 @@ const seekSong = (name: string) => {
     check("86. no CC 84 is sent", r.count([0xb0, 84]) === 0, r.dump());
 }
 
+// 89. The seek follows Rx: part 2 listens to channel 0 alone (part 0 has Rx OFF), portamento on, one note on channel 0.
+// The synthesizer seek leaves the portamento note on part 2 only (the test synthesizer has no sound bank, so
+// Playback never plays the note and can't be compared), the external seek sends CC 84 for part 2 on channel 0
+{
+    const build = (ticks: number[]) => {
+        const m = new MIDIBuilder({
+            name: "seek after an rx change",
+            format: 1
+        });
+        m.addTrack("A", 0);
+        m.systemExclusive(ticks[0], 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x10]));
+        m.systemExclusive(ticks[0], 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0x00]));
+        m.controllerChange(
+            ticks[1],
+            1,
+            0,
+            MIDIControllers.portamentoOnOff,
+            127
+        );
+        m.noteOn(480, 1, 0, 60, 100);
+        m.noteOff(960, 1, 0, 60);
+        return m;
+    };
+    const m = build([0, 10]);
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const seek = new SpessaSynthProcessor(44_100);
+    const seekSeq = new SpessaSynthSequencer(seek);
+    seekSeq.loadNewSongList([parsed]);
+    seekSeq.currentTime = parsed.duration * 0.8;
+    const notes = seek.midiChannels
+        .slice(0, 4)
+        .map(
+            (c) =>
+                (c as unknown as { lastPortamentoNote: number })
+                    .lastPortamentoNote
+        )
+        .join(",");
+    check(
+        "89. the synthesizer seek leaves the portamento note on part 2 only",
+        notes === "-1,-1,60,-1",
+        notes
+    );
+    const e = externalSeek(build([0, 10]));
+    check(
+        "89. the external seek sends CC 84 = 60 on channel 0 for part 2",
+        e.count([0xb0, 84, 60]) === 1 && e.count([0xb2, 84]) === 0,
+        e.dump()
+    );
+}
+
+// 90. External seek: the CC 84 of a part's note goes on the channel the part receives at the end.
+// Parts 1 and 2 swap their channels after the note on channel 0
+{
+    const m = seekSong("portamento note after an rx swap");
+    m.systemExclusive(600, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x01]));
+    m.systemExclusive(610, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    m.controllerChange(620, 1, 1, MIDIControllers.portamentoOnOff, 127);
+    const r = externalSeek(m);
+    check(
+        "90. CC 84 = 60 goes on channel 1, nothing on channel 0",
+        r.count([0xb1, 84, 60]) === 1 && r.count([0xb0, 84]) === 0,
+        r.dump()
+    );
+}
+
+// 91. External seek: two parts that receive one channel and want the same note get one CC 84 on that channel.
+// When only one has portamento on, neither gets it, it would make the other glide
+{
+    const same = seekSong("portamento note on a layer");
+    same.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    same.controllerChange(10, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    const a = externalSeek(same);
+    const mixed = seekSong("portamento on for one layered part");
+    mixed.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    mixed.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    const b = externalSeek(mixed);
+    check(
+        "91. one CC 84 for the layered parts with the same note, none when one has portamento off",
+        a.count([0xb0, 84, 60]) === 1 &&
+            a.count([0xb1, 84]) === 0 &&
+            b.count([0xb0, 84]) === 0 &&
+            b.count([0xb1, 84]) === 0,
+        `${a.dump()} || ${b.dump()}`
+    );
+}
+
+// 91b. External seek: two layered parts with portamento on that played different notes get no CC 84.
+// Part 2 plays note 64 on channel 1, then moves to channel 0 where part 1 played note 60
+{
+    const m = new MIDIBuilder({ name: "layer with two notes", format: 1 });
+    m.addTrack("A", 0);
+    m.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
+    m.controllerChange(0, 1, 1, MIDIControllers.portamentoOnOff, 127);
+    m.noteOn(100, 1, 0, 60, 100);
+    m.noteOff(150, 1, 0, 60);
+    m.noteOn(200, 1, 1, 64, 100);
+    m.noteOff(250, 1, 1, 64);
+    m.systemExclusive(300, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    m.noteOn(960, 1, 2, 70, 100);
+    m.noteOff(1000, 1, 2, 70);
+    const r = externalSeek(m, 500);
+    const before = externalSeek(m, 280);
+    check(
+        "91b. before the move each part gets its CC 84",
+        before.count([0xb0, 84, 60]) === 1 &&
+            before.count([0xb1, 84, 64]) === 1,
+        before.dump()
+    );
+    check(
+        "91b. no CC 84 for layered parts that want different notes",
+        r.count([0xb0, 84]) === 0 && r.count([0xb1, 84]) === 0,
+        r.dump()
+    );
+}
+
+// 92. External seek: a data entry that writes a controller on only one of two parts on a channel doesn't
+// Replace the kept controller for the other part. Part 1 selects the NRPN vibrato rate before part 2 joins channel 0
+{
+    const m = seekSong("data entry on one layered part");
+    m.controllerChange(
+        0,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterMSB,
+        0x01
+    );
+    m.controllerChange(
+        0,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterLSB,
+        0x08
+    );
+    m.systemExclusive(10, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    m.controllerChange(20, 1, 0, MIDIControllers.vibratoRate, 50);
+    m.controllerChange(30, 1, 0, MIDIControllers.dataEntryMSB, 0x30);
+    const r = externalSeek(m);
+    const cc = r.position([0xb0, 76, 50]);
+    const data = r.lastPosition([0xb0, 6, 0x30]);
+    check(
+        "92. CC 76 goes out before the data entry",
+        cc !== -1 && data !== -1 && cc < data,
+        r.dump()
+    );
+}
+
+// 93. External seek: the NRPN is selected while both parts receive the channel, so the data entry writes the
+// Controller on both and replaces the kept one. Nothing is sent that the data entry overwrites
+{
+    const m = seekSong("data entry on a layer");
+    m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    m.controllerChange(
+        10,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterMSB,
+        0x01
+    );
+    m.controllerChange(
+        10,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterLSB,
+        0x08
+    );
+    m.controllerChange(20, 1, 0, MIDIControllers.vibratoRate, 50);
+    m.controllerChange(30, 1, 0, MIDIControllers.dataEntryMSB, 0x30);
+    const r = externalSeek(m);
+    check(
+        "93. the replaced CC 76 is not sent",
+        r.count([0xb0, 76]) === 0 && r.lastPosition([0xb0, 6, 0x30]) !== -1,
+        r.dump()
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

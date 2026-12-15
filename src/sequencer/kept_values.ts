@@ -1,3 +1,4 @@
+import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
 import type { MIDIMessage } from "../midi/midi_message";
 import { MIDIMessageTypes } from "../midi/enums";
 import {
@@ -47,15 +48,15 @@ interface KeptSysEx {
  * wins whichever form it came in.
  * A message sent at once first sends every kept value up to the newest kept write of a part parameter it writes
  * (a prefix of the write order, which keeps the order). In that prefix a channel value is left out (superseded)
- * when the message writes its parameter on the channel's part. A poly pressure never is, its parameter
- * covers every key.
- * Rx is not followed here yet: a channel value counts for the part with the channel's number, like in the tracker.
+ * when the message writes its parameter on every part that receives the channel (Rx and RX PORT decide which, a
+ * channel nothing receives is never superseded). A poly pressure never is, its parameter covers every key.
  * The seek for the synthesizer doesn't use {@link flushFor}: it sends everything kept before every message that goes
- * out at once, because the part guesses (Rx, locks and muted channels aren't followed) would put the values in the
+ * out at once, because the part guesses (locks and muted channels aren't followed) would put the values in the
  * wrong order, and the synthesizer has no limit on how many messages it takes.
  * @internal
  */
 export class KeptValues {
+    private readonly tracker;
     /**
      * Sends a message on a device port, given by the seek in {@link start}.
      */
@@ -89,9 +90,12 @@ export class KeptValues {
     private forgottenThrough = 0;
 
     /**
-     * @param count The song's channel count (the seek's state tracker has as many parts).
+     * @param tracker The seek's state tracker, its parts decide the sizes and its receivers who a channel value
+     * reaches.
      */
-    public constructor(count: number) {
+    public constructor(tracker: MIDIStateTracker) {
+        this.tracker = tracker;
+        const count = tracker.parts.length;
         this.values = new Uint16Array(count * SLOTS_PER_CHANNEL);
         this.counters = new Uint32Array(count * SLOTS_PER_CHANNEL);
         this.lastWrite = new Uint32Array(count * PART_PARAMETER_COUNT);
@@ -226,7 +230,7 @@ export class KeptValues {
     }
 
     /**
-     * If the message being sent writes a channel value's parameter on the channel's part.
+     * If the message being sent writes a channel value's parameter on every part that receives the channel.
      * @param ref The channel slot.
      */
     private isSuperseded(ref: number) {
@@ -238,9 +242,13 @@ export class KeptValues {
         else if (slot === KEPT_CHANNEL_PRESSURE) parameter = PRESSURE_PARAMETER;
         // The poly pressure is one parameter for every key, a message can't tell which key it replaces
         else return false;
-        return (
-            this.superseded[channel * PART_PARAMETER_COUNT + parameter] !== 0
-        );
+        const receivers = this.tracker.receiversOf(channel);
+        // Reaching no part it changes nothing, it still goes out like in the file
+        if (receivers.length === 0) return false;
+        for (const part of receivers)
+            if (this.superseded[part * PART_PARAMETER_COUNT + parameter] === 0)
+                return false;
+        return true;
     }
 
     private push(ref: number, counter: number, written: readonly number[]) {

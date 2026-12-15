@@ -59,7 +59,7 @@ export function synthSeekTarget(this: SpessaSynthSequencer): SeekTarget {
                 }
             }
         },
-        // Set on each part's own channel (Rx is not followed yet), after the CC 84 of the file set it too.
+        // Set on each part (the tracker's parts follow Rx like the synthesizer's), after the CC 84 of the file set it too.
         // Held keys aren't restored: after a seek no key counts as held
         finish: (tracker) => {
             for (const part of tracker.parts)
