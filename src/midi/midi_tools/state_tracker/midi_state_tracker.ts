@@ -81,11 +81,11 @@ export const DEFAULT_MIDI_STATE_TRACKER_OPTIONS: MIDIStateTrackerOptions = {
 };
 
 /**
- * What kind of event the tracker processed: a voice message, a System Exclusive, a MIDI Port event,
- * a system reset event (FF) or anything else.
+ * What kind of event the tracker processed: a voice message, a System Exclusive, a MIDI Port event
+ * or anything else. A system reset event (FF) is anything else, the sequencer ignores it.
  * @internal
  */
-export type TrackerEventKind = "voice" | "sysex" | "port" | "reset" | "other";
+export type TrackerEventKind = "voice" | "sysex" | "port" | "other";
 
 /**
  * What {@link MIDIStateTracker.process} found out about an event. The tracker reuses the object for every event.
@@ -118,7 +118,7 @@ export interface TrackerResult {
     partModeParts: readonly number[];
     /**
      * A System Exclusive: what the synthesizer does with it (before the system replacement).
-     * A system reset event gives the system it resets to as well. Undefined for everything else.
+     * Undefined for everything else.
      */
     sysExAction: SysExAction | undefined;
     /**
@@ -373,13 +373,6 @@ export class MIDIStateTracker {
         }
         if (this.ports.update(event, track)) {
             result.kind = "port";
-            return result;
-        }
-        // The sequencer resets the synthesizer to its default system on a system reset event
-        if (status === MIDIMessageTypes.reset) {
-            result.kind = "reset";
-            result.sysExAction = DEFAULT_SYNTH_MODE;
-            this.resetSystem(this.replace(DEFAULT_SYNTH_MODE));
             return result;
         }
         result.kind = "other";

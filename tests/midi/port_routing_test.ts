@@ -3266,11 +3266,12 @@ const seekSong = (name: string) => {
     );
 }
 
-// 81. External seek: a system reset (FF) on a track whose port is above the song's channels isn't sent,
-// Like playback drops it, so it doesn't drop the kept values
+// 81. External seek: a system reset (FF) isn't sent, on the song's port or above its channels.
+// Playback ignores it, so it doesn't drop the kept values
 {
     const m = seekSong("reset from port B");
     m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
+    m.addEvent(5, 1, MIDIMessageTypes.reset, []);
     m.addTrack("B", 1);
     m.addEvent(10, 2, MIDIMessageTypes.reset, []);
     // A file can't hold a system reset (FF is a meta event there)

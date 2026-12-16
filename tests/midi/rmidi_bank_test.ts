@@ -1465,10 +1465,9 @@ for (const portLess of [false, true])
     checkPlays("layer port change between", m, out);
 }
 
-// A system reset (FF) on track B at the tick of the layered program change resets part 32 (Rx, drum map and patch).
+// A GS reset on track B at the tick of the layered program change resets part 32 (Rx, drum map and patch).
 // Track B switches from port B to port C first, so part 32 gets its selection after the reset on track B by channel.
-// That selection must be the last one part 32 gets, the one for the program change comes before it.
-// A file can't hold the reset, so the test puts it in the parsed file and back into the written one
+// That selection must be the last one part 32 gets, the one for the program change comes before it
 {
     const patches: [number, number, number, boolean][] = [
         ...DEFAULT_PATCHES,
@@ -1480,6 +1479,7 @@ for (const portLess of [false, true])
     m.addTrack("B", 1);
     m.addTrack("C", 2);
     m.addEvent(20, 2, MIDIMessageTypes.midiPort, [2]);
+    m.systemExclusive(20, 2, [...MIDIUtils.reset(0, "gs").data]);
     m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
     m.systemExclusive(10, 3, MIDIUtils.gs(0x00, 0x01, 0x21, [0]));
     m.systemExclusive(12, 3, MIDIUtils.gs(0x40, 0x11, 0x15, [1]));
@@ -1489,35 +1489,19 @@ for (const portLess of [false, true])
     m.noteOff(100, 1, 0, 60);
     m.noteOn(40, 3, 0, 60, 100);
     m.noteOff(100, 3, 0, 60);
-    const reset = () =>
-        new MIDIMessage(20, MIDIMessageTypes.reset, new Uint8Array(0));
-    const withReset = () => {
-        const mid = parse(m);
-        const events = mid.tracks[2].events;
-        const at = events.findIndex(
-            (e) => e.ticks > 20 || e.statusByte === MIDIMessageTypes.endOfTrack
-        );
-        mid.tracks[2].addEvents(at === -1 ? events.length : at, reset());
-        mid.flush();
-        return mid;
-    };
-    const source = withReset();
+    const source = parse(m);
     const bytes = source.writeRMIDI(embedded.writeSF2(), {
         soundBank: embedded,
         bankOffset: OFFSET
     });
-    // The writer kept the reset in memory, it goes back in the same place
-    const at = source.tracks[2].events.findIndex(
-        (e) => e.statusByte === MIDIMessageTypes.reset
+    const before = playedPresets(parse(m), embedded);
+    const after = playedPresets(
+        BasicMIDI.fromArrayBuffer(bytes),
+        makeBank("decoy ", patches)
     );
-    const out = BasicMIDI.fromArrayBuffer(bytes);
-    out.tracks[2].addEvents(at, reset());
-    out.flush();
-    const before = playedPresets(withReset(), embedded);
-    const after = playedPresets(out, makeBank("decoy ", patches));
     check(
         "layer reset between: plays the same presets from the embedded bank",
-        at !== -1 && before.join(", ") === after.join(", "),
+        before.join(", ") === after.join(", "),
         `expected [${before.join(", ")}], got [${after.join(", ")}]`
     );
 }

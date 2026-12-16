@@ -234,15 +234,12 @@ function rxPortLayerFile() {
 
 // Resets: every reset puts a moved part back on its own channel and port
 {
-    // The system reset event (FF) can't be in a file, the tracker gets it after the song
-    const resets: [string, ((m: MIDIBuilder, ticks: number) => void) | null][] =
-        [
-            ["GS reset", (m, t) => sysex(m, t, 1, resetOf("gs"))],
-            ["GM System On", (m, t) => sysex(m, t, 1, GM_ON)],
-            ["GM2 System On", (m, t) => sysex(m, t, 1, GM2_ON)],
-            ["XG System On", (m, t) => sysex(m, t, 1, resetOf("xg"))],
-            ["system reset event", null]
-        ];
+    const resets: [string, (m: MIDIBuilder, ticks: number) => void][] = [
+        ["GS reset", (m, t) => sysex(m, t, 1, resetOf("gs"))],
+        ["GM System On", (m, t) => sysex(m, t, 1, GM_ON)],
+        ["GM2 System On", (m, t) => sysex(m, t, 1, GM2_ON)],
+        ["XG System On", (m, t) => sysex(m, t, 1, resetOf("xg"))]
+    ];
     for (const [name, reset] of resets) {
         const m = new MIDIBuilder({ name: "resets", format: 1 });
         m.addTrack("A", 0);
@@ -253,7 +250,7 @@ function rxPortLayerFile() {
         sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0x10]));
         m.noteOn(5, 2, 0, 60, 100);
         m.noteOff(6, 2, 0, 60);
-        reset?.(m, 10);
+        reset(m, 10);
         m.noteOn(20, 1, 0, 60, 100);
         m.noteOff(480, 1, 0, 60);
         const midi = parse(m);
@@ -267,11 +264,6 @@ function rxPortLayerFile() {
             t[1].rxChannel === 0 &&
             t[2].rxChannel === -1;
         walk(tracker, midi);
-        if (!reset)
-            tracker.process(
-                new MIDIMessage(500, MIDIMessageTypes.reset, new Uint8Array(0)),
-                1
-            );
         check(
             `resets: ${name}`,
             isMoved &&
@@ -623,7 +615,7 @@ function rxPortLayerFile() {
     );
 }
 
-// Reset event: a system reset (FF) resets to GS
+// Reset event: a system reset (FF) changes nothing, the sequencer ignores it (a file can't hold one)
 {
     const m = new MIDIBuilder({ name: "reset event", format: 1 });
     m.addTrack("A", 0);
@@ -641,9 +633,9 @@ function rxPortLayerFile() {
     check(
         "reset event",
         xg === "xg" &&
-            r.kind === "reset" &&
-            r.sysExAction === "gs" &&
-            tracker.system === "gs",
+            r.kind === "other" &&
+            r.sysExAction === undefined &&
+            tracker.system === "xg",
         `${xg} ${r.kind} ${r.sysExAction} ${tracker.system}`
     );
 }

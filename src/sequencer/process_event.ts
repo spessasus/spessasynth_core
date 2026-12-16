@@ -78,6 +78,9 @@ export function processEventInternal(
     event: MIDIMessage,
     trackIndex: number
 ) {
+    // A file can't hold a system reset (FF starts a meta event there), so one in a song built in code is ignored.
+    // The seek skips it too
+    if (event.statusByte === MIDIMessageTypes.reset) return;
     if (
         this.externalMIDIPlayback && // Do not send meta events
         event.statusByte >= 0x80
@@ -233,11 +236,6 @@ export function dispatchEventInternal(
         case MIDIMessageTypes.midiPort: {
             // Tracks without notes switch too, MuseScore puts the channel setups there
             this.ports!.update(event, trackIndex);
-            break;
-        }
-
-        case MIDIMessageTypes.reset: {
-            this.synth.reset();
             break;
         }
 

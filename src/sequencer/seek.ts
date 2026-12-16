@@ -344,6 +344,8 @@ export function seek(
         const { tr: trackIndex, ev } = timeline[this.index];
         const event = tracks[trackIndex].events[ev];
         const status = event.statusByte;
+        // Playback ignores a system reset event (FF), a file can't hold one
+        if (status === MIDIMessageTypes.reset) continue;
 
         // A SysEx is analyzed once, for the target's send decision and the tracker
         const devicePort = tracker.devicePort(trackIndex);
@@ -547,12 +549,6 @@ export function seek(
                     result,
                     sendPort
                 );
-                break;
-            }
-
-            case "reset": {
-                resetKept(target, kept);
-                target.sendAtOnce(event, trackIndex, sendPort);
                 break;
             }
 

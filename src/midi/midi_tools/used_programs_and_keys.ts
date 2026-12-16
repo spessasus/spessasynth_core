@@ -138,10 +138,9 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
         const result = tracker.process(e, tr);
         // A reset clears the user drum sets (the synthesizer's user drum lock is off by default)
         if (
-            result.kind === "reset" ||
-            (result.kind === "sysex" &&
-                result.sysExAction !== "apply" &&
-                result.sysExAction !== "ignore")
+            result.kind === "sysex" &&
+            result.sysExAction !== "apply" &&
+            result.sysExAction !== "ignore"
         ) {
             for (const set of userDrumSets) {
                 set.memoryParams.clear();

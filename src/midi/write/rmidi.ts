@@ -239,10 +239,9 @@ function partSelectionSysEx(
  */
 function selectionOf(e: MIDIMessage, result: TrackerResult) {
     if (
-        result.kind === "reset" ||
-        (result.kind === "sysex" &&
-            result.sysExAction !== "apply" &&
-            result.sysExAction !== "ignore")
+        result.kind === "sysex" &&
+        result.sysExAction !== "apply" &&
+        result.sysExAction !== "ignore"
     )
         return "reset";
     if (result.partModeParts.length > 0) return "partMode";
@@ -342,18 +341,11 @@ function correctBankOffsetInternal(
         }
         const { kind, sysExAction: action } = scan.process(e, track);
         if (kind === "voice" && !hasReset) voiceBeforeReset = true;
-        if (kind === "reset") {
-            endsInGM = false;
-            hasReset = true;
-        } else if (
-            action !== undefined &&
-            action !== "apply" &&
-            action !== "ignore"
-        ) {
-            endsInGM = action === "gm";
-            hasGMOn ||= endsInGM;
-            hasReset = true;
-        }
+        if (action === undefined || action === "apply" || action === "ignore")
+            return;
+        endsInGM = action === "gm";
+        hasGMOn ||= endsInGM;
+        hasReset = true;
     });
     if (
         (endsInGM && !hasGMOn) ||
