@@ -14,6 +14,7 @@ import { generateSetup } from "./generate_setup";
 import { parseEditOptions } from "./edit_options";
 import { createChannelStatus } from "./channel_status";
 import { addMissingReset, trackIndexAt } from "./missing_reset";
+import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 
 /**
  * A single-use class for editing a MIDI file.
@@ -76,6 +77,25 @@ export class MIDIEditor {
         );
 
         const ports = new PortTracker(midi);
+        const requestedSystem = options.midiParams?.system;
+        // The edited file starts in the synth's default system like the file, the editor replaces resets in place.
+        // The tracker would replace its starting system too, so the replacement only starts once the tracker is made
+        let replacing = false;
+        const source = new MIDIStateTracker(midi, {
+            ports,
+            replaceSystem: (system) => {
+                if (!replacing) return system;
+                // A cleared system has no resets left, the tracker never sees them (see handleEvent)
+                if (
+                    requestedSystem !== undefined &&
+                    requestedSystem !== "clear"
+                )
+                    return requestedSystem;
+                // Like ctx.system, a GM reset counts as its replacement
+                return system === "gm" ? options.gmReplacement : system;
+            }
+        });
+        replacing = true;
         const cursor = new EventCursor(
             midi,
             // Keep the cached N/RPN indexes of every channel valid
@@ -99,6 +119,7 @@ export class MIDIEditor {
             options,
             channels: channelStatuses,
             ports,
+            source,
             resets: {
                 meaningful: new Array<ResetPosition>(),
                 gm: new Array<ResetPosition>(),

@@ -1,8 +1,6 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
-import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import {
     type MIDIController,
     MIDIControllers,
@@ -11,7 +9,6 @@ import {
 import * as MIDIUtils from "../midi_utils";
 import { RP_15_RESET_CC_NUMS } from "../state_tracker/controller_rules";
 import type * as AnalyzedMessage from "../analyzed_message";
-import { MELODIC_MAP } from "../sysex_data";
 import type { ChannelStatus, EditContext } from "./types";
 import { clearedSelection, unmodifiedSelection } from "./channel_status";
 import { canWriteRxLock } from "./first_note_on";
@@ -20,7 +17,8 @@ import { shouldClearChannelDrum } from "./locks";
 /**
  * Handles a channel MIDI parameter change, from an RPN or a SysEx.
  * Removes it if the parameter (or the drum mode, through a locked patch) is locked,
- * replaces it with the relative fine tune added to the file's fine tune, and tracks the drum map.
+ * replaces it with the relative fine tune added to the file's fine tune,
+ * and tracks the drum map of a part the editor follows it for.
  * @param ctx The edit context.
  * @param channel The channel, with the port offset.
  * @param data The analyzed parameter change.
@@ -66,26 +64,13 @@ export function handleChannelMIDIParam(
         channelChange.patch !== "clear"
     )
         return [];
-    // Track the drum map, only if the message stays
-    if (data.parameter === "drumMap") {
-        // Like the synth's part mode on XG (and GM2): the bank follows the mode
-        // Before the next program change, and the XG drum part refuses to turn melodic
-        if (BankSelectHacks.isSystemXG(ctx.system)) {
-            const isDrum = data.value !== MELODIC_MAP;
-            if (
-                !isDrum &&
-                ctx.system === "xg" &&
-                channel % 16 === MIDI_DRUM_CHANNEL
-            )
-                return;
-            if (!isDrum)
-                channelStatus.bankMSB = BankSelectHacks.getDefaultBank(
-                    ctx.system
-                );
-            else if (!BankSelectHacks.isXGDrum(channelStatus.bankMSB))
-                channelStatus.bankMSB = BankSelectHacks.getDrumBank(ctx.system);
-        }
-        channelStatus.drumMap = data.value;
+    // The message stays, and the source tracker has applied it already.
+    // A part mode sets the drum map whatever it was before, or the part refuses it, the same way in the edited file.
+    // The bank it leaves may differ from the edited file's, but whether it selects a drum kit is the same
+    if (data.parameter === "drumMap" && channelStatus.followsDrumMap) {
+        const part = ctx.source.parts[channel];
+        channelStatus.outputDrumMap = part.drumMap;
+        channelStatus.outputBankMSB = part.patch.bankMSB;
     }
     // Adjust relative tune
     if (
@@ -193,8 +178,6 @@ export function handleControllerChange(
                 // BEGONE!
                 return [];
             }
-            if (ccNum === MIDIControllers.bankSelect)
-                channelStatus.bankMSB = value;
             return;
         }
 

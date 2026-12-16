@@ -5,6 +5,7 @@ import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/cha
 import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/parameters/midi";
 import type { MIDIController } from "../../enums";
 import type { PortTracker } from "../port_tracker";
+import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EventCursor } from "./event_cursor";
 import type { ParameterCC, ParameterTracker } from "../parameter_tracker";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
@@ -382,14 +383,25 @@ export interface ChannelStatus {
     readonly channel: number;
 
     /**
-     * Currently tracked drum map of this channel.
+     * If the editor follows the part's drum map itself, in {@link outputDrumMap}, instead of reading the source tracker.
+     * True when the options set (lock or clear) the part's patch, drum map or bank select:
+     * the editor then deletes program changes, drum map messages or bank selects that the source tracker
+     * still follows, so the edited file gives the part another drum map than the file.
      */
-    drumMap: number;
+    readonly followsDrumMap: boolean;
 
     /**
-     * The file's last bank select MSB, for the XG drum setup of a program change.
+     * The drum map the edited file gives the part, when {@link followsDrumMap} is set.
+     * Undefined is the part's default after the last reset.
      */
-    bankMSB: number;
+    outputDrumMap: number | undefined;
+
+    /**
+     * The bank select MSB the edited file gives the part, when the options lock or clear its bank select.
+     * Undefined is the default after the last reset.
+     * Only the program changes the editor keeps read it, for the XG drum setup they switch.
+     */
+    outputBankMSB: number | undefined;
 
     /**
      * Direct copy of channelModification.keyShift.
@@ -546,9 +558,17 @@ export interface EditContext {
      */
     readonly channels: ChannelStatus[];
     /**
-     * Follows the MIDI port of each track, like the sequencer.
+     * Follows the MIDI port of each track, like the sequencer. The source tracker owns it and updates it.
      */
     readonly ports: PortTracker;
+    /**
+     * Follows the file before the edit, event by event, like the synth plays it.
+     * It gets every event of the file before the editor handles it, the events the editor inserts are not in it.
+     * A requested system replaces the file's resets and a GM reset counts as its replacement, like {@link system}.
+     * A cleared system deletes every reset, so the tracker does not see them.
+     * The parts' drum maps and bank selects come from it, except for the parts in {@link ChannelStatus.followsDrumMap}.
+     */
+    readonly source: MIDIStateTracker;
     readonly resets: ResetState;
     /**
      * The current system, the channel setups are written for it.

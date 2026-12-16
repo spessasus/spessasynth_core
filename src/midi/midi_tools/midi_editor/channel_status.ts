@@ -1,8 +1,7 @@
-import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
 import { MIDIControllers } from "../../enums";
 import { ParameterTracker } from "../parameter_tracker";
-import { DEFAULT_GS_DRUM_MAP, MELODIC_MAP } from "../sysex_data";
-import type { ChannelModification } from "./types";
+import { defaultDrumMap } from "../state_tracker/part_rules";
+import type { ChannelModification, EditContext } from "./types";
 
 /**
  * Creates the tracked state of a channel at the start of the file.
@@ -17,11 +16,15 @@ export function createChannelStatus(
     return {
         channel,
         isFirstNoteOn: true,
-        // The default drum map before the first reset (GS, like the synth)
-        drumMap:
-            channel % 16 === MIDI_DRUM_CHANNEL
-                ? DEFAULT_GS_DRUM_MAP
-                : MELODIC_MAP,
+        // The options delete program changes, drum map messages or bank selects of this part
+        followsDrumMap:
+            change !== undefined &&
+            (change.patch !== undefined ||
+                change.midiParams?.drumMap !== undefined ||
+                change.controllers?.get(MIDIControllers.bankSelect) !==
+                    undefined),
+        outputDrumMap: undefined,
+        outputBankMSB: undefined,
         param: new ParameterTracker(channel),
         clearedParams: {
             selection: clearedSelection(),
@@ -34,9 +37,22 @@ export function createChannelStatus(
         currentFineTune: 0,
         currentKeyShift: 0,
         noteShifts: new Int16Array(128),
-        pendingParam: undefined,
-        bankMSB: 0
+        pendingParam: undefined
     };
+}
+
+/**
+ * The drum map a part has in the edited file.
+ * The source tracker has it, except for a part whose drum map the editor follows itself
+ * (see `followsDrumMap` in the channel state).
+ * @param ctx The edit context.
+ * @param part The part, with the port offset.
+ */
+export function partDrumMap(ctx: EditContext, part: number) {
+    const status = ctx.channels[part];
+    return status.followsDrumMap
+        ? (status.outputDrumMap ?? defaultDrumMap(ctx.system, part))
+        : ctx.source.parts[part].drumMap;
 }
 
 /**

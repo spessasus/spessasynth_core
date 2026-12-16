@@ -1,14 +1,8 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import type { MIDIMessage } from "../../midi_message";
-import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
 import type { MIDISystem } from "../../../soundbank/types";
 import * as MIDIUtils from "../midi_utils";
-import {
-    DEFAULT_GS_DRUM_MAP,
-    DEFAULT_XG_DRUM_MAP,
-    MELODIC_MAP
-} from "../sysex_data";
 import type { EditContext } from "./types";
 import { deleteCurrentEvent } from "./delete_event";
 import { clearedSelection, unmodifiedSelection } from "./channel_status";
@@ -101,14 +95,12 @@ export function trackReset(
     ctx.resets.isPendingGM = system === "gm";
 
     // Reset NRPN (accuracy + prevent deletion before reset)
-    // Reset tracked drum maps to defaults as well.
-    const defaultMap =
-        effectiveSystem === "xg" ? DEFAULT_XG_DRUM_MAP : DEFAULT_GS_DRUM_MAP;
     for (const ch of ctx.channels) {
         ch.param.reset();
         ch.pendingParam = undefined;
-        ch.drumMap =
-            ch.channel % 16 === MIDI_DRUM_CHANNEL ? defaultMap : MELODIC_MAP;
+        // The reset gives every part its default drum map and bank (see partDrumMap)
+        ch.outputDrumMap = undefined;
+        ch.outputBankMSB = undefined;
         ch.clearedParams = {
             selection: clearedSelection(),
             data: true
@@ -121,6 +113,5 @@ export function trackReset(
         // Do not reset noteShifts here, as they will be overwritten by note on when needed
         // Reset means that new "first notes" are here to have the setups inserted
         ch.isFirstNoteOn = true;
-        ch.bankMSB = 0;
     }
 }

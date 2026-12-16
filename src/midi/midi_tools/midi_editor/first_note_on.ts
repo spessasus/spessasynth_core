@@ -8,18 +8,17 @@ import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import { MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import type { DrumParameter } from "../../types";
-import {
-    CHANNEL_MESSAGE_PARAMETERS,
-    DEFAULT_XG_DRUM_MAP,
-    MELODIC_MAP
-} from "../sysex_data";
+import { CHANNEL_MESSAGE_PARAMETERS, MELODIC_MAP } from "../sysex_data";
 import type { ClearableParameter, EditContext } from "./types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { MIDISystem } from "../../../soundbank/types";
+import { applyProgramChange, resetBankMSB } from "../state_tracker/part_rules";
+import { partDrumMap } from "./channel_status";
 
 /**
  * Inserts the locked state of a channel before its first note on (after a reset).
  * The order is the patch, the controllers, the MIDI parameters, the relative fine tune, then the drum setup.
+ * The drum map and the bank select it writes are kept in the channel state, as the source tracker does not see them.
  * @param ctx The edit context.
  * @param ticks The tick of the note on.
  * @param channel The channel, with the port offset.
@@ -80,11 +79,11 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 )
             );
             // Track it, so the file's drum map edits for map 1 get checked against this channel
-            channelStatus.drumMap = 1;
+            channelStatus.outputDrumMap = 1;
         } else if (
             !patch.isGMGSDrum &&
             !BankSelectHacks.isSystemXG(ctx.system) &&
-            channelStatus.drumMap !== MELODIC_MAP
+            partDrumMap(ctx, channel) !== MELODIC_MAP
         ) {
             // A melodic patch on a drum channel, turn the drums off
             SpessaLog.info(
@@ -103,7 +102,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                     { ticks, preferredSystem: "gs", port: channel >> 4 }
                 )
             );
-            channelStatus.drumMap = MELODIC_MAP;
+            channelStatus.outputDrumMap = MELODIC_MAP;
         }
 
         if (BankSelectHacks.isSystemXG(ctx.system) && patch.isGMGSDrum) {
@@ -116,11 +115,18 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             desiredBankMSB = BankSelectHacks.getDrumBank(ctx.system);
             desiredBankLSB = 0;
         }
-        // The program change below assigns the XG drum setup like the file's own
-        trackXGDrumSetup(
-            ctx,
+        // The program change below switches the XG drum setup like the file's own
+        channelStatus.outputDrumMap = applyProgramChange(
+            {
+                bankMSB: desiredBankMSB,
+                bankLSB: desiredBankLSB,
+                program: desiredProgram,
+                isGMGSDrum: patch.isGMGSDrum
+            },
+            ctx.system,
             channel,
-            patch.isGMGSDrum || BankSelectHacks.selectsXGDrumKit(desiredBankMSB)
+            partDrumMap(ctx, channel),
+            desiredProgram
         );
 
         // Add bank change (MSB first)
@@ -178,7 +184,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             ctx.cursor.insertBefore(ccChange);
             // A locked bank select replaces the file's, the next program change uses it
             if (cc === MIDIControllers.bankSelect)
-                channelStatus.bankMSB = value;
+                channelStatus.outputBankMSB = value;
         }
 
     // Add MIDI parameters
@@ -244,7 +250,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             );
             // A locked drum map is tracked like the file's
             if (param === "drumMap") {
-                channelStatus.drumMap = value;
+                channelStatus.outputDrumMap = value;
             }
         }
     }
@@ -321,31 +327,52 @@ export function canWriteRxLock(
 }
 
 /**
- * Tracks the XG drum setup a program change assigns, like the synth.
- * A part in normal mode switched to a drum kit uses Drum Setup 2, and a melodic voice brings it back to normal.
- * Part 10 keeps Drum Setup 1. A part set to the plain drum mode (no setup) is left alone.
+ * Follows a program change of the file that the editor keeps, for a part whose drum map the editor follows
+ * (see `followsDrumMap` in the channel state). The source tracker follows the other parts by itself.
+ * The program change can switch the XG drum setup (see applyProgramChange), with the bank the edited file has.
  * @param ctx The edit context.
- * @param channel The channel of the program change.
- * @param isDrum If the program change selects a drum kit.
- * @param programChange The ticks of the file's program change. A locked drum map is written again after it.
+ * @param channel The part of the program change, with the port offset.
+ * @param program The program number.
+ * @param ticks The ticks of the program change. A locked drum map is written again after it.
  * @returns The messages that lock the drum map again, to insert right after the program change.
  */
-export function trackXGDrumSetup(
+export function followProgramChange(
     ctx: EditContext,
     channel: number,
-    isDrum: boolean,
-    programChange?: { ticks: number }
+    program: number,
+    ticks: number
 ) {
-    if (ctx.system !== "xg" || channel % 16 === MIDI_DRUM_CHANNEL) return [];
     const channelStatus = ctx.channels[channel];
-    const drumSetup2 = DEFAULT_XG_DRUM_MAP + 1;
-    let map = channelStatus.drumMap;
-    if (isDrum && map === MELODIC_MAP) map = drumSetup2;
-    else if (!isDrum && map === drumSetup2) map = MELODIC_MAP;
-    if (map === channelStatus.drumMap) return [];
+    if (!channelStatus.followsDrumMap) return [];
+    const channelChange = ctx.options.channelChanges.get(channel);
+    // The bank the edited file has. The options don't set the patch here, that would delete the program change.
+    // Without a locked or cleared bank select, the file's bank selects stay and the controller table has the last one.
+    // The tracked patch could also have the bank of a drum map message the editor deleted (the options set the drum map)
+    const bankMSB =
+        channelChange?.controllers?.get(MIDIControllers.bankSelect) ===
+        undefined
+            ? ctx.source.parts[channel].controllers[
+                  MIDIControllers.bankSelect
+              ] >> 7
+            : (channelStatus.outputBankMSB ?? resetBankMSB(ctx.system));
+    const current = partDrumMap(ctx, channel);
+    const map = applyProgramChange(
+        {
+            bankMSB,
+            bankLSB: 0,
+            program,
+            // XG chooses drums by the bank alone, a tracked XG part never has the GS drum flag
+            isGMGSDrum: false
+        },
+        ctx.system,
+        channel,
+        current,
+        program
+    );
+    if (map === current) return [];
     // A locked drum map stays locked: it is written again right after the file's program change that switched it
-    const locked = ctx.options.channelChanges.get(channel)?.midiParams?.drumMap;
-    if (programChange && locked !== undefined && locked !== "clear") {
+    const locked = channelChange?.midiParams?.drumMap;
+    if (locked !== undefined && locked !== "clear") {
         return MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
@@ -355,12 +382,12 @@ export function trackXGDrumSetup(
                 value: locked
             },
             {
-                ticks: programChange.ticks,
+                ticks,
                 preferredSystem: ctx.system,
                 port: ctx.ports.devicePort(ctx.cursor.track)
             }
         );
     }
-    channelStatus.drumMap = map;
+    channelStatus.outputDrumMap = map;
     return [];
 }

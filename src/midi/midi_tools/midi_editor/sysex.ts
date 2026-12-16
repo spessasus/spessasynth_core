@@ -1,6 +1,5 @@
 import type { MIDIMessage } from "../../midi_message";
 import { SpessaLog } from "../../../utils/loggin";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import * as MIDIUtils from "../midi_utils";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { EditContext, ModifyMIDIOptions } from "./types";
@@ -9,7 +8,7 @@ import {
     handleChannelMIDIParam,
     handleControllerChange
 } from "./controller_change";
-import { trackXGDrumSetup } from "./first_note_on";
+import { followProgramChange } from "./first_note_on";
 import { handleReset } from "./reset";
 import { isUserDrumLocked, shouldClearMapDrum } from "./locks";
 
@@ -38,11 +37,16 @@ const EFFECT_OPTIONS = {
  * @param ctx The edit context.
  * @param e The event.
  * @param port The track's device port.
+ * @param syxs The message analyzed from the track's device port.
+ * The analyzer resolves the part channels from the device port, like the synth.
  */
-export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
-    // The analyzer resolves the part channels from the device port, like the synth.
+export function handleSysEx(
+    ctx: EditContext,
+    e: MIDIMessage,
+    port: number,
+    syxs: readonly AnalyzedMessage.SysEx[]
+) {
     // An entry outside the file's channels reaches nothing, it is kept as it is
-    const syxs = MIDIUtils.analyzeSysEx(e.data, port);
     // Drum map locks to write again, inserted after all the results (inserting moves the current index)
     const relock = new Array<MIDIMessage>();
     // The entries to keep, or the channel messages that replace one (like a corrected fine tune) with their channel,
@@ -75,13 +79,7 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
             case "Map Drum Setup": {
                 // Delete map drum setups affecting modified channels
                 if (
-                    shouldClearMapDrum(
-                        ctx.options.channelChanges,
-                        ctx.channels,
-                        syx.drumMap,
-                        syx.key,
-                        syx.parameter
-                    )
+                    shouldClearMapDrum(ctx, syx.drumMap, syx.key, syx.parameter)
                 ) {
                     continue;
                 }
@@ -117,17 +115,9 @@ export function handleSysEx(ctx: EditContext, e: MIDIMessage, port: number) {
                 if (ctx.options.channelChanges.get(syx.part)?.patch)
                     // This channel has program change. BEGONE!
                     continue;
-                const sysExChannel = syx.part;
+                // The part message is written from this track's port, like the file's message
                 relock.push(
-                    ...trackXGDrumSetup(
-                        ctx,
-                        sysExChannel,
-                        BankSelectHacks.selectsXGDrumKit(
-                            ctx.channels[sysExChannel].bankMSB
-                        ),
-                        // The part message is written from this track's port, like the file's message
-                        { ticks: e.ticks }
-                    )
+                    ...followProgramChange(ctx, syx.part, syx.value, e.ticks)
                 );
                 break;
             }

@@ -1,16 +1,16 @@
 import type { MIDIMessage } from "../../midi_message";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import { type MIDIController, MIDIMessageTypes } from "../../enums";
+import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
 import { deleteCurrentEvent } from "./delete_event";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
-import { firstNoteOn, trackXGDrumSetup } from "./first_note_on";
+import { firstNoteOn, followProgramChange } from "./first_note_on";
 
 /**
  * Handles one event of the file, called by `BasicMIDI.iterate` for every event.
- * Deletes or rewrites what the options lock or clear, tracks the system, channel and parameter state,
- * and inserts the locked state at each channel's first note on.
+ * Passes it to the source tracker first, then deletes or rewrites what the options lock or clear,
+ * tracks the system, channel and parameter state, and inserts the locked state at each channel's first note on.
  * @param ctx The edit context.
  * @param e The event.
  * @param trackNum The index of the track the event is on.
@@ -24,10 +24,24 @@ export function handleEvent(
 ) {
     ctx.cursor.begin(trackNum, eventIndexes);
 
-    // Port events move their track (tracks without notes too, MuseScore puts the channel setups there).
-    // Otherwise only process voice + system exclusive messages
+    // Analyzed once from the track's device port, for the source tracker and handleSysEx
+    const syxs =
+        e.statusByte === MIDIMessageTypes.systemExclusive
+            ? MIDIUtils.analyzeSysEx(e.data, ctx.ports.devicePort(trackNum))
+            : undefined;
+    // The source tracker gets the event before the editor changes anything.
+    // It also moves the track's port on a port event (tracks without notes too, MuseScore puts the channel setups there).
+    // A cleared system deletes every reset, so the synth never resets and the tracker skips them too
     if (
-        ctx.ports.update(e, trackNum) ||
+        ctx.options.midiParams?.system !== "clear" ||
+        !syxs?.some(
+            (r) => r.type === "Global MIDI Param" && r.parameter === "system"
+        )
+    )
+        ctx.source.process(e, trackNum, syxs);
+
+    // Only process voice + system exclusive messages
+    if (
         e.statusByte < MIDIMessageTypes.noteOff ||
         e.statusByte > MIDIMessageTypes.systemExclusive
     )
@@ -120,12 +134,7 @@ export function handleEvent(
                 return;
             }
             ctx.cursor.insertAfter(
-                ...trackXGDrumSetup(
-                    ctx,
-                    channel,
-                    BankSelectHacks.selectsXGDrumKit(channelStatus.bankMSB),
-                    { ticks: e.ticks }
-                )
+                ...followProgramChange(ctx, channel, e.data[0], e.ticks)
             );
             break;
         }
@@ -164,7 +173,7 @@ export function handleEvent(
         }
 
         case MIDIMessageTypes.systemExclusive: {
-            handleSysEx(ctx, e, ctx.ports.devicePort(trackNum));
+            handleSysEx(ctx, e, ctx.ports.devicePort(trackNum), syxs ?? []);
             break;
         }
     }

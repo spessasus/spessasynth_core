@@ -1,9 +1,10 @@
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {
     ChannelModification,
-    ChannelStatus,
+    EditContext,
     ModifyMIDIOptions
 } from "./types";
+import { partDrumMap } from "./channel_status";
 
 /**
  * Checks if the options lock or clear a User Drum Set parameter of a note.
@@ -54,24 +55,29 @@ export function shouldClearChannelDrum(
 
 /**
  * This checks the sysEx version of drum setup, which specifies a map rather than a channel.
- * @param channelChanges The channel options, by channel.
- * @param channelStatuses The tracked state of every channel, for the drum map each one uses.
+ * @param ctx The edit context, for the drum map each channel uses.
  * @param drumMap The drum map the message edits.
  * @param key The MIDI note number.
  * @param parameter The drum parameter.
  * @returns True if the file's message for it should be removed.
  */
 export function shouldClearMapDrum(
-    channelChanges: Map<number, ChannelModification>,
-    channelStatuses: ChannelStatus[],
+    ctx: EditContext,
     drumMap: number,
     key: number,
     parameter: keyof DrumParameter
 ) {
     // The synth applies map edits to the channels of every port
-    for (let channel = 0; channel < channelStatuses.length; channel++) {
-        if (channelStatuses[channel].drumMap !== drumMap) continue;
-        if (shouldClearChannelDrum(channelChanges, channel, key, parameter)) {
+    for (let channel = 0; channel < ctx.channels.length; channel++) {
+        if (partDrumMap(ctx, channel) !== drumMap) continue;
+        if (
+            shouldClearChannelDrum(
+                ctx.options.channelChanges,
+                channel,
+                key,
+                parameter
+            )
+        ) {
             return true;
         }
     }
