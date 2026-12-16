@@ -3,6 +3,7 @@ import { defaultDrumMap } from "../state_tracker/part_rules";
 import type { MIDIMessage } from "../../midi_message";
 import type { ParameterCC } from "../state_tracker/controller_rules";
 import type { ChannelModification, EditContext } from "./types";
+import { outputSystem } from "./edit_rules";
 
 /**
  * Creates the tracked state of a channel at the start of the file.
@@ -26,9 +27,6 @@ export function createChannelStatus(
                     undefined),
         outputDrumMap: undefined,
         outputBankMSB: undefined,
-        unreadSelection: nullSelection(),
-        selectionModified: unmodifiedSelection(),
-        outputRegistered: true,
         relativeKeyShift: change?.keyShift ?? 0,
         relativeFineTune: change?.fineTune ?? 0,
         currentFineTune: 0,
@@ -47,12 +45,23 @@ export function createChannelStatus(
 export function partDrumMap(ctx: EditContext, part: number) {
     const status = ctx.channels[part];
     return status.followsDrumMap
-        ? (status.outputDrumMap ?? defaultDrumMap(ctx.system, part))
+        ? (status.outputDrumMap ?? defaultDrumMap(outputSystem(ctx), part))
         : ctx.source.parts[part].drumMap;
 }
 
 /**
  * The N/RPN selection after a reset or Reset All Controllers: null, so there is nothing to delete.
+ * The scan tracks the selection events no data entry has read yet with it, per controller.
+ * Some MIDIs send param MSB once and then set via LSB only, like:
+ * MSB,
+ * LSB,
+ * Data,
+ * LSB,
+ * Data,
+ * And even though it violates MIDI 1.0, it works...
+ * So a selection is only deleted with the first data entry that reads it (see `EditScan.deletedSelections`),
+ * later data entries don't read it again.
+ * RPN and NRPN selections are separate, the synth remembers all 4 (MSB and LSB for both).
  * @returns No unread selection event for any controller.
  */
 export function nullSelection(): Record<ParameterCC, MIDIMessage | undefined> {
@@ -61,18 +70,5 @@ export function nullSelection(): Record<ParameterCC, MIDIMessage | undefined> {
         [MIDIControllers.registeredParameterLSB]: undefined,
         [MIDIControllers.nonRegisteredParameterMSB]: undefined,
         [MIDIControllers.nonRegisteredParameterLSB]: undefined
-    };
-}
-
-/**
- * The output's N/RPN selection matches the file's, like after a reset (both are null).
- * @returns Every selection controller flagged as not modified.
- */
-export function unmodifiedSelection() {
-    return {
-        [MIDIControllers.registeredParameterMSB]: false,
-        [MIDIControllers.registeredParameterLSB]: false,
-        [MIDIControllers.nonRegisteredParameterMSB]: false,
-        [MIDIControllers.nonRegisteredParameterLSB]: false
     };
 }

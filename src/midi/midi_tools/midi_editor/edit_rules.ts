@@ -20,6 +20,7 @@ import {
 } from "../state_tracker/controller_rules";
 import type {
     ChannelModification,
+    EditContext,
     EditOptions,
     ModifyMIDIOptions
 } from "./types";
@@ -150,6 +151,17 @@ export function processSource(
         return result;
     }
     return source.process(e, track, syxs);
+}
+
+/**
+ * The system the editor writes for: the output tracker's system.
+ * Never GM: the editor does not write for GM, so a GM reset that stays in the file counts as its replacement.
+ * That reset has no notes after it before the next reset, so nothing between the two can be heard.
+ * @param ctx The edit context.
+ */
+export function outputSystem(ctx: Pick<EditContext, "options" | "output">) {
+    const system = ctx.output.system;
+    return system === "gm" ? ctx.options.gmReplacement : system;
 }
 
 /**
@@ -438,7 +450,7 @@ export function decideChannelParam(
  * @param channelChange The channel's options.
  * @param cc The controller number.
  */
-function deletesController(
+export function deletesController(
     channelChange: ChannelModification | undefined,
     cc: MIDIController
 ) {

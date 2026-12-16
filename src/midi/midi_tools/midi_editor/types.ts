@@ -1,4 +1,3 @@
-import type { MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import type { MIDISystem } from "../../../soundbank/types";
@@ -7,7 +6,6 @@ import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/para
 import type { MIDIController } from "../../enums";
 import type { PortTracker } from "../port_tracker";
 import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
-import type { ParameterCC } from "../state_tracker/controller_rules";
 import type { EventCursor } from "./event_cursor";
 import type { EditScan } from "./edit_scan";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
@@ -324,6 +322,12 @@ export interface ModifyMIDIOptions {
      * GM can't be used, a GM reset is the one that gets replaced.
      */
     fallbackReset?: Exclude<MIDISystem, "gm">;
+    /**
+     * Called at the end of the edit with the editor's output tracker, so tests can compare it with the output.
+     * Its parts follow the channel count from before the edit, an edit that clears a whole port has fewer channels after it.
+     * @internal
+     */
+    reportTracker?: (tracker: MIDIStateTracker) => unknown;
 }
 
 /**
@@ -334,36 +338,6 @@ export interface ChannelStatus {
      * True while the channel has not yet had its first note on after a reset.
      */
     isFirstNoteOn: boolean;
-
-    /**
-     * The N/RPN selection events of the file that no data entry has read yet, per controller.
-     * Some MIDIs send param MSB once and then set via LSB only, like:
-     * MSB,
-     * LSB,
-     * Data,
-     * LSB,
-     * Data,
-     * And even though it violates MIDI 1.0, it works...
-     * So a selection is only deleted with the first data entry that reads it (see {@link EditScan.deletedSelections}),
-     * later data entries don't read it again.
-     * RPN and NRPN selections are separate, the synth remembers all 4 (MSB and LSB for both).
-     */
-    unreadSelection: Record<ParameterCC, MIDIMessage | undefined>;
-
-    /**
-     * If the current N/RPN selection was changed from what the file selected, per controller.
-     * Happens when the editor deletes a file's selection (cleared data entry)
-     * Or inserts its own (locked parameters).
-     * A later kept data entry relies on the file's selection,
-     * So the modified ones get reinserted right before it, then they are unchanged again.
-     * This way, nothing is added if nothing uses the selection.
-     */
-    selectionModified: Record<ParameterCC, boolean>;
-
-    /**
-     * If the output's last selection was registered (RPN).
-     */
-    outputRegistered: boolean;
 
     /**
      * Channel number for logging.
@@ -482,12 +456,14 @@ export interface EditContext {
      */
     readonly source: MIDIStateTracker;
     /**
+     * Follows the edited file in output order, event by event: what the walk left in the file so far,
+     * the events it inserted included. The cursor passes it the events of a step once the step is over
+     * (see {@link EventCursor.finishStep}), so a handler sees everything before its own event and nothing of it.
+     * A GM reset that stays in the file is GM here (see `outputSystem` in `edit_rules.ts` for the system to write for).
+     */
+    readonly output: MIDIStateTracker;
+    /**
      * The facts about the edit that need the future, found before the walk.
      */
     readonly scan: EditScan;
-    /**
-     * The current system, the channel setups are written for it.
-     * Never GM: a GM reset is tracked as its replacement, the editor does not write for GM.
-     */
-    system: Exclude<MIDISystem, "gm">;
 }

@@ -65,8 +65,8 @@ test.cc(pMSB, drumLevel)
     .note(36, 127);
 
 // Shared NRPN MSB, cleared then kept
-// Expect: LSB 42, MSB (restored),
-// Data 51 (the MSB is reinserted since key 42 needs it)
+// Expect: LSB 42, Data 51 (the deleted MSB isn't written back,
+// The output still holds MSB 26 from the case above)
 test.cc(pMSB, drumLevel)
     .cc(pLSB, 40)
     .cc(dMSB, 101)

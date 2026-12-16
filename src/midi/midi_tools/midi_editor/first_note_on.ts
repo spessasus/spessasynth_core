@@ -14,6 +14,7 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import type { MIDISystem } from "../../../soundbank/types";
 import { applyProgramChange, resetBankMSB } from "../state_tracker/part_rules";
 import { partDrumMap } from "./channel_status";
+import { outputSystem } from "./edit_rules";
 
 /**
  * Inserts the locked state of a channel before its first note on (after a reset).
@@ -58,7 +59,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
         // The output event order is: drums -> msb -> lsb -> program change
         if (
             patch.isGMGSDrum &&
-            !BankSelectHacks.isSystemXG(ctx.system) &&
+            !BankSelectHacks.isSystemXG(outputSystem(ctx)) &&
             midiChannel !== MIDI_DRUM_CHANNEL
         ) {
             // Add gs drum change first
@@ -82,7 +83,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             channelStatus.outputDrumMap = 1;
         } else if (
             !patch.isGMGSDrum &&
-            !BankSelectHacks.isSystemXG(ctx.system) &&
+            !BankSelectHacks.isSystemXG(outputSystem(ctx)) &&
             partDrumMap(ctx, channel) !== MELODIC_MAP
         ) {
             // A melodic patch on a drum channel, turn the drums off
@@ -105,14 +106,14 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
             channelStatus.outputDrumMap = MELODIC_MAP;
         }
 
-        if (BankSelectHacks.isSystemXG(ctx.system) && patch.isGMGSDrum) {
+        if (BankSelectHacks.isSystemXG(outputSystem(ctx)) && patch.isGMGSDrum) {
             // Best I can do is XG drums
             SpessaLog.info(
                 `%cAdding XG Drum change on track %c${ctx.cursor.track}`,
                 ConsoleColors.recognized,
                 ConsoleColors.value
             );
-            desiredBankMSB = BankSelectHacks.getDrumBank(ctx.system);
+            desiredBankMSB = BankSelectHacks.getDrumBank(outputSystem(ctx));
             desiredBankLSB = 0;
         }
         // The program change below switches the XG drum setup like the file's own
@@ -123,7 +124,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 program: desiredProgram,
                 isGMGSDrum: patch.isGMGSDrum
             },
-            ctx.system,
+            outputSystem(ctx),
             channel,
             partDrumMap(ctx, channel),
             desiredProgram
@@ -213,7 +214,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                 continue;
             if (
                 param === "rxChannel" &&
-                !canWriteRxLock(ctx.system, channel, value)
+                !canWriteRxLock(outputSystem(ctx), channel, value)
             ) {
                 // The file's message stays (handleChannelMIDIParam keeps it)
                 SpessaLog.warn(
@@ -238,14 +239,18 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                         value:
                             param === "rxChannel" &&
                             value !== -1 &&
-                            ctx.system !== "xg"
+                            outputSystem(ctx) !== "xg"
                                 ? value % 16
                                 : value,
                         ...(param === "rxChannel" && {
-                            relative: ctx.system !== "xg"
+                            relative: outputSystem(ctx) !== "xg"
                         })
                     } as AnalyzedMessage.ChannelMIDIParam,
-                    { ticks, preferredSystem: ctx.system, port: channel >> 4 }
+                    {
+                        ticks,
+                        preferredSystem: outputSystem(ctx),
+                        port: channel >> 4
+                    }
                 )
             );
             // A locked drum map is tracked like the file's
@@ -265,7 +270,11 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
                     parameter: "fineTune",
                     value: finalTune
                 },
-                { ticks, preferredSystem: ctx.system, port: channel >> 4 }
+                {
+                    ticks,
+                    preferredSystem: outputSystem(ctx),
+                    port: channel >> 4
+                }
             )
         );
     }
@@ -276,7 +285,7 @@ export function firstNoteOn(ctx: EditContext, ticks: number, channel: number) {
     // Match the synthesizer's drum pitch resolution:
     // XG and the SC-55 map (bank LSB 1) use 100 cents, otherwise 50 cents
     const drumPitchStep =
-        ctx.system === "xg" ||
+        outputSystem(ctx) === "xg" ||
         (patch !== undefined && patch !== "clear" && patch.bankLSB === 1)
             ? 1
             : 0.5;
@@ -354,7 +363,7 @@ export function followProgramChange(
             ? ctx.source.parts[channel].controllers[
                   MIDIControllers.bankSelect
               ] >> 7
-            : (channelStatus.outputBankMSB ?? resetBankMSB(ctx.system));
+            : (channelStatus.outputBankMSB ?? resetBankMSB(outputSystem(ctx)));
     const current = partDrumMap(ctx, channel);
     const map = applyProgramChange(
         {
@@ -364,7 +373,7 @@ export function followProgramChange(
             // XG chooses drums by the bank alone, a tracked XG part never has the GS drum flag
             isGMGSDrum: false
         },
-        ctx.system,
+        outputSystem(ctx),
         channel,
         current,
         program
@@ -383,7 +392,7 @@ export function followProgramChange(
             },
             {
                 ticks,
-                preferredSystem: ctx.system,
+                preferredSystem: outputSystem(ctx),
                 port: ctx.ports.devicePort(ctx.cursor.track)
             }
         );

@@ -1,25 +1,17 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
-import {
-    type MIDIController,
-    MIDIControllers,
-    MIDIMessageTypes
-} from "../../enums";
+import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
-import {
-    type ParameterCC,
-    RP_15_RESET_CC_NUMS
-} from "../state_tracker/controller_rules";
-import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
-import type { ChannelStatus, EditContext } from "./types";
-import { nullSelection, unmodifiedSelection } from "./channel_status";
+import { RP_15_RESET_CC_NUMS } from "../state_tracker/controller_rules";
+import type { EditContext } from "./types";
 import {
     type ChannelParamChange,
     channelPart,
+    deletesController,
     type EventDecision,
-    parameterMeaning,
-    readSelection
+    outputSystem,
+    parameterMeaning
 } from "./edit_rules";
 
 /**
@@ -96,7 +88,7 @@ export function retune(ctx: EditContext, channel: number, value: number) {
             parameter: "fineTune",
             value: fineTune
         },
-        { ticks: e.ticks, preferredSystem: ctx.system }
+        { ticks: e.ticks, preferredSystem: outputSystem(ctx) }
     );
 }
 
@@ -122,14 +114,8 @@ export function handleControllerChange(
         case MIDIControllers.registeredParameterMSB:
         case MIDIControllers.nonRegisteredParameterMSB:
         case MIDIControllers.nonRegisteredParameterLSB: {
-            channelStatus.unreadSelection[ccNum] = e;
-            // The output has the file's selection again
-            channelStatus.selectionModified[ccNum] = false;
-            channelStatus.outputRegistered =
-                ccNum === MIDIControllers.registeredParameterMSB ||
-                ccNum === MIDIControllers.registeredParameterLSB;
-            // The first data entry that reads it is deleted. The flags above stay set like it was in the output
-            // Until then, so the data entry marks it as modified
+            // The first data entry that reads it is deleted. The output tracker never gets it,
+            // So a later kept data entry sees a different selection there and writes the file's again
             if (ctx.scan.deletedSelections.has(e)) {
                 SpessaLog.info(
                     `%cClearing Non/Registered Parameter on %c${channelStatus.channel}%c. (Param ${ccNum})`,
@@ -149,13 +135,6 @@ export function handleControllerChange(
         }
 
         case MIDIControllers.resetAllControllers: {
-            // RP-15: the selection is set to null, both in the file and the output.
-            channelStatus.unreadSelection = nullSelection();
-            channelStatus.selectionModified = unmodifiedSelection();
-            channelStatus.outputRegistered = channelPart(
-                ctx.source,
-                channel
-            ).isRegistered;
             handleResetAllControllers(ctx, channel);
             return;
         }
@@ -177,16 +156,9 @@ function handleDataEntry(
 ) {
     const channelStatus = ctx.channels[channel];
     const part = channelPart(ctx.source, channel);
-    const read = readSelection(
-        channelStatus.unreadSelection,
-        part.isRegistered
-    );
     if (decision.kind !== "keep") {
-        // The output no longer has the selection this data entry read first (the walk deleted it when it got there),
-        // But a later kept data entry may still rely on it
-        for (const selection of read)
-            channelStatus.selectionModified[selection.data[0] as ParameterCC] =
-                true;
+        // The selection this data entry read first is deleted by the walk when it got there (see the scan).
+        // A later kept data entry may still rely on it, it finds the output without it
         SpessaLog.info(
             `%cClearing Non/Registered Parameter on %c${channelStatus.channel}%c. (Current data entry)`,
             ConsoleColors.info,
@@ -213,9 +185,25 @@ function handleDataEntry(
     //   LSB 2, Data (kept, needs the MSB back)
     // - Changed by the editor's inserted parameters, like:
     //   NRPN MSB, LSB, Data, (inserted RPN on first note on), Data (needs the NRPN back)
-    // After that, the selection is unchanged, so following data entries don't need it again.
+    // After that, the output has the same selection, so following data entries don't need it again.
     // Testcase: midi_editor_nrpn_test.ts (Case: shared NRPN MSB, cleared then kept)
-    const [msbCC, lsbCC] = part.isRegistered
+    // The part that reads the data entry in the file (the one above) must have the same selection in the part that
+    // Reads it in the output, which follows the Rx the edited file has. When no part receives the channel in one of
+    // The two, nothing reads it there and it needs no selection.
+    // A few cases stay wrong until the editor works per part, one message on the channel can't fix them.
+    // Layered parts that need different selections get the file reader's selection.
+    // A part an Rx lock moves onto the channel keeps the selection of its old channel until the lock is written.
+    // The lock goes in at the part's first note.
+    // A part whose Rx the options lock or clear stays on the channel while the file moves another part onto it.
+    // The output reader then gets the file reader's selection.
+    if (
+        ctx.source.receiversOf(channel).length === 0 ||
+        ctx.output.receiversOf(channel).length === 0
+    )
+        return;
+    const inOutput = channelPart(ctx.output, channel);
+    const inFile = part;
+    const [msbCC, lsbCC] = inFile.isRegistered
         ? ([
               MIDIControllers.registeredParameterMSB,
               MIDIControllers.registeredParameterLSB
@@ -224,15 +212,16 @@ function handleDataEntry(
               MIDIControllers.nonRegisteredParameterMSB,
               MIDIControllers.nonRegisteredParameterLSB
           ] as const);
-    // A mode switch restores both, as a device may not remember the other mode's selection
-    const modeSwitch = channelStatus.outputRegistered !== part.isRegistered;
+    // A mode switch restores both, as a device may not remember the other mode's selection.
+    // A controller the options lock or clear is never written back, the file's value is deleted on purpose
+    const channelChange = ctx.options.channelChanges.get(channel);
+    const modeSwitch = inOutput.isRegistered !== inFile.isRegistered;
     const restore = [msbCC, lsbCC].filter(
-        (cc) => modeSwitch || channelStatus.selectionModified[cc]
+        (cc) =>
+            !deletesController(channelChange, cc) &&
+            (modeSwitch || inOutput.controllers[cc] !== inFile.controllers[cc])
     );
-    // No part reads the data entry when no part receives the channel, so it needs no selection.
-    // The part above then holds another channel's selection, so writing it here would only add events
-    if (restore.length === 0 || ctx.source.receiversOf(channel).length === 0)
-        return;
+    if (restore.length === 0) return;
 
     const midiChannel = e.statusByte & 0xf;
     for (const cc of restore) {
@@ -241,12 +230,12 @@ function handleDataEntry(
                 e.ticks,
                 midiChannel,
                 cc,
-                part.controllers[cc] >> 7
+                inFile.controllers[cc] >> 7
             )
         );
     }
     // A selection resets the data MSB, so the LSB would apply to a zeroed MSB
-    const dataMSB = part.controllers[MIDIControllers.dataEntryMSB] >> 7;
+    const dataMSB = inFile.controllers[MIDIControllers.dataEntryMSB] >> 7;
     if (e.data[0] === MIDIControllers.dataEntryLSB && dataMSB !== 0) {
         ctx.cursor.insertBefore(
             MIDIMessage.controllerChange(
@@ -318,7 +307,7 @@ export function handleResetAllControllers(ctx: EditContext, channel: number) {
                     parameter: "pitchWheel",
                     value: channelChange.midiParams.pitchWheel
                 },
-                { ticks, preferredSystem: ctx.system }
+                { ticks, preferredSystem: outputSystem(ctx) }
             )
         );
     }
@@ -334,7 +323,7 @@ export function handleResetAllControllers(ctx: EditContext, channel: number) {
                     parameter: "pressure",
                     value: channelChange.midiParams.pressure
                 },
-                { ticks, preferredSystem: ctx.system }
+                { ticks, preferredSystem: outputSystem(ctx) }
             )
         );
     }
@@ -346,39 +335,4 @@ export function handleResetAllControllers(ctx: EditContext, channel: number) {
             );
         }
     }
-}
-
-/**
- * Tracks the N/RPN selection controllers inserted by the editor.
- * They change the output's selection, which may no longer match what the file selected.
- * Testcase: midi_editor_nrpn_test.ts (Case: inserted RPN before a file's LSB-only NRPN)
- * @param channels The tracked state of every channel.
- * @param source The source tracker, it has the file's selection.
- * @param e The inserted event.
- * @param portOffset The channel offset of the port the event is on, undefined above the file's channels.
- * An offset at or past the channel count is ignored too.
- */
-export function trackInsertedSelection(
-    channels: ChannelStatus[],
-    source: MIDIStateTracker,
-    e: MIDIMessage,
-    portOffset: number | undefined
-) {
-    if ((e.statusByte & 0xf0) !== MIDIMessageTypes.controllerChange) return;
-    const cc = e.data[0];
-    if (
-        cc !== MIDIControllers.registeredParameterMSB &&
-        cc !== MIDIControllers.registeredParameterLSB &&
-        cc !== MIDIControllers.nonRegisteredParameterMSB &&
-        cc !== MIDIControllers.nonRegisteredParameterLSB
-    )
-        return;
-    const channel = (e.statusByte & 0xf) + (portOffset ?? channels.length);
-    const ch = channels[channel];
-    if (!ch) return;
-    ch.selectionModified[cc] =
-        e.data[1] !== channelPart(source, channel).controllers[cc] >> 7;
-    ch.outputRegistered =
-        cc === MIDIControllers.registeredParameterMSB ||
-        cc === MIDIControllers.registeredParameterLSB;
 }

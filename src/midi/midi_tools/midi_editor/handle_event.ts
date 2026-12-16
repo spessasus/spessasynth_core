@@ -7,23 +7,19 @@ import { firstNoteOn, followProgramChange } from "./first_note_on";
 import { decideEvent, processSource } from "./edit_rules";
 
 /**
- * Handles one event of the file, called by `BasicMIDI.iterate` for every event.
+ * Handles one event of the file, called by `BasicMIDI.iterate` for every event after the cursor moved to it.
  * Passes it to the source tracker first, then deletes or rewrites what the options lock or clear (see decideEvent),
  * tracks the system, channel and parameter state, and inserts the locked state at each channel's first note on.
  * It never edits an event behind the current one.
  * @param ctx The edit context.
  * @param e The event.
  * @param trackNum The index of the track the event is on.
- * @param eventIndexes The current event index of every track, owned by `iterate`. Deleting and inserting adjust it.
  */
 export function handleEvent(
     ctx: EditContext,
     e: MIDIMessage,
-    trackNum: number,
-    eventIndexes: number[]
+    trackNum: number
 ) {
-    ctx.cursor.begin(trackNum, eventIndexes);
-
     // The source tracker gets the event before the editor changes anything
     const result = processSource(
         ctx.options,

@@ -10,10 +10,12 @@ import {
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer,
+    type ChannelModification,
     type ModifyMIDIOptions,
     type UserDrumModification
 } from "../../../src";
 import type { MIDISystem } from "../../../src/soundbank/types";
+import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { scanEdit } from "../../../src/midi/midi_tools/midi_editor/edit_scan";
 import { parseEditOptions } from "../../../src/midi/midi_tools/midi_editor/edit_options";
 
@@ -2219,6 +2221,346 @@ for (const [name, setup] of [
         "51. the locked reverb is written on a track the walk emptied",
         reverbs.length === 1 && reverbs[0].value === 100,
         `reverb levels ${reverbs.map((r) => r.value).join(", ")}`
+    );
+}
+
+// 52. The editor's state tracker follows the output: after the edit its part state equals a new tracker walked
+// Over the written file. The file has a selection the editor writes back before a kept NRPN data entry
+// (after the fine tune RPN at the first note), a CC 11 lock written again after CC 121, two block B program
+// Changes written on port B in one joined port wrap, a GM System On that becomes a GS reset,
+// A locked bank select and a drum edit on a part whose Rx.NRPN the file turns off
+{
+    const build = () => {
+        const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+        midi.addTrack("port A");
+        midi.tracks[0].pushEvents(
+            MIDIUtils.reset(0, "gm"),
+            // Part 10 ignores NRPN, parts 1 and 2 of block B get a tone number each
+            MIDIUtils.gsMessage(5, 0x40, 0x10, 0x0a, [0]),
+            MIDIUtils.gsMessage(10, 0x50, 0x11, 0x00, [5, 33]),
+            MIDIUtils.gsMessage(20, 0x50, 0x12, 0x00, [5, 34])
+        );
+        // Channel 0: a vibrato rate NRPN, the fine tune RPN goes in at the first note, then a kept data entry
+        midi.nonRegisteredParameter(5, 1, 0, (1 << 7) | 0x08, 64 << 7);
+        midi.noteOn(480, 1, 0, 60, 100);
+        midi.controllerChange(800, 1, 0, MIDIControllers.dataEntryMSB, 70);
+        // Channel 1: CC 121 resets the locked expression
+        midi.noteOn(480, 1, 1, 60, 100);
+        midi.controllerChange(
+            600,
+            1,
+            1,
+            MIDIControllers.resetAllControllers,
+            0
+        );
+        // Channel 2: the file selects bank 8, the lock replaces it
+        midi.controllerChange(0, 1, 2, MIDIControllers.bankSelect, 8);
+        midi.programChange(0, 1, 2, 5);
+        midi.noteOn(480, 1, 2, 60, 100);
+        midi.noteOn(480, 1, 9, 38, 100);
+        for (const channel of [0, 1, 2, 9])
+            midi.noteOff(1000, 1, channel, channel === 9 ? 38 : 60);
+        midi.addTrack("port B", 1);
+        midi.noteOn(480, 2, 0, 62, 100);
+        midi.noteOn(480, 2, 1, 62, 100);
+        midi.noteOff(1000, 2, 0, 62);
+        midi.noteOff(1000, 2, 1, 62);
+        midi.flush();
+        return midi;
+    };
+    const bank = { controllers: new Map([[MIDIControllers.bankSelect, 8]]) };
+    // Every field of every part
+    const state = (t: MIDIStateTracker) =>
+        t.parts.map((p) =>
+            Object.entries(p).map(([key, v]) => `${key} ${JSON.stringify(v)}`)
+        );
+    // The same with a requested or cleared system and with an XG GM replacement
+    for (const [name, options] of [
+        ["no system", {}],
+        ["gs requested", { midiParams: { system: "gs" } }],
+        ["xg requested", { midiParams: { system: "xg" } }],
+        ["system cleared", { midiParams: { system: "clear" } }],
+        ["xg fallback", { fallbackReset: "xg" }]
+    ] as const) {
+        const midi = build();
+        let tracker: MIDIStateTracker | undefined;
+        midi.modify({
+            ...options,
+            channels: new Map<number, ChannelModification>([
+                [0, { midiParams: { fineTune: 20 } }],
+                [
+                    1,
+                    {
+                        controllers: new Map([[MIDIControllers.expression, 90]])
+                    }
+                ],
+                [
+                    2,
+                    { controllers: new Map([[MIDIControllers.bankSelect, 3]]) }
+                ],
+                [9, { drumParams: new Map([[38, { level: 50 }]]) }],
+                [16, bank],
+                [17, bank]
+            ]),
+            reportTracker: (t) => (tracker = t)
+        });
+        const output = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+        const fresh = new MIDIStateTracker(output);
+        output.iterate((e, track) => fresh.process(e, track));
+        const editorState = tracker ? state(tracker) : [];
+        const outputState = state(fresh);
+        const differs = outputState.findIndex(
+            (fields, i) => fields.join(",") !== editorState[i]?.join(",")
+        );
+        const fieldDiff =
+            differs === -1
+                ? "nothing"
+                : outputState[differs]
+                      .filter((f, i) => f !== editorState[differs]?.[i])
+                      .map((f) => f.split(" ", 1)[0])
+                      .join(", ");
+        check(
+            `52. ${name}: the editor's tracker part state equals a tracker over the output`,
+            tracker !== undefined &&
+                editorState.length === outputState.length &&
+                differs === -1 &&
+                tracker.system === fresh.system,
+            tracker === undefined
+                ? "no tracker"
+                : `system ${tracker.system}/${fresh.system}, part ${differs} differs in ${fieldDiff}`
+        );
+        if (name !== "no system") continue;
+        // The file covers what the check is about: what the output has, one joined wrap on track 0
+        const wraps = withPorts(midi)
+            .filter(({ e }) => isPort(e))
+            .map(({ e }) => `${e.data[0]}@${e.ticks}`)
+            .join(" ");
+        check(
+            "52. the output has the bank lock, the relock, the GS reset and one joined port wrap",
+            fresh.parts[2].controllers[MIDIControllers.bankSelect] >> 7 === 3 &&
+                fresh.parts[1].controllers[MIDIControllers.expression] >> 7 ===
+                    90 &&
+                fresh.parts[16].patch.program === 33 &&
+                fresh.parts[17].patch.program === 34 &&
+                fresh.system === "gs" &&
+                wraps === "0@0 1@10 0@20",
+            `wraps ${wraps}, system ${fresh.system}`
+        );
+    }
+}
+
+// 53. Parts that receive one channel keep their own selections. Part 9 selects the drum level NRPN (MSB 26)
+// On its channel, then Rx moves it to channel 3 where part 3 has NRPN MSB 20. The file selects the LSB only on
+// Channel 3 and has two kept data entries. The part that reads them is part 3, which the edit leaves alone,
+// So nothing is written. Writing MSB 20 would change what part 9 reads, a message can't give layered parts
+// Different values. Both with an unrelated edit and with a cleared drum edit that deletes part 9's selection
+for (const [name, change] of [
+    ["an unrelated edit", [0, { keyShift: 1 }]],
+    ["a cleared drum edit on the moved part", [9, { drumParams: "clear" }]]
+] as const) {
+    const midi = new MIDIBuilder({ name: "layer", format: 1 });
+    midi.addTrack("port A");
+    midi.tracks[0].pushEvents(
+        MIDIUtils.reset(0, "gs"),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 9,
+                parameter: "rxChannel",
+                value: 3,
+                relative: true
+            },
+            { ticks: 50, preferredSystem: "gs", port: 0 }
+        )
+    );
+    const nrpn = MIDIControllers.nonRegisteredParameterMSB;
+    const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
+    midi.controllerChange(10, 1, 3, nrpn, 20);
+    midi.controllerChange(10, 1, 3, nrpnLSB, 5);
+    midi.controllerChange(20, 1, 9, nrpn, 26);
+    midi.controllerChange(20, 1, 9, nrpnLSB, 36);
+    midi.controllerChange(20, 1, 9, MIDIControllers.dataEntryMSB, 100);
+    midi.controllerChange(60, 1, 3, nrpnLSB, 8);
+    midi.controllerChange(60, 1, 3, MIDIControllers.dataEntryMSB, 64);
+    midi.controllerChange(70, 1, 3, nrpnLSB, 9);
+    midi.controllerChange(70, 1, 3, MIDIControllers.dataEntryMSB, 65);
+    midi.noteOn(0, 1, 0, 60, 100);
+    midi.noteOn(80, 1, 3, 60, 100);
+    midi.noteOff(90, 1, 3, 60);
+    midi.flush();
+    midi.modify({
+        channels: new Map<number, ChannelModification>([change])
+    });
+    const msbs = midi.tracks
+        .flatMap((t) => t.events)
+        .filter(
+            (e) => e.ticks >= 55 && (e.statusByte & 0xf) === 3 && isCC(e, nrpn)
+        );
+    check(
+        `53. ${name}: no selection is written for layered parts`,
+        msbs.length === 0,
+        `${msbs.length} NRPN MSB writes on channel 3`
+    );
+}
+
+// 54. The restore follows the Rx of the edited file. A locked Rx moves part 0 to channel 5, so no part reads the
+// Data entries on channel 0 in the output and they need no selection (part 0 holds channel 5's selection there)
+{
+    const midi = new MIDIBuilder({ name: "rx lock", format: 1 });
+    midi.addTrack("port A");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    const nrpn = MIDIControllers.nonRegisteredParameterMSB;
+    const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
+    midi.controllerChange(10, 1, 0, nrpn, 1);
+    midi.controllerChange(10, 1, 0, nrpnLSB, 8);
+    midi.controllerChange(45, 1, 5, nrpn, 7);
+    midi.controllerChange(45, 1, 5, nrpnLSB, 3);
+    midi.noteOn(30, 1, 0, 60, 100);
+    midi.noteOff(40, 1, 0, 60);
+    midi.controllerChange(60, 1, 0, nrpnLSB, 9);
+    midi.controllerChange(60, 1, 0, MIDIControllers.dataEntryMSB, 64);
+    midi.controllerChange(70, 1, 0, nrpnLSB, 10);
+    midi.controllerChange(70, 1, 0, MIDIControllers.dataEntryMSB, 65);
+    midi.flush();
+    midi.modify({
+        channels: new Map<number, ChannelModification>([
+            [0, { midiParams: { rxChannel: 5 } }]
+        ])
+    });
+    const msbs = midi.tracks
+        .flatMap((t) => t.events)
+        .filter(
+            (e) => e.ticks >= 55 && (e.statusByte & 0xf) === 0 && isCC(e, nrpn)
+        );
+    check(
+        "54. no selection is written for data entries nothing receives",
+        msbs.length === 0,
+        `${msbs.length} NRPN MSB writes on channel 0`
+    );
+}
+
+// 55. A selection controller the options clear is never written back by the restore
+{
+    const midi = new MIDIBuilder({ name: "cleared cc", format: 1 });
+    midi.addTrack("port A");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    const nrpn = MIDIControllers.nonRegisteredParameterMSB;
+    midi.controllerChange(10, 1, 0, nrpn, 1);
+    midi.controllerChange(
+        10,
+        1,
+        0,
+        MIDIControllers.nonRegisteredParameterLSB,
+        8
+    );
+    midi.controllerChange(10, 1, 0, MIDIControllers.dataEntryMSB, 64);
+    midi.noteOn(30, 1, 0, 60, 100);
+    midi.noteOff(40, 1, 0, 60);
+    midi.flush();
+    midi.modify({
+        channels: new Map<number, ChannelModification>([
+            [0, { controllers: new Map([[nrpn, "clear"]]) }]
+        ])
+    });
+    const msbs = midi.tracks
+        .flatMap((t) => t.events)
+        .filter((e) => (e.statusByte & 0xf) === 0 && isCC(e, nrpn));
+    check(
+        "55. a cleared selection controller is not written back",
+        msbs.length === 0,
+        `${msbs.length} NRPN MSB events on channel 0`
+    );
+}
+
+// 56. Locked Rx moves part 0 to channel 5 and part 3 to channel 0. The data entries on channel 0 are read by part 3
+// In the output, but by part 0 in the file, so the selection written on channel 0 is the file's channel 0 selection
+// (NRPN MSB 1), written once
+{
+    const nrpn = MIDIControllers.nonRegisteredParameterMSB;
+    const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
+    const midi = new MIDIBuilder({ name: "swap", format: 1 });
+    midi.addTrack("port A");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.controllerChange(10, 1, 0, nrpn, 1);
+    midi.controllerChange(10, 1, 0, nrpnLSB, 8);
+    midi.controllerChange(10, 1, 3, nrpn, 20);
+    midi.controllerChange(10, 1, 3, nrpnLSB, 5);
+    midi.noteOn(20, 1, 0, 60, 100);
+    midi.noteOn(20, 1, 3, 60, 100);
+    midi.noteOff(25, 1, 0, 60);
+    midi.noteOff(25, 1, 3, 60);
+    midi.controllerChange(30, 1, 0, nrpnLSB, 9);
+    midi.controllerChange(30, 1, 0, MIDIControllers.dataEntryMSB, 64);
+    midi.controllerChange(40, 1, 0, nrpnLSB, 10);
+    midi.controllerChange(40, 1, 0, MIDIControllers.dataEntryMSB, 65);
+    midi.flush();
+    midi.modify({
+        channels: new Map<number, ChannelModification>([
+            [0, { midiParams: { rxChannel: 5 } }],
+            [3, { midiParams: { rxChannel: 0 } }]
+        ])
+    });
+    const msbs = midi.tracks
+        .flatMap((t) => t.events)
+        .filter(
+            (e) => e.ticks >= 26 && (e.statusByte & 0xf) === 0 && isCC(e, nrpn)
+        );
+    check(
+        "56. the output reader gets the file reader's selection, once",
+        msbs.length === 1 && msbs[0].data[1] === 1,
+        `NRPN MSB writes on channel 0: ${msbs.map((e) => e.data[1]).join(", ")}`
+    );
+}
+
+// 57. The options clear part 3's Rx channel and the file moves part 3 to channel 7: part 3 stays on channel 3,
+// So the selections of channel 7 are never written on channel 3
+{
+    const nrpn = MIDIControllers.nonRegisteredParameterMSB;
+    const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
+    const midi = new MIDIBuilder({ name: "rx clear", format: 1 });
+    midi.addTrack("port A");
+    midi.tracks[0].pushEvents(
+        MIDIUtils.reset(0, "gs"),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 3,
+                parameter: "rxChannel",
+                value: 7,
+                relative: true
+            },
+            { ticks: 50, preferredSystem: "gs", port: 0 }
+        )
+    );
+    midi.controllerChange(10, 1, 3, nrpn, 20);
+    midi.controllerChange(10, 1, 3, nrpnLSB, 8);
+    midi.controllerChange(10, 1, 3, MIDIControllers.dataEntryMSB, 64);
+    midi.noteOn(20, 1, 3, 60, 100);
+    midi.noteOff(30, 1, 3, 60);
+    midi.controllerChange(60, 1, 7, nrpn, 30);
+    midi.controllerChange(60, 1, 7, nrpnLSB, 5);
+    midi.controllerChange(70, 1, 3, nrpnLSB, 9);
+    midi.controllerChange(70, 1, 3, MIDIControllers.dataEntryMSB, 65);
+    midi.controllerChange(80, 1, 7, nrpn, 31);
+    midi.controllerChange(90, 1, 3, nrpnLSB, 10);
+    midi.controllerChange(90, 1, 3, MIDIControllers.dataEntryMSB, 66);
+    midi.noteOn(95, 1, 7, 60, 100);
+    midi.noteOff(99, 1, 7, 60);
+    midi.flush();
+    midi.modify({
+        channels: new Map<number, ChannelModification>([
+            [3, { midiParams: { rxChannel: "clear" } }]
+        ])
+    });
+    const msbs = midi.tracks
+        .flatMap((t) => t.events)
+        .filter(
+            (e) => e.ticks >= 55 && (e.statusByte & 0xf) === 3 && isCC(e, nrpn)
+        );
+    check(
+        "57. no selection of another channel is written on the channel",
+        msbs.every((e) => e.data[1] === 20),
+        `NRPN MSB writes on channel 3: ${msbs.map((e) => e.data[1]).join(", ")}`
     );
 }
 

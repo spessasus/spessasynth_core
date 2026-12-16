@@ -2,6 +2,10 @@
 // Usage: npx tsx tests/midi/midi_editor/event_cursor_test.ts
 import { MIDIBuilder, MIDIMessage, MIDIMessageTypes } from "../../../src";
 import { EventCursor } from "../../../src/midi/midi_tools/midi_editor/event_cursor";
+import {
+    PortTracker,
+    portEvent
+} from "../../../src/midi/midi_tools/port_tracker";
 
 let failed = 0;
 function check(name: string, actual: unknown, expected: unknown) {
@@ -44,43 +48,52 @@ const values = (midi: MIDIBuilder, track = 0) =>
 
 /**
  * Runs the cursor over the file, calling the edit for every marker.
- * @returns The visited marker values and the inserts the callback saw.
+ * @returns The visited marker values and the events the cursor passed on, in the order it passed them
+ * (marker value, track, port, and the MIDI Port events counted apart).
  */
 function run(
     midi: MIDIBuilder,
     edit: (cursor: EventCursor, v: number, track: number) => void
 ) {
     const visited = new Array<number>();
-    const inserts = new Array<[number | undefined, number]>();
-    const cursor = new EventCursor(midi, (e, track) => {
-        inserts.push([value(e), track]);
+    const output = new Array<[number, number, number | undefined]>();
+    let portEvents = 0;
+    const cursor = new EventCursor(midi, (e, track, port) => {
+        const v = value(e);
+        if (v === undefined) {
+            if (PortTracker.portOf(e) !== undefined) portEvents++;
+            return;
+        }
+        output.push([v, track, port]);
     });
     midi.iterate((e, track, eventIndexes) => {
         cursor.begin(track, eventIndexes);
         const v = value(e);
-        if (v === undefined) return;
-        visited.push(v);
-        edit(cursor, v, track);
+        if (v !== undefined) {
+            visited.push(v);
+            edit(cursor, v, track);
+        }
+        cursor.finishStep();
     });
-    return { visited, inserts };
+    return { visited, output, portEvents };
 }
 
 // 1. Inserted events land around the current one and are not visited
 {
     const midi = newFile([0, 1, 2, 3]);
-    const { visited, inserts } = run(midi, (cursor, v) => {
+    const { visited, output } = run(midi, (cursor, v) => {
         if (v !== 1) return;
         cursor.insertBefore(marker(20, 100), marker(20, 101));
         cursor.insertAfter(marker(20, 102), marker(20, 103));
     });
     check("1. visited", visited, [0, 1, 2, 3]);
     check("1. order", values(midi), [0, 100, 101, 1, 102, 103, 2, 3]);
-    check("1. onInsert", inserts, [
-        [100, 0],
-        [101, 0],
-        [102, 0],
-        [103, 0]
-    ]);
+    // The cursor passes on every event in file order, the inserted ones and the file's own
+    check(
+        "1. output",
+        output.map(([v]) => v),
+        [0, 100, 101, 1, 102, 103, 2, 3]
+    );
 }
 
 // 2. After deleting the current event, the cursor points at the event before it.
@@ -108,19 +121,25 @@ function run(
 // Inserting among them puts the events there and they are not visited
 {
     const midi = newFile([0, 1, 2, 3]);
-    const { visited } = run(midi, (cursor, v) => {
+    const { visited, output } = run(midi, (cursor, v) => {
         if (v !== 1) return;
         const start = cursor.groupStart;
         cursor.insertBefore(marker(20, 100));
         cursor.insertAfter(marker(20, 101));
         check("3. group start stays", cursor.groupStart, start);
         check("3. index at the last written event", cursor.index, start + 2);
-        cursor.insertInGroup(cursor.groupStart, marker(20, 102));
-        cursor.insertInGroup(cursor.index + 1, marker(20, 103));
+        cursor.insertInGroup(cursor.groupStart, 0, marker(20, 102));
+        cursor.insertInGroup(cursor.index + 1, 0, marker(20, 103));
         check("3. still at the last written event", value(cursor.event), 103);
     });
     check("3. visited", visited, [0, 1, 2, 3]);
     check("3. order", values(midi), [0, 102, 100, 1, 101, 103, 2, 3]);
+    // The events inserted among the group are passed on in file order too
+    check(
+        "3. output",
+        output.map(([v]) => v),
+        [0, 102, 100, 1, 101, 103, 2, 3]
+    );
 }
 
 // 4. Nothing goes in before the current event's events. A deleted event with nothing written leaves
@@ -131,13 +150,13 @@ function run(
     const { visited } = run(midi, (cursor, v) => {
         if (v !== 2) return;
         try {
-            cursor.insertInGroup(cursor.groupStart - 1, marker(30, 100));
+            cursor.insertInGroup(cursor.groupStart - 1, 0, marker(30, 100));
         } catch {
             errors.push("before the group");
         }
         cursor.deleteCurrent();
         check("4. empty group", cursor.groupStart, cursor.index + 1);
-        cursor.insertInGroup(cursor.groupStart, marker(30, 101));
+        cursor.insertInGroup(cursor.groupStart, 0, marker(30, 101));
     });
     check("4. throws", errors, ["before the group"]);
     check("4. visited", visited, [0, 1, 2, 3]);
@@ -196,6 +215,91 @@ function run(
         }
     });
     check("8. throws", errors, ["event", "replaceCurrent"]);
+}
+
+// 9. A deleted event is not passed on, a replaced one is passed on as its replacement
+{
+    const midi = newFile([0, 1, 2, 3]);
+    const { output } = run(midi, (cursor, v) => {
+        if (v === 1) {
+            cursor.deleteCurrent();
+            cursor.insertBefore(marker(20, 100));
+            cursor.insertAfter(marker(20, 101));
+        } else if (v === 2) {
+            cursor.replaceCurrent(marker(30, 102));
+        }
+    });
+    check("9. order", values(midi), [0, 100, 101, 102, 3]);
+    check(
+        "9. output",
+        output.map(([v]) => v),
+        [0, 100, 101, 102, 3]
+    );
+}
+
+// 10. A port wrap passes on its messages with their port, without the wrap's MIDI Port events.
+// A wrap that joins the one before takes its closing MIDI Port event away,
+// So the cursor never passes that one on
+{
+    const midi = newFile([0, 1, 2, 3]);
+    const isPort = (e: MIDIMessage) => PortTracker.portOf(e) !== undefined;
+    const trackPorts = midi.tracks[0].events.filter((e) => isPort(e)).length;
+    const filePorts = midi.tracks
+        .flatMap((t) => t.events)
+        .filter((e) => isPort(e)).length;
+    const { output, portEvents } = run(midi, (cursor, v) => {
+        if (v === 1) {
+            cursor.deleteCurrent();
+            cursor.insertBeforeOnPort(1, 0, marker(20, 100));
+        } else if (v === 2) {
+            cursor.insertBeforeOnPort(1, 0, marker(30, 101));
+        }
+    });
+    // Only the file's own MIDI Port events come through
+    check("10. no wrap port events", portEvents, filePorts);
+    check("10. output", output, [
+        [0, 0, undefined],
+        [100, 0, 1],
+        [101, 0, 1],
+        [2, 0, undefined],
+        [3, 0, undefined]
+    ]);
+    // One wrap: the first message's closing MIDI Port event is gone
+    const ports = midi.tracks[0].events.filter((e) => isPort(e)).length;
+    check("10. one wrap in the file", ports, trackPorts + 2);
+}
+
+// 11. Events with MIDI Port events of their own inserted inside a port wrap (a setup with a wrap for another port):
+// Their MIDI Port events are not passed on, and the messages come with the port they are on
+{
+    const midi = newFile([0, 1, 2]);
+    const isPort = (e: MIDIMessage) => PortTracker.portOf(e) !== undefined;
+    const filePorts = midi.tracks
+        .flatMap((t) => t.events)
+        .filter((e) => isPort(e)).length;
+    const { output, portEvents } = run(midi, (cursor, v) => {
+        if (v !== 1) return;
+        cursor.deleteCurrent();
+        cursor.insertBeforeOnPort(1, 0, marker(20, 100));
+        // Right after the wrapped message, inside the wrap
+        const at = midi.tracks[0].events.findIndex((e) => value(e) === 100);
+        cursor.insertInGroup(
+            at + 1,
+            1,
+            portEvent(20, 2),
+            marker(20, 101),
+            portEvent(20, 1),
+            marker(20, 102)
+        );
+    });
+    check("11. no inner port events", portEvents, filePorts);
+    check("11. output", output, [
+        [0, 0, undefined],
+        [100, 0, 1],
+        [101, 0, 2],
+        [102, 0, 1],
+        [2, 0, undefined]
+    ]);
 }
 
 if (failed > 0) {

@@ -1,19 +1,18 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
-import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
 import type { BasicMIDI } from "../../basic_midi";
 import { MIDIMessageTypes } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
-import { PortTracker } from "../port_tracker";
+import { PortTracker, portEvent } from "../port_tracker";
+import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EditContext, ModifyMIDIOptions } from "./types";
 import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
-import { trackInsertedSelection } from "./controller_change";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { parseEditOptions } from "./edit_options";
 import { createChannelStatus } from "./channel_status";
 import { trackIndexAt } from "./missing_reset";
-import { createSourceTracker } from "./edit_rules";
+import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 
 /**
@@ -67,16 +66,22 @@ export class MIDIEditor {
         );
         const ports = new PortTracker(midi);
         const source = createSourceTracker(midi, this.options, ports);
-        const cursor = new EventCursor(midi, (e, track, port) =>
-            trackInsertedSelection(
-                channels,
-                source,
-                e,
-                port === undefined
-                    ? ports.offset(track)
-                    : midi.getPortOffset(port)
-            )
-        );
+        // The output tracker follows the edited file in output order, with no system replacement:
+        // The editor replaces the resets in the file itself, the tracker reads what it wrote
+        const outputPorts = new PortTracker(midi);
+        const output = new MIDIStateTracker(midi, { ports: outputPorts });
+        const cursor = new EventCursor(midi, (e, track, port) => {
+            if (port === undefined) {
+                output.process(e, track);
+                return;
+            }
+            // A message in a port wrap comes without the wrap's MIDI Port events,
+            // So it goes to the tracker between MIDI Port events of its own. The track is back on its port after it
+            const trackPort = outputPorts.port(track);
+            output.process(portEvent(e.ticks, port), track);
+            output.process(e, track);
+            output.process(portEvent(e.ticks, trackPort), track);
+        });
         const ctx: EditContext = {
             midi,
             cursor,
@@ -84,11 +89,8 @@ export class MIDIEditor {
             channels,
             ports,
             source,
-            scan,
-            // Before the first reset, the synth is in its default mode (GS), so the editor assumes it too.
-            // A reset added by the editor comes before everything,
-            // So this matters for notes before the file's own first reset and for a cleared system.
-            system: DEFAULT_SYNTH_MODE
+            output,
+            scan
         };
 
         let clearedSetup = scan.clearedSystemSetup;
@@ -101,30 +103,32 @@ export class MIDIEditor {
             midi.tracks[clearedSetup.track].events.length === 0
         ) {
             skippedTrack = clearedSetup.track;
-            midi.tracks[skippedTrack].addEvents(
-                0,
-                ...clearedSystemSetup(
-                    ctx,
-                    clearedSetup,
-                    ports.port(skippedTrack)
-                )
+            const setup = clearedSystemSetup(
+                ctx,
+                clearedSetup,
+                ports.port(skippedTrack)
             );
+            midi.tracks[skippedTrack].addEvents(0, ...setup);
+            for (const e of setup) output.process(e, skippedTrack);
             clearedSetup = undefined;
         }
 
         midi.iterate((e, track, eventIndexes) => {
             if (track === skippedTrack) return;
+            cursor.begin(track, eventIndexes);
             // The port before the event, for a cleared system's setup that goes in before it
             const portBefore = ports.port(track);
-            handleEvent(ctx, e, track, eventIndexes);
+            handleEvent(ctx, e, track);
             if (
                 clearedSetup?.track === track &&
                 placeClearedSetup(ctx, clearedSetup, portBefore)
             )
                 clearedSetup = undefined;
+            cursor.finishStep();
         });
 
         midi.flush();
+        this.options.reportTracker?.(output);
         SpessaLog.groupEnd();
     }
 
@@ -165,6 +169,7 @@ export class MIDIEditor {
 
 /**
  * Inserts the setup of a cleared system once the walk reached its place, after handling an event of its track.
+ * The output tracker only gets the events of that step afterward, so it still sees them in output order.
  * It goes after everything before its tick and the meta events at it,
  * so it comes before the first voice message or SysEx at that tick and the track stays sorted.
  * @param ctx The edit context.
@@ -188,7 +193,11 @@ function placeClearedSetup(
             (e.ticks === setup.ticks &&
                 e.statusByte >= MIDIMessageTypes.noteOff)
         ) {
-            cursor.insertInGroup(i, ...clearedSystemSetup(ctx, setup, port));
+            cursor.insertInGroup(
+                i,
+                port,
+                ...clearedSystemSetup(ctx, setup, port)
+            );
             return true;
         }
         // The setup can land inside a wrap of the current event, then it is on the wrapped port
@@ -198,6 +207,7 @@ function placeClearedSetup(
     if (cursor.index + 1 < events.length) return false;
     cursor.insertInGroup(
         events.length,
+        port,
         ...clearedSystemSetup(ctx, setup, port)
     );
     return true;
@@ -218,7 +228,7 @@ function clearedSystemSetup(
     const output = generateSetup(
         ctx.options,
         ticks,
-        ctx.system,
+        outputSystem(ctx),
         setupPlacement(ctx, track, trackPort)
     );
     if (output.length > 0)
