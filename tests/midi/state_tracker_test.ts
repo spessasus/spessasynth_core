@@ -770,6 +770,7 @@ function compareStates(
         diff(`${p} rx channel`, t.rxChannel, ch.midiParameters.rxChannel);
         diff(`${p} rx port`, t.rxPort, ch.rxPort);
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
+        diff(`${p} fine tune`, t.fineTune, ch.midiParameters.fineTune);
         diff(`${p} pitch wheel`, t.pitchWheel, ch.midiParameters.pitchWheel);
         diff(`${p} pressure`, t.pressure, ch.midiParameters.pressure);
         for (let cc = 0; cc < CONTROLLER_TABLE_SIZE; cc++)

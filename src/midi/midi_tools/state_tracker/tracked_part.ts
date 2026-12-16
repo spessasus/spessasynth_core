@@ -70,6 +70,10 @@ export class TrackedPart {
      */
     public keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
     /**
+     * The part's fine tune in cents (midiParameters.fineTune).
+     */
+    public fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
+    /**
      * The absolute channel the part receives, -1 is OFF.
      */
     public rxChannel;
@@ -137,6 +141,7 @@ export class TrackedPart {
         this.pitchWheel = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchWheel;
         this.pressure = DEFAULT_CHANNEL_MIDI_PARAMETERS.pressure;
         this.keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
+        this.fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
         this.rxChannel = defaultRxChannel(this.channel);
         this.rxPort = defaultRxPort(this.channel);
         this.portamentoNote = -1;

@@ -3,7 +3,6 @@ import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
-import { RP_15_RESET_CC_NUMS } from "../state_tracker/controller_rules";
 import type { EditContext } from "./types";
 import {
     type ChannelParamChange,
@@ -13,6 +12,7 @@ import {
     outputSystem,
     parameterMeaning
 } from "./edit_rules";
+import { fineTuneOf } from "./lock_units";
 
 /**
  * Follows a channel MIDI parameter change that the edit keeps, from an RPN or a SysEx:
@@ -39,6 +39,8 @@ export function followChannelParam(
 /**
  * Writes a file's fine tune again with the relative fine tune added, from an RPN or a SysEx (the current event).
  * Before the part's first note nothing is written, the first note writes the tune.
+ * While the part's fine tune unit waits for a place after the first note, the file's tune is written as it is,
+ * the unit adds the relative one once it goes in.
  * A data entry's two halves are joined (see the scan): the first half is written with the complete value
  * and the second one is deleted.
  * @param ctx The edit context.
@@ -49,14 +51,26 @@ export function followChannelParam(
 export function retune(ctx: EditContext, channel: number, value: number) {
     const channelStatus = ctx.channels[channel];
     const e = ctx.cursor.event;
-    channelStatus.currentFineTune = ctx.scan.completedHalves.get(e) ?? value;
-    const tune = channelStatus.relativeFineTune + channelStatus.currentFineTune;
-    channelStatus.currentKeyShift = Math.trunc(tune / 100);
-    const fineTune = tune % 100;
+    // The replacement is this message with the relative tune added, so it takes the message's value and not the
+    // Part's tune from the source tracker, which has only the first half of a split data entry here.
+    // It goes on the channel and reaches the parts that receive it, the edit still rewrites fine tunes per channel
+    channelStatus.fileFineTune = ctx.scan.completedHalves.get(e) ?? value;
+    // A retune means the fine tune is not locked, only the relative one is set
+    const change = ctx.options.channelChanges.get(channel);
+    const waiting =
+        !channelStatus.isFirstNoteOn && !channelStatus.fineTuneWritten;
+    const tune =
+        (change && !waiting
+            ? fineTuneOf(change, channelStatus.fileFineTune)
+            : undefined) ?? channelStatus.fileFineTune;
+    // The notes get the whole semitones of the tune, none while the unit waits (see noteKeyShift).
+    // So the file's tune goes in whole then, -100 cents included
+    const keyShift = waiting ? 0 : Math.trunc(tune / 100);
+    const fineTune = tune - keyShift * 100;
 
     SpessaLog.info(
-        `%cFine tuning already present on ${channel}%c (${channelStatus.currentFineTune})%c, ` +
-            `new relative tune: %c${tune}%c cents. Key shift: %c${channelStatus.currentKeyShift}%c semitones. ` +
+        `%cFine tuning already present on ${channel}%c (${channelStatus.fileFineTune})%c, ` +
+            `new relative tune: %c${tune}%c cents. Key shift: %c${keyShift}%c semitones. ` +
             `Actual RPN value to set: %c${fineTune} cents.`,
         ConsoleColors.info,
         ConsoleColors.recognized,
@@ -95,7 +109,8 @@ export function retune(ctx: EditContext, channel: number, value: number) {
 /**
  * Handles a controller change of the file that the edit doesn't simply delete, after the source tracker got it.
  * Tracks the RPN/NRPN selection and data entry
- * (a deleted data entry also deletes the selection it read first, see the scan) and handles Reset All Controllers.
+ * (a deleted data entry also deletes the selection it read first, see the scan).
+ * The locks a Reset All Controllers resets are written again after it like any other write back (see openWrittenUnits).
  * @param ctx The edit context.
  * @param e The controller change.
  * @param channel The channel, with the port offset.
@@ -108,7 +123,6 @@ export function handleControllerChange(
     decision: EventDecision
 ) {
     const ccNum = e.data[0] as MIDIController;
-    const channelStatus = ctx.channels[channel];
     switch (ccNum) {
         case MIDIControllers.registeredParameterLSB:
         case MIDIControllers.registeredParameterMSB:
@@ -118,7 +132,7 @@ export function handleControllerChange(
             // So a later kept data entry sees a different selection there and writes the file's again
             if (ctx.scan.deletedSelections.has(e)) {
                 SpessaLog.info(
-                    `%cClearing Non/Registered Parameter on %c${channelStatus.channel}%c. (Param ${ccNum})`,
+                    `%cClearing Non/Registered Parameter on %c${channel}%c. (Param ${ccNum})`,
                     ConsoleColors.info,
                     ConsoleColors.recognized,
                     ConsoleColors.info
@@ -131,11 +145,6 @@ export function handleControllerChange(
         case MIDIControllers.dataEntryMSB:
         case MIDIControllers.dataEntryLSB: {
             handleDataEntry(ctx, e, channel, decision);
-            return;
-        }
-
-        case MIDIControllers.resetAllControllers: {
-            handleResetAllControllers(ctx, channel);
             return;
         }
     }
@@ -154,13 +163,12 @@ function handleDataEntry(
     channel: number,
     decision: EventDecision
 ) {
-    const channelStatus = ctx.channels[channel];
     const part = channelPart(ctx.source, channel);
     if (decision.kind !== "keep") {
         // The selection this data entry read first is deleted by the walk when it got there (see the scan).
         // A later kept data entry may still rely on it, it finds the output without it
         SpessaLog.info(
-            `%cClearing Non/Registered Parameter on %c${channelStatus.channel}%c. (Current data entry)`,
+            `%cClearing Non/Registered Parameter on %c${channel}%c. (Current data entry)`,
             ConsoleColors.info,
             ConsoleColors.recognized,
             ConsoleColors.info
@@ -171,6 +179,8 @@ function handleDataEntry(
                 : [];
         // Removed first, so the selection the replacement selects is tracked after the removal
         ctx.cursor.deleteCurrent();
+        // The replacement carries this part's fine tune, it opens the units of the other parts it reaches
+        ctx.cursor.markFor(channel, "fineTune", replacement);
         ctx.cursor.insertBefore(...replacement);
         return;
     }
@@ -247,92 +257,9 @@ function handleDataEntry(
         );
     }
     SpessaLog.info(
-        `%cRestoring Non/Registered Parameter selection on %c${channelStatus.channel}%c. (Used by a kept data entry)`,
+        `%cRestoring Non/Registered Parameter selection on %c${channel}%c. (Used by a kept data entry)`,
         ConsoleColors.info,
         ConsoleColors.recognized,
         ConsoleColors.info
     );
-}
-
-/**
- * https://amei.or.jp/midistandardcommittee/Recommended_Practice/e/rp15.pdf
- * Reset controllers according to RP-15 Recommended Practice.
- *
- * From the PDF:
- * Upon receipt of Reset All Controllers message (Controller #121) the following actions are taken
- *  for the specified MIDI channel:
- *  Set Expression (#11) to 127.
- *  Set Modulation (#1) to 0.
- *  Set Pedals (#64, #65, #66, #67) to 0.
- *  Set Registered and Non-registered parameter number LSB and MSB
- *  (#98-#101) to null value (127)
- *  Set pitch bender to center (64/0)
- *  Reset channel pressure to 0
- *  Reset polyphonic pressure for all notes to 0.
- *  Do NOT reset Bank Select (#0/#32)
- *  Do NOT reset Volume (#7)
- *  Do NOT reset Pan (#10)
- *  Do NOT reset Program Change.
- *  Do NOT reset Effect Controllers (#91-#95)
- *  Do NOT reset Sound Controllers
- *  (#70-#79)
- *  Do NOT reset other channel mode messages (#120-#127).
- *  Do NOT reset registered or non-registered parameters.
- *  Any other controllers that a device can respond to should be set to 0, or the behavior should
- *  be specified and/or documented. If the manufacturer does not want the Reset All Controllers
- *  message to affect a particular controller, that is also permissible, as long as the behavior is
- *  documented.
- *
- *  Note:
- *  GS/XG only reset the specified CCs above.
- * @param ctx The edit context.
- * @param channel The channel, with the port offset.
- */
-export function handleResetAllControllers(ctx: EditContext, channel: number) {
-    // Add after this event, on the same tick.
-    const ticks = ctx.cursor.event.ticks;
-    const channelChange = ctx.options.channelChanges.get(channel);
-    if (!channelChange) return;
-
-    // Restore MIDI parameters
-    if (
-        channelChange.midiParams?.pitchWheel !== undefined &&
-        channelChange.midiParams?.pitchWheel !== "clear"
-    ) {
-        ctx.cursor.insertAfter(
-            ...MIDIUtils.fromAnalyzedMessage(
-                {
-                    type: "Channel MIDI Param",
-                    channel: channel % 16,
-                    parameter: "pitchWheel",
-                    value: channelChange.midiParams.pitchWheel
-                },
-                { ticks, preferredSystem: outputSystem(ctx) }
-            )
-        );
-    }
-    if (
-        channelChange.midiParams?.pressure !== undefined &&
-        channelChange.midiParams?.pressure !== "clear"
-    ) {
-        ctx.cursor.insertAfter(
-            ...MIDIUtils.fromAnalyzedMessage(
-                {
-                    type: "Channel MIDI Param",
-                    channel: channel % 16,
-                    parameter: "pressure",
-                    value: channelChange.midiParams.pressure
-                },
-                { ticks, preferredSystem: outputSystem(ctx) }
-            )
-        );
-    }
-    for (const cc of RP_15_RESET_CC_NUMS) {
-        const value = channelChange.controllers?.get(cc);
-        if (value !== undefined && value !== "clear") {
-            ctx.cursor.insertAfter(
-                MIDIMessage.controllerChange(ticks, channel, cc, value)
-            );
-        }
-    }
 }

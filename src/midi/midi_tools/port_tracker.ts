@@ -25,6 +25,21 @@ export interface PortWrap {
 }
 
 /**
+ * If {@link insertOnPort} can put messages for another port into a track.
+ * A track with notes and no port event at all gets its port from the file
+ * (the lowest port with notes, or its track name). Its first port event would change how
+ * `BasicMIDI` assigns the ports of the tracks without a port event, for the whole file.
+ * @param events The events of the track.
+ * @internal
+ */
+export function canInsertOnPort(events: readonly MIDIMessage[]) {
+    return (
+        events.some((e) => PortTracker.portOf(e) !== undefined) ||
+        events.every((e) => !isNoteOn(e))
+    );
+}
+
+/**
  * Inserts messages for another port into a track, used by the MIDI editor and the RMIDI writer.
  * They are written as `MIDI Port <port>`, the messages, `MIDI Port <trackPort>`, on the ticks of the messages,
  * so the track's port stays the same for everything else.
@@ -41,7 +56,8 @@ export interface PortWrap {
  * @param insert Inserts events at an index of the track IN ORDER they are in the array,
  * with the port they are for (undefined for the track's port).
  * @param remove Deletes the event at an index of the track.
- * @returns The new wrap, or undefined if nothing was inserted because a port event would change the file's port routing.
+ * @returns The new wrap, or undefined if nothing was inserted because a port event would change the file's port routing
+ * (see {@link canInsertOnPort}).
  * @internal
  */
 export function insertOnPort(
@@ -66,10 +82,7 @@ export function insertOnPort(
         events[index - 1] === last.restore &&
         (last.restore.ticks === ticks ||
             last.restore.ticks !== events[firstPort]?.ticks);
-    // A track with notes and no port event at all gets its port from the file
-    // (the lowest port with notes, or its track name). Its first port event would change how
-    // `BasicMIDI` assigns the ports of the tracks without a port event, for the whole file
-    if (firstPort === -1 && events.some((e) => isNoteOn(e))) return undefined;
+    if (firstPort === -1 && !canInsertOnPort(events)) return undefined;
     const restore = portEvent(ticks, trackPort);
     let at = index;
     if (joins) {

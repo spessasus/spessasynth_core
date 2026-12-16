@@ -151,6 +151,11 @@ export function systemExclusive(
                         break;
                     }
 
+                    case "fineTune": {
+                        part.fineTune = entry.value;
+                        break;
+                    }
+
                     case "polyMode": {
                         part.setPolyMode(entry.value);
                         break;

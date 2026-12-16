@@ -2,22 +2,22 @@ import { MIDIControllers } from "../../enums";
 import { defaultDrumMap } from "../state_tracker/part_rules";
 import type { MIDIMessage } from "../../midi_message";
 import type { ParameterCC } from "../state_tracker/controller_rules";
-import type { ChannelModification, EditContext } from "./types";
+import type { ChannelModification, ChannelStatus, EditContext } from "./types";
 import { outputSystem } from "./edit_rules";
+import { fineTuneOf } from "./lock_units";
 
 /**
- * Creates the tracked state of a channel at the start of the file.
- * @param channel The channel, with the port offset.
- * @param change The channel's options, if it is modified.
- * @returns The new channel state.
+ * Creates the edit state of a part at the start of the file.
+ * @param change The part's options, if it is modified.
+ * @returns The new state.
  */
-export function createChannelStatus(
-    channel: number,
-    change: ChannelModification | undefined
-) {
+export function createChannelStatus(change: ChannelModification | undefined) {
     return {
-        channel,
         isFirstNoteOn: true,
+        openUnits: new Map(),
+        fileFineTune: 0,
+        fineTuneWritten: false,
+        semitonesWarned: false,
         // The options delete program changes, drum map messages or bank selects of this part
         followsDrumMap:
             change !== undefined &&
@@ -27,12 +27,28 @@ export function createChannelStatus(
                     undefined),
         outputDrumMap: undefined,
         outputBankMSB: undefined,
-        relativeKeyShift: change?.keyShift ?? 0,
-        relativeFineTune: change?.fineTune ?? 0,
-        currentFineTune: 0,
-        currentKeyShift: 0,
         noteShifts: new Int16Array(128)
     };
+}
+
+/**
+ * The key shift of a part's next note on in semitones: the relative key shift,
+ * plus the whole semitones of the fine tune the part gets (see fineTuneOf).
+ * The semitones count only once the fine tune unit went in, not while it waits for a place since the first note.
+ * @param change The part's options.
+ * @param status The part's edit state.
+ */
+export function noteKeyShift(
+    change: ChannelModification,
+    status: ChannelStatus
+) {
+    const tune = fineTuneOf(change, status.fileFineTune);
+    return (
+        (change.keyShift ?? 0) +
+        (tune === undefined || !status.fineTuneWritten
+            ? 0
+            : Math.trunc(tune / 100))
+    );
 }
 
 /**

@@ -57,7 +57,7 @@ The `midi_tools/` directory.
   and part parameter addresses, the XG effect block layouts) and constants. Addresses with their own value rules
   stay code in `midi_utils.ts`.
 - `port_tracker.ts` - `PortTracker` and `insertOnPort`, the MIDI port of each track and the wrap of MIDI Port events around a message for another port.
-- `place_for_part.ts` - `placeForPart`, puts a message for one part where it reaches that part alone (its sole channel, part System Exclusive, a wrap for another port). Used by the RMIDI writer.
+- `place_for_part.ts` - `placeForPart`, puts a message for one part where it reaches that part alone (its sole channel, part System Exclusive, a wrap for another port). `findPlaceForPart` and `putForPart` split it in two, so several messages can find their places before any goes in. Used by the RMIDI writer and the MIDI editor, each through its own `PartPlacer` (how events go in, and if a track can take MIDI Port events).
 - `parameter_tracker.ts` - `ParameterTracker`, tracks the RPN/NRPN state of a channel.
 - `apply_snapshot.ts` - applies the locked presets and controllers of a synthesizer snapshot to a MIDI file.
 - `get_note_times.ts` - calculates the note times in seconds. Used by the web app's renderer to visualize them.

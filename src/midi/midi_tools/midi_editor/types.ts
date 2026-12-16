@@ -8,6 +8,8 @@ import type { PortTracker } from "../port_tracker";
 import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EventCursor } from "./event_cursor";
 import type { EditScan } from "./edit_scan";
+import type { PartPlacer } from "../place_for_part";
+import type { LockState, LockUnit, OpenUnit } from "./lock_units";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {
     GSChorusParameter,
@@ -331,18 +333,39 @@ export interface ModifyMIDIOptions {
 }
 
 /**
- * Internal tracking of a channel's state while editing.
+ * The edit state of a part, indexed like the parts (the channel with the port offset).
+ * The editor edits part N as channel N until it follows Rx, so the note shifts of channel N are here too.
+ * @internal
  */
 export interface ChannelStatus {
     /**
-     * True while the channel has not yet had its first note on after a reset.
+     * True while the part has not yet had its first note on after a reset.
+     * Its lock units are all written right before that note.
      */
     isFirstNoteOn: boolean;
 
     /**
-     * Channel number for logging.
+     * The lock units that could not be placed yet, in the order they opened. Each one is tried again right before
+     * the next event that reaches the part in the output, or right after one that writes it (see tryUnit),
+     * worked out again from the options and the file then. A reset empties it.
      */
-    readonly channel: number;
+    readonly openUnits: Map<LockUnit, OpenUnit>;
+
+    /**
+     * The file's current fine tune of the part's channel in cents, which the relative fine tune is added to:
+     * the last fine tune message for the channel that the editor rewrote (see retune).
+     */
+    fileFineTune: number;
+
+    /**
+     * If the part's fine tune unit went in since its first note. Its whole semitones go into the notes only then.
+     */
+    fineTuneWritten: boolean;
+
+    /**
+     * If the edit warned that the part plays without the whole semitones of its fine tune (see writeUnit).
+     */
+    semitonesWarned: boolean;
 
     /**
      * If the editor follows the part's drum map itself, in {@link outputDrumMap}, instead of reading the source tracker.
@@ -366,30 +389,7 @@ export interface ChannelStatus {
     outputBankMSB: number | undefined;
 
     /**
-     * Direct copy of channelModification.keyShift.
-     * RELATIVE semitones, for easier access rather than having to do "?? 0".
-     */
-    readonly relativeKeyShift: number;
-
-    /**
-     * Direct copy of channelModification.fineTune.
-     * RELATIVE cents, for easier access rather than having to do "?? 0".
-     */
-    readonly relativeFineTune: number;
-
-    /**
-     * Since tuning has to be applied relatively,
-     * We need to track the currently applied tuning.
-     */
-    currentFineTune: number;
-
-    /**
-     * Same case as with above, since total tune may exceed the RPN range.
-     */
-    currentKeyShift: number;
-
-    /**
-     * The key shift applied to each held note, indexed by the file's key number.
+     * The key shift applied to each held note of the channel, indexed by the file's key number.
      * The current shift may change while a note is held (like relative fine tune crossing 100 cents),
      * So note offs and poly pressure must use the shift that their corresponding note on had.
      * Testcase: midi_editor_rpn_fine_tuning.ts (Tuning change while a note is held)
@@ -439,13 +439,22 @@ export interface EditContext {
     readonly cursor: EventCursor;
     readonly options: EditOptions;
     /**
-     * The tracked state of every channel, indexed by the channel with the port offset.
+     * The edit state of every part, indexed by the channel with the port offset.
      */
     readonly channels: ChannelStatus[];
     /**
      * Follows the MIDI port of each track, like the sequencer. The source tracker owns it and updates it.
      */
     readonly ports: PortTracker;
+    /**
+     * Puts the messages for one part into the current track around the current event (see `placeForPart`),
+     * with the output tracker and its port tracker.
+     */
+    readonly placer: PartPlacer;
+    /**
+     * What opens the lock units and the units the current event opened.
+     */
+    readonly locks: LockState;
     /**
      * Follows the file before the edit, event by event, like the synth plays it.
      * It gets every event of the file before the editor handles it, the events the editor inserts are not in it.

@@ -38,8 +38,6 @@ export function handleSysEx(
         );
         return;
     }
-    // Drum map locks to write again, inserted after all the results (inserting moves the current index)
-    const relock = new Array<MIDIMessage>();
     // The entries to keep, or the channel messages that replace one (like a corrected fine tune) with their channel,
     // In entry order
     const kept = new Array<
@@ -73,10 +71,7 @@ export function handleSysEx(
         }
         switch (syx.type) {
             case "Program Change": {
-                // The part message is written from this track's port, like the file's message
-                relock.push(
-                    ...followProgramChange(ctx, syx.part, syx.value, e.ticks)
-                );
+                followProgramChange(ctx, syx.part, syx.value);
                 break;
             }
 
@@ -88,10 +83,7 @@ export function handleSysEx(
         kept.push(syx);
     }
 
-    if (!replaced && kept.length === syxs.length) {
-        ctx.cursor.insertAfter(...relock);
-        return;
-    }
+    if (!replaced && kept.length === syxs.length) return;
 
     // Write the kept entries again in place of the message.
     // They come back as single messages, not one dump, and re-encoding is not byte exact
@@ -107,6 +99,7 @@ export function handleSysEx(
     };
     for (const keep of kept) {
         if ("messages" in keep) {
+            ctx.cursor.markFor(keep.channel, "fineTune", keep.messages);
             insertOnChannelPort(ctx, keep.channel, keep.messages);
             continue;
         }
@@ -136,16 +129,14 @@ export function handleSysEx(
                 continue;
             }
         }
-        ctx.cursor.insertBefore(
-            ...MIDIUtils.fromAnalyzedMessage(
-                keep,
-                // Written from this track's port, the part channels stay absolute
-                { ...options, port }
-            )
+        const messages = MIDIUtils.fromAnalyzedMessage(
+            keep,
+            // Written from this track's port, the part channels stay absolute
+            { ...options, port }
         );
+        ctx.cursor.insertBefore(...messages);
     }
     ctx.cursor.deleteCurrent();
-    ctx.cursor.insertAfter(...relock);
 }
 
 /**

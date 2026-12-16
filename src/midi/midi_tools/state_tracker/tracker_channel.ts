@@ -27,10 +27,12 @@ import {
 } from "./part_rules";
 import {
     channelParameterId,
+    DRUM_MAP_PARAMETER,
     PITCH_WHEEL_PARAMETER,
     POLY_MODE_PARAMETER,
     POLY_PRESSURE_PARAMETER,
     PRESSURE_PARAMETER,
+    PROGRAM_PARAMETER,
     RANDOM_PAN_PARAMETER
 } from "./part_parameters";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../../../synthesizer/audio_engine/synth_constants";
@@ -225,7 +227,7 @@ export function controllerChange(
 
 /**
  * Mirrors dataEntry (channel/data_entry.ts) for the tracked state: the selected RPN or NRPN, decoded by the analyzer.
- * Only the coarse tuning (the key shift) and the NRPN part parameters (controllers) are tracked.
+ * Only the coarse and fine tuning and the NRPN part parameters (controllers) are tracked.
  * @param part The part.
  */
 export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
@@ -240,6 +242,7 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
         if (rpn.type !== "Channel MIDI Param") return;
         this.wrote(part, channelParameterId(rpn.parameter));
         if (rpn.parameter === "keyShift") part.keyShift = rpn.value;
+        else if (rpn.parameter === "fineTune") part.fineTune = rpn.value;
         return;
     }
     const selected = selectedParameter(controllers, false);
@@ -255,6 +258,7 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
 /**
  * Mirrors MIDIChannel.programChange (channel/program_change.ts) for the tracked state.
  * The preset lookup gets the patch as the rules left it, the drum flag follows the selected preset.
+ * It writes the program, and the drum map when it switches the XG drum setup.
  * @param part The part.
  * @param program The program number.
  */
@@ -265,13 +269,16 @@ export function programChange(
 ) {
     const system = this.system;
     const patch = part.patch;
-    part.drumMap = applyProgramChange(
+    this.wrote(part, PROGRAM_PARAMETER);
+    const drumMap = applyProgramChange(
         patch,
         system,
         part.channel,
         part.drumMap,
         program
     );
+    if (drumMap !== part.drumMap) this.wrote(part, DRUM_MAP_PARAMETER);
+    part.drumMap = drumMap;
     const channel10 = isDefaultDrumPart(part.channel);
     const getPreset = this.options.getPreset;
     let presetIsDrum: boolean;

@@ -14,6 +14,15 @@ import { createChannelStatus } from "./channel_status";
 import { trackIndexAt } from "./missing_reset";
 import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
+import { createLockState, type UnitWrite } from "./lock_units";
+import {
+    openWrittenUnits,
+    warnOpenUnits,
+    warnSemitones,
+    writeOpenedUnits
+} from "./write_for_part";
+import type { PartPlacer } from "../place_for_part";
+import type { MIDIMessage } from "../../midi_message";
 
 /**
  * A single-use class for editing a MIDI file.
@@ -62,7 +71,7 @@ export class MIDIEditor {
         // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer.
         // Always at least 16 channels, even if the file has no notes
         const channels = Array.from({ length: midi.midiChannelCount }, (_, i) =>
-            createChannelStatus(i, this.options.channelChanges.get(i))
+            createChannelStatus(this.options.channelChanges.get(i))
         );
         const ports = new PortTracker(midi);
         const source = createSourceTracker(midi, this.options, ports);
@@ -70,24 +79,73 @@ export class MIDIEditor {
         // The editor replaces the resets in the file itself, the tracker reads what it wrote
         const outputPorts = new PortTracker(midi);
         const output = new MIDIStateTracker(midi, { ports: outputPorts });
-        const cursor = new EventCursor(midi, (e, track, port) => {
-            if (port === undefined) {
-                output.process(e, track);
-                return;
+        const locks = createLockState(this.options, channels.length);
+        // An event in the output can write a part parameter that the options lock.
+        // The lock is written again right after it, unless the event was written for that lock (see openWrittenUnits)
+        const process = (
+            e: MIDIMessage,
+            track: number,
+            owner: UnitWrite | undefined
+        ) => {
+            const result = output.process(e, track);
+            const action = result.sysExAction;
+            if (
+                result.routingChanged ||
+                result.kind === "port" ||
+                (action !== undefined &&
+                    action !== "apply" &&
+                    action !== "ignore")
+            ) {
+                locks.routing++;
+                // A part can receive another channel now
+                if (locks.semitones.size > 0) warnSemitones(ctx);
             }
-            // A message in a port wrap comes without the wrap's MIDI Port events,
-            // So it goes to the tracker between MIDI Port events of its own. The track is back on its port after it
-            const trackPort = outputPorts.port(track);
-            output.process(portEvent(e.ticks, port), track);
-            output.process(e, track);
-            output.process(portEvent(e.ticks, trackPort), track);
-        });
+            if (locks.hasWriteBacks) openWrittenUnits(ctx, result, owner);
+        };
+        const cursor = new EventCursor(
+            midi,
+            (e, track, port, owner) => {
+                if (port === undefined) {
+                    process(e, track, owner);
+                    return;
+                }
+                // A message in a port wrap comes without the wrap's MIDI Port events,
+                // So it goes to the tracker between MIDI Port events of its own. The track is back on its port after it
+                const trackPort = outputPorts.port(track);
+                output.process(portEvent(e.ticks, port), track);
+                process(e, track, owner);
+                output.process(portEvent(e.ticks, trackPort), track);
+            },
+            // A track whose last note on went can take MIDI Port events, so the open units get another try
+            () => locks.routing++
+        );
+        // The lock writes go around the current event of the walk, through the cursor
+        const placer: PartPlacer = {
+            midi,
+            output,
+            ports: outputPorts,
+            insert: (_track, index, events, port) => {
+                cursor.insertForPart(index, events, port);
+            },
+            remove: (_track, index) => {
+                cursor.removeForPart(index);
+            },
+            get lastWrap() {
+                return cursor.lastWrap;
+            },
+            set lastWrap(wrap) {
+                cursor.lastWrap = wrap;
+            },
+            canWrap: (track) => cursor.canWrap(track)
+        };
         const ctx: EditContext = {
             midi,
             cursor,
             options: this.options,
             channels,
             ports,
+            placer,
+            locks,
             source,
             output,
             scan
@@ -116,16 +174,28 @@ export class MIDIEditor {
         midi.iterate((e, track, eventIndexes) => {
             if (track === skippedTrack) return;
             cursor.begin(track, eventIndexes);
-            // The port before the event, for a cleared system's setup that goes in before it
+            // The port before the event, for a cleared system's setup
             const portBefore = ports.port(track);
+            // The setup goes in first, before anything the step writes before the event
+            if (
+                clearedSetup?.track === track &&
+                placeClearedSetup(ctx, clearedSetup, e, portBefore)
+            )
+                clearedSetup = undefined;
             handleEvent(ctx, e, track);
             if (
                 clearedSetup?.track === track &&
-                placeClearedSetup(ctx, clearedSetup, portBefore)
+                placeClearedSetupAtEnd(ctx, clearedSetup, portBefore)
             )
                 clearedSetup = undefined;
+            // The locks that the writes before the event overwrote go in before it, so it plays with them.
+            // Then the output tracker gets the event, and the locks it wrote go right after it
+            writeOpenedUnits(ctx, "before");
+            cursor.passEvent();
+            writeOpenedUnits(ctx, "after");
             cursor.finishStep();
         });
+        warnOpenUnits(ctx);
 
         midi.flush();
         this.options.reportTracker?.(output);
@@ -168,48 +238,65 @@ export class MIDIEditor {
 }
 
 /**
- * Inserts the setup of a cleared system once the walk reached its place, after handling an event of its track.
- * The output tracker only gets the events of that step afterward, so it still sees them in output order.
+ * Inserts the setup of a cleared system once the walk reached its place, right before the current event of its track
+ * and before anything the step writes, so the output tracker gets it in output order.
  * It goes after everything before its tick and the meta events at it,
  * so it comes before the first voice message or SysEx at that tick and the track stays sorted.
  * @param ctx The edit context.
  * @param setup Where the setup goes (see `EditScan.clearedSystemSetup`).
- * @param portBefore The track's port before the current event.
+ * @param e The current event.
+ * @param port The track's port before the current event.
  * @returns True if it went in, false if its place is further in the track.
  */
 function placeClearedSetup(
+    ctx: EditContext,
+    setup: { track: number; ticks: number },
+    e: MIDIMessage,
+    port: number
+) {
+    if (
+        e.ticks < setup.ticks ||
+        (e.ticks === setup.ticks && e.statusByte < MIDIMessageTypes.noteOff)
+    )
+        return false;
+    const { cursor } = ctx;
+    cursor.insertInGroup(
+        cursor.groupStart,
+        port,
+        ...clearedSystemSetup(ctx, setup, port)
+    );
+    // Its MIDI Port events can let a part's message wrap on the track
+    ctx.locks.routing++;
+    return true;
+}
+
+/**
+ * Inserts the setup of a cleared system after the last event of its track, after handling it,
+ * when no event of the track reached its place (see {@link placeClearedSetup}).
+ * It also goes in there when the walk deleted every event of the track.
+ * @param ctx The edit context.
+ * @param setup Where the setup goes.
+ * @param portBefore The track's port before the current event.
+ * @returns True if it went in, false if the current event isn't the last one of the track.
+ */
+function placeClearedSetupAtEnd(
     ctx: EditContext,
     setup: { track: number; ticks: number },
     portBefore: number
 ) {
     const { cursor } = ctx;
     const events = ctx.midi.tracks[setup.track].events;
-    // The events written for the current event, the ones before them are already checked
-    let port = portBefore;
-    for (let i = cursor.groupStart; i <= cursor.index; i++) {
-        const e = events[i];
-        if (
-            e.ticks > setup.ticks ||
-            (e.ticks === setup.ticks &&
-                e.statusByte >= MIDIMessageTypes.noteOff)
-        ) {
-            cursor.insertInGroup(
-                i,
-                port,
-                ...clearedSystemSetup(ctx, setup, port)
-            );
-            return true;
-        }
-        // The setup can land inside a wrap of the current event, then it is on the wrapped port
-        port = PortTracker.portOf(e) ?? port;
-    }
-    // After the last event of the track, also when the walk deleted every event of it
     if (cursor.index + 1 < events.length) return false;
+    // The track ends on the port the events written for the current event leave it on
+    let port = portBefore;
+    for (let i = cursor.groupStart; i <= cursor.index; i++)
+        port = PortTracker.portOf(events[i]) ?? port;
     cursor.insertInGroup(
         events.length,
         port,
         ...clearedSystemSetup(ctx, setup, port)
     );
+    ctx.locks.routing++;
     return true;
 }
 

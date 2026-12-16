@@ -1,4 +1,8 @@
-import { PortTracker, portEvent } from "../midi_tools/port_tracker";
+import {
+    canInsertOnPort,
+    PortTracker,
+    portEvent
+} from "../midi_tools/port_tracker";
 import { placeForPart, type PartPlacer } from "../midi_tools/place_for_part";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { RIFFChunk } from "../../utils/riff_chunk";
@@ -832,7 +836,8 @@ function correctBankOffsetInternal(
             mid.tracks[trackNum].deleteEvent(index);
             walkIndexes[trackNum]--;
         },
-        lastWrap: undefined
+        lastWrap: undefined,
+        canWrap: (trackNum) => canInsertOnPort(mid.tracks[trackNum].events)
     };
 
     /**

@@ -92,10 +92,13 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
         // The reset gives every part its default drum map and bank (see partDrumMap)
         ch.outputDrumMap = undefined;
         ch.outputBankMSB = undefined;
-        ch.currentFineTune = 0;
-        ch.currentKeyShift = 0;
+        ch.fileFineTune = 0;
+        ch.fineTuneWritten = false;
+        // The first note after it writes every lock again
+        ch.openUnits.clear();
         // Do not reset noteShifts here, as they will be overwritten by note on when needed
         // Reset means that new "first notes" are here to have the setups inserted
         ch.isFirstNoteOn = true;
     }
+    ctx.locks.openParts.clear();
 }

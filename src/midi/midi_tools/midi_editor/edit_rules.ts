@@ -24,7 +24,7 @@ import type {
     EditOptions,
     ModifyMIDIOptions
 } from "./types";
-import { canWriteRxLock } from "./first_note_on";
+import { canWriteRxLock } from "./lock_units";
 import {
     isUserDrumLocked,
     shouldClearChannelDrum,

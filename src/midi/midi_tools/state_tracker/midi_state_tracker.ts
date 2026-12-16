@@ -129,6 +129,7 @@ export interface TrackerResult {
      * The part parameters the event wrote, each as `part * PART_PARAMETER_COUNT + parameter`
      * (see part_parameters.ts). A controller the event wrote is reported even with the same value,
      * a channel MIDI parameter from a SysEx or an RPN is reported even when the tracker doesn't follow its value.
+     * Every program change writes the program, and the drum map when it switches the XG drum setup.
      */
     written: readonly number[];
     /**

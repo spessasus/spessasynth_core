@@ -101,6 +101,11 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
                 break;
             }
 
+            case "fineTune": {
+                part.fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
+                break;
+            }
+
             case "drumMap": {
                 part.drumMap = defaultDrumMap(this.system, part.channel);
                 break;

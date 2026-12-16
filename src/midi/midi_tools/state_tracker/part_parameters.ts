@@ -17,11 +17,17 @@ export const POLY_PRESSURE_PARAMETER =
     CONTROLLER_TABLE_SIZE + CHANNEL_PARAMETER_IDS.size;
 
 /**
- * How many part parameters there are: the 128 controllers, the channel MIDI parameters, then the poly pressure.
- * A written part parameter is reported as `part * PART_PARAMETER_COUNT + parameter`.
+ * The part parameter of the program, which every program change writes (after the poly pressure).
  * @internal
  */
-export const PART_PARAMETER_COUNT = POLY_PRESSURE_PARAMETER + 1;
+export const PROGRAM_PARAMETER = POLY_PRESSURE_PARAMETER + 1;
+
+/**
+ * How many part parameters there are: the 128 controllers, the channel MIDI parameters, the poly pressure, then the
+ * program. A written part parameter is reported as `part * PART_PARAMETER_COUNT + parameter`.
+ * @internal
+ */
+export const PART_PARAMETER_COUNT = PROGRAM_PARAMETER + 1;
 
 /**
  * The part parameter of a channel MIDI parameter.
@@ -53,3 +59,8 @@ export const POLY_MODE_PARAMETER = channelParameterId("polyMode");
  * @internal
  */
 export const RANDOM_PAN_PARAMETER = channelParameterId("randomPan");
+/**
+ * The part parameter of the drum map.
+ * @internal
+ */
+export const DRUM_MAP_PARAMETER = channelParameterId("drumMap");

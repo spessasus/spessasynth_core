@@ -1,9 +1,11 @@
 import type { ChannelModification, ModifyMIDIOptions } from "./types";
+import { checkLockedValues } from "./write_for_part";
 
 /**
  * Parses the modify options once for the whole edit.
  * @param opts The modify options.
  * @returns The parsed options.
+ * @throws Error for GM as the system, or a locked value that doesn't fit its message.
  */
 export function parseEditOptions(opts: ModifyMIDIOptions) {
     const { channels, ...globalOptions } = opts;
@@ -46,7 +48,7 @@ export function parseEditOptions(opts: ModifyMIDIOptions) {
     // Are only xg changes requested?
     const xgOnly = hasXGEffects && !hasGSEffects;
 
-    return {
+    const options = {
         ...globalOptions,
         channelChanges,
         clearedChannels,
@@ -56,4 +58,7 @@ export function parseEditOptions(opts: ModifyMIDIOptions) {
         // XG when only XG setups are requested, otherwise they would never be written
         gmReplacement: opts.fallbackReset ?? (xgOnly ? "xg" : "gs")
     };
+    // The walk only decides where the locks go, their values are checked once here
+    checkLockedValues(options);
+    return options;
 }

@@ -1,0 +1,275 @@
+import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import { type MIDIController, MIDIControllers } from "../../enums";
+import {
+    channelParameterId,
+    PART_PARAMETER_COUNT,
+    PROGRAM_PARAMETER
+} from "../state_tracker/part_parameters";
+import type { MIDISystem } from "../../../soundbank/types";
+import type { ChannelModification, EditOptions } from "./types";
+
+/**
+ * One lock the options put on a part. It is always written as a whole (see writeUnit), worked out from the options
+ * and the file when it is written:
+ * - `patch`: the locked patch, with the GS drum mode it needs.
+ * - `controller<number>`: a locked controller. Not `cc<number>`, the channel MIDI parameters `cc1` and `cc2` have that name.
+ * - A channel MIDI parameter name: a locked parameter, other than the receive channel and the fine tune.
+ * - `fineTune`: the locked fine tune plus the relative fine tune, or the file's fine tune plus the relative one.
+ * - `drums`: the locked drum parameters.
+ * - `rx`: the locked receive channel.
+ * @internal
+ */
+export type LockUnit =
+    | "patch"
+    | `controller${number}`
+    | Exclude<keyof ChannelMIDIParameter, "rxChannel" | "fineTune">
+    | "fineTune"
+    | "drums"
+    | "rx";
+
+/**
+ * The lock unit that messages were written for, with its part (see `EventCursor.markFor`).
+ * @internal
+ */
+export interface UnitWrite {
+    readonly part: number;
+    readonly unit: LockUnit;
+}
+
+/**
+ * The lock units of a part, in the order they are written before its first note:
+ * the patch, the controllers, the MIDI parameters, the fine tune, the drums, then the receive channel.
+ * @param options The edit options.
+ * @param part The part.
+ * @internal
+ */
+export function unitsOf(options: EditOptions, part: number) {
+    const units = new Array<LockUnit>();
+    const change = options.channelChanges.get(part);
+    if (!change) return units;
+    let rx = false;
+    if (change.patch && change.patch !== "clear") units.push("patch");
+    if (change.controllers)
+        for (const [cc, value] of change.controllers)
+            if (value !== "clear") units.push(`controller${cc}`);
+    if (change.midiParams)
+        for (const [param, value] of Object.entries(change.midiParams) as [
+            keyof ChannelMIDIParameter,
+            unknown
+        ][]) {
+            if (
+                value === "clear" ||
+                param === "fineTune" ||
+                // Random pan off is not written when the pan is locked, the locked pan turns it off
+                (param === "randomPan" &&
+                    !value &&
+                    typeof change.controllers?.get(MIDIControllers.pan) ===
+                        "number")
+            )
+                continue;
+            if (param === "rxChannel") rx = true;
+            else units.push(param);
+        }
+    if (fineTuneOf(change, 0) !== undefined) units.push("fineTune");
+    if (change.drumParams && change.drumParams !== "clear") units.push("drums");
+    // The receive channel goes last, so the other locks go in on the channel the part received before.
+    // An Rx change resets nothing, the part keeps them. After it, a channel message would go on the new channel,
+    // Which other parts may share, and the output would depend on the key order of the MIDI parameters
+    if (rx) units.push("rx");
+    return units;
+}
+
+/**
+ * The fine tune a part's `fineTune` unit sets, in cents: the locked fine tune plus the relative fine tune,
+ * or without a locked one, the file's fine tune plus the relative fine tune.
+ * A cleared fine tune counts as 0, the edit deletes the file's fine tunes of the part.
+ * The whole semitones of it go into the key shift of the part's notes, the rest is written as the fine tune.
+ * @param change The part's options.
+ * @param fileFineTune The file's current fine tune of the part in cents.
+ * @returns The fine tune, undefined if the part has no `fineTune` unit.
+ * @internal
+ */
+export function fineTuneOf(change: ChannelModification, fileFineTune: number) {
+    const absolute = change.midiParams?.fineTune;
+    const relative = change.fineTune ?? 0;
+    if (absolute !== undefined && absolute !== "clear")
+        return relative + absolute;
+    if (relative === 0) return undefined;
+    // A cleared fine tune still gets the relative one, on top of 0: the edit deletes the file's fine tunes
+    return relative + (absolute === "clear" ? 0 : fileFineTune);
+}
+
+/**
+ * A lock unit of a part that could not be placed yet (see `ChannelStatus.openUnits`).
+ * @internal
+ */
+export interface OpenUnit {
+    /**
+     * {@link LockState.routing} right before the unit's last try, which failed.
+     * It is tried again once that or the track changed, nothing else decides where it can go.
+     */
+    failedRouting: number;
+    /**
+     * The track of the current event when the unit last failed to go in, see {@link failedRouting}.
+     */
+    failedTrack: number;
+}
+
+/**
+ * What opens the lock units of the parts during the edit, and the units that are open.
+ * @internal
+ */
+export interface LockState {
+    /**
+     * The unit a written part parameter opens, by `part * PART_PARAMETER_COUNT + parameter`
+     * (the indexes of `TrackerResult.written`). Undefined when the part doesn't lock it.
+     */
+    readonly writeBackUnits: readonly (LockUnit | undefined)[];
+    /**
+     * The place of each lock unit of a part in the order of unitsOf, by part. Undefined for a part without options.
+     */
+    readonly unitOrder: readonly (ReadonlyMap<LockUnit, number> | undefined)[];
+    /**
+     * If any part parameter opens a unit.
+     */
+    readonly hasWriteBacks: boolean;
+    /**
+     * Counts the output's changes that can decide where a part's messages go: a System Exclusive that changes the
+     * routing (Rx, RX PORT, a part mode), a MIDI Port event, a reset, a cleared system's setup,
+     * and a track without MIDI Port events losing its last note on (it can take port wraps then).
+     */
+    routing: number;
+    /**
+     * The units the events of the current step opened in the output, in order. The ones the writes before the
+     * current event opened are tried right before it, the rest right after it. `tried` marks the ones that were.
+     */
+    readonly opened: { part: number; unit: LockUnit; tried: boolean }[];
+    /**
+     * The parts with open units (see `ChannelStatus.openUnits`).
+     */
+    readonly openParts: Set<number>;
+    /**
+     * The whole semitones of each part's written fine tune, for the parts that have some and haven't been warned
+     * about yet (see `ChannelStatus.semitonesWarned`). They are checked again when the routing changes.
+     */
+    readonly semitones: Map<number, number>;
+}
+
+/**
+ * Creates the lock state of an edit.
+ * @param options The edit options.
+ * @param partCount The number of parts the trackers follow.
+ * @internal
+ */
+export function createLockState(
+    options: EditOptions,
+    partCount: number
+): LockState {
+    const writeBackUnits = new Array<LockUnit | undefined>(
+        partCount * PART_PARAMETER_COUNT
+    ).fill(undefined);
+    const unitOrder = new Array<Map<LockUnit, number> | undefined>(
+        partCount
+    ).fill(undefined);
+    let hasWriteBacks = false;
+    for (const [part, change] of options.channelChanges) {
+        if (part < 0 || part >= partCount) continue;
+        const base = part * PART_PARAMETER_COUNT;
+        const order = new Map<LockUnit, number>();
+        unitOrder[part] = order;
+        const set = (parameter: number, unit: LockUnit) => {
+            if (parameter < 0) return;
+            writeBackUnits[base + parameter] = unit;
+            hasWriteBacks = true;
+        };
+        for (const unit of unitsOf(options, part)) {
+            order.set(unit, order.size);
+            switch (unit) {
+                case "patch": {
+                    // A bank select changes nothing until the next program change
+                    set(PROGRAM_PARAMETER, unit);
+                    break;
+                }
+
+                case "drums": {
+                    // The tracker doesn't follow the drum setups
+                    break;
+                }
+
+                case "rx": {
+                    set(channelParameterId("rxChannel"), unit);
+                    break;
+                }
+
+                case "fineTune": {
+                    set(channelParameterId("fineTune"), unit);
+                    break;
+                }
+
+                case "randomPan": {
+                    // A pan turns random pan off. That is the lock when it is off,
+                    // And when it is on, the options delete the pans
+                    if (change.midiParams?.randomPan === true)
+                        set(channelParameterId(unit), unit);
+                    break;
+                }
+
+                default: {
+                    if (unit.startsWith("controller")) {
+                        const cc = Number(
+                            unit.slice("controller".length)
+                        ) as MIDIController;
+                        // A data entry applies the selected parameter, writing it again would apply it twice.
+                        // A selection clears the data entry, which the tracker reports as written
+                        if (
+                            cc === MIDIControllers.dataEntryMSB ||
+                            cc === MIDIControllers.dataEntryLSB
+                        )
+                            break;
+                        // A cleared or missing value is not a lock
+                        if (change.controllers?.get(cc) !== undefined)
+                            set(cc, unit);
+                        break;
+                    }
+                    if (
+                        change.midiParams?.[
+                            unit as keyof ChannelMIDIParameter
+                        ] === undefined
+                    )
+                        break;
+                    // The drum map is also written by a program change that switches the XG drum setup
+                    set(channelParameterId(unit), unit);
+                }
+            }
+        }
+    }
+    return {
+        writeBackUnits,
+        unitOrder,
+        hasWriteBacks,
+        routing: 0,
+        opened: [],
+        openParts: new Set(),
+        semitones: new Map()
+    };
+}
+
+/**
+ * Decides if a locked receive channel can be written for a part from its own port.
+ * XG counts it from the part's group of 4 ports, GS writes a channel on the part's port.
+ * Writing it modulo would move the lock to another group or port (part 70 locked to 5 would read back as 69).
+ * @param system The MIDI system the editor writes for.
+ * @param channel The part's channel.
+ * @param value The locked receive channel, -1 for OFF.
+ * @internal
+ */
+export function canWriteRxLock(
+    system: MIDISystem,
+    channel: number,
+    value: number
+) {
+    if (value === -1) return true;
+    return system === "xg"
+        ? value >> 6 === channel >> 6
+        : value >> 4 === channel >> 4;
+}

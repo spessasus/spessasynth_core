@@ -47,13 +47,18 @@ const values = (midi: MIDIBuilder, track = 0) =>
         .filter((v) => v !== undefined);
 
 /**
- * Runs the cursor over the file, calling the edit for every marker.
+ * Runs the cursor over the file, calling the edit for every marker with the events passed on so far.
  * @returns The visited marker values and the events the cursor passed on, in the order it passed them
  * (marker value, track, port, and the MIDI Port events counted apart).
  */
 function run(
     midi: MIDIBuilder,
-    edit: (cursor: EventCursor, v: number, track: number) => void
+    edit: (
+        cursor: EventCursor,
+        v: number,
+        track: number,
+        output: readonly [number, number, number | undefined][]
+    ) => void
 ) {
     const visited = new Array<number>();
     const output = new Array<[number, number, number | undefined]>();
@@ -71,7 +76,7 @@ function run(
         const v = value(e);
         if (v !== undefined) {
             visited.push(v);
-            edit(cursor, v, track);
+            edit(cursor, v, track, output);
         }
         cursor.finishStep();
     });
@@ -118,20 +123,28 @@ function run(
 }
 
 // 3. The events written for the current event start at groupStart and end at the index,
-// Inserting among them puts the events there and they are not visited
+// Inserting among them puts the events there and they are not visited.
+// An event inserted before the current one is passed on at once, nothing can go in before it after that
 {
     const midi = newFile([0, 1, 2, 3]);
+    const errors = new Array<string>();
     const { visited, output } = run(midi, (cursor, v) => {
         if (v !== 1) return;
         const start = cursor.groupStart;
+        cursor.insertInGroup(cursor.groupStart, 0, marker(20, 102));
         cursor.insertBefore(marker(20, 100));
         cursor.insertAfter(marker(20, 101));
         check("3. group start stays", cursor.groupStart, start);
-        check("3. index at the last written event", cursor.index, start + 2);
-        cursor.insertInGroup(cursor.groupStart, 0, marker(20, 102));
+        check("3. index at the last written event", cursor.index, start + 3);
+        try {
+            cursor.insertInGroup(cursor.groupStart, 0, marker(20, 104));
+        } catch {
+            errors.push("before a passed event");
+        }
         cursor.insertInGroup(cursor.index + 1, 0, marker(20, 103));
         check("3. still at the last written event", value(cursor.event), 103);
     });
+    check("3. throws", errors, ["before a passed event"]);
     check("3. visited", visited, [0, 1, 2, 3]);
     check("3. order", values(midi), [0, 102, 100, 1, 101, 103, 2, 3]);
     // The events inserted among the group are passed on in file order too
@@ -300,6 +313,27 @@ function run(
         [102, 0, 1],
         [2, 0, undefined]
     ]);
+}
+
+// 12. An event written right after the passed event is passed on at once, like one written before it,
+// So the next write after the event sees it. An event inserted for the end waits for finishStep, it comes after them
+{
+    const midi = newFile([0, 1, 2]);
+    let passedAtOnce = new Array<number>();
+    const { output } = run(midi, (cursor, v, track, passed) => {
+        if (v !== 1) return;
+        cursor.insertAfter(marker(20, 101));
+        cursor.passEvent();
+        cursor.insertForPart(cursor.afterIndex, [marker(20, 100)]);
+        passedAtOnce = passed.filter(([, t]) => t === track).map(([p]) => p);
+    });
+    check("12. passed at once", passedAtOnce, [0, 1, 100]);
+    check("12. order", values(midi), [0, 1, 100, 101, 2]);
+    check(
+        "12. output",
+        output.map(([v]) => v),
+        [0, 1, 100, 101, 2]
+    );
 }
 
 if (failed > 0) {
