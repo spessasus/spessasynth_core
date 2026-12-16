@@ -1,9 +1,5 @@
-import {
-    insertOnPort,
-    PortTracker,
-    portEvent,
-    type PortWrap
-} from "../midi_tools/port_tracker";
+import { PortTracker, portEvent } from "../midi_tools/port_tracker";
+import { placeForPart, type PartPlacer } from "../midi_tools/place_for_part";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import { getStringBytes } from "../../utils/byte_functions/string";
@@ -287,15 +283,9 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  * GS and XG System Exclusives are received in GM too, so they stay.
  *
  * Limits, where the right preset and the rest of the part's state can't both be kept:
- * - A selection that needs MIDI Port events waits on a track with notes and no MIDI Port event at all, as its first
- *   port event would change the ports `BasicMIDI` gives the tracks without one. It needs them when the track's port
- *   can't address the part, like a GS layer on a part of port C or D in a file that routes its ports by track name
- *   (XG part System Exclusives reach every part of the port's group of 4 ports). The part can play the wrong preset
- *   until an event of a track that can carry the selection reaches it.
- * - A GS part on a device port that no port of the file names (only RX PORT reaches it) has no message of its own
- *   when no named port addresses it with part System Exclusives and another part receives its channel too.
- *   Its selection waits, and the part plays what the file selects. When no notes play on a named port, every port
- *   shares the first 16 channels, so no MIDI Port event can reach such a part either.
+ * - A selection that nothing can carry waits, and the part can play the wrong preset until an event that reaches it
+ *   can carry it. The two cases (a track with notes and no MIDI Port event, a GS part on a device port no named
+ *   port names) are described at `placeForPart`.
  * - A layer in a GM span that becomes GS can't keep both parts right when one part needs a data entry as an RPN
  *   and another would read it as an NRPN only in the written file. The data entry stays and the second part reads
  *   it as an NRPN, as no channel message reaches only one part of a layer.
@@ -799,23 +789,22 @@ function correctBankOffsetInternal(
         }
     };
 
-    // The last wrap of MIDI Port events the walk put in, so the next one for the same port can join it
-    let lastWrap: PortWrap | undefined;
+    // The walk's event indexes of the current event's callback, the placer moves them with each insert
+    let walkIndexes: number[] = [];
 
     /**
      * Inserts events into the walk's current track, around its current event, and feeds them to the output tracker.
      * The walk's index of the track moves past each one, so the walk skips them: it stays on the current event
      * for an insert before it, or moves to the last event put in after it.
-     * @param trackNum The current track.
-     * @param eventIndexes The walk's event indexes.
-     * @param index Where the first event goes: the index of the current event (right before it),
+     * The index is where the first event goes: the index of the current event (right before it),
      * or the next one (right after it and after what went in after it already).
+     * @param trackNum The current track.
+     * @param index Where the first event goes.
      * @param events The events.
      * @param port The port the events are for when they are wrapped in MIDI Port events.
      */
     const insertAt = (
         trackNum: number,
-        eventIndexes: number[],
         index: number,
         events: MIDIMessage[],
         port?: number
@@ -826,94 +815,58 @@ function correctBankOffsetInternal(
             if (port !== undefined && outputPorts.port(trackNum) !== port)
                 feed(portEvent(event.ticks, port), trackNum);
             mid.tracks[trackNum].addEvents(index++, event);
-            eventIndexes[trackNum]++;
+            walkIndexes[trackNum]++;
             feed(event, trackNum);
         }
     };
 
+    // The placement of a part's messages, shared with the MIDI editor. It also keeps the last wrap of MIDI Port
+    // Events the walk put in, so the next one for the same port can join it
+    const placer: PartPlacer = {
+        midi: mid,
+        output,
+        ports: outputPorts,
+        insert: insertAt,
+        remove: (trackNum, index) => {
+            // Only the restore of the last wrap, right before the insert, which the walk has passed
+            mid.tracks[trackNum].deleteEvent(index);
+            walkIndexes[trackNum]--;
+        },
+        lastWrap: undefined
+    };
+
     /**
      * Puts a part's selection into the walk's current track, right before or right after the current event.
-     * The output tracker decides how, it has the written stream up to that place. In this order:
-     * on a channel of the track's port that only the part receives, as part System Exclusives from the track's port,
-     * or between two MIDI Port events for another port the file names: on such a channel, otherwise as part
-     * System Exclusives from a port that addresses the part (its own device port first).
+     * See {@link placeForPart} for how and for the limits.
      * @param part The part.
      * @param target The selection.
      * @param trackNum The current track.
-     * @param eventIndexes The walk's event indexes.
      * @param ticks The tick time of the current event.
      * @param after If the selection goes right after the current event, which the output tracker has then.
-     * @returns False if nothing can carry the selection there (see the limits), it has to wait for a later event.
+     * @returns False if nothing can carry the selection there, it has to wait for a later event.
      */
     const placeSelection = (
         part: number,
         target: Selection,
         trackNum: number,
-        eventIndexes: number[],
         ticks: number,
         after: boolean
     ) => {
-        const index = eventIndexes[trackNum] + (after ? 1 : 0);
-        const offset = outputPorts.offset(trackNum);
-        const sole = output.soleChannelOf(part);
-        let events: MIDIMessage[] | undefined;
-        if (
-            sole !== undefined &&
-            offset !== undefined &&
-            sole >= offset &&
-            sole < offset + 16
-        )
-            events = channelSelection([part], target, sole - offset, ticks);
-        events ??= sysExSelection(
+        const placed = placeForPart(
+            placer,
             part,
-            target,
-            ticks,
-            outputPorts.devicePort(trackNum)
-        );
-        if (events) {
-            insertAt(trackNum, eventIndexes, index, events);
-            logSelection([part], target);
-            return true;
-        }
-        // Another port of the file. A channel that only the part receives always has one
-        let port: number | undefined;
-        if (sole === undefined) {
-            const devicePorts = [part >> 4];
-            const highest = Math.max(...mid.portChannelOffsetMap) / 16;
-            for (let d = 0; d <= highest; d++)
-                if (d !== part >> 4) devicePorts.push(d);
-            for (const devicePort of devicePorts) {
-                port = outputPorts.portWithOffset(devicePort * 16);
-                if (port === undefined) continue;
-                events = sysExSelection(part, target, ticks, devicePort);
-                if (events) break;
-            }
-        } else {
-            port = outputPorts.portWithOffset(sole & ~0x0f);
-            events = channelSelection([part], target, sole & 0x0f, ticks);
-        }
-        if (port === undefined || !events) return false;
-        const track = mid.tracks[trackNum];
-        const wrap = insertOnPort(
-            track.events,
-            index,
-            port,
-            outputPorts.port(trackNum),
-            events,
-            lastWrap,
-            (i, inserted, insertedPort) => {
-                insertAt(trackNum, eventIndexes, i, inserted, insertedPort);
+            {
+                channel: (channel, t) =>
+                    channelSelection([part], target, channel, t),
+                sysEx: (devicePort, t) =>
+                    sysExSelection(part, target, t, devicePort)
             },
-            (i) => {
-                // Only the restore of the last wrap, right before the insert, which the walk has passed
-                track.deleteEvent(i);
-                eventIndexes[trackNum]--;
-            }
+            trackNum,
+            walkIndexes[trackNum] + (after ? 1 : 0),
+            ticks
         );
-        if (!wrap) return false;
-        lastWrap = wrap;
-        logSelection([part], target);
-        return true;
+        if (placed) logSelection([part], target);
+        return placed;
     };
 
     // Marks the bank selects the parts' program changes rely on as used
@@ -927,11 +880,12 @@ function correctBankOffsetInternal(
     };
 
     mid.iterate((e, trackNum, eventIndexes) => {
+        walkIndexes = eventIndexes;
         const track = mid.tracks[trackNum];
         const devicePort = tracker.devicePort(trackNum);
         // Puts events right before the current one in the written stream, which then stays the current one
         const insertBefore = (events: MIDIMessage[]) => {
-            insertAt(trackNum, eventIndexes, eventIndexes[trackNum], events);
+            insertAt(trackNum, eventIndexes[trackNum], events);
         };
 
         const result = tracker.process(e, trackNum);
@@ -1015,14 +969,7 @@ function correctBankOffsetInternal(
                     // The output tracker doesn't have the event yet, so a System Exclusive that moves the part
                     // With Rx is not applied there. A part nothing can carry here keeps waiting for another event
                     if (
-                        placeSelection(
-                            p,
-                            pending[p]!,
-                            trackNum,
-                            eventIndexes,
-                            e.ticks,
-                            false
-                        )
+                        placeSelection(p, pending[p]!, trackNum, e.ticks, false)
                     ) {
                         useSources([p]);
                         pending[p] = undefined;
@@ -1083,16 +1030,7 @@ function correctBankOffsetInternal(
         feed(track.events[eventIndexes[trackNum]], trackNum);
         // A part nothing can carry here waits for an event that reaches it
         for (const { part, target } of layered)
-            if (
-                !placeSelection(
-                    part,
-                    target,
-                    trackNum,
-                    eventIndexes,
-                    e.ticks,
-                    true
-                )
-            )
+            if (!placeSelection(part, target, trackNum, e.ticks, true))
                 pending[part] = target;
         // The program change of the selection point already ran, so a corrected selection right after it
         // Changes nothing but the preset
@@ -1112,16 +1050,7 @@ function correctBankOffsetInternal(
                 const target = targetOf(p, selected.msb, selected.lsb);
                 if (!target || sameSelection(target, selected)) continue;
                 // Otherwise the selection waits for the first event that reaches the part
-                if (
-                    !placeSelection(
-                        p,
-                        target,
-                        trackNum,
-                        eventIndexes,
-                        e.ticks,
-                        true
-                    )
-                )
+                if (!placeSelection(p, target, trackNum, e.ticks, true))
                     pending[p] = target;
             }
         } else if (selection === "program") {
