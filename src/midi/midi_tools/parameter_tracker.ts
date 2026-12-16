@@ -4,12 +4,7 @@ import {
 } from "../../synthesizer/audio_engine/synth_constants";
 import { type MIDIController, MIDIControllers } from "../enums";
 import * as MIDIUtils from "./midi_utils";
-
-export type ParameterCC =
-    | typeof MIDIControllers.registeredParameterMSB
-    | typeof MIDIControllers.registeredParameterLSB
-    | typeof MIDIControllers.nonRegisteredParameterMSB
-    | typeof MIDIControllers.nonRegisteredParameterLSB;
+import type { ParameterCC } from "./state_tracker/controller_rules";
 
 interface ParameterController {
     /**

@@ -8,7 +8,11 @@ import * as MIDIUtils from "../midi_utils";
 import type { UserDrumSetParameter } from "../../types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { GSEqualizerAddressMap, GSInsertionAddressMap } from "../sysex_data";
-import type { ClearableParameter, ModifyMIDIOptions } from "./types";
+import type {
+    ClearableParameter,
+    EditContext,
+    ModifyMIDIOptions
+} from "./types";
 import type {
     GSChorusParameter,
     GSDelayParameter,
@@ -59,6 +63,22 @@ const GS_DELAY_SETUP = {
     feedback: true,
     sendLevelToReverb: true
 } satisfies Record<keyof GSDelayParameter, true>;
+
+/**
+ * Where a setup goes, see {@link generateSetup}.
+ * @param ctx The edit context.
+ * @param track The track number.
+ * @param trackPort The port the track is on where the setup goes.
+ */
+export function setupPlacement(
+    ctx: EditContext,
+    track: number,
+    trackPort: number
+) {
+    // A first port event on a track with notes would change the port routing of the whole file
+    const canWrap = !ctx.scan.fixedPortTracks.has(track);
+    return { midi: ctx.midi, trackPort, canWrap };
+}
 
 /**
  * Generates a full setup after a reset is encountered.

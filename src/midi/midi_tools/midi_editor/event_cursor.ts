@@ -4,6 +4,8 @@ import { insertOnPort, type PortWrap } from "../port_tracker";
 
 /**
  * The editor's position in `BasicMIDI.iterate`, with the inserts and deletes around the current event.
+ * The walk never edits behind itself: it deletes or replaces only the current event,
+ * and inserts only among the events written for it (see {@link groupStart}).
  *
  * `iterate` owns the event index array. The current track's index points at the current event
  * and moves forward after the callback, the other tracks' indexes point at their next event.
@@ -11,22 +13,10 @@ import { insertOnPort, type PortWrap } from "../port_tracker";
  * - Inserted events are not visited, unless they land after the next event of their track.
  * - Deleting an event that was already visited (the current one included) moves the index back by one.
  *   After deleting the current event, the cursor points at the event before it.
- *
- * It also carries {@link parameterChannel}, the one bit of editor state that is per event,
- * so {@link begin} resets it with the rest.
  * @internal
  */
 export class EventCursor {
-    /**
-     * The channel (with the port offset) of the N/RPN data entry being handled, otherwise -1.
-     * Deleting the current event deletes the whole parameter while it is set.
-     */
-    public parameterChannel = -1;
     private readonly midi;
-    /**
-     * Called after an event was deleted, so cached event indexes can be moved.
-     */
-    private readonly onDelete;
     /**
      * Called after an event was inserted.
      */
@@ -37,6 +27,7 @@ export class EventCursor {
     private eventIndexes = [0];
     private currentTrack = 0;
     private currentDeleted = false;
+    private currentGroupStart = 0;
     /**
      * The port and the closing MIDI Port event of the last {@link insertBeforeOnPort}, so the next one can join it.
      */
@@ -44,13 +35,11 @@ export class EventCursor {
 
     /**
      * @param midi The file being edited.
-     * @param onDelete Called after an event was deleted, with its track and its index before the delete.
      * @param onInsert Called after an event was inserted, with the event, its track
      * and the port it was put on with {@link insertBeforeOnPort} (undefined for the track's own port).
      */
     public constructor(
         midi: BasicMIDI,
-        onDelete: (track: number, index: number) => unknown,
         onInsert: (
             e: MIDIMessage,
             track: number,
@@ -58,7 +47,6 @@ export class EventCursor {
         ) => unknown
     ) {
         this.midi = midi;
-        this.onDelete = onDelete;
         this.onInsert = onInsert;
     }
 
@@ -79,9 +67,19 @@ export class EventCursor {
     /**
      * The index of the current event in its track.
      * After the current event was deleted, this is the index of the event before it.
+     * After inserting after the current event, this is the index of the last inserted event.
      */
     public get index() {
         return this.eventIndexes[this.currentTrack];
+    }
+
+    /**
+     * The index where the events written for the current event start in its track:
+     * the ones inserted before it, then the event itself (unless deleted), then the ones inserted after it,
+     * up to {@link index}. Empty when the event was deleted and nothing was written in its place.
+     */
+    public get groupStart() {
+        return this.currentGroupStart;
     }
 
     /**
@@ -103,7 +101,7 @@ export class EventCursor {
         this.currentTrack = track;
         this.eventIndexes = eventIndexes;
         this.currentDeleted = false;
-        this.parameterChannel = -1;
+        this.currentGroupStart = eventIndexes[track];
     }
 
     /**
@@ -122,8 +120,10 @@ export class EventCursor {
      * Adds channel messages for another port before the current event, like {@link insertBefore}.
      * They are wrapped in MIDI Port events by {@link insertOnPort}, which has the rules for joining wraps
      * and for the track's start tick. The cursor only inserts around the current event, never inside an earlier wrap.
-     * The setup for a cleared system goes in after the walk, after the meta events at its tick,
+     * The setup for a cleared system goes in after the meta events at its tick,
      * so it can land inside a wrap there. That's fine too because it only has global parameters.
+     * Joining removes the closing MIDI Port event of the previous wrap, an event the walk wrote before.
+     * We allow this one edit behind the walk because it only joins the editor's own wraps.
      * @param port The port the messages are for.
      * @param trackPort The current port of the track.
      * @param events The messages to insert.
@@ -148,7 +148,7 @@ export class EventCursor {
                 this.insertAt(track, index, inserted, insertedPort);
             },
             (index) => {
-                this.deleteAt(track, index);
+                this.removeAt(track, index);
             }
         );
         if (!wrap) return false;
@@ -166,34 +166,27 @@ export class EventCursor {
     }
 
     /**
+     * Adds events among the ones written for the current event IN ORDER they are in the array,
+     * from {@link groupStart} to right after the last one.
+     * @param index The index the first event goes to.
+     * @param events The events to insert.
+     * @throws Error if the index is outside the current event's events.
+     */
+    public insertInGroup(index: number, ...events: MIDIMessage[]) {
+        if (index < this.currentGroupStart || index > this.index + 1)
+            throw new Error(
+                "Events can only be inserted among the current event's events."
+            );
+        this.insertAt(this.currentTrack, index, events);
+    }
+
+    /**
      * Deletes the current event, once.
      */
     public deleteCurrent() {
         if (this.currentDeleted) return;
         this.currentDeleted = true;
-        this.deleteAt(this.currentTrack, this.index);
-    }
-
-    /**
-     * Deletes an event from a track and keeps the loop position valid.
-     *
-     * The parameter trackers cache absolute event indexes so a whole N/RPN group can be removed later.
-     * Whenever an event is deleted, the loop position and every cached index that comes
-     * after the deleted event must shift down by one, otherwise a later cleanup
-     * would delete the wrong events. The cached indexes are moved in `onDelete`.
-     * Testcase: midi_editor_nrpn_test.ts (Case: interleaved NRPN between channels)
-     * @param track The track to delete the event from.
-     * @param index The index of the event to delete.
-     */
-    public deleteAt(track: number, index: number) {
-        this.midi.tracks[track].deleteEvent(index);
-
-        // Move the loop back if we deleted the current (or a previous) event.
-        // This prevents it from skipping over the shifted events.
-        if (index < this.nextIndex(track)) {
-            this.eventIndexes[track]--;
-        }
-        this.onDelete(track, index);
+        this.removeAt(this.currentTrack, this.index);
     }
 
     /**
@@ -208,10 +201,24 @@ export class EventCursor {
     }
 
     /**
+     * Deletes an event from a track and keeps the loop position valid:
+     * the loop moves back if the current (or a previous) event was deleted,
+     * so it doesn't skip over the shifted events.
+     * @param track The track to delete the event from.
+     * @param index The index of the event to delete.
+     */
+    private removeAt(track: number, index: number) {
+        this.midi.tracks[track].deleteEvent(index);
+        if (index < this.nextIndex(track)) {
+            this.eventIndexes[track]--;
+        }
+        if (track === this.currentTrack && index < this.currentGroupStart)
+            this.currentGroupStart--;
+    }
+
+    /**
      * Inserts the events at an index of a track IN ORDER they are in the array.
      * Events inserted up to the next event of the track are not visited.
-     * Private, because inserting does not move the N/RPN indexes the parameter trackers cache
-     * (`onDelete` does that for deletes). Inserting around the current event never lands before them.
      * @param track The track to insert into.
      * @param index The index the first event goes to.
      * @param events The events to insert.

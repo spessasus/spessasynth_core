@@ -44,24 +44,17 @@ const values = (midi: MIDIBuilder, track = 0) =>
 
 /**
  * Runs the cursor over the file, calling the edit for every marker.
- * @returns The visited marker values, the deletes and the inserts the callbacks saw.
+ * @returns The visited marker values and the inserts the callback saw.
  */
 function run(
     midi: MIDIBuilder,
     edit: (cursor: EventCursor, v: number, track: number) => void
 ) {
     const visited = new Array<number>();
-    const deletes = new Array<[number, number]>();
     const inserts = new Array<[number | undefined, number]>();
-    const cursor = new EventCursor(
-        midi,
-        (track, index) => {
-            deletes.push([track, index]);
-        },
-        (e, track) => {
-            inserts.push([value(e), track]);
-        }
-    );
+    const cursor = new EventCursor(midi, (e, track) => {
+        inserts.push([value(e), track]);
+    });
     midi.iterate((e, track, eventIndexes) => {
         cursor.begin(track, eventIndexes);
         const v = value(e);
@@ -69,7 +62,7 @@ function run(
         visited.push(v);
         edit(cursor, v, track);
     });
-    return { visited, deletes, inserts };
+    return { visited, inserts };
 }
 
 // 1. Inserted events land around the current one and are not visited
@@ -95,7 +88,7 @@ function run(
 {
     const midi = newFile([0, 1, 2, 3]);
     let afterDelete: number | undefined;
-    const { visited, deletes } = run(midi, (cursor, v) => {
+    const { visited } = run(midi, (cursor, v) => {
         if (v !== 2) return;
         const index = cursor.index;
         cursor.deleteCurrent();
@@ -107,34 +100,48 @@ function run(
     });
     check("2. visited", visited, [0, 1, 2, 3]);
     check("2. points at the previous event", afterDelete, 1);
+    // One delete: the event before the deleted one stays
     check("2. order", values(midi), [0, 1, 100, 3]);
-    check("2. one delete", deletes.length, 1);
 }
 
-// 3. Deleting an earlier event moves the current index back, nothing is skipped
+// 3. The events written for the current event start at groupStart and end at the index,
+// Inserting among them puts the events there and they are not visited
 {
     const midi = newFile([0, 1, 2, 3]);
-    let index1 = -1;
-    const { visited, deletes } = run(midi, (cursor, v, track) => {
-        if (v === 1) index1 = cursor.index;
-        if (v !== 2) return;
-        cursor.deleteAt(track, index1);
-        check("3. not the current event", cursor.deleted, false);
-        check("3. still at the current event", value(cursor.event), 2);
+    const { visited } = run(midi, (cursor, v) => {
+        if (v !== 1) return;
+        const start = cursor.groupStart;
+        cursor.insertBefore(marker(20, 100));
+        cursor.insertAfter(marker(20, 101));
+        check("3. group start stays", cursor.groupStart, start);
+        check("3. index at the last written event", cursor.index, start + 2);
+        cursor.insertInGroup(cursor.groupStart, marker(20, 102));
+        cursor.insertInGroup(cursor.index + 1, marker(20, 103));
+        check("3. still at the last written event", value(cursor.event), 103);
     });
     check("3. visited", visited, [0, 1, 2, 3]);
-    check("3. order", values(midi), [0, 2, 3]);
-    check("3. onDelete", deletes, [[0, index1]]);
+    check("3. order", values(midi), [0, 102, 100, 1, 101, 103, 2, 3]);
 }
 
-// 4. Deleting a later event leaves the current index alone
+// 4. Nothing goes in before the current event's events. A deleted event with nothing written leaves
+// An empty group, inserting there puts the events where it was
 {
     const midi = newFile([0, 1, 2, 3]);
-    const { visited } = run(midi, (cursor, v, track) => {
-        if (v === 1) cursor.deleteAt(track, cursor.index + 1);
+    const errors = new Array<string>();
+    const { visited } = run(midi, (cursor, v) => {
+        if (v !== 2) return;
+        try {
+            cursor.insertInGroup(cursor.groupStart - 1, marker(30, 100));
+        } catch {
+            errors.push("before the group");
+        }
+        cursor.deleteCurrent();
+        check("4. empty group", cursor.groupStart, cursor.index + 1);
+        cursor.insertInGroup(cursor.groupStart, marker(30, 101));
     });
-    check("4. visited", visited, [0, 1, 3]);
-    check("4. order", values(midi), [0, 1, 3]);
+    check("4. throws", errors, ["before the group"]);
+    check("4. visited", visited, [0, 1, 2, 3]);
+    check("4. order", values(midi), [0, 1, 101, 3]);
 }
 
 // 5. Replacing the current event
@@ -159,20 +166,16 @@ function run(
     check("6. track 1", values(midi, 1), [10, 12]);
 }
 
-// 7. Each event starts fresh: not deleted, no parameter channel
+// 7. Each event starts fresh: not deleted
 {
     const midi = newFile([0, 1]);
-    const states = new Array<[boolean, number]>();
+    const states = new Array<boolean>();
     run(midi, (cursor, v) => {
-        states.push([cursor.deleted, cursor.parameterChannel]);
+        states.push(cursor.deleted);
         if (v !== 0) return;
-        cursor.parameterChannel = 3;
         cursor.deleteCurrent();
     });
-    check("7. reset per event", states, [
-        [false, -1],
-        [false, -1]
-    ]);
+    check("7. reset per event", states, [false, false]);
 }
 
 // 8. The current event can not be read or replaced after it was deleted

@@ -1,6 +1,7 @@
 import { MIDIControllers } from "../../enums";
-import { ParameterTracker } from "../parameter_tracker";
 import { defaultDrumMap } from "../state_tracker/part_rules";
+import type { MIDIMessage } from "../../midi_message";
+import type { ParameterCC } from "../state_tracker/controller_rules";
 import type { ChannelModification, EditContext } from "./types";
 
 /**
@@ -25,19 +26,14 @@ export function createChannelStatus(
                     undefined),
         outputDrumMap: undefined,
         outputBankMSB: undefined,
-        param: new ParameterTracker(channel),
-        clearedParams: {
-            selection: clearedSelection(),
-            data: true
-        },
+        unreadSelection: nullSelection(),
         selectionModified: unmodifiedSelection(),
         outputRegistered: true,
         relativeKeyShift: change?.keyShift ?? 0,
         relativeFineTune: change?.fineTune ?? 0,
         currentFineTune: 0,
         currentKeyShift: 0,
-        noteShifts: new Int16Array(128),
-        pendingParam: undefined
+        noteShifts: new Int16Array(128)
     };
 }
 
@@ -57,14 +53,14 @@ export function partDrumMap(ctx: EditContext, part: number) {
 
 /**
  * The N/RPN selection after a reset or Reset All Controllers: null, so there is nothing to delete.
- * @returns Every selection controller flagged as cleared.
+ * @returns No unread selection event for any controller.
  */
-export function clearedSelection() {
+export function nullSelection(): Record<ParameterCC, MIDIMessage | undefined> {
     return {
-        [MIDIControllers.registeredParameterMSB]: true,
-        [MIDIControllers.registeredParameterLSB]: true,
-        [MIDIControllers.nonRegisteredParameterMSB]: true,
-        [MIDIControllers.nonRegisteredParameterLSB]: true
+        [MIDIControllers.registeredParameterMSB]: undefined,
+        [MIDIControllers.registeredParameterLSB]: undefined,
+        [MIDIControllers.nonRegisteredParameterMSB]: undefined,
+        [MIDIControllers.nonRegisteredParameterLSB]: undefined
     };
 }
 

@@ -6,6 +6,16 @@ import {
 import { type MIDIController, MIDIControllers } from "../../enums";
 
 /**
+ * An RPN or NRPN selection controller (CC 98 to 101).
+ * Not internal: the editor's internal types import it, and their declarations keep the import.
+ */
+export type ParameterCC =
+    | typeof MIDIControllers.registeredParameterMSB
+    | typeof MIDIControllers.registeredParameterLSB
+    | typeof MIDIControllers.nonRegisteredParameterMSB
+    | typeof MIDIControllers.nonRegisteredParameterLSB;
+
+/**
  * An array with the default MIDI controller values.
  * Note that these are 14-bit, requiring a 7-bit shift to the right for 7-bit values!
  *

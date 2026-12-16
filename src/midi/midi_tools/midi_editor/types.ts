@@ -1,4 +1,5 @@
 import type { MIDIMessage } from "../../midi_message";
+import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import type { MIDISystem } from "../../../soundbank/types";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
@@ -6,8 +7,9 @@ import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/para
 import type { MIDIController } from "../../enums";
 import type { PortTracker } from "../port_tracker";
 import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
+import type { ParameterCC } from "../state_tracker/controller_rules";
 import type { EventCursor } from "./event_cursor";
-import type { ParameterCC, ParameterTracker } from "../parameter_tracker";
+import type { EditScan } from "./edit_scan";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {
     GSChorusParameter,
@@ -334,12 +336,7 @@ export interface ChannelStatus {
     isFirstNoteOn: boolean;
 
     /**
-     * RPN/NRPN tracking.
-     */
-    param: ParameterTracker;
-
-    /**
-     * If the parameters (MSB, LSB and the first data) were cleared.
+     * The N/RPN selection events of the file that no data entry has read yet, per controller.
      * Some MIDIs send param MSB once and then set via LSB only, like:
      * MSB,
      * LSB,
@@ -347,20 +344,11 @@ export interface ChannelStatus {
      * LSB,
      * Data,
      * And even though it violates MIDI 1.0, it works...
+     * So a selection is only deleted with the first data entry that reads it (see {@link EditScan.deletedSelections}),
+     * later data entries don't read it again.
+     * RPN and NRPN selections are separate, the synth remembers all 4 (MSB and LSB for both).
      */
-    clearedParams: {
-        /**
-         * Param selection, per controller.
-         * RPN and NRPN selections are separate,
-         * The synth remembers both (all 4, msb + lsb for both rpn and nrpn).
-         */
-        selection: Record<ParameterCC, boolean>;
-
-        /**
-         * Data (any).
-         */
-        data: boolean;
-    };
+    unreadSelection: Record<ParameterCC, MIDIMessage | undefined>;
 
     /**
      * If the current N/RPN selection was changed from what the file selected, per controller.
@@ -433,45 +421,6 @@ export interface ChannelStatus {
      * Testcase: midi_editor_rpn_fine_tuning.ts (Tuning change while a note is held)
      */
     readonly noteShifts: Int16Array;
-
-    /**
-     * Pending N/RPN replacement, awaiting a possible second data entry.
-     *
-     * Parameter data arrives as two separate data entries (MSB and LSB, in any order).
-     * We don't know if the second data byte will come, so the first analysis (and potential insert) uses a partial value from the 3-message N/RPN.
-     * Each entry is analyzed independently, so the first insert uses a partial value.
-     * A later data entry for the same parameter updates the inserted messages.
-     * Selections, note-ons and resets all void the record (treated as a new data entry).
-     */
-    pendingParam:
-        | {
-              /**
-               * The inserted [paramMSB, paramLSB, dataMSB, dataLSB] events for in-place patching.
-               */
-              events: MIDIMessage[];
-          }
-        | undefined;
-}
-
-/**
- * A position surviving additions and deletions for tracking resets.
- * @internal
- */
-export interface ResetPosition {
-    /**
-     * The reset event itself.
-     */
-    event: MIDIMessage;
-
-    /**
-     * The system this reset switches to.
-     */
-    system: MIDISystem;
-
-    /**
-     * The track containing the event.
-     */
-    track: number;
 }
 
 /**
@@ -502,52 +451,14 @@ export interface EditOptions extends Omit<ModifyMIDIOptions, "channels"> {
 }
 
 /**
- * The resets found by the main loop.
- * @internal
- */
-export interface ResetState {
-    /**
-     * All resets which will have a setup inserted after them.
-     * A reset is defined as meaningful only if:
-     * - It has notes coming after it.
-     * - It is the last reset of a file without notes (such file is defined as a setup file, the state it leaves is the one that matters).
-     * For example, many MIDIs do:
-     *
-     * GM -> GS -> note data
-     *
-     * That GM reset is meaningless, so it can stay unmodified as the actual reset that matters is GS.
-     * Meaningful GM ones are replaced with the fallback reset in-place
-     * (unless the `system` parameter is explicitly set).
-     */
-    readonly meaningful: ResetPosition[];
-    /**
-     * Meaningful GM resets found during the main loop (see {@link meaningful}).
-     * They are replaced with the GM replacement in place.
-     */
-    readonly gm: ResetPosition[];
-    /**
-     * The most recent reset, still awaiting notes.
-     * Discarded as meaningless whenever another reset is encountered.
-     * Removed and added to meaningful resets if a note is encountered.
-     */
-    pending: ResetPosition | undefined;
-    /**
-     * If the current pending reset is GM.
-     * This is used to track meaningful GM resets for replacements
-     */
-    isPendingGM: boolean;
-    /**
-     * If the main loop has seen a note on (velocity above 0) anywhere in the file so far.
-     * A file without notes (a setup file) keeps its last pending reset as meaningful after the loop.
-     */
-    sawNote: boolean;
-}
-
-/**
  * Everything the event handlers work with, passed to each of them.
  * @internal
  */
 export interface EditContext {
+    /**
+     * The file being edited.
+     */
+    readonly midi: BasicMIDI;
     /**
      * The position in the file, with the inserts and deletes.
      */
@@ -567,9 +478,13 @@ export interface EditContext {
      * A requested system replaces the file's resets and a GM reset counts as its replacement, like {@link system}.
      * A cleared system deletes every reset, so the tracker does not see them.
      * The parts' drum maps and bank selects come from it, except for the parts in {@link ChannelStatus.followsDrumMap}.
+     * So do the N/RPN selections and data entries the editor reads.
      */
     readonly source: MIDIStateTracker;
-    readonly resets: ResetState;
+    /**
+     * The facts about the edit that need the future, found before the walk.
+     */
+    readonly scan: EditScan;
     /**
      * The current system, the channel setups are written for it.
      * Never GM: a GM reset is tracked as its replacement, the editor does not write for GM.

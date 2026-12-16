@@ -10,8 +10,12 @@ import {
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer,
+    type ModifyMIDIOptions,
     type UserDrumModification
 } from "../../../src";
+import type { MIDISystem } from "../../../src/soundbank/types";
+import { scanEdit } from "../../../src/midi/midi_tools/midi_editor/edit_scan";
+import { parseEditOptions } from "../../../src/midi/midi_tools/midi_editor/edit_options";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -1929,6 +1933,292 @@ for (const [name, setup] of [
         "48. the setup goes before the first note on, also a note on a part with Rx OFF",
         setupTicks.length > 0 && setupTicks.every((t) => t <= 30),
         `master volume at ${setupTicks.join(", ")}`
+    );
+}
+
+// 49. The scan finds ahead of the walk the resets that get the setup: a reset followed by a note of a part
+// That is not cleared before the next reset, or the last reset of a file without such notes.
+// The walk writes the setup (here the master volume) right after each one, a meaningful GM reset is replaced first.
+// The scan also says where a cleared system's setup goes. A missing reset is added before the scan's last pass,
+// So the scan sees the file without it here and the walk checks the added one
+{
+    const isReset = (e: MIDIMessage) =>
+        e.statusByte === MIDIMessageTypes.systemExclusive &&
+        MIDIUtils.analyzeSysEx(e.data).some(
+            (r) => r.type === "Global MIDI Param" && r.parameter === "system"
+        );
+    const systemOf = (e: MIDIMessage) =>
+        MIDIUtils.analyzeSysEx(e.data).find(
+            (r) => r.type === "Global MIDI Param" && r.parameter === "system"
+        )?.value;
+    const isVolume = (e: MIDIMessage | undefined) =>
+        e?.statusByte === MIDIMessageTypes.systemExclusive &&
+        MIDIUtils.analyzeSysEx(e.data).some(
+            (r) => r.type === "Global MIDI Param" && r.parameter === "volume"
+        );
+    // The resets in the order the editor visits them, each with the event after it on its track
+    const resetsOf = (midi: BasicMIDI) => {
+        const out = new Array<{ e: MIDIMessage; next?: MIDIMessage }>();
+        midi.iterate((e, track, indexes) => {
+            if (isReset(e))
+                out.push({
+                    e,
+                    next: midi.tracks[track].events[indexes[track] + 1]
+                });
+        });
+        return out;
+    };
+    const reset = (midi: MIDIBuilder, ticks: number, system: MIDISystem) => {
+        midi.systemExclusive(ticks, 0, MIDIUtils.reset(ticks, system).data);
+    };
+    const note = (midi: MIDIBuilder, ticks: number, channel: number) => {
+        midi.noteOn(ticks, 1, channel, 60, 100);
+        midi.noteOff(ticks + 5, 1, channel, 60);
+    };
+    const volume = { volume: 0.5 };
+    const clearOne = new Map([[1, "clear" as const]]);
+    const cases: {
+        name: string;
+        build: (midi: MIDIBuilder) => void;
+        options: Partial<ModifyMIDIOptions>;
+        // The file's resets (by visit order) that get the setup
+        meaningful: number[];
+        // The systems of the file's resets after the edit
+        systems: MIDISystem[];
+        added?: MIDISystem;
+        clearedSetup?: { track: number; ticks: number };
+    }[] = [
+        {
+            name: "a reset followed only by notes of cleared parts",
+            build: (midi) => {
+                reset(midi, 0, "gs");
+                reset(midi, 100, "gs");
+                note(midi, 10, 0);
+                note(midi, 110, 1);
+            },
+            options: { channels: clearOne, midiParams: volume },
+            meaningful: [0],
+            systems: ["gs", "gs"]
+        },
+        {
+            name: "a GM reset then a GS reset before a note",
+            build: (midi) => {
+                reset(midi, 0, "gm");
+                reset(midi, 5, "gs");
+                note(midi, 10, 0);
+            },
+            options: { midiParams: volume },
+            meaningful: [1],
+            systems: ["gm", "gs"]
+        },
+        {
+            name: "a meaningful GM reset",
+            build: (midi) => {
+                reset(midi, 0, "gm");
+                note(midi, 10, 0);
+            },
+            options: { midiParams: volume },
+            meaningful: [0],
+            systems: ["gs"]
+        },
+        {
+            name: "a GM reset, notes of cleared parts, then a GS reset",
+            build: (midi) => {
+                reset(midi, 0, "gm");
+                reset(midi, 10, "gs");
+                note(midi, 5, 1);
+                note(midi, 20, 0);
+            },
+            options: { channels: clearOne, midiParams: volume },
+            meaningful: [1],
+            systems: ["gm", "gs"]
+        },
+        {
+            name: "a setup file",
+            build: (midi) => {
+                reset(midi, 0, "gs");
+                reset(midi, 50, "xg");
+            },
+            options: { midiParams: volume },
+            meaningful: [1],
+            systems: ["gs", "xg"]
+        },
+        {
+            name: "a GM reset with only notes of cleared parts after it",
+            build: (midi) => {
+                reset(midi, 0, "gm");
+                note(midi, 5, 1);
+            },
+            options: { channels: clearOne, midiParams: volume },
+            meaningful: [0],
+            systems: ["gs"]
+        },
+        {
+            name: "a file without a reset",
+            build: (midi) => {
+                note(midi, 10, 0);
+            },
+            options: { midiParams: volume },
+            meaningful: [],
+            systems: [],
+            added: "gs"
+        },
+        {
+            name: "a file whose only reset comes after the notes",
+            build: (midi) => {
+                reset(midi, 100, "gs");
+                note(midi, 0, 0);
+            },
+            options: { midiParams: volume },
+            meaningful: [],
+            systems: ["gs"],
+            added: "gs"
+        },
+        {
+            name: "a cleared system",
+            build: (midi) => {
+                reset(midi, 0, "gs");
+                note(midi, 10, 0);
+            },
+            options: { midiParams: { system: "clear", ...volume } },
+            meaningful: [],
+            systems: [],
+            clearedSetup: { track: 0, ticks: 10 }
+        }
+    ];
+    for (const c of cases) {
+        const midi = new MIDIBuilder({ name: "scan", format: 1 });
+        midi.addTrack("track 1");
+        c.build(midi);
+        midi.flush();
+        const resets = resetsOf(midi).map(({ e }) => e);
+        const scan = scanEdit(midi, parseEditOptions(c.options));
+        const scanned = resets.flatMap((e, i) =>
+            scan.meaningfulResets.has(e) ? i : []
+        );
+        check(
+            `49. ${c.name}: the scan`,
+            scanned.join(",") === c.meaningful.join(",") &&
+                JSON.stringify(scan.clearedSystemSetup) ===
+                    JSON.stringify(c.clearedSetup),
+            `meaningful ${scanned.join(",")}, ` +
+                `setup ${JSON.stringify(scan.clearedSystemSetup)}`
+        );
+
+        midi.modify(c.options);
+        const out = resetsOf(midi);
+        const added = c.added === undefined ? undefined : out.shift();
+        const walked = out.flatMap((r, i) => (isVolume(r.next) ? i : []));
+        const systems = out.map((r) => systemOf(r.e));
+        const volumes = midi.tracks.flatMap((t, track) =>
+            t.events
+                .filter((e) => isVolume(e))
+                .map((e) => ({ track, ticks: e.ticks }))
+        );
+        check(
+            `49. ${c.name}: the walk`,
+            walked.join(",") === c.meaningful.join(",") &&
+                systems.join(",") === c.systems.join(",") &&
+                (c.added === undefined ||
+                    (added !== undefined &&
+                        systemOf(added.e) === c.added &&
+                        isVolume(added.next))) &&
+                (c.clearedSetup === undefined ||
+                    JSON.stringify(volumes) ===
+                        JSON.stringify([c.clearedSetup])),
+            `setups after ${walked.join(",")}, systems ${systems.join(",")}, ` +
+                `added ${added && systemOf(added.e)}, volumes ${JSON.stringify(volumes)}`
+        );
+    }
+}
+
+// 50. N/RPN locks are looked up on the data entry's channel, also when another part receives the channel.
+// The editor treats part N as channel N (Rx is not followed yet), only the N/RPN registers come from the
+// Part that receives the channel
+{
+    const midi = newFile();
+    // Part 1 (channel 0) moves to channel 15, part 2 (channel 1) receives channel 0
+    midi.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x0f]));
+    midi.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
+    // Brightness (NRPN 01 20) and the pitch of key 38 (NRPN 18 26) on channel 0
+    for (const [msb, lsb, data] of [
+        [0x01, 0x20, 100],
+        [0x18, 0x26, 70]
+    ]) {
+        midi.controllerChange(
+            10,
+            1,
+            0,
+            MIDIControllers.nonRegisteredParameterMSB,
+            msb
+        );
+        midi.controllerChange(
+            10,
+            1,
+            0,
+            MIDIControllers.nonRegisteredParameterLSB,
+            lsb
+        );
+        midi.controllerChange(10, 1, 0, MIDIControllers.dataEntryMSB, data);
+    }
+    midi.noteOn(20, 1, 0, 38, 100);
+    midi.noteOff(40, 1, 0, 38);
+    midi.flush();
+    midi.modify({
+        channels: new Map([
+            [
+                0,
+                {
+                    controllers: new Map([[MIDIControllers.brightness, 64]]),
+                    drumParams: new Map([[38, { pitchCoarse: 2 }]])
+                }
+            ]
+        ])
+    });
+    const dataEntries = midi.tracks[1].events
+        .filter(
+            (e) =>
+                isCC(e, MIDIControllers.dataEntryMSB) &&
+                (e.statusByte & 0x0f) === 0
+        )
+        .map((e) => e.data[1]);
+    check(
+        "50. the locked brightness and drum pitch on channel 0 delete its NRPN data entries",
+        !dataEntries.includes(100) && !dataEntries.includes(70),
+        `data entries ${dataEntries.join(", ")}`
+    );
+}
+
+// 51. A cleared system's setup on a track the walk emptied (its only event was the deleted reset)
+// Goes in through the walk, so the walk doesn't handle the setup as the file's own events
+{
+    const midi = newFile();
+    // Track 0 only has the reset, no meta events and no End of Track
+    for (let i = midi.tracks[0].events.length - 2; i >= 0; i--)
+        midi.tracks[0].deleteEvent(i);
+    midi.noteOn(10, 1, 0, 60, 100);
+    midi.noteOff(20, 1, 0, 60);
+    midi.flush();
+    midi.modify({
+        midiParams: { system: "clear" },
+        gsReverbParams: {
+            level: 100,
+            character: 1,
+            delayFeedback: 45,
+            preDelayTime: 76,
+            preLowpass: 2,
+            time: 64
+        }
+    });
+    const reverbs = sysExResults(midi).flatMap(({ results }) =>
+        results.filter(
+            (r) => r.type === "GS Reverb Param" && r.parameter === "level"
+        )
+    );
+    check(
+        "51. the locked reverb is written on a track the walk emptied",
+        reverbs.length === 1 && reverbs[0].value === 100,
+        `reverb levels ${reverbs.map((r) => r.value).join(", ")}`
     );
 }
 

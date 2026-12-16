@@ -2,39 +2,31 @@ import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
 import type { BasicMIDI } from "../../basic_midi";
-import { isNoteOn } from "../../midi_message";
 import { MIDIMessageTypes } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import { PortTracker } from "../port_tracker";
-import type { EditContext, ModifyMIDIOptions, ResetPosition } from "./types";
+import type { EditContext, ModifyMIDIOptions } from "./types";
 import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { trackInsertedSelection } from "./controller_change";
-import { generateSetup } from "./generate_setup";
+import { generateSetup, setupPlacement } from "./generate_setup";
 import { parseEditOptions } from "./edit_options";
 import { createChannelStatus } from "./channel_status";
-import { addMissingReset, trackIndexAt } from "./missing_reset";
-import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
+import { trackIndexAt } from "./missing_reset";
+import { createSourceTracker } from "./edit_rules";
+import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 
 /**
  * A single-use class for editing a MIDI file.
- * It parses the options and runs the steps of {@link apply},
- * the event handlers are plain functions that get the {@link EditContext}.
+ * It parses the options, then {@link apply} scans the file for the facts that need the future (see {@link scanEdit})
+ * and walks it once. The event handlers are plain functions that get the {@link EditContext}.
  * Rx is not followed here yet: the editor treats part N as channel N, so a channel modification applies to the
  * messages of that channel even when the file moves the part with Rx or RX PORT.
  * @internal
  */
 export class MIDIEditor {
     private readonly midi;
-    /**
-     * The state shared by all the event handlers.
-     */
-    private readonly ctx: EditContext;
-
-    /**
-     * The tick of the first note on of the file before the edit (see the constructor).
-     */
-    private readonly firstNoteTicks: number;
+    private readonly options;
 
     /**
      * Allows easy editing of the file by removing channels, changing programs,
@@ -45,237 +37,198 @@ export class MIDIEditor {
     public constructor(midi: BasicMIDI, opts: ModifyMIDIOptions) {
         this.midi = midi;
         // Parsed before the log group opens, invalid options throw
-        const options = parseEditOptions(opts);
+        this.options = parseEditOptions(opts);
         SpessaLog.groupCollapsed(
             "%cApplying changes to the MIDI file...",
             ConsoleColors.info
         );
+    }
 
-        // The first note on of the file before the edit, without Rx: the earliest note on with a velocity above 0,
-        // Or the earliest note on of any velocity when there is none. We don't use BasicMIDI.firstNoteOn here,
-        // It follows Rx and leaves out the notes of a part with Rx OFF, but the editor treats part N as
-        // Channel N (Rx is not followed in the editor yet), so those notes would play before the setup
-        let firstNoteTicks = Infinity;
-        let firstAnyNoteTicks = Infinity;
-        for (const { events } of midi.tracks) {
-            for (const e of events) {
-                if ((e.statusByte & 0xf0) !== MIDIMessageTypes.noteOn) continue;
-                firstAnyNoteTicks = Math.min(firstAnyNoteTicks, e.ticks);
-                if (e.data[1] > 0)
-                    firstNoteTicks = Math.min(firstNoteTicks, e.ticks);
-            }
+    /**
+     * Applies the edit to the file in one walk ({@link handleEvent}), which never edits behind itself:
+     * - A reset is added at the start first if the setup needs one and the file has no meaningful one.
+     * - The setup goes in right after every meaningful reset when the walk reaches it,
+     *   a meaningful GM reset is replaced first.
+     * - A cleared system has no resets left, so the setup goes in once right before the first note.
+     */
+    public apply() {
+        const midi = this.midi;
+        // A file without tracks has nothing to edit
+        if (midi.tracks.length === 0) {
+            SpessaLog.groupEnd();
+            return;
         }
-        if (firstNoteTicks === Infinity) firstNoteTicks = firstAnyNoteTicks;
-        if (firstNoteTicks === Infinity) firstNoteTicks = 0;
-        this.firstNoteTicks = firstNoteTicks;
+        const scan = this.scan();
 
         // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer.
         // Always at least 16 channels, even if the file has no notes
-        const channelCount = midi.midiChannelCount;
-        const channelStatuses = Array.from({ length: channelCount }, (_, i) =>
-            createChannelStatus(i, options.channelChanges.get(i))
+        const channels = Array.from({ length: midi.midiChannelCount }, (_, i) =>
+            createChannelStatus(i, this.options.channelChanges.get(i))
         );
-
         const ports = new PortTracker(midi);
-        const requestedSystem = options.midiParams?.system;
-        // The edited file starts in the synth's default system like the file, the editor replaces resets in place.
-        // The tracker would replace its starting system too, so the replacement only starts once the tracker is made
-        let replacing = false;
-        const source = new MIDIStateTracker(midi, {
-            ports,
-            replaceSystem: (system) => {
-                if (!replacing) return system;
-                // A cleared system has no resets left, the tracker never sees them (see handleEvent)
-                if (
-                    requestedSystem !== undefined &&
-                    requestedSystem !== "clear"
-                )
-                    return requestedSystem;
-                // Like ctx.system, a GM reset counts as its replacement
-                return system === "gm" ? options.gmReplacement : system;
-            }
-        });
-        replacing = true;
-        const cursor = new EventCursor(
-            midi,
-            // Keep the cached N/RPN indexes of every channel valid
-            (track, index) => {
-                for (const channelStatus of channelStatuses) {
-                    channelStatus.param.deleteEvent(track, index);
-                }
-            },
-            (e, track, port) =>
-                trackInsertedSelection(
-                    channelStatuses,
-                    e,
-                    port === undefined
-                        ? ports.offset(track)
-                        : midi.getPortOffset(port)
-                )
+        const source = createSourceTracker(midi, this.options, ports);
+        const cursor = new EventCursor(midi, (e, track, port) =>
+            trackInsertedSelection(
+                channels,
+                source,
+                e,
+                port === undefined
+                    ? ports.offset(track)
+                    : midi.getPortOffset(port)
+            )
         );
-
-        this.ctx = {
+        const ctx: EditContext = {
+            midi,
             cursor,
-            options,
-            channels: channelStatuses,
+            options: this.options,
+            channels,
             ports,
             source,
-            resets: {
-                meaningful: new Array<ResetPosition>(),
-                gm: new Array<ResetPosition>(),
-                pending: undefined,
-                isPendingGM: false,
-                sawNote: false
-            },
+            scan,
             // Before the first reset, the synth is in its default mode (GS), so the editor assumes it too.
             // A reset added by the editor comes before everything,
             // So this matters for notes before the file's own first reset and for a cleared system.
             system: DEFAULT_SYNTH_MODE
         };
-    }
 
-    /**
-     * Applies the edit to the file, in these steps:
-     * 1. Add a reset at the start if the setup needs one and the file has none that will be kept.
-     * 2. The main loop ({@link handleEvent}) edits every event and collects the meaningful resets.
-     * 3. A file without notes keeps its last reset as meaningful.
-     * 4. Meaningful GM resets are replaced.
-     * 5. A cleared system has no resets left, so the setup goes in once on the first track.
-     * 6. The setup goes in after every meaningful reset.
-     */
-    public apply() {
-        // A file without tracks has nothing to edit
-        if (this.midi.tracks.length === 0) {
-            SpessaLog.groupEnd();
-            return;
-        }
-        const { options, resets } = this.ctx;
-        const requestedSystem = options.midiParams?.system;
-
-        // Step 1: add a missing reset
-        addMissingReset(this.midi, options);
-
-        // Step 2: go through all events one by one and perform the initial edit
-        this.midi.iterate((e, track, eventIndexes) =>
-            handleEvent(this.ctx, e, track, eventIndexes)
-        );
-
-        // Step 3: a file without notes (a setup file) gets the setup after its last reset.
-        // A GM one is handled like a meaningful GM reset,
-        // GM mode ignores the bank selects and NRPN of the setup.
-        //
-        // Note:
-        // GM always gets replaced. Even when the setup only has things GM can carry,
-        // As this approach is simpler and GS acts like GM with no special messages.
-        if (!resets.sawNote && resets.pending !== undefined) {
-            if (resets.isPendingGM) resets.gm.push(resets.pending);
-            else resets.meaningful.push(resets.pending);
-            resets.pending = undefined;
-        }
-
-        // Step 4: the meaningful GM resets are replaced in place with the GM replacement.
-        for (const gmReset of resets.gm) {
-            const events = this.midi.tracks[gmReset.track].events;
-            const index = events.indexOf(gmReset.event);
-            if (index === -1) continue;
-            const fallback = options.gmReplacement;
-            SpessaLog.info(
-                `%cReplacing meaningful GM reset with ${fallback.toUpperCase()}!`,
-                ConsoleColors.info
-            );
-            const replaced = MIDIUtils.reset(gmReset.event.ticks, fallback);
-            events[index] = replaced;
-            resets.meaningful.push({
-                event: replaced,
-                track: gmReset.track,
-                system: fallback
-            });
-        }
-
-        // Step 5: cleared system. Every reset was deleted, so there is nothing to add the setup to.
-        // Insert the locked setup once instead, right before the first note
-        // (on the first track, or for format 2 on the track of the first note)
-        if (requestedSystem === "clear") {
-            let targetTicks = Math.max(0, this.firstNoteTicks);
-            // Format 2 tracks play one after another, so the first track may end before the first note.
-            // The setup goes on the track of the first note there (it only holds global parameters, no channels).
-            // The note is found in the edited tracks, so notes of cleared channels don't count
-            let track = 0;
-            if (this.midi.format === 2) {
-                let firstTick = Infinity;
-                for (const [t, { events }] of this.midi.tracks.entries()) {
-                    const note = events.find((e) => isNoteOn(e));
-                    if (!note || note.ticks >= firstTick) continue;
-                    firstTick = note.ticks;
-                    track = t;
-                }
-                if (firstTick !== Infinity) targetTicks = firstTick;
-            }
-            const index = trackIndexAt(this.midi, targetTicks, track);
-            const output = generateSetup(
-                options,
-                targetTicks,
-                this.ctx.system,
-                this.placement(track, index)
-            );
-            if (output.length > 0) {
-                SpessaLog.info(
-                    `%cInserting setup without a reset on track %c${track}%c on index %c${index}%c!`,
-                    ConsoleColors.recognized,
-                    ConsoleColors.value,
-                    ConsoleColors.recognized,
-                    ConsoleColors.value,
-                    ConsoleColors.recognized
-                );
-                this.midi.tracks[track].addEvents(index, ...output);
-            }
-        }
-
-        // Step 6: the setup after every meaningful reset
-        for (const reset of resets.meaningful) {
-            const index = this.midi.tracks[reset.track].events.indexOf(
-                reset.event
-            );
-            SpessaLog.info(
-                `%cInserting after reset detected on track %c${reset.track}%c on index %c${index}%c!`,
-                ConsoleColors.recognized,
-                ConsoleColors.value,
-                ConsoleColors.recognized,
-                ConsoleColors.value,
-                ConsoleColors.recognized
-            );
-            this.midi.tracks[reset.track].addEvents(
-                index + 1,
-                ...generateSetup(
-                    options,
-                    reset.event.ticks,
-                    reset.system,
-                    this.placement(reset.track, index + 1)
+        let clearedSetup = scan.clearedSystemSetup;
+        // An empty track has nothing for the walk to visit, the setup goes in before it.
+        // The walk skips the track, the setup is not the file's.
+        // A track the walk empties itself is different, the setup goes in through the cursor there
+        let skippedTrack = -1;
+        if (
+            clearedSetup !== undefined &&
+            midi.tracks[clearedSetup.track].events.length === 0
+        ) {
+            skippedTrack = clearedSetup.track;
+            midi.tracks[skippedTrack].addEvents(
+                0,
+                ...clearedSystemSetup(
+                    ctx,
+                    clearedSetup,
+                    ports.port(skippedTrack)
                 )
             );
+            clearedSetup = undefined;
         }
 
-        this.midi.flush();
+        midi.iterate((e, track, eventIndexes) => {
+            if (track === skippedTrack) return;
+            // The port before the event, for a cleared system's setup that goes in before it
+            const portBefore = ports.port(track);
+            handleEvent(ctx, e, track, eventIndexes);
+            if (
+                clearedSetup?.track === track &&
+                placeClearedSetup(ctx, clearedSetup, portBefore)
+            )
+                clearedSetup = undefined;
+        });
+
+        midi.flush();
         SpessaLog.groupEnd();
     }
 
     /**
-     * Where a setup inserted at an index of a track goes, see {@link generateSetup}.
-     * @param track The track number.
-     * @param index The event index the setup is inserted at.
+     * Scans the file (see {@link scanEdit}).
+     * When the setup needs a reset and the file has no meaningful one, a reset is added at the start of the
+     * first track before the scan's last pass, so the scan and the walk see it like the file's own.
+     * It is always meaningful then: the notes the edit keeps all come before the file's first reset,
+     * or there are no such notes and it is the only reset.
      */
-    private placement(track: number, index: number) {
-        const events = this.midi.tracks[track].events;
-        let trackPort = this.midi.tracks[track].port;
-        let hasPortEvent = false;
-        for (const [i, e] of events.entries()) {
-            const port = PortTracker.portOf(e);
-            if (port === undefined) continue;
-            hasPortEvent = true;
-            if (i < index) trackPort = port;
+    private scan() {
+        const { midi, options } = this;
+        if (!needsReset(options)) return scanEdit(midi, options);
+        // A file without a reset has no meaningful one, the first pass only runs when the file has resets
+        if (hasSystemReset(midi)) {
+            const scan = scanEdit(midi, options);
+            if (scan.meaningfulResets.size > 0) return scan;
         }
-        // A first port event on a track with notes would change the port routing of the whole file
-        const canWrap = hasPortEvent || !events.some((e) => isNoteOn(e));
-        return { midi: this.midi, trackPort, canWrap };
+        // A requested system, or the GM replacement (the fallback, XG for XG-only effects, otherwise GS).
+        // A cleared system never needs a reset
+        const requested = options.midiParams?.system;
+        const system =
+            requested === undefined || requested === "clear"
+                ? options.gmReplacement
+                : requested;
+        midi.tracks[0].addEvents(
+            trackIndexAt(midi, 0),
+            MIDIUtils.reset(0, system)
+        );
+        SpessaLog.info(
+            `%c${system} reset not detected. Adding it.`,
+            ConsoleColors.info
+        );
+        // The added reset changes the system and the part state for the whole file, so the scan runs again with it
+        return scanEdit(midi, options);
     }
+}
+
+/**
+ * Inserts the setup of a cleared system once the walk reached its place, after handling an event of its track.
+ * It goes after everything before its tick and the meta events at it,
+ * so it comes before the first voice message or SysEx at that tick and the track stays sorted.
+ * @param ctx The edit context.
+ * @param setup Where the setup goes (see `EditScan.clearedSystemSetup`).
+ * @param portBefore The track's port before the current event.
+ * @returns True if it went in, false if its place is further in the track.
+ */
+function placeClearedSetup(
+    ctx: EditContext,
+    setup: { track: number; ticks: number },
+    portBefore: number
+) {
+    const { cursor } = ctx;
+    const events = ctx.midi.tracks[setup.track].events;
+    // The events written for the current event, the ones before them are already checked
+    let port = portBefore;
+    for (let i = cursor.groupStart; i <= cursor.index; i++) {
+        const e = events[i];
+        if (
+            e.ticks > setup.ticks ||
+            (e.ticks === setup.ticks &&
+                e.statusByte >= MIDIMessageTypes.noteOff)
+        ) {
+            cursor.insertInGroup(i, ...clearedSystemSetup(ctx, setup, port));
+            return true;
+        }
+        // The setup can land inside a wrap of the current event, then it is on the wrapped port
+        port = PortTracker.portOf(e) ?? port;
+    }
+    // After the last event of the track, also when the walk deleted every event of it
+    if (cursor.index + 1 < events.length) return false;
+    cursor.insertInGroup(
+        events.length,
+        ...clearedSystemSetup(ctx, setup, port)
+    );
+    return true;
+}
+
+/**
+ * The setup of a cleared system.
+ * @param ctx The edit context.
+ * @param setup Where the setup goes.
+ * @param trackPort The track's port where it goes.
+ */
+function clearedSystemSetup(
+    ctx: EditContext,
+    setup: { track: number; ticks: number },
+    trackPort: number
+) {
+    const { track, ticks } = setup;
+    const output = generateSetup(
+        ctx.options,
+        ticks,
+        ctx.system,
+        setupPlacement(ctx, track, trackPort)
+    );
+    if (output.length > 0)
+        SpessaLog.info(
+            `%cInserting setup without a reset on track %c${track}%c at tick %c${ticks}%c!`,
+            ConsoleColors.recognized,
+            ConsoleColors.value,
+            ConsoleColors.recognized,
+            ConsoleColors.value,
+            ConsoleColors.recognized
+        );
+    return output;
 }

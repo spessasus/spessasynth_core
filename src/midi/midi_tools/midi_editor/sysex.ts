@@ -2,42 +2,23 @@ import type { MIDIMessage } from "../../midi_message";
 import { SpessaLog } from "../../../utils/loggin";
 import * as MIDIUtils from "../midi_utils";
 import type * as AnalyzedMessage from "../analyzed_message";
-import type { EditContext, ModifyMIDIOptions } from "./types";
-import { deleteCurrentEvent } from "./delete_event";
-import {
-    handleChannelMIDIParam,
-    handleControllerChange
-} from "./controller_change";
+import type { EditContext } from "./types";
+import { followChannelParam, retune } from "./controller_change";
 import { followProgramChange } from "./first_note_on";
 import { handleReset } from "./reset";
-import { isUserDrumLocked, shouldClearMapDrum } from "./locks";
-
-/**
- * The option that replaces each effect, its file messages are deleted when it is set (or cleared).
- */
-const EFFECT_OPTIONS = {
-    "GS Reverb Param": "gsReverbParams",
-    "GS Chorus Param": "gsChorusParams",
-    "GS Delay Param": "gsDelayParams",
-    "GS Equalizer Param": "gsEqualizerParams",
-    "GS Insertion Param": "gsInsertionParams",
-    "XG Reverb Param": "xgReverbParams",
-    "XG Chorus Param": "xgChorusParams",
-    "XG Variation Param": "xgVariationParams"
-} as const satisfies Partial<
-    Record<AnalyzedMessage.Any["type"], keyof ModifyMIDIOptions>
->;
+import { decideEntry, decideReset, isSystemEntry } from "./edit_rules";
+import { partDrumMap } from "./channel_status";
 
 /**
  * Handles a system exclusive event, called by `handleEvent`.
- * Removes the entries that are locked or cleared.
+ * Removes the entries that are locked or cleared (see decideEntry).
  * A message with several entries (like a bulk dump)
  * Keeps the others, written again as single messages with its device ID.
  * Also handles resets and tracks the program, drum map and parameter state the message changes.
  * @param ctx The edit context.
  * @param e The event.
  * @param port The track's device port.
- * @param syxs The message analyzed from the track's device port.
+ * @param syxs The message analyzed from the track's device port, empty when the synth ignores it.
  * The analyzer resolves the part channels from the device port, like the synth.
  */
 export function handleSysEx(
@@ -46,7 +27,17 @@ export function handleSysEx(
     port: number,
     syxs: readonly AnalyzedMessage.SysEx[]
 ) {
-    // An entry outside the file's channels reaches nothing, it is kept as it is
+    // A reset is always the only entry
+    const reset = syxs.find((syx) => isSystemEntry(syx));
+    if (reset !== undefined) {
+        handleReset(
+            ctx,
+            e,
+            reset.value,
+            decideReset(ctx.options, e, reset.value)
+        );
+        return;
+    }
     // Drum map locks to write again, inserted after all the results (inserting moves the current index)
     const relock = new Array<MIDIMessage>();
     // The entries to keep, or the channel messages that replace one (like a corrected fine tune) with their channel,
@@ -55,66 +46,33 @@ export function handleSysEx(
         AnalyzedMessage.SysEx | { channel: number; messages: MIDIMessage[] }
     >();
     let replaced = false;
-    // A "continue" in this loop drops the entry, everything else reaches kept.push at the bottom
+    // Each entry is decided after the earlier ones were followed, a drum map they set counts for the later ones
+    const drumMapOf = (part: number) => partDrumMap(ctx, part);
     for (const syx of syxs) {
-        // Only a cleared reset deletes the message here, and a reset is always the only result
-        if (ctx.cursor.deleted) return;
-
-        // Clear channel sysExes too
-        if ("part" in syx && ctx.options.clearedChannels.has(syx.part)) {
-            // BEGONE, CHANNEL CHANGE!
-            continue;
-        }
-        // Testcase: XG_[Th07] (MU2000EX Arrangements)/th07_19.mid
+        const decision = decideEntry(ctx.options, ctx.source, syx, drumMapOf);
+        if (decision === "drop") continue;
+        // An entry outside the file's channels reaches nothing, it is kept as it is
         if (
             "part" in syx &&
             (syx.part < 0 || syx.part >= ctx.channels.length)
         ) {
-            // Kept as it is, the file has no such channel to track
             kept.push(syx);
             continue;
         }
-
+        if (
+            decision === "retune" &&
+            syx.type === "Channel MIDI Param" &&
+            syx.parameter === "fineTune"
+        ) {
+            kept.push({
+                channel: syx.part,
+                messages: retune(ctx, syx.part, syx.value)
+            });
+            replaced = true;
+            continue;
+        }
         switch (syx.type) {
-            case "Map Drum Setup": {
-                // Delete map drum setups affecting modified channels
-                if (
-                    shouldClearMapDrum(ctx, syx.drumMap, syx.key, syx.parameter)
-                ) {
-                    continue;
-                }
-                break;
-            }
-
-            case "GS Reverb Param":
-            case "GS Chorus Param":
-            case "GS Delay Param":
-            case "GS Equalizer Param":
-            case "GS Insertion Param":
-            case "XG Reverb Param":
-            case "XG Chorus Param":
-            case "XG Variation Param": {
-                // Delete all params of this effect since we're setting new ones
-                const option = ctx.options[EFFECT_OPTIONS[syx.type]];
-                if (option) continue;
-                break;
-            }
-
-            case "XG Insertion Param": {
-                // Delete all insertion params since we're setting new ones
-                if (ctx.options.xgInsertionParams?.get(syx.insertionNumber))
-                    continue;
-                break;
-            }
-
             case "Program Change": {
-                // SysEx can change programs.
-                // The editor follows the synth here, it ignores the GS/XG receive switches
-                // (they analyze as Other With Data and stay in the file as they are)
-                // Do we delete it?
-                if (ctx.options.channelChanges.get(syx.part)?.patch)
-                    // This channel has program change. BEGONE!
-                    continue;
                 // The part message is written from this track's port, like the file's message
                 relock.push(
                     ...followProgramChange(ctx, syx.part, syx.value, e.ticks)
@@ -122,68 +80,16 @@ export function handleSysEx(
                 break;
             }
 
-            case "Global MIDI Param": {
-                if (syx.parameter === "system") {
-                    handleReset(ctx, syx.value, e);
-                } else if (
-                    ctx.options.midiParams?.[syx.parameter] !== undefined
-                ) {
-                    // Locked, remove
-                    continue;
-                }
-                break;
-            }
-
             case "Channel MIDI Param": {
-                const replacement = handleChannelMIDIParam(ctx, syx.part, syx);
-                if (replacement) {
-                    kept.push({
-                        channel: syx.part,
-                        messages: replacement
-                    });
-                    replaced = true;
-                    continue;
-                }
+                followChannelParam(ctx, syx.part, syx.parameter);
                 break;
-            }
-
-            case "Controller Change": {
-                // SysEx can change controllers too!
-                const replacement = handleControllerChange(
-                    ctx,
-                    syx.controller,
-                    syx.value,
-                    syx.part
-                );
-                if (replacement) {
-                    kept.push({
-                        channel: syx.part,
-                        messages: replacement
-                    });
-                    replaced = true;
-                    continue;
-                }
-                break;
-            }
-
-            case "User Drum Setup": {
-                if (
-                    isUserDrumLocked(
-                        ctx.options.userDrumParams,
-                        syx.drumSet,
-                        syx.midiNote,
-                        syx.parameter
-                    )
-                )
-                    // Locked, remove
-                    continue;
             }
         }
         kept.push(syx);
     }
 
     if (!replaced && kept.length === syxs.length) {
-        if (!ctx.cursor.deleted) ctx.cursor.insertAfter(...relock);
+        ctx.cursor.insertAfter(...relock);
         return;
     }
 
@@ -238,7 +144,7 @@ export function handleSysEx(
             )
         );
     }
-    deleteCurrentEvent(ctx);
+    ctx.cursor.deleteCurrent();
     ctx.cursor.insertAfter(...relock);
 }
 
