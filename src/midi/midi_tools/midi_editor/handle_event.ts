@@ -10,8 +10,9 @@ import {
     playingParts,
     processSource
 } from "./edit_rules";
-import { writeOpenUnits } from "./write_for_part";
+import { openMovedKeyShifts, writeOpenUnits } from "./write_for_part";
 import { noteShiftOf, warnOnce } from "./part_status";
+import { MELODIC_MAP } from "../sysex_data";
 
 /**
  * Handles one event of the file, called by `BasicMIDI.iterate` for every event after the cursor moved to it.
@@ -108,26 +109,30 @@ export function handleEvent(
                 );
                 break;
             }
-            // Is it first?
-            for (const part of playing) {
-                const status = ctx.parts[part];
-                if (!status.isFirstNoteOn) continue;
-                firstNoteOn(ctx, part);
-                status.isFirstNoteOn = false;
-            }
+            // The lead part's first note goes last, so on a shared channel its values win over what the other parts'
+            // First notes put there. The notes get its shift and the other parts the difference as their key shift
+            // (see tuningUnitValue). Their key shifts wait for the lead's first note, which opens them again
+            // (see openMovedKeyShifts), they go in before the note
+            const lead = leadPart(options, ctx.source, channel);
+            for (const part of playing) if (part !== lead) startPart(ctx, part);
+            if (lead !== -1 && startPart(ctx, lead) && options.tuningUnits)
+                openMovedKeyShifts(ctx);
             // Transpose key and clamp if needed
             // For 0 it will stay as is
-            const lead = leadPart(options, ctx.source, channel);
             const shift = noteShiftOf(ctx, lead);
-            // The other parts play the note with the lead part's shift
+            // A drum part has no key shift to make up the difference (see tuningUnitValue)
             for (const part of playing) {
-                if (part === lead) continue;
+                if (
+                    part === lead ||
+                    ctx.output.parts[part].drumMap === MELODIC_MAP
+                )
+                    continue;
                 const own = noteShiftOf(ctx, part);
                 if (own !== shift)
                     warnOnce(
                         ctx,
                         `shift ${part}`,
-                        `Part ${part} plays channel ${channel} with part ${lead}'s key shift ` +
+                        `Drum part ${part} plays channel ${channel} with part ${lead}'s key shift ` +
                             `(${shift} semitones instead of ${own}).`
                     );
             }
@@ -159,4 +164,18 @@ export function handleEvent(
             break;
         }
     }
+}
+
+/**
+ * Writes a part's locks at its first note on after a reset (see firstNoteOn), once.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @returns If it was the part's first note.
+ */
+function startPart(ctx: EditContext, part: number) {
+    const status = ctx.parts[part];
+    if (!status.isFirstNoteOn) return false;
+    firstNoteOn(ctx, part);
+    status.isFirstNoteOn = false;
+    return true;
 }

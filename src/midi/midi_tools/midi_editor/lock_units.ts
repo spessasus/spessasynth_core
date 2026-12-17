@@ -12,8 +12,11 @@ import type { ChannelModification, EditOptions } from "./types";
  * and the file when it is written:
  * - `patch`: the locked patch, with the GS drum mode it needs.
  * - `controller<number>`: a locked controller. Not `cc<number>`, the channel MIDI parameters `cc1` and `cc2` have that name.
- * - A channel MIDI parameter name: a locked parameter, other than the receive channel and the fine tune.
+ * - A channel MIDI parameter name: a locked parameter, other than the receive channel, the fine tune and the key shift.
  * - `fineTune`: the locked fine tune plus the relative fine tune, or the file's fine tune plus the relative one.
+ *   Without a fine tune option, the file's fine tune of the part.
+ * - `keyShift`: the locked key shift, or the file's, plus the difference between the part's note shift and the one of
+ *   the lead part of its channel (see `tuningUnitValue`).
  * - `drums`: the locked drum parameters.
  * - `rx`: the locked receive channel.
  * @internal
@@ -37,15 +40,24 @@ export interface UnitWrite {
 
 /**
  * The lock units of a part, in the order they are written before its first note:
- * the patch, the controllers, the MIDI parameters, the fine tune, the drums, then the receive channel.
+ * the patch, the controllers, the MIDI parameters, the fine tune, the key shift (it needs the fine tune's whole
+ * semitones), the drums, then the receive channel.
+ * With `EditOptions.tuningUnits`, every part that isn't cleared has the fine tune and the key shift units, also without
+ * options. Parts that receive one channel play its notes with its lead part's note shift, so each
+ * one gets the difference as its key shift (decision 3). Those units write nothing where the part has its own value
+ * in the output already (see `tuningUnitValue`), so a file where no part shares a channel gets nothing more.
  * @param options The edit options.
  * @param part The part.
  * @internal
  */
 export function unitsOf(options: EditOptions, part: number) {
     const units = new Array<LockUnit>();
+    if (options.clearedChannels.has(part)) return units;
     const change = options.channelChanges.get(part);
-    if (!change) return units;
+    if (!change) {
+        if (options.tuningUnits) units.push("fineTune", "keyShift");
+        return units;
+    }
     let rx = false;
     if (change.patch && change.patch !== "clear") units.push("patch");
     if (change.controllers)
@@ -59,6 +71,7 @@ export function unitsOf(options: EditOptions, part: number) {
             if (
                 value === "clear" ||
                 param === "fineTune" ||
+                param === "keyShift" ||
                 // Random pan off is not written when the pan is locked, the locked pan turns it off
                 (param === "randomPan" &&
                     !value &&
@@ -69,7 +82,10 @@ export function unitsOf(options: EditOptions, part: number) {
             if (param === "rxChannel") rx = true;
             else units.push(param);
         }
-    if (fineTuneOf(change, 0) !== undefined) units.push("fineTune");
+    if (fineTuneOf(change, 0) !== undefined || options.tuningUnits)
+        units.push("fineTune");
+    if (typeof change.midiParams?.keyShift === "number" || options.tuningUnits)
+        units.push("keyShift");
     if (change.drumParams && change.drumParams !== "clear") units.push("drums");
     // The receive channel goes last, so the other locks go in on the channel the part received before.
     // An Rx change resets nothing, the part keeps them. After it, a channel message would go on the new channel,
@@ -106,6 +122,8 @@ export interface OpenUnit {
     /**
      * {@link LockState.routing} right before the unit's last try, which failed.
      * It is tried again once that or the track changed, nothing else decides where it can go.
+     * -1 for an Rx lock that wasn't tried yet, -2 for a key shift that waits for its lead's first note
+     * (tried again at the next chance, see tuningUnitValue).
      */
     failedRouting: number;
     /**
@@ -172,8 +190,10 @@ export function createLockState(
     ).fill(undefined);
     let hasWriteBacks = false;
     const rxParts = new Array<number>();
-    for (const [part, change] of options.channelChanges) {
-        if (part < 0 || part >= partCount) continue;
+    for (let part = 0; part < partCount; part++) {
+        const units = unitsOf(options, part);
+        if (units.length === 0) continue;
+        const change = options.channelChanges.get(part);
         const base = part * PART_PARAMETER_COUNT;
         const order = new Map<LockUnit, number>();
         unitOrder[part] = order;
@@ -182,7 +202,7 @@ export function createLockState(
             writeBackUnits[base + parameter] = unit;
             hasWriteBacks = true;
         };
-        for (const unit of unitsOf(options, part)) {
+        for (const unit of units) {
             order.set(unit, order.size);
             switch (unit) {
                 case "patch": {
@@ -207,10 +227,15 @@ export function createLockState(
                     break;
                 }
 
+                case "keyShift": {
+                    set(channelParameterId(unit), unit);
+                    break;
+                }
+
                 case "randomPan": {
                     // A pan turns random pan off. That is the lock when it is off,
                     // And when it is on, the options delete the pans
-                    if (change.midiParams?.randomPan === true)
+                    if (change?.midiParams?.randomPan === true)
                         set(channelParameterId(unit), unit);
                     break;
                 }
@@ -228,12 +253,12 @@ export function createLockState(
                         )
                             break;
                         // A cleared or missing value is not a lock
-                        if (change.controllers?.get(cc) !== undefined)
+                        if (change?.controllers?.get(cc) !== undefined)
                             set(cc, unit);
                         break;
                     }
                     if (
-                        change.midiParams?.[
+                        change?.midiParams?.[
                             unit as keyof ChannelMIDIParameter
                         ] === undefined
                     )

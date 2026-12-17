@@ -40,9 +40,11 @@ export function applySnapshotInternal(
             channels.set(channelNumber, "clear");
             continue;
         }
-        const keyShift =
+        // The synth plays only the whole semitones of a key shift, and the editor refuses the rest
+        const keyShift = Math.trunc(
             channelSnapshot.systemParameters.keyShift +
-            (channelSnapshot.drumChannel ? 0 : globalKeyShift);
+                (channelSnapshot.drumChannel ? 0 : globalKeyShift)
+        );
         const fineTune =
             channelSnapshot.systemParameters.fineTune +
             (channelSnapshot.drumChannel ? 0 : globalFineTune);

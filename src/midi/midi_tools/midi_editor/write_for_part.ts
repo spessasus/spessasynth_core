@@ -17,7 +17,11 @@ import {
     PartControllerAddressMap
 } from "../sysex_data";
 import { applyProgramChange, xgGroupBase } from "../state_tracker/part_rules";
-import { PART_PARAMETER_COUNT } from "../state_tracker/part_parameters";
+import {
+    channelParameterId,
+    DRUM_MAP_PARAMETER,
+    PART_PARAMETER_COUNT
+} from "../state_tracker/part_parameters";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
 import {
     findPlaceForPart,
@@ -32,13 +36,12 @@ import type {
 } from "./types";
 import {
     canWriteRxLock,
-    fineTuneOf,
     lockedChange,
     type LockUnit,
     type UnitWrite,
     unitsOf
 } from "./lock_units";
-import { fileFineTune, partDrumMap } from "./part_status";
+import { partDrumMap, tuningUnitValue } from "./part_status";
 import { outputSystem } from "./edit_rules";
 
 /**
@@ -57,6 +60,11 @@ interface SysExForms {
 }
 
 const GS_AND_XG = { gs: true, xg: true } as const;
+
+/**
+ * The part parameter of the fine tune, see `TrackerResult.written`.
+ */
+const FINE_TUNE_PARAMETER = channelParameterId("fineTune");
 
 // The part System Exclusives of the channel MIDI parameters in the encoder.
 // The XG part has no fine tune, and the pressure and the pitch wheel are channel messages only
@@ -114,6 +122,12 @@ interface UnitForm {
      */
     readonly drumPitchStep?: number;
     /**
+     * If it is the part's own value from the file and not a lock of the options (a fine tune or key shift unit of a
+     * part without that option, see tuningUnitValue). It never goes on a channel the part shares, not even at the
+     * first note: the other parts there would get this part's value in place of theirs.
+     */
+    readonly unlocked?: boolean;
+    /**
      * Builds the part System Exclusive in place of the encoder, for a message it doesn't write (the GS tone number).
      * @param devicePort The device port it is sent from, which addresses the part.
      * @returns The binary data of the message, excluding the starting `0xF0` byte.
@@ -132,7 +146,7 @@ interface UnitForm {
  * @param at Right before the current event, or right after it (only once the cursor passed the event on).
  * @param firstNote If it is the try at the part's first note, which may go on a channel the part
  * shares with other parts. Any later try never does, it would undo the file's event for the other parts.
- * @returns False if nothing could carry the unit there.
+ * @returns False if nothing could carry the unit there, `wait` for a key shift that waits for its lead's first note.
  * @throws Error if `at` doesn't match the cursor, or for a drum pitch that only XG can take in a GS file
  * (see {@link checkLockedValues}).
  */
@@ -148,9 +162,25 @@ function writeUnit(
         throw new Error(
             `A lock can't be written ${at} an event the cursor ${at === "after" ? "has not" : "already"} passed on.`
         );
+    const system = outputSystem(ctx);
+    // Every part has these with `EditOptions.tuningUnits`, with options or without (see unitsOf)
+    if (unit === "fineTune" || unit === "keyShift") {
+        const tuning = tuningUnitValue(ctx, part, unit);
+        if (tuning === "wait") return tuning;
+        if (!tuning) return true;
+        const placement = findPlace(
+            ctx,
+            part,
+            tuningForm(unit, tuning.value, system, !tuning.locked),
+            unit,
+            firstNote
+        );
+        if (!placement) return false;
+        put(ctx, placement, part, unit);
+        return true;
+    }
     const change = lockedChange(ctx.options, part);
     if (!change) return true;
-    const system = outputSystem(ctx);
     if (unit === "patch")
         return writePatch(ctx, part, change.patch, system, firstNote);
     const rx = change.midiParams?.rxChannel;
@@ -162,13 +192,7 @@ function writeUnit(
         return true;
     }
     const status = ctx.parts[part];
-    const form = unitForm(
-        change,
-        part,
-        unit,
-        system,
-        unit === "fineTune" ? fileFineTune(ctx, part) : 0
-    );
+    const form = unitForm(change, part, unit, system);
     if (!form) return true;
     const placement = findPlace(ctx, part, form, unit, firstNote);
     if (!placement) return false;
@@ -188,42 +212,53 @@ function writeUnit(
 }
 
 /**
- * The messages of a lock unit other than the patch, worked out from the options and the file.
+ * The messages of a fine tune or key shift unit (see tuningUnitValue).
+ * @param unit The unit.
+ * @param value The fine tune in cents or the key shift in semitones.
+ * @param system The system the editor writes for.
+ * @param unlocked If the value is the part's own one from the file, not a lock of the options (see UnitForm).
+ */
+function tuningForm(
+    unit: "fineTune" | "keyShift",
+    value: number,
+    system: MIDISystem,
+    unlocked: boolean
+): UnitForm {
+    return {
+        messages: [
+            (address) =>
+                ({
+                    type: "Channel MIDI Param",
+                    ...address,
+                    parameter: unit,
+                    value
+                }) as AnalyzedMessage.ChannelMIDIParam
+        ],
+        hasChannelForm: true,
+        // The encoder would write the GS fine tune for XG
+        sysEx:
+            unit === "fineTune" && system === "xg"
+                ? undefined
+                : sysExSystemOf(system, PARAMETER_SYSEX[unit]),
+        unlocked
+    };
+}
+
+/**
+ * The messages of a lock unit other than the patch, the fine tune and the key shift, worked out from the options.
  * @param change The part's options.
  * @param part The part.
  * @param unit The unit.
  * @param system The system the editor writes for.
- * @param fileFineTune The file's current fine tune of the part in cents (see fileFineTune).
  * @returns The form, or undefined when the unit writes nothing.
  */
 function unitForm(
     change: ChannelModification,
     part: number,
-    unit: Exclude<LockUnit, "patch">,
-    system: MIDISystem,
-    fileFineTune: number
+    unit: Exclude<LockUnit, "patch" | "fineTune" | "keyShift">,
+    system: MIDISystem
 ): UnitForm | undefined {
     switch (unit) {
-        case "fineTune": {
-            const tune = fineTuneOf(change, fileFineTune);
-            if (tune === undefined) return undefined;
-            // The whole semitones go into the note shifts instead (see noteShiftOf)
-            const value = tune % 100;
-            return {
-                messages: [
-                    (address) => ({
-                        type: "Channel MIDI Param",
-                        ...address,
-                        parameter: "fineTune",
-                        value
-                    })
-                ],
-                hasChannelForm: true,
-                // The encoder would write the GS one for XG
-                sysEx: system === "xg" ? undefined : "gs"
-            };
-        }
-
         case "drums": {
             const drums = change.drumParams;
             if (!drums || drums === "clear") return undefined;
@@ -324,7 +359,7 @@ function unitForm(
     }
     const parameter = unit as Exclude<
         keyof ChannelMIDIParameter,
-        "rxChannel" | "fineTune"
+        "rxChannel" | "fineTune" | "keyShift"
     >;
     const value = change.midiParams?.[parameter];
     if (value === undefined || value === "clear") return undefined;
@@ -599,7 +634,10 @@ function findPlace(
             // Own value. So such a lock stays open after a Reset All Controllers on a shared channel, and the part
             // Plays without it until it can be placed or the next reset. The end warning reports it
             shared:
-                firstNote && hasChannelForm && sysEx === undefined
+                firstNote &&
+                hasChannelForm &&
+                sysEx === undefined &&
+                form.unlocked !== true
                     ? channelForm
                     : undefined,
             parameter: unit
@@ -669,7 +707,13 @@ export function checkLockedValues(options: EditOptions) {
                     system
                 );
                 form = patchForm(part, bankMSB, bankLSB, program, undefined);
-            } else form = unitForm(change, part, unit, system, 0);
+            } else if (unit === "fineTune" || unit === "keyShift") {
+                // The fine tune always fits, a locked key shift must. The difference to the lead is clamped
+                const keyShift = change.midiParams?.keyShift;
+                if (unit === "fineTune" || typeof keyShift !== "number")
+                    continue;
+                form = tuningForm(unit, keyShift, system, false);
+            } else form = unitForm(change, part, unit, system);
             if (!form) continue;
             const { drumPitchStep, sysEx } = form;
             for (const message of form.messages)
@@ -716,20 +760,24 @@ export function tryUnit(
         return;
     // The routing before the try: an rx unit that goes in changes it, the part's other units then try again
     const routing = locks.routing;
-    if (
-        writeUnit(
-            ctx,
-            part,
-            unit,
-            attempt === "after" ? "after" : "before",
-            attempt === "first note"
-        )
-    ) {
+    const written = writeUnit(
+        ctx,
+        part,
+        unit,
+        attempt === "after" ? "after" : "before",
+        attempt === "first note"
+    );
+    if (written === true) {
         // It stays true when a later write opens the unit again and the unit can't go back in.
         // The notes keep the lock's whole semitones then. They are in the part's note shifts already, and without
         // Them the notes before and after would play at different shifts. The cents come back with the unit's
         // Next try, or with the next fine tune of the file that retune rewrites
-        if (unit === "fineTune") status.fineTuneWritten = true;
+        if (unit === "fineTune" && !status.fineTuneWritten) {
+            status.fineTuneWritten = true;
+            // The part's whole semitones count in its note shift from now on, the other parts of its channel
+            // Need another key shift when it is their lead
+            if (ctx.options.tuningUnits) openMovedKeyShifts(ctx);
+        }
         if (status.openUnits.delete(unit) && status.openUnits.size === 0)
             locks.openParts.delete(part);
         // It went in after every event the step passed on so far, the ones that opened it are covered
@@ -741,12 +789,14 @@ export function tryUnit(
         }
         return;
     }
+    // A key shift that waits for its lead failed nowhere, the lead's first note opens it again in the same step
+    const failedRouting = written === "wait" ? -2 : routing;
     if (open) {
-        open.failedRouting = routing;
+        open.failedRouting = failedRouting;
         open.failedTrack = track;
     } else
         status.openUnits.set(unit, {
-            failedRouting: routing,
+            failedRouting,
             failedTrack: track
         });
     locks.openParts.add(part);
@@ -842,34 +892,91 @@ export function openWrittenUnits(
     owner: UnitWrite | undefined
 ) {
     if (result.kind === "sysex" && result.sysExAction !== "apply") return;
-    const locks = ctx.locks;
-    const opened = locks.opened;
+    let keyShiftInput = false;
     for (const written of result.written) {
-        const unit = locks.writeBackUnits[written];
+        const parameter = written % PART_PARAMETER_COUNT;
+        keyShiftInput ||=
+            parameter === FINE_TUNE_PARAMETER ||
+            parameter === DRUM_MAP_PARAMETER;
+        const unit = ctx.locks.writeBackUnits[written];
         if (unit === undefined) continue;
-        const part = Math.floor(written / PART_PARAMETER_COUNT);
-        const order = locks.unitOrder[part];
-        const ownPart = owner?.part === part;
+        openUnit(ctx, Math.floor(written / PART_PARAMETER_COUNT), unit, owner);
+    }
+    // A fine tune can move a part's whole semitones, and with it the key shift of every part on its channel.
+    // A drum part takes no difference (see tuningUnitValue)
+    if (keyShiftInput && ctx.options.tuningUnits) openMovedKeyShifts(ctx);
+}
+
+/**
+ * Opens one lock unit of a part for the current step, see {@link openWrittenUnits}.
+ * A unit tried in this step opens again only for the part's earlier lock, so locks of parts on a shared channel can't
+ * overwrite each other forever. The fine tune and the key shift open again for anything: in the step's passes they
+ * only go where they reach their part alone (the shared form is for the first note), so they overwrite no other part,
+ * and a key shift that a later write of the pass moved (the lead's fine tune going in, a locked patch that changes
+ * the drum map) goes in during the same pass.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @param unit The unit.
+ * @param owner The lock unit the event that opens it was written for, undefined for none.
+ * @internal
+ */
+export function openUnit(
+    ctx: EditContext,
+    part: number,
+    unit: LockUnit,
+    owner: UnitWrite | undefined
+) {
+    const opened = ctx.locks.opened;
+    const order = ctx.locks.unitOrder[part];
+    const ownPart = owner?.part === part;
+    if (ownPart && (order?.get(unit) ?? -1) <= (order?.get(owner.unit) ?? -1))
+        return;
+    if (unit === "rx") {
+        const value =
+            ctx.options.channelChanges.get(part)?.midiParams?.rxChannel;
+        if (typeof value !== "number" || !canWriteRxLock(part, value)) return;
+    }
+    // Waiting already, or tried in this step. Only the part's earlier lock opens a tried unit again, or anything
+    // For the tuning units
+    const reopens = ownPart || unit === "fineTune" || unit === "keyShift";
+    if (
+        opened.some(
+            (o) => o.part === part && o.unit === unit && (!o.tried || !reopens)
+        )
+    )
+        return;
+    opened.push({ part, unit, tried: false });
+}
+
+/**
+ * Opens the key shift units of the parts whose key shift in the output is not the one they need now
+ * (see tuningUnitValue). It is called with `EditOptions.tuningUnits` for every change of what that value reads:
+ * - The routing (the channel the part receives and its lead): every change of the output's routing. The source
+ *   tracker locks the Rx of the parts whose Rx messages the editor drops, so its routing changes only with messages
+ *   the output gets too.
+ * - The note shifts of the part and its lead: every fine tune the output gets, and a part's fine tune unit going in
+ *   for the first time since its first note.
+ * - The drum map in the output: every drum map the output gets.
+ * The part's own key shift (the file's, or the output's) opens the unit as a write back. A part waiting for its
+ * first note gets them there.
+ * @param ctx The edit context.
+ * @internal
+ */
+export function openMovedKeyShifts(ctx: EditContext) {
+    for (const [part, status] of ctx.parts.entries()) {
         if (
-            ownPart &&
-            (order?.get(unit) ?? -1) <= (order?.get(owner.unit) ?? -1)
+            status.isFirstNoteOn ||
+            ctx.locks.unitOrder[part]?.has("keyShift") !== true
         )
             continue;
-        if (unit === "rx") {
-            const value =
-                ctx.options.channelChanges.get(part)?.midiParams?.rxChannel;
-            if (typeof value !== "number" || !canWriteRxLock(part, value))
-                continue;
-        }
-        // Waiting already, or tried in this step. Only the part's earlier lock opens a tried unit again
+        // A key shift that waited for its lead opens too, it goes in or the end warning reports it
+        const tuning = tuningUnitValue(ctx, part, "keyShift");
         if (
-            opened.some(
-                (o) =>
-                    o.part === part && o.unit === unit && (!o.tried || !ownPart)
-            )
+            status.openUnits.has("keyShift") ||
+            (typeof tuning === "object" &&
+                tuning.value !== Math.round(ctx.output.parts[part].keyShift))
         )
-            continue;
-        opened.push({ part, unit, tried: false });
+            openUnit(ctx, part, "keyShift", undefined);
     }
 }
 

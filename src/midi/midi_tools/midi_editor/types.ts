@@ -97,6 +97,11 @@ export interface ChannelModification {
      *
      * This differs from the `keyShift` MIDI Parameter in that it shifts the actual note numbers,
      * and doesn't delete or overwrite existing shifts.
+     *
+     * When several parts receive the channel, its notes get the shift of the channel's own part
+     * (or of the first part that plays them), and each other part gets the difference as its key shift parameter.
+     *
+     * Must be a whole number of semitones, the editor throws otherwise. Use `fineTune` for the rest.
      */
     keyShift?: number;
 
@@ -411,6 +416,12 @@ export interface EditOptions extends Omit<ModifyMIDIOptions, "channels"> {
      * The system replacing meaningful GM resets.
      */
     readonly gmReplacement: Exclude<MIDISystem, "gm">;
+    /**
+     * If every part gets a fine tune and a key shift unit, so a part that shares a channel keeps its own tuning
+     * (see unitsOf): a part has a relative key shift or fine tune, or a locked fine tune of a semitone or more
+     * (its whole semitones go into the note shifts).
+     */
+    readonly tuningUnits: boolean;
 }
 
 /**

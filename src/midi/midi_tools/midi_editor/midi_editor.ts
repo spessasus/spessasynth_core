@@ -16,6 +16,7 @@ import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
 import {
+    openMovedKeyShifts,
     openRxUnits,
     openWrittenUnits,
     warnOpenUnits,
@@ -34,8 +35,12 @@ import type { MIDIMessage } from "../../midi_message";
  *
  * Limits:
  * - An edit that changes the port map (clears a whole port) doesn't walk the file again with the new map.
- * - Parts that receive one channel play its notes and fine tune messages with the lead part's key shift and
- *   relative fine tune (see leadPart), the editor warns once per part.
+ * - Parts that receive one channel play its notes and its fine tune messages with the lead part's note shift and
+ *   relative fine tune (see leadPart). The other parts get their own fine tune and the difference as their key shift
+ *   as part messages. XG has no part fine tune: a part's own fine tune goes on a shared channel only for a fine tune
+ *   option at the part's first note, otherwise it waits for a channel of its own (the end warning reports it).
+ *   A drum part has no key shift for the difference, it plays the lead's shift with a warning. A difference beyond
+ *   the -24 to 24 semitones a part takes is limited to it, with a warning.
  * - A cleared parameter (not a cleared part) of a part that shares a channel: the channel's messages for it stay for
  *   the other parts, so the part hears them. The same for a drum setup data entry that only some of the parts
  *   lock or clear (the editor doesn't follow drum setups, so there is nothing to write back). Both warn once per
@@ -43,7 +48,8 @@ import type { MIDIMessage } from "../../midi_message";
  * - A lock with no part System Exclusive (pitch wheel, pressure, XG fine tune, and a GS patch unless its bank LSB
  *   and the part's are 0, as the GS tone number has no bank LSB) goes on a shared channel only at the part's first
  *   note, with a warning. After a file's message or a Reset All Controllers on that channel it
- *   waits for a place of its own, the end warning reports it when there is none.
+ *   waits for a place of its own, the end warning reports it when there is none. The lead part's first note goes
+ *   last, so where the lead has a value of its own the channel keeps it, and the other part's lock waits too.
  * @internal
  */
 export class MIDIEditor {
@@ -113,8 +119,11 @@ export class MIDIEditor {
                 (action !== undefined &&
                     action !== "apply" &&
                     action !== "ignore")
-            )
+            ) {
                 locks.routing++;
+                // The key shift units depend on the routing, the notes of a channel get its lead part's shift
+                if (this.options.tuningUnits) openMovedKeyShifts(ctx);
+            }
             if (locks.hasWriteBacks) openWrittenUnits(ctx, result, owner);
         };
         const cursor = new EventCursor(

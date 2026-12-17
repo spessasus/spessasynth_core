@@ -9,7 +9,7 @@ import { tryUnit } from "./write_for_part";
 
 /**
  * Writes every lock unit of a part right before its first note on after a reset, in the order of unitsOf:
- * the patch, the controllers, the MIDI parameters, the fine tune, the drum setup, then the receive channel
+ * the patch, the controllers, the MIDI parameters, the fine tune, the key shift, the drum setup, then the receive channel
  * (unless it went in before, see openRxUnits).
  * Only these tries may use a channel the part shares (see tryUnit).
  * The units that can't be placed stay open (see `PartStatus.openUnits`).
@@ -29,10 +29,12 @@ export function firstNoteOn(ctx: EditContext, part: number) {
         if (unit !== "rx" || rxOpen) tryUnit(ctx, part, unit, "first note");
     // The file's fine tune before the first note was left to the fine tune unit (see retune).
     // While a relative one waits for a place, the file's tune goes back on the note's channel as it was
-    const absolute = ctx.options.channelChanges.get(part)?.midiParams?.fineTune;
+    const change = ctx.options.channelChanges.get(part);
+    const absolute = change?.midiParams?.fineTune;
     const fileTune = fileFineTune(ctx, part);
     if (
         !status.openUnits.has("fineTune") ||
+        (change?.fineTune ?? 0) === 0 ||
         typeof absolute === "number" ||
         fileTune === 0
     )

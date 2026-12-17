@@ -19,6 +19,9 @@ import type { MIDISystem } from "../../../src/soundbank/types";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { scanEdit } from "../../../src/midi/midi_tools/midi_editor/edit_scan";
 import { parseEditOptions } from "../../../src/midi/midi_tools/midi_editor/edit_options";
+import { openUnit } from "../../../src/midi/midi_tools/midi_editor/write_for_part";
+import type { LockUnit } from "../../../src/midi/midi_tools/midi_editor/lock_units";
+import type { EditContext } from "../../../src/midi/midi_tools/midi_editor/types";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -3698,9 +3701,10 @@ const rxPortA16 = () => rxPortA(16);
     );
 }
 
-// 82. Parts that receive one channel play its notes with the lead part's shift, with one warning per part.
-// Part 0 has a relative fine tune of +150 cents and locks Rx to channel 2, so it plays channel 2 with part 2, the
-// Lead there (the channel's own part). Part 5's Rx change later changes the routing again, the warning still comes once
+// 82. Parts that receive one channel play its notes with the lead part's shift, the others get the difference as
+// Their key shift. Part 0 has a relative fine tune of +150 cents and locks Rx to channel 2, so it plays channel 2
+// With part 2, the lead there (the channel's own part). The notes stay, part 0 gets a key shift of +1 and a fine
+// Tune of +50. Part 5's Rx change later changes the routing again, part 0 keeps its key shift and nothing warns
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -3722,30 +3726,34 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOn(400, 1, 2, 64, 100);
     midi.noteOff(96 * 40, 1, 2, 64);
     midi.flush();
-    const warnings = new Array<string>();
-    const warn = SpessaLog.logFunctions.warn;
-    SpessaLog.logFunctions.warn = (...message: unknown[]) => {
-        warnings.push(message.join(" "));
-    };
-    SpessaLog.setLogLevel(false, true, false);
-    try {
+    const seconds = midi.duration * 0.9;
+    const warnings = warningsOf(() =>
         midi.modify({
             channels: new Map<number, ChannelModification>([
                 [0, { fineTune: 150, midiParams: { rxChannel: 2 } }]
             ])
-        });
-    } finally {
-        SpessaLog.logFunctions.warn = warn;
-        SpessaLog.setLogLevel(false, false, false);
-    }
-    const semitones = warnings.filter((w) => w.includes("semitones"));
+        })
+    );
+    const notes = midi.tracks[1].events
+        .filter(
+            (e) =>
+                (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn &&
+                e.ticks >= 200
+        )
+        .map((e) => e.data[0])
+        .join(",");
+    const synth = playTo(midi, seconds);
+    const parameter = (part: number) => synth.midiChannels[part].midiParameters;
     check(
-        "82. the shift warning comes once when the part's Rx lock puts it on another part's channel",
-        semitones.length === 1 &&
-            semitones[0].startsWith(
-                "Part 0 plays channel 2 with part 2's key shift"
-            ),
-        `warnings: ${semitones.join(" | ") || "none"}`
+        "82. the part that plays another part's channel gets the difference as its key shift, no warning",
+        notes === "62,64" &&
+            parameter(0).keyShift === 1 &&
+            Math.round(parameter(0).fineTune) === 50 &&
+            parameter(2).keyShift === 0 &&
+            Math.round(parameter(2).fineTune) === 0 &&
+            warnings.every((w) => !w.includes("semitones")),
+        `notes ${notes}, part 0 ${parameter(0).keyShift}/${parameter(0).fineTune}, ` +
+            `part 2 ${parameter(2).keyShift}/${parameter(2).fineTune}, warnings ${warnings.join(" | ")}`
     );
 }
 
@@ -4729,6 +4737,566 @@ for (const later of [false, true]) {
             rpn.startsWith("101=0 100=1 6=") &&
             Math.abs(fineTune - 50) < 0.1,
         `${sysEx.length} SysEx, CC at 600: ${rpn}, synth ${fineTune}`
+    );
+}
+
+/**
+ * Parts 0 and 2 on channel 0 (part 2's Rx is channel 0), notes on channel 0 at 100 and 400 (key 60).
+ */
+function layeredTuneFile() {
+    const midi = newFile();
+    midi.tracks[1].pushEvents(gsRx(2, 0, 0));
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(200, 1, 0, 60);
+    midi.noteOn(400, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    return midi;
+}
+
+/**
+ * The key shift and fine tune of a part in a synth near the end of an edited file.
+ */
+const tuningOf = (midi: BasicMIDI, seconds: number) => {
+    const synth = playTo(midi, seconds);
+    return (part: number) => {
+        const p = synth.midiChannels[part].midiParameters;
+        return `${p.keyShift}/${Math.round(p.fineTune)}`;
+    };
+};
+
+// 103. Ruling R25: part 2 listens to channel 0, then the file tunes channel 0 by +40 cents (RPN) before any note.
+// Part 0 has a relative fine tune of +20, the file's tune is left to its fine tune unit (60 cents, as part 0's
+// Fine tune). Part 2 gets its own +40 back at its first note
+{
+    const midi = newFile();
+    midi.tracks[1].pushEvents(
+        gsRx(2, 0, 0),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 0,
+                parameter: "fineTune",
+                value: 40
+            },
+            { ticks: 50, preferredSystem: "gs" }
+        )
+    );
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    const seconds = midi.duration * 0.9;
+    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    const tuning = tuningOf(midi, seconds);
+    check(
+        "103. a part on the lead's channel keeps the file's fine tune of the channel",
+        tuning(0) === "0/60" && tuning(2) === "0/40",
+        `part 0 ${tuning(0)}, part 2 ${tuning(2)}`
+    );
+}
+
+// 104. Two parts on one channel with their own relative key shifts: the notes get the lead's (part 0, +2),
+// Part 2 (+5) gets the difference (+3) as its key shift
+{
+    const midi = layeredTuneFile();
+    midi.flush();
+    const seconds = midi.duration * 0.9;
+    midi.modify({
+        channels: new Map([
+            [0, { keyShift: 2 }],
+            [2, { keyShift: 5 }]
+        ])
+    });
+    const notes = midi.tracks[1].events
+        .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)
+        .map((e) => e.data[0])
+        .join(",");
+    const tuning = tuningOf(midi, seconds);
+    check(
+        "104. each part on a channel plays its own key shift",
+        notes === "62,62" && tuning(0) === "0/0" && tuning(2) === "3/0",
+        `notes ${notes}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
+    );
+}
+
+// 105. A file key shift (RPN coarse tune +1) on a layered channel stays, part 2 (relative key shift +3) gets
+// 1 + 3 right after it
+{
+    const midi = layeredTuneFile();
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 0,
+                parameter: "keyShift",
+                value: 1
+            },
+            { ticks: 300, preferredSystem: "gs" }
+        )
+    );
+    midi.flush();
+    const seconds = midi.duration * 0.9;
+    midi.modify({ channels: new Map([[2, { keyShift: 3 }]]) });
+    const events = midi.tracks[1].events;
+    const coarse = events.findIndex(
+        (e) =>
+            e.ticks === 300 &&
+            isCC(e, MIDIControllers.dataEntryMSB) &&
+            e.data[1] === 65
+    );
+    const after = events[coarse + 1];
+    const entries =
+        after?.statusByte === MIDIMessageTypes.systemExclusive
+            ? MIDIUtils.analyzeSysEx(after.data)
+            : [];
+    const tuning = tuningOf(midi, seconds);
+    check(
+        "105. the file's key shift stays, the layered part's difference follows right after it",
+        coarse !== -1 &&
+            entries.length === 1 &&
+            entries[0].type === "Channel MIDI Param" &&
+            entries[0].parameter === "keyShift" &&
+            entries[0].part === 2 &&
+            entries[0].value === 4 &&
+            tuning(0) === "1/0" &&
+            tuning(2) === "4/0",
+        `file key shift at ${coarse}, after it ${JSON.stringify(entries)}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
+    );
+}
+
+// 106. A relative fine tune of +150 on the lead (part 0): the notes go up a semitone and part 0 gets +50 cents.
+// Part 2 has no options, it doesn't take the lead's semitone (key shift -1) or its cents
+{
+    const midi = layeredTuneFile();
+    midi.flush();
+    const seconds = midi.duration * 0.9;
+    midi.modify({ channels: new Map([[0, { fineTune: 150 }]]) });
+    const notes = midi.tracks[1].events
+        .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)
+        .map((e) => e.data[0])
+        .join(",");
+    const tuning = tuningOf(midi, seconds);
+    check(
+        "106. the layered part doesn't take the lead's whole semitone",
+        notes === "61,61" && tuning(0) === "0/50" && tuning(2) === "-1/0",
+        `notes ${notes}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
+    );
+}
+
+// 107. Nothing layered: a relative tuning adds no messages for the other parts. Part 0 alone on channel 0 gets its
+// Fine tune as an RPN, part 1 on channel 1 gets nothing, no part SysEx is written
+{
+    const midi = newFile();
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOn(100, 1, 1, 64, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.noteOff(96 * 40, 1, 1, 64);
+    midi.flush();
+    midi.modify({ channels: new Map([[0, { fineTune: 30, keyShift: 2 }]]) });
+    const sysEx = midi.tracks[1].events.filter(
+        (e) => e.statusByte === MIDIMessageTypes.systemExclusive
+    ).length;
+    const channel1 = midi.tracks[1].events
+        .filter(
+            (e) =>
+                e.statusByte >= MIDIMessageTypes.noteOff &&
+                e.statusByte < MIDIMessageTypes.systemExclusive &&
+                (e.statusByte & 0x0f) === 1
+        )
+        .map((e) => e.statusByte.toString(16))
+        .join(",");
+    check(
+        "107. nothing layered: no part SysEx, nothing new on channel 1",
+        sysEx === 0 && channel1 === "91,81",
+        `${sysEx} SysEx on track 1, channel 1: ${channel1}`
+    );
+}
+
+// 108. The routing moves a part with a relative key shift (part 2, +3) onto part 0's channel and back.
+// On channel 0 the notes get part 0's shift (0), so part 2 gets a key shift of +3 when it moves there.
+// Back on its own channel it leads again, its notes get +3 and its key shift goes back to 0
+{
+    const midi = newFile();
+    midi.noteOn(100, 1, 2, 60, 100);
+    midi.noteOff(200, 1, 2, 60);
+    midi.tracks[1].pushEvents(gsRx(2, 0, 300), gsRx(2, 2, 96 * 20));
+    midi.noteOn(400, 1, 0, 60, 100);
+    midi.noteOff(96 * 10, 1, 0, 60);
+    midi.noteOn(96 * 21, 1, 2, 60, 100);
+    midi.noteOff(96 * 40, 1, 2, 60);
+    midi.flush();
+    const layered = midi.midiTicksToSeconds(96 * 5);
+    const seconds = midi.duration * 0.9;
+    midi.modify({ channels: new Map([[2, { keyShift: 3 }]]) });
+    const notes = midi.tracks[1].events
+        .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)
+        .map((e) => `${e.statusByte & 0x0f}:${e.data[0]}`)
+        .join(",");
+    const before = tuningOf(midi, layered)(2);
+    const after = tuningOf(midi, seconds)(2);
+    check(
+        "108. a part that moves onto another part's channel gets the key shift difference, and loses it moving back",
+        notes === "2:63,0:60,2:63" && before === "3/0" && after === "0/0",
+        `notes ${notes}, part 2 on channel 0 ${before}, back on channel 2 ${after}`
+    );
+}
+
+/**
+ * The key shift values of the part SysEx entries on track 1 for a part.
+ */
+const keyShiftEntries = (midi: BasicMIDI, part: number) =>
+    midi.tracks[1].events
+        .filter((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
+        .flatMap((e) => MIDIUtils.analyzeSysEx(e.data))
+        .filter(
+            (entry) =>
+                entry.type === "Channel MIDI Param" &&
+                entry.parameter === "keyShift" &&
+                entry.part === part
+        )
+        .map((entry) => (entry as { value: number }).value);
+
+// 109. A drum part on a channel whose lead has a note shift: melodic part 0 (+2) leads channel 0, GS drum part 9
+// Listens to channel 0 too. The drum part has no key shift for the difference, so it gets none and a warning
+{
+    const midi = newFile();
+    midi.tracks[1].pushEvents(gsRx(9, 0, 0));
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) })
+    );
+    const shifts = keyShiftEntries(midi, 9);
+    check(
+        "109. a drum part on a shifted lead's channel gets no key shift, with a warning",
+        shifts.length === 0 &&
+            warnings.some((w) =>
+                w.startsWith(
+                    "Drum part 9 plays channel 0 with part 0's key shift"
+                )
+            ),
+        `key shifts of part 9: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 110. The difference goes beyond what a part takes: part 0 (-12) leads channel 0, part 2 (+12) listens to it and
+// The file shifts channel 0 by +3, so part 2 would need 3 + 24 = 27. It gets 24 (the part message's limit), warned.
+// The file's data entry MSB and LSB both set the coarse tune, so it goes in after each
+{
+    const midi = newFile();
+    midi.tracks[1].pushEvents(
+        gsRx(2, 0, 0),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: 0,
+                parameter: "keyShift",
+                value: 3
+            },
+            { ticks: 50, preferredSystem: "gs" }
+        )
+    );
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [0, { keyShift: -12 }],
+                [2, { keyShift: 12 }]
+            ])
+        })
+    );
+    const shifts = keyShiftEntries(midi, 2);
+    check(
+        "110. a key shift difference beyond 24 semitones is limited to 24, with a warning",
+        shifts.length > 0 &&
+            shifts.every((value) => value === 24) &&
+            warnings.some((w) => w.includes("parts take -24 to 24")),
+        `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 111. A key shift that isn't a whole number of semitones is refused
+{
+    const midi = newFile();
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(200, 1, 0, 60);
+    midi.flush();
+    let error = "";
+    try {
+        midi.modify({ channels: new Map([[0, { keyShift: 1.5 }]]) });
+    } catch (error_) {
+        error = (error_ as Error).message;
+    }
+    check(
+        "111. a key shift of 1.5 semitones throws",
+        error.includes("must be a whole number of semitones"),
+        `error: ${error || "none"}`
+    );
+}
+
+// 112. A snapshot with a channel key shift of 1.5 semitones applies its whole part, as the synth plays it
+{
+    const midi = newFile();
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(200, 1, 0, 60);
+    midi.flush();
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.midiChannels[0].setSystemParameter("keyShift", 1.5);
+    let error = "";
+    try {
+        midi.applySnapshot(synth.getSnapshot());
+    } catch (error_) {
+        error = String(error_);
+    }
+    const notes = midi.tracks[1].events
+        .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)
+        .map((e) => e.data[0])
+        .join(",");
+    check(
+        "112. a snapshot key shift of 1.5 applies as 1",
+        error === "" && notes === "61",
+        `error: ${error || "none"}, notes ${notes}`
+    );
+}
+
+// 113. XG: part 2 listens to channel 0, where part 0 (+2) leads, so it gets -2. Then the file selects a drum kit on
+// Channel 0 (bank 127) and part 2 becomes a drum part: a drum part takes no difference, its key shift goes back to
+// The file's (0). Then a melodic voice (bank 0) brings the difference back
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 2,
+                parameter: "rxChannel",
+                value: 0,
+                relative: false
+            },
+            { ticks: 0, port: 0, preferredSystem: "xg" }
+        )
+    );
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(200, 1, 0, 60);
+    midi.controllerChange(300, 1, 0, MIDIControllers.bankSelect, 127);
+    midi.programChange(300, 1, 0, 0);
+    midi.noteOn(400, 1, 0, 38, 100);
+    midi.noteOff(500, 1, 0, 38);
+    midi.controllerChange(600, 1, 0, MIDIControllers.bankSelect, 0);
+    midi.programChange(600, 1, 0, 0);
+    midi.noteOn(700, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    SpessaLog.setLogLevel(false, false, false);
+    midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) });
+    const shifts = keyShiftEntries(midi, 2);
+    check(
+        "113. a part that becomes a drum part loses the key shift difference, and gets it back as melodic",
+        shifts.join(",") === "-2,0,-2",
+        `key shifts of part 2: ${shifts.join(",") || "none"}`
+    );
+}
+
+// 114. A tuning unit tried in a pass opens again in the same pass, a controller lock does not (only for the part's
+// Earlier lock). The editor can't give a lead's fine tune its first place after a layered part's key shift in one
+// Pass from real files (a lead's fine tune goes in at its first note), so this asks openUnit directly
+{
+    const opened = [
+        { part: 2, unit: "keyShift" as LockUnit, tried: true },
+        { part: 2, unit: "controller7" as LockUnit, tried: true }
+    ];
+    const ctx = {
+        locks: { opened, unitOrder: [] },
+        options: { channelChanges: new Map() }
+    } as unknown as EditContext;
+    openUnit(ctx, 2, "keyShift", undefined);
+    openUnit(ctx, 2, "controller7", undefined);
+    // An entry that waits already is not added twice
+    openUnit(ctx, 2, "keyShift", undefined);
+    const waiting = opened
+        .filter((o) => !o.tried)
+        .map((o) => o.unit)
+        .join(",");
+    check(
+        "114. a key shift tried in the pass opens again, a controller lock doesn't",
+        waiting === "keyShift",
+        `waiting: ${waiting || "none"}`
+    );
+}
+
+/**
+ * The 14-bit values of the pitch wheel messages on channel 0 of track 1 up to the first note (tick 100).
+ */
+const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
+    channelEvents(midi, 0)
+        .filter(
+            ({ e }) =>
+                (e.statusByte & 0xf0) === MIDIMessageTypes.pitchWheel &&
+                e.ticks <= 100
+        )
+        .map(({ e }) => (e.data[1] << 7) | e.data[0]);
+
+// 115. XG: part 2 listens to channel 0, where part 0 leads. Both have a relative fine tune, and XG has no part fine
+// Tune, so both go on channel 0 at the first note. The lead's goes last and the channel keeps it, part 2's lock is
+// Reported unwritten at the end
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 2,
+                parameter: "rxChannel",
+                value: 0,
+                relative: false
+            },
+            { ticks: 0, port: 0, preferredSystem: "xg" }
+        )
+    );
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    const seconds = midi.duration * 0.9;
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [0, { fineTune: 20 }],
+                [2, { fineTune: 30 }]
+            ])
+        })
+    );
+    const tuning = tuningOf(midi, seconds);
+    check(
+        "115. XG: the lead's fine tune stays on the shared channel, the other part's lock is reported",
+        tuning(0) === "0/20" &&
+            warnings.some((w) =>
+                w.startsWith("Part 2 ends without its fineTune lock")
+            ),
+        `part 0 ${tuning(0)}, part 2 ${tuning(2)}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 116. Part 0 (the lead of channel 0) and part 2 (on channel 0 too) both lock the pitch wheel. The pitch wheel has
+// No part message, so both go on channel 0 at the first note. The lead's goes last and the channel keeps it, part 2's
+// Lock is reported unwritten at the end
+{
+    const midi = layeredTuneFile();
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [0, { midiParams: { pitchWheel: 1000 } }],
+                [2, { midiParams: { pitchWheel: 3000 } }]
+            ])
+        })
+    );
+    const wheels = pitchWheelsBeforeNote(midi);
+    check(
+        "116. the lead's pitch wheel lock stays on the shared channel, the other part's lock is reported",
+        wheels.at(-1) === 1000 &&
+            warnings.some((w) =>
+                w.startsWith("Part 2 ends without its pitchWheel lock")
+            ),
+        `pitch wheels up to the first note: ${wheels.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 117. Decision B: only part 2 locks the pitch wheel, the lead of channel 0 (part 0) has no value of its own.
+// Part 2's lock goes on channel 0 at the first note with the shared warning, and stays
+{
+    const midi = layeredTuneFile();
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([[2, { midiParams: { pitchWheel: 3000 } }]])
+        })
+    );
+    const wheels = pitchWheelsBeforeNote(midi);
+    check(
+        "117. a lock the lead has no value for goes on the shared channel with a warning",
+        wheels.at(-1) === 3000 &&
+            warnings.every((w) => !w.includes("ends without")) &&
+            warnings.length > 0,
+        `pitch wheels up to the first note: ${wheels.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 118. Part 2 listens to channel 0 and locks its key shift to 5, no part has a relative tuning. Its first note runs
+// Before the lead's (part 0), the lock still goes in for it
+{
+    const midi = layeredTuneFile();
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([[2, { midiParams: { keyShift: 5 } }]])
+        })
+    );
+    const shifts = keyShiftEntries(midi, 2);
+    check(
+        "118. a locked key shift of a part on another part's channel is written",
+        shifts.join(",") === "5" &&
+            warnings.every((w) => !w.includes("ends without")),
+        `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 119. The same with a relative fine tune of +150 on the lead (part 0): part 2's key shift waits for the lead's first
+// Note and then goes in as 5 + 0 - 1 = 4, after the lead's fine tune and before the note
+{
+    const midi = layeredTuneFile();
+    midi.flush();
+    const seconds = midi.duration * 0.9;
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [0, { fineTune: 150 }],
+                [2, { midiParams: { keyShift: 5 } }]
+            ])
+        })
+    );
+    const events = midi.tracks[1].events;
+    const index = (match: (e: MIDIMessage) => boolean) =>
+        events.findIndex(match);
+    const entryOf = (e: MIDIMessage) =>
+        e.statusByte === MIDIMessageTypes.systemExclusive
+            ? MIDIUtils.analyzeSysEx(e.data)[0]
+            : undefined;
+    const leadTune = index((e) => {
+        const entry = entryOf(e);
+        return (
+            entry?.type === "Channel MIDI Param" &&
+            entry.parameter === "fineTune" &&
+            entry.part === 0
+        );
+    });
+    const keyShift = index((e) => {
+        const entry = entryOf(e);
+        return (
+            entry?.type === "Channel MIDI Param" &&
+            entry.parameter === "keyShift" &&
+            entry.part === 2
+        );
+    });
+    const note = index(
+        (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn
+    );
+    const tuning = tuningOf(midi, seconds);
+    check(
+        "119. a waiting key shift goes in after the lead's first note, before the note",
+        keyShiftEntries(midi, 2).join(",") === "4" &&
+            leadTune !== -1 &&
+            leadTune < keyShift &&
+            keyShift < note &&
+            tuning(2) === "4/0" &&
+            warnings.every((w) => !w.includes("ends without")),
+        `lead tune at ${leadTune}, key shift at ${keyShift}, note at ${note}, part 2 ${tuning(2)}, ` +
+            `warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
