@@ -343,10 +343,9 @@ export interface ModifyMIDIOptions {
 
 /**
  * The edit state of a part, indexed like the parts (the channel with the port offset).
- * The editor edits part N as channel N until it follows Rx, so the note shifts of channel N are here too.
  * @internal
  */
-export interface ChannelStatus {
+export interface PartStatus {
     /**
      * True while the part has not yet had its first note on after a reset.
      * Its lock units are all written right before that note.
@@ -361,20 +360,9 @@ export interface ChannelStatus {
     readonly openUnits: Map<LockUnit, OpenUnit>;
 
     /**
-     * The file's current fine tune of the part's channel in cents, which the relative fine tune is added to:
-     * the last fine tune message for the channel that the editor rewrote (see retune).
-     */
-    fileFineTune: number;
-
-    /**
      * If the part's fine tune unit went in since its first note. Its whole semitones go into the notes only then.
      */
     fineTuneWritten: boolean;
-
-    /**
-     * If the edit warned that the part plays without the whole semitones of its fine tune (see writeUnit).
-     */
-    semitonesWarned: boolean;
 
     /**
      * If the editor follows the part's drum map itself, in {@link outputDrumMap}, instead of reading the source tracker.
@@ -396,14 +384,6 @@ export interface ChannelStatus {
      * Only the program changes the editor keeps read it, for the XG drum setup they switch.
      */
     outputBankMSB: number | undefined;
-
-    /**
-     * The key shift applied to each held note of the channel, indexed by the file's key number.
-     * The current shift may change while a note is held (like relative fine tune crossing 100 cents),
-     * So note offs and poly pressure must use the shift that their corresponding note on had.
-     * Testcase: midi_editor_rpn_fine_tuning.ts (Tuning change while a note is held)
-     */
-    readonly noteShifts: Int16Array;
 }
 
 /**
@@ -448,9 +428,20 @@ export interface EditContext {
     readonly cursor: EventCursor;
     readonly options: EditOptions;
     /**
-     * The edit state of every part, indexed by the channel with the port offset.
+     * The edit state of every part, indexed by the part (the channel with the port offset).
      */
-    readonly channels: ChannelStatus[];
+    readonly parts: PartStatus[];
+    /**
+     * The key shift applied to each held note, by the channel (with the port offset) and the file's key number.
+     * The current shift may change while a note is held (like relative fine tune crossing 100 cents),
+     * So note offs and poly pressure must use the shift that their corresponding note on had.
+     * Testcase: midi_editor_rpn_fine_tuning.ts (Tuning change while a note is held)
+     */
+    readonly noteShifts: Int16Array[];
+    /**
+     * The keys of the warnings the edit gave, each one goes out once (see warnOnce).
+     */
+    readonly warnings: Set<string>;
     /**
      * Follows the MIDI port of each track, like the sequencer. The source tracker owns it and updates it.
      */
@@ -469,7 +460,7 @@ export interface EditContext {
      * It gets every event of the file before the editor handles it, the events the editor inserts are not in it.
      * A requested system replaces the file's resets and a GM reset counts as its replacement, like {@link system}.
      * A cleared system deletes every reset, so the tracker does not see them.
-     * The parts' drum maps and bank selects come from it, except for the parts in {@link ChannelStatus.followsDrumMap}.
+     * The parts' drum maps and bank selects come from it, except for the parts in {@link PartStatus.followsDrumMap}.
      * So do the N/RPN selections and data entries the editor reads.
      */
     readonly source: MIDIStateTracker;

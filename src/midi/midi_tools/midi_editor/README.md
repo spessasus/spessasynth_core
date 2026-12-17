@@ -7,7 +7,7 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `midi_editor.ts` - the class itself: parses the options. `apply()` adds a missing reset, scans the file, builds the edit context (with both trackers) and runs the walk.
 - `blocked_controllers.ts` - the controllers the editor refuses to lock or clear, and the check that throws for them.
 - `edit_options.ts` - parses the modify options once (channel changes, cleared channels, requested effects, the GM replacement).
-- `channel_status.ts` - creates the edit state of each part, the drum map a part has in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
+- `part_status.ts` - creates the edit state of each part, the drum map a part has in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
 - `edit_rules.ts` - what one event of the file becomes (kept, deleted or written again), decided from the file and the options only. The scan and the walk both act on it. Also creates and feeds the source tracker.
 - `edit_scan.ts` - the scan before the walk: the meaningful resets, where a cleared system's setup goes, the N/RPN selections to delete, the fine tune halves to join and the tracks a setup can't write a port event on. Also whether the setup needs a reset.
 - `missing_reset.ts` - finds where the added reset goes at the start of the first track.
@@ -23,5 +23,5 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `reset.ts` - replaces or deletes the system resets, tracks them and writes the setup after the meaningful ones.
 - `generate_setup.ts` - writes the full setup (parameters, effects, User Drum Sets) after a reset, for the port it goes on.
 
-The handlers are plain functions. They get the edit context (`EditContext`: the file, the cursor, the parsed options, the part states, the source tracker, the output tracker, the placer, the lock state and the scan)
+The handlers are plain functions. They get the edit context (`EditContext`: the file, the cursor, the parsed options, the part states, the note shifts of each channel, the source tracker, the output tracker, the placer, the lock state and the scan)
 or only the parts they need, and call each other directly.

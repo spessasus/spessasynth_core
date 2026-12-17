@@ -687,6 +687,27 @@ function gsPart(
 }
 
 /**
+ * Gets the raw GS TONE NUMBER (40 1x 00) of a part: the bank select MSB and the program in one message.
+ * It is the only GS part message with the program, so the encoder doesn't write it for a program change alone.
+ * The part keeps its bank select LSB.
+ * @param channel The part's channel.
+ * @param port The port the message is sent on.
+ * @param bankMSB The bank select MSB.
+ * @param program The program.
+ * @returns The binary data of the message, excluding the starting `0xF0` byte.
+ * @throws Error if the port can't address the part.
+ * @internal
+ */
+export function gsToneNumber(
+    channel: number,
+    port: number,
+    bankMSB: number,
+    program: number
+) {
+    return gsPart(channel, port, 1, 0x00, [bankMSB, program]);
+}
+
+/**
  * The XG part number of a channel, counted from the port's group of 4.
  * @param channel The channel.
  * @param port The port the message is sent on.

@@ -7,6 +7,7 @@ import type { MIDISystem } from "../../../soundbank/types";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import { type MIDIController, MIDIControllers } from "../../enums";
+import { MIDIMessage } from "../../midi_message";
 import * as MIDIUtils from "../midi_utils";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { DrumParameter } from "../../types";
@@ -32,11 +33,12 @@ import type {
 import {
     canWriteRxLock,
     fineTuneOf,
+    lockedChange,
     type LockUnit,
     type UnitWrite,
     unitsOf
 } from "./lock_units";
-import { partDrumMap } from "./channel_status";
+import { fileFineTune, partDrumMap } from "./part_status";
 import { outputSystem } from "./edit_rules";
 
 /**
@@ -111,6 +113,12 @@ interface UnitForm {
      * The drum pitch resolution of drum NRPNs.
      */
     readonly drumPitchStep?: number;
+    /**
+     * Builds the part System Exclusive in place of the encoder, for a message it doesn't write (the GS tone number).
+     * @param devicePort The device port it is sent from, which addresses the part.
+     * @returns The binary data of the message, excluding the starting `0xF0` byte.
+     */
+    readonly partSysEx?: (devicePort: number) => number[];
 }
 
 /**
@@ -140,46 +148,31 @@ function writeUnit(
         throw new Error(
             `A lock can't be written ${at} an event the cursor ${at === "after" ? "has not" : "already"} passed on.`
         );
-    const change = ctx.options.channelChanges.get(part);
+    const change = lockedChange(ctx.options, part);
     if (!change) return true;
     const system = outputSystem(ctx);
     if (unit === "patch")
         return writePatch(ctx, part, change.patch, system, firstNote);
     const rx = change.midiParams?.rxChannel;
-    if (
-        unit === "rx" &&
-        typeof rx === "number" &&
-        !canWriteRxLock(system, part, rx)
-    ) {
+    if (unit === "rx" && typeof rx === "number" && !canWriteRxLock(part, rx)) {
         // The file's message stays (decideChannelParam keeps it)
         SpessaLog.warn(
-            `Can not lock the receive channel of ${part} to ${rx}: the part's port can not address it.`
+            `Can not lock the receive channel of ${part} to ${rx}: it is outside the part's group of 4 ports.`
         );
         return true;
     }
-    const status = ctx.channels[part];
-    // The file's fine tune is followed per channel. A part that hears another channel through Rx adds its relative
-    // Tune to its own channel's tune, not to the one it hears
-    const fileFineTune = status.fileFineTune;
-    const form = unitForm(change, part, unit, system, fileFineTune);
+    const status = ctx.parts[part];
+    const form = unitForm(
+        change,
+        part,
+        unit,
+        system,
+        unit === "fineTune" ? fileFineTune(ctx, part) : 0
+    );
     if (!form) return true;
     const placement = findPlace(ctx, part, form, unit, firstNote);
     if (!placement) return false;
     put(ctx, placement, part, unit);
-    // The unit writes only the cents, the whole semitones go into the note shifts (see noteKeyShift).
-    // Those work per channel for now: the notes of the part's own channel get them. A part that receives another
-    // Channel plays its notes without the semitones then. It is checked when the unit goes in and again when the
-    // Routing changes (see warnSemitones), once per part
-    if (unit === "fineTune" && !status.semitonesWarned) {
-        const semitones = Math.trunc(
-            (fineTuneOf(change, fileFineTune) ?? 0) / 100
-        );
-        if (semitones === 0) ctx.locks.semitones.delete(part);
-        else {
-            ctx.locks.semitones.set(part, semitones);
-            warnSemitones(ctx, part);
-        }
-    }
     // A locked bank select replaces the file's, the next program change uses it
     const bankMSB = change.controllers?.get(MIDIControllers.bankSelect);
     if (
@@ -195,34 +188,12 @@ function writeUnit(
 }
 
 /**
- * Warns once per part when a part whose written fine tune has whole semitones receives another channel in the output.
- * It plays that channel's notes without them, the semitones go into the notes of its own channel (see noteKeyShift).
- * @param ctx The edit context.
- * @param part The part to check, or undefined for every part in `LockState.semitones` (after a routing change).
- * @internal
- */
-export function warnSemitones(ctx: EditContext, part?: number) {
-    const semitones = ctx.locks.semitones;
-    for (const [p, count] of semitones) {
-        if (part !== undefined && p !== part) continue;
-        const received = ctx.output.parts[p].rxChannel;
-        if (received === p || received === -1) continue;
-        SpessaLog.warn(
-            `Part ${p} receives channel ${received}, so it plays without the ${count} semitones ` +
-                "of its fine tune (they go into the notes of its own channel)."
-        );
-        ctx.channels[p].semitonesWarned = true;
-        semitones.delete(p);
-    }
-}
-
-/**
  * The messages of a lock unit other than the patch, worked out from the options and the file.
  * @param change The part's options.
  * @param part The part.
  * @param unit The unit.
  * @param system The system the editor writes for.
- * @param fileFineTune The file's current fine tune of the part's channel in cents.
+ * @param fileFineTune The file's current fine tune of the part in cents (see fileFineTune).
  * @returns The form, or undefined when the unit writes nothing.
  */
 function unitForm(
@@ -236,7 +207,7 @@ function unitForm(
         case "fineTune": {
             const tune = fineTuneOf(change, fileFineTune);
             if (tune === undefined) return undefined;
-            // The whole semitones go into the note shifts instead (see writeUnit)
+            // The whole semitones go into the note shifts instead (see noteShiftOf)
             const value = tune % 100;
             return {
                 messages: [
@@ -302,18 +273,30 @@ function unitForm(
         case "rx": {
             const value = change.midiParams?.rxChannel;
             if (value === undefined || value === "clear") return undefined;
-            const message: AnalyzedMessage.ChannelMIDIParam = {
+            const xg = system === "xg";
+            const messages = new Array<PartMessage>();
+            // GS picks the port of the group with RX PORT first, then writes the receive channel as a channel on it.
+            // XG counts the receive channel in the group, it needs no port.
+            // The part listens to its own port in the output before this, the editor drops the file's RX PORT
+            // For it and a reset brings the port back
+            if (!xg && value !== -1 && value >> 4 !== part >> 4)
+                messages.push(() => ({
+                    type: "Channel MIDI Param",
+                    part,
+                    parameter: "rxPort",
+                    value: value >> 4
+                }));
+            messages.push(() => ({
                 type: "Channel MIDI Param",
                 part,
                 parameter: "rxChannel",
-                // GS writes the receive channel as a channel on the part's port, XG absolute
-                value: value === -1 || system === "xg" ? value : value % 16,
-                relative: system !== "xg"
-            };
+                value: value === -1 || xg ? value : value % 16,
+                relative: !xg
+            }));
             return {
-                messages: [() => message],
+                messages,
                 hasChannelForm: false,
-                sysEx: system === "xg" ? "xg" : "gs"
+                sysEx: xg ? "xg" : "gs"
             };
         }
     }
@@ -394,7 +377,7 @@ function writePatch(
 ) {
     // A cleared patch is not a lock
     if (!patch || patch === "clear") return true;
-    const status = ctx.channels[part];
+    const status = ctx.parts[part];
     const isXG = BankSelectHacks.isSystemXG(system);
     let drumMode: number | undefined;
     if (patch.isGMGSDrum && !isXG && part % 16 !== MIDI_DRUM_CHANNEL)
@@ -407,10 +390,17 @@ function writePatch(
     )
         drumMode = MELODIC_MAP;
     const { bankMSB, bankLSB, program } = patchSelection(patch, system);
+    // The GS tone number has no bank LSB, it is the part's message for a patch with LSB 0 while the part has LSB 0
+    // In the output. Otherwise GS has no part message for the patch, like for an SC-55 map patch (LSB 1)
+    const sysEx = isXG
+        ? "xg"
+        : bankLSB === 0 && ctx.output.parts[part].patch.bankLSB === 0
+          ? "gs"
+          : undefined;
     const selection = findPlace(
         ctx,
         part,
-        patchForm(bankMSB, bankLSB, program, isXG),
+        patchForm(part, bankMSB, bankLSB, program, sysEx),
         "patch",
         firstNote
     );
@@ -503,16 +493,19 @@ function patchSelection(patch: MIDIPatch, system: MIDISystem) {
 
 /**
  * The bank select and program change of a locked patch.
+ * @param part The part.
  * @param bankMSB The bank select MSB.
  * @param bankLSB The bank select LSB.
  * @param program The program.
- * @param isXG If the system is XG, the only one with a part program change.
+ * @param sysEx The system of the part System Exclusives, undefined for none: XG has a message for each,
+ * GS the tone number (the bank MSB with the program), which leaves the part's bank LSB as it is.
  */
 function patchForm(
+    part: number,
     bankMSB: number,
     bankLSB: number,
     program: number,
-    isXG: boolean
+    sysEx: "gs" | "xg" | undefined
 ): UnitForm {
     return {
         messages: [
@@ -535,8 +528,12 @@ function patchForm(
             })
         ],
         hasChannelForm: true,
-        // GS sets the program only with the bank (the tone number), which the encoder doesn't write
-        sysEx: isXG ? "xg" : undefined
+        sysEx,
+        partSysEx:
+            sysEx === "gs"
+                ? (devicePort) =>
+                      MIDIUtils.gsToneNumber(part, devicePort, bankMSB, program)
+                : undefined
     };
 }
 
@@ -567,10 +564,7 @@ function findPlace(
                 port: 0
             })
         );
-    // The channel of the shared form when the place is on it
-    let sharedChannel = -1;
-    const track = ctx.cursor.track;
-    const placement = findPlaceForPart(
+    return findPlaceForPart(
         ctx.placer,
         part,
         {
@@ -584,6 +578,13 @@ function findPlace(
                         : part >= xgGroupBase(devicePort) &&
                           part <= xgGroupBase(devicePort) + 0x3f;
                 if (!reaches) return undefined;
+                if (form.partSysEx)
+                    return [
+                        MIDIMessage.systemExclusive(
+                            ticks,
+                            form.partSysEx(devicePort)
+                        )
+                    ];
                 return messages.flatMap((m) =>
                     MIDIUtils.fromAnalyzedMessage(m({ part }), {
                         ticks,
@@ -592,43 +593,20 @@ function findPlace(
                     })
                 );
             },
-            // Only the first note's try goes on a channel other parts share. A later one would give them this part's
-            // Lock after the file (or another part's lock) set their own value.
-            // So a locked pitch wheel, pressure or controller with no part System Exclusive stays open after a Reset All
-            // Controllers on a shared channel, and the part plays without it until it can be placed or the next reset.
-            // The end warning reports it
+            // Only the first note's try of a lock with no part System Exclusive in this system (a pitch wheel,
+            // A pressure, an XG fine tune) goes on a channel other parts share, the placer warns once per part and
+            // Unit. A later one would give them this part's lock after the file (or another part's lock) set their
+            // Own value. So such a lock stays open after a Reset All Controllers on a shared channel, and the part
+            // Plays without it until it can be placed or the next reset. The end warning reports it
             shared:
-                firstNote && hasChannelForm
-                    ? (midiChannel, ticks) => {
-                          sharedChannel = midiChannel;
-                          return channelForm(midiChannel, ticks);
-                      }
+                firstNote && hasChannelForm && sysEx === undefined
+                    ? channelForm
                     : undefined,
-            // Every unit of the part's first note goes on the channel the part shares before the part's own System
-            // Exclusive, so the other parts on that channel get the lock too, and the editor warns once per part.
-            // It stays that way while the note shifts (the key shift, the fine tune's semitones) work per channel.
-            // The part's own System Exclusive can only go first once each part that hears a channel has its own
-            // Note shifts
-            sharedFirst: firstNote,
             parameter: unit
         },
-        track,
+        ctx.cursor.track,
         ctx.cursor.ticks
     );
-    if (!placement || sharedChannel === -1) return placement;
-    const channel = (ctx.placer.ports.offset(track) ?? 0) + sharedChannel;
-    const others = ctx.output.receiversOf(channel).filter((p) => p !== part);
-    if (others.length === 0) return placement;
-    // The placer warns once per key, when the messages go in
-    return {
-        ...placement,
-        warning: {
-            key: `first note ${part}`,
-            message:
-                `Part ${part} gets its locks at its first note on channel ${channel}, so the other parts on that ` +
-                `channel (${others.join(", ")}) get them too.`
-        }
-    };
 }
 
 /**
@@ -676,11 +654,11 @@ export function checkLockedValues(options: EditOptions) {
                         : "gs"
                     : requested;
             const rx = change.midiParams?.rxChannel;
-            // A receive channel the part's port can't express is not written, it only warns
+            // A receive channel outside the part's group is not written, it only warns
             if (
                 unit === "rx" &&
                 typeof rx === "number" &&
-                !canWriteRxLock(system, part, rx)
+                !canWriteRxLock(part, rx)
             )
                 continue;
             let form: UnitForm | undefined;
@@ -690,7 +668,7 @@ export function checkLockedValues(options: EditOptions) {
                     change.patch,
                     system
                 );
-                form = patchForm(bankMSB, bankLSB, program, false);
+                form = patchForm(part, bankMSB, bankLSB, program, undefined);
             } else form = unitForm(change, part, unit, system, 0);
             if (!form) continue;
             const { drumPitchStep, sysEx } = form;
@@ -731,7 +709,7 @@ export function tryUnit(
     attempt: "first note" | "before" | "after"
 ) {
     const locks = ctx.locks;
-    const status = ctx.channels[part];
+    const status = ctx.parts[part];
     const track = ctx.cursor.track;
     const open = status.openUnits.get(unit);
     if (open?.failedRouting === locks.routing && open.failedTrack === track)
@@ -775,26 +753,69 @@ export function tryUnit(
 }
 
 /**
+ * Opens the receive channel lock of every part that has one, at the start of the file and after every reset.
+ * It goes in right before the first kept voice message that reaches the part in the file or in the output
+ * (see {@link writeOpenUnits}), so the part hears no message of the wrong channel,
+ * or at the part's first note after its other locks, so they can still go on the channel the part had.
+ * @param ctx The edit context.
+ * @internal
+ */
+export function openRxUnits(ctx: EditContext) {
+    const locks = ctx.locks;
+    for (const part of locks.rxParts) {
+        // Never tried, so the first event that reaches the part tries it
+        ctx.parts[part].openUnits.set("rx", {
+            failedRouting: -1,
+            failedTrack: -1
+        });
+        locks.openParts.add(part);
+    }
+}
+
+/**
  * Tries the open lock units of the parts an event reaches in the output right before it (see {@link tryUnit}).
+ * The receive channel lock is tried only before a voice message the edit keeps, there it also goes in for the parts
+ * the message reaches in the file (the parts the lock moves onto its channel).
+ * A cleared part's Rx OFF goes in only before a kept voice message that reaches it in the output, so a cleared part
+ * alone on its channel never gets one.
  * @param ctx The edit context.
  * @param parts The parts the event reaches in the output.
- * @param skip A part to leave out, the one whose first note this event is (it writes all of its units).
+ * @param voice For a voice message: the parts that play it in the file (see playingParts), if it is a note on that
+ * is the first note of those of them that wait for one (it writes all of their units, see firstNoteOn)
+ * and if the edit keeps it. Undefined for a System Exclusive.
  * @internal
  */
 export function writeOpenUnits(
     ctx: EditContext,
     parts: readonly number[],
-    skip = -1
+    voice?: {
+        readonly sourceParts: readonly number[];
+        readonly firstNote: boolean;
+        readonly kept: boolean;
+    }
 ) {
     const locks = ctx.locks;
+    const rx = voice?.kept === true;
+    const firstNoteOf = (part: number) =>
+        voice?.firstNote === true &&
+        ctx.parts[part].isFirstNoteOn &&
+        voice.sourceParts.includes(part);
     for (const part of parts) {
-        if (part === skip || !locks.openParts.has(part)) continue;
-        const status = ctx.channels[part];
+        if (!locks.openParts.has(part) || firstNoteOf(part)) continue;
+        const status = ctx.parts[part];
         // A write can change the routing (a receive channel lock). The part's units after it see the new routing,
         // A unit before it that failed gets its next try at the next event that reaches the part
         for (const unit of status.openUnits.keys())
-            tryUnit(ctx, part, unit, "before");
+            if (unit !== "rx" || rx) tryUnit(ctx, part, unit, "before");
     }
+    if (!rx || !voice) return;
+    for (const part of voice.sourceParts)
+        if (
+            !parts.includes(part) &&
+            ctx.parts[part].openUnits.has("rx") &&
+            !firstNoteOf(part)
+        )
+            tryUnit(ctx, part, "rx", "before");
 }
 
 /**
@@ -837,10 +858,7 @@ export function openWrittenUnits(
         if (unit === "rx") {
             const value =
                 ctx.options.channelChanges.get(part)?.midiParams?.rxChannel;
-            if (
-                typeof value !== "number" ||
-                !canWriteRxLock(outputSystem(ctx), part, value)
-            )
+            if (typeof value !== "number" || !canWriteRxLock(part, value))
                 continue;
         }
         // Waiting already, or tried in this step. Only the part's earlier lock opens a tried unit again
@@ -888,11 +906,13 @@ export function writeOpenedUnits(
  */
 export function warnOpenUnits(ctx: EditContext) {
     for (const part of ctx.locks.openParts) {
-        const units = ctx.channels[part].openUnits;
-        for (const unit of units.keys())
-            SpessaLog.warn(
-                `Part ${part} ends without its ${unit} lock: no message could reach the part alone ` +
-                    "before its first note or after the file changed it."
-            );
+        const units = ctx.parts[part].openUnits;
+        for (const [unit, open] of units)
+            // An Rx lock that no message needed since the last reset was never tried
+            if (open.failedRouting !== -1)
+                SpessaLog.warn(
+                    `Part ${part} ends without its ${unit} lock: no message could reach the part alone ` +
+                        "before its first note or after the file changed it."
+                );
     }
 }

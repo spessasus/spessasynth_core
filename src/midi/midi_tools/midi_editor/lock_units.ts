@@ -5,7 +5,6 @@ import {
     PART_PARAMETER_COUNT,
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
-import type { MIDISystem } from "../../../soundbank/types";
 import type { ChannelModification, EditOptions } from "./types";
 
 /**
@@ -100,7 +99,7 @@ export function fineTuneOf(change: ChannelModification, fileFineTune: number) {
 }
 
 /**
- * A lock unit of a part that could not be placed yet (see `ChannelStatus.openUnits`).
+ * A lock unit of a part that could not be placed yet (see `PartStatus.openUnits`).
  * @internal
  */
 export interface OpenUnit {
@@ -145,14 +144,14 @@ export interface LockState {
      */
     readonly opened: { part: number; unit: LockUnit; tried: boolean }[];
     /**
-     * The parts with open units (see `ChannelStatus.openUnits`).
+     * The parts with open units (see `PartStatus.openUnits`).
      */
     readonly openParts: Set<number>;
     /**
-     * The whole semitones of each part's written fine tune, for the parts that have some and haven't been warned
-     * about yet (see `ChannelStatus.semitonesWarned`). They are checked again when the routing changes.
+     * The parts with an `rx` unit: the ones with a locked receive channel, and the cleared ones (Rx OFF, see
+     * lockedChange). It opens at the start of the file and after every reset (see `openRxUnits`).
      */
-    readonly semitones: Map<number, number>;
+    readonly rxParts: readonly number[];
 }
 
 /**
@@ -172,6 +171,7 @@ export function createLockState(
         partCount
     ).fill(undefined);
     let hasWriteBacks = false;
+    const rxParts = new Array<number>();
     for (const [part, change] of options.channelChanges) {
         if (part < 0 || part >= partCount) continue;
         const base = part * PART_PARAMETER_COUNT;
@@ -198,6 +198,7 @@ export function createLockState(
 
                 case "rx": {
                     set(channelParameterId("rxChannel"), unit);
+                    rxParts.push(part);
                     break;
                 }
 
@@ -243,6 +244,9 @@ export function createLockState(
             }
         }
     }
+    // A cleared part has only its Rx OFF, which never opens from a write
+    for (const part of options.clearedChannels)
+        if (part >= 0 && part < partCount) rxParts.push(part);
     return {
         writeBackUnits,
         unitOrder,
@@ -250,26 +254,37 @@ export function createLockState(
         routing: 0,
         opened: [],
         openParts: new Set(),
-        semitones: new Map()
+        rxParts
     };
 }
 
 /**
- * Decides if a locked receive channel can be written for a part from its own port.
- * XG counts it from the part's group of 4 ports, GS writes a channel on the part's port.
- * Writing it modulo would move the lock to another group or port (part 70 locked to 5 would read back as 69).
- * @param system The MIDI system the editor writes for.
- * @param channel The part's channel.
+ * Decides if a locked receive channel can be written for a part: OFF, or a channel of the part's group of 4 ports.
+ * XG counts the receive channel in the group, GS picks the port of the group with RX PORT and the channel on it
+ * with Rx (see `acceptsRxPort`). Another group can't be reached, writing it modulo would move the lock
+ * (part 70 locked to 5 would read back as 69).
+ * @param part The part.
  * @param value The locked receive channel, -1 for OFF.
  * @internal
  */
-export function canWriteRxLock(
-    system: MIDISystem,
-    channel: number,
-    value: number
-) {
-    if (value === -1) return true;
-    return system === "xg"
-        ? value >> 6 === channel >> 6
-        : value >> 4 === channel >> 4;
+export function canWriteRxLock(part: number, value: number) {
+    return value === -1 || value >> 6 === part >> 6;
+}
+
+// A cleared part's messages all go, the only lock it gets is Rx OFF
+const CLEARED_PART: ChannelModification = { midiParams: { rxChannel: -1 } };
+
+/**
+ * The options a part's lock units are written from: its modification, or for a cleared part only a receive
+ * channel locked to OFF. That one goes in only where another part plays a channel the cleared part receives
+ * in the output (see `writeOpenUnits`).
+ * @param options The edit options.
+ * @param part The part.
+ * @returns The options, undefined for a part without any.
+ * @internal
+ */
+export function lockedChange(options: EditOptions, part: number) {
+    return options.clearedChannels.has(part)
+        ? CLEARED_PART
+        : options.channelChanges.get(part);
 }

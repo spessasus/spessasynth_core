@@ -73,7 +73,8 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
         this.controllerChange(part, cc as MIDIController, resetValue >> 7);
     }
 
-    part.rxPort = defaultRxPort(part.channel);
+    // A locked receive channel also keeps the port it listens to
+    if (!this.isRxLocked(part)) part.rxPort = defaultRxPort(part.channel);
     for (const parameter of PART_RESET_PARAMETERS) {
         switch (parameter) {
             case "pressure": {

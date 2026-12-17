@@ -34,21 +34,38 @@ import {
 /**
  * What one voice message of the file becomes in the edited file, decided from the file and the options only.
  * The scan and the walk act on it and don't check the options again.
- * - `keep`: it stays (a kept note can still be transposed).
+ * - `keep`: it stays (a kept note can still be transposed). `unrestored` lists the playing parts that drop it for a
+ *   cleared parameter or a drum setup, which have no value to write back after it (the walk warns about them).
+ *   A part that locks what it writes gets its value back right after it (see openWrittenUnits).
  * - `delete`: it goes away and changes nothing else. A cleared channel's message, or a locked controller,
  *   program change, pitch wheel or pressure. It reads and selects no N/RPN parameter.
  * - `deleteDataEntry`: a data entry of a locked parameter goes away,
  *   with the selection it read first (see the scan).
- * - `retune`: a fine tune data entry, written again with the relative fine tune added.
- *   `value` is the file's fine tune in cents. Like a deleted data entry it takes the selection it read first with it,
- *   and before the part's first note nothing is written (the first note writes the tune).
+ * - `allNotesOff`: a mono on or poly on of a cleared poly mode. It also ends the channel's notes,
+ *   so an all notes off takes its place.
+ * - `retune`: a fine tune data entry, written again with the relative fine tune of `part` added (the lead part,
+ *   see leadPart). `value` is the file's fine tune in cents. Like a deleted data entry it takes the selection it read
+ *   first with it, and before the part's first note nothing is written (the first note writes the tune).
+ *
+ * `delete` and `deleteDataEntry` from one part (see decidePart) can name the parameter they have no value to write
+ * back for in `unrestored`.
  * @internal
  */
 export type EventDecision =
-    | { kind: "keep" }
-    | { kind: "delete" }
-    | { kind: "deleteDataEntry" }
-    | { kind: "retune"; value: number };
+    | { kind: "keep"; unrestored?: readonly UnrestoredPart[] }
+    | { kind: "delete"; unrestored?: string }
+    | { kind: "deleteDataEntry"; unrestored?: string }
+    | { kind: "allNotesOff" }
+    | { kind: "retune"; value: number; part: number };
+
+/**
+ * A part that hears a kept message although its options drop it, with what the message sets.
+ * @internal
+ */
+export interface UnrestoredPart {
+    readonly part: number;
+    readonly parameter: string;
+}
 
 /**
  * A channel MIDI parameter change, from an RPN or a SysEx.
@@ -62,6 +79,7 @@ export type ChannelParamChange = Extract<
 const KEEP: EventDecision = { kind: "keep" };
 const DELETE: EventDecision = { kind: "delete" };
 const DELETE_DATA_ENTRY: EventDecision = { kind: "deleteDataEntry" };
+const ALL_NOTES_OFF: EventDecision = { kind: "allNotesOff" };
 
 /**
  * The option that replaces each effect, its file messages are deleted when it is set (or cleared).
@@ -95,7 +113,20 @@ export function createSourceTracker(
     // The edited file starts in the synth's default system like the file, the editor replaces resets in place.
     // The tracker would replace its starting system too, so the replacement only starts once the tracker is made
     let replacing = false;
+    // The receive channels the edited file gives the parts: a lock the editor writes, and the own channel of a part
+    // Whose Rx is cleared or that is cleared, the editor drops their Rx and RX PORT messages.
+    // A lock outside the part's group isn't written, the file's Rx stays (writeUnit warns).
+    // A cleared part's Rx OFF exists only in the output, see playingParts
+    const lockedRx = new Map<number, number>();
+    for (const [part, change] of options.channelChanges) {
+        const rx = change.midiParams?.rxChannel;
+        if (rx === "clear") lockedRx.set(part, part);
+        else if (typeof rx === "number" && canWriteRxLock(part, rx))
+            lockedRx.set(part, rx);
+    }
+    for (const part of options.clearedChannels) lockedRx.set(part, part);
     const source = new MIDIStateTracker(midi, {
+        lockedRx,
         ports,
         replaceSystem: (system) => {
             if (!replacing) return system;
@@ -178,85 +209,214 @@ export function isSystemEntry(
 }
 
 /**
+ * The parts that play a voice message: its receivers in the source tracker, without the cleared parts.
+ * A cleared part stays on its own channel in the source (see createSourceTracker) and gets Rx OFF in the output
+ * before a message another part plays on it (see openRxUnits).
+ * @param options The edit options.
+ * @param receivers The parts that receive the message in the source tracker.
+ * @returns The list itself when no receiver is cleared.
+ */
+export function playingParts(
+    options: EditOptions,
+    receivers: readonly number[]
+) {
+    const cleared = options.clearedChannels;
+    return cleared.size === 0 || receivers.every((p) => !cleared.has(p))
+        ? receivers
+        : receivers.filter((p) => !cleared.has(p));
+}
+
+/**
+ * The lead part of a channel's messages: the playing part at the channel's own address when it receives the channel,
+ * otherwise the first playing part that does. The notes get its key shift and a retuned fine tune its relative tune
+ * (the other parts on the channel play them as they are, the walk warns when their shift differs).
+ * @param options The edit options.
+ * @param source The source tracker, after it got the message.
+ * @param channel The channel, with the port offset.
+ * @returns The part, -1 when no part plays the channel.
+ */
+export function leadPart(
+    options: EditOptions,
+    source: MIDIStateTracker,
+    channel: number
+) {
+    return leadOf(playingParts(options, source.receiversOf(channel)), channel);
+}
+
+/**
+ * The lead part among the playing parts of a channel, see {@link leadPart}.
+ * @param playing The playing parts.
+ * @param channel The channel, with the port offset.
+ */
+function leadOf(playing: readonly number[], channel: number) {
+    if (playing.length === 0) return -1;
+    return playing.includes(channel) ? channel : playing[0];
+}
+
+/**
  * Decides what a voice message of the file becomes. The scan and the walk both ask this.
+ * Every part that plays it decides on its own (see decidePart):
+ * - No part receives it: it stays as the file has it.
+ * - Only cleared parts receive it, or every playing part drops it: it goes.
+ * - Otherwise it stays, as the lead part's retune when it has one (see leadPart). The parts that drop it get their
+ *   locked value back right after it, or are listed in `unrestored` when they have none.
  * System Exclusive entries are decided by {@link decideEntry} and resets by {@link decideReset}.
- * Part N is channel N here, the editor doesn't follow Rx yet. Only the N/RPN registers come from the part
- * that receives the channel (see channelPart).
  * @param options The edit options.
  * @param source The source tracker, after it got the message.
  * @param e The voice message.
- * @param channel Its channel with the port offset, -1 above the file's channels.
+ * @param result The source tracker's result for it.
  */
 export function decideEvent(
     options: EditOptions,
     source: MIDIStateTracker,
     e: MIDIMessage,
-    channel: number
+    result: TrackerResult
 ) {
-    // Above the file's channels nothing plays, the voice messages are left alone (the sequencer drops them)
-    if (channel < 0) return KEEP;
-    if (options.clearedChannels.has(channel)) return DELETE;
-    const change = options.channelChanges.get(channel);
+    const channel = result.channel;
+    // Above the file's channels nothing plays, the voice messages are left alone (the sequencer drops them).
+    // A message no part receives is kept as the file has it, it changes nothing for any part
+    if (channel < 0 || result.receivers.length === 0) return KEEP;
+    const playing = playingParts(options, result.receivers);
+    if (playing.length === 0) return DELETE;
+    if (playing.length === 1)
+        return decidePart(options, source.parts[playing[0]], e);
+    const lead = leadOf(playing, channel);
+    let leadDecision = KEEP;
+    let keeps = false;
+    let unrestored: UnrestoredPart[] | undefined;
+    for (const part of playing) {
+        const decision = decidePart(options, source.parts[part], e);
+        if (part === lead) leadDecision = decision;
+        switch (decision.kind) {
+            case "keep":
+            case "retune": {
+                keeps = true;
+                break;
+            }
+
+            case "allNotesOff": {
+                (unrestored ??= []).push({ part, parameter: "poly mode" });
+                break;
+            }
+
+            case "delete":
+            case "deleteDataEntry": {
+                if (decision.unrestored !== undefined)
+                    (unrestored ??= []).push({
+                        part,
+                        parameter: decision.unrestored
+                    });
+            }
+        }
+    }
+    // Every playing part drops it, they all decide the same kind for one message
+    if (!keeps) return leadDecision;
+    if (leadDecision.kind === "retune") return leadDecision;
+    return unrestored === undefined
+        ? KEEP
+        : ({ kind: "keep", unrestored } satisfies EventDecision);
+}
+
+/**
+ * Decides what a voice message of the file means for one part that plays it, from the part's options.
+ * @param options The edit options.
+ * @param part The part in the source tracker, after it got the message.
+ * @param e The voice message.
+ */
+function decidePart(
+    options: EditOptions,
+    part: TrackedPart,
+    e: MIDIMessage
+): EventDecision {
+    const change = options.channelChanges.get(part.channel);
     switch (e.statusByte & 0xf0) {
         case MIDIMessageTypes.programChange: {
-            return change?.patch ? DELETE : KEEP;
+            if (!change?.patch) return KEEP;
+            return change.patch === "clear"
+                ? { kind: "delete", unrestored: "patch" }
+                : DELETE;
         }
 
         case MIDIMessageTypes.pitchWheel: {
-            return change?.midiParams?.pitchWheel === undefined ? KEEP : DELETE;
+            const value = change?.midiParams?.pitchWheel;
+            if (value === undefined) return KEEP;
+            return value === "clear"
+                ? { kind: "delete", unrestored: "pitch wheel" }
+                : DELETE;
         }
 
         case MIDIMessageTypes.channelPressure: {
-            return change?.midiParams?.pressure === undefined ? KEEP : DELETE;
+            const value = change?.midiParams?.pressure;
+            if (value === undefined) return KEEP;
+            return value === "clear"
+                ? { kind: "delete", unrestored: "pressure" }
+                : DELETE;
         }
 
         case MIDIMessageTypes.controllerChange: {
             const cc = e.data[0] as MIDIController;
-            if (deletesController(change, cc)) return DELETE;
+            if (deletesController(change, cc)) {
+                if (
+                    cc === MIDIControllers.monoModeOn ||
+                    cc === MIDIControllers.polyModeOn
+                )
+                    return ALL_NOTES_OFF;
+                const cleared = clearedController(change, cc);
+                return cleared === undefined
+                    ? DELETE
+                    : { kind: "delete", unrestored: cleared };
+            }
             if (
                 cc !== MIDIControllers.dataEntryMSB &&
                 cc !== MIDIControllers.dataEntryLSB
             )
                 return KEEP;
             // A data entry: what the selected parameter means. Unrecognized parameters are kept as-is
-            const data = parameterMeaning(
-                channelPart(source, channel),
-                channel
-            );
+            const data = parameterMeaning(part);
             switch (data.type) {
                 case "Channel Drum Setup": {
+                    // The tracker doesn't follow drum setups, so there is never a value to write back
                     return shouldClearChannelDrum(
                         options.channelChanges,
-                        channel,
+                        part.channel,
                         data.key,
                         data.parameter
                     )
-                        ? DELETE_DATA_ENTRY
+                        ? { kind: "deleteDataEntry", unrestored: "drum setup" }
                         : KEEP;
                 }
 
                 case "Controller Change": {
                     // NRPN can change controllers too!
-                    return deletesController(change, data.controller)
+                    if (!deletesController(change, data.controller))
+                        return KEEP;
+                    const cleared = clearedController(change, data.controller);
+                    return cleared === undefined
                         ? DELETE_DATA_ENTRY
-                        : KEEP;
+                        : { kind: "deleteDataEntry", unrestored: cleared };
                 }
 
                 case "Channel MIDI Param": {
                     const decision = decideChannelParam(
                         options,
-                        source.system,
-                        channel,
+                        part.channel,
                         data
                     );
-                    if (decision === "drop") return DELETE_DATA_ENTRY;
+                    if (decision === "drop")
+                        return change?.midiParams?.[data.parameter] === "clear"
+                            ? {
+                                  kind: "deleteDataEntry",
+                                  unrestored: data.parameter
+                              }
+                            : DELETE_DATA_ENTRY;
                     // Only a fine tune is retuned, the parameter check is for the value's type
                     return decision === "retune" &&
                         data.parameter === "fineTune"
-                        ? ({
+                        ? {
                               kind: "retune",
-                              value: data.value
-                          } satisfies EventDecision)
+                              value: data.value,
+                              part: part.channel
+                          }
                         : KEEP;
                 }
             }
@@ -264,6 +424,29 @@ export function decideEvent(
         }
     }
     return KEEP;
+}
+
+/**
+ * What a controller change that the options delete sets, when the options clear it and have no value to write back.
+ * @param change The part's options.
+ * @param cc The controller number.
+ * @returns A name for the warning, undefined when the options lock it.
+ */
+function clearedController(
+    change: ChannelModification | undefined,
+    cc: MIDIController
+) {
+    const value = change?.controllers?.get(cc);
+    if (value === "clear") return `controller ${cc}`;
+    // A bank select goes with a locked or cleared patch, the locked one comes back with the next program change
+    if (
+        value === undefined &&
+        (cc === MIDIControllers.bankSelect ||
+            cc === MIDIControllers.bankSelectLSB) &&
+        change?.patch === "clear"
+    )
+        return "patch";
+    return undefined;
 }
 
 /**
@@ -366,7 +549,7 @@ export function decideEntry(
         }
 
         case "Channel MIDI Param": {
-            return decideChannelParam(options, source.system, syx.part, syx);
+            return decideChannelParam(options, syx.part, syx);
         }
 
         case "Controller Change": {
@@ -398,37 +581,34 @@ export function decideEntry(
  * It is dropped if the parameter (or the drum mode, through a locked patch) is locked,
  * and a fine tune is written again with the relative fine tune added (`retune`).
  * @param options The edit options.
- * @param system The current system.
  * @param channel The channel, with the port offset.
  * @param data The parameter and its value.
  */
 export function decideChannelParam(
     options: EditOptions,
-    system: MIDISystem,
     channel: number,
     data: Pick<ChannelParamChange, "parameter">
 ) {
     const channelChange = options.channelChanges.get(channel);
-    // RX PORT stays as the file has it (the editor doesn't track the port a part listens to),
-    // Except for a written Rx channel lock (like in the synth, the lock freezes the port too) and a cleared Rx channel.
-    // A lock the part's port can't express isn't written, the file's Rx messages and RX PORT stay together
+    // RX PORT stays as the file has it, except for a written Rx channel lock (like in the synth, the lock freezes the
+    // Port too) and a cleared Rx channel.
+    // A lock outside the part's group isn't written, the file's Rx messages and RX PORT stay together
     if (data.parameter === "rxPort") {
         const lockedRx = channelChange?.midiParams?.rxChannel;
         return lockedRx === undefined ||
-            (typeof lockedRx === "number" &&
-                !canWriteRxLock(system, channel, lockedRx))
+            (typeof lockedRx === "number" && !canWriteRxLock(channel, lockedRx))
             ? "keep"
             : "drop";
     }
 
     // Locked, remove
     // The first note on inserts the locked value with the relative tune added, so we delete it here.
-    // A receive channel lock the part's port can't express is not written, so the file's message stays
+    // A receive channel lock outside the part's group is not written, so the file's message stays
     const locked = channelChange?.midiParams?.[data.parameter];
     const keepsFileRx =
         data.parameter === "rxChannel" &&
         typeof locked === "number" &&
-        !canWriteRxLock(system, channel, locked);
+        !canWriteRxLock(channel, locked);
     if (locked !== undefined && !keepsFileRx) return "drop";
     // A locked patch owns the drum mode too, like bank select.
     // A cleared patch only removes program changes and bank selects, the drum mode stays
@@ -476,38 +656,20 @@ export function deletesController(
 }
 
 /**
- * The part of the source tracker whose N/RPN registers a channel's data entries read:
- * the part at the channel's address when it receives the channel, otherwise the first part that receives it.
- * When no part receives the channel, its data entries change nothing, and this is the part at the channel's address.
- * @param source The source tracker.
- * @param channel The channel, with the port offset.
- */
-export function channelPart(source: MIDIStateTracker, channel: number) {
-    const receivers = source.receiversOf(channel);
-    return source.parts[
-        receivers.length === 0 || receivers.includes(channel)
-            ? channel
-            : receivers[0]
-    ];
-}
-
-/**
  * What a data entry means: the part's selected RPN or NRPN with its data entry value, like the synth reads it.
  * Unlike the synth, an NRPN is read in every system (the editor also edits the NRPN that GM ignores).
- * @param part The part whose registers the data entry reads (see channelPart), after the source tracker got it.
- * @param channel The data entry's channel, with the port offset. The result is addressed to it,
- * since the editor's locks are per channel (part N is channel N until the editor follows Rx).
+ * @param part The part whose registers the data entry reads, after the source tracker got it.
+ * The result is addressed to the part.
  * @param value The 14-bit data entry value, the part's current one by default.
  */
 export function parameterMeaning(
     part: TrackedPart,
-    channel: number,
     value = part.controllers[MIDIControllers.dataEntryMSB]
 ) {
     const selected = selectedParameter(part.controllers, part.isRegistered);
     return part.isRegistered
-        ? MIDIUtils.analyzeRPN(channel, selected, value)
-        : MIDIUtils.analyzeNRPN(channel, selected, value);
+        ? MIDIUtils.analyzeRPN(part.channel, selected, value)
+        : MIDIUtils.analyzeNRPN(part.channel, selected, value);
 }
 
 /**

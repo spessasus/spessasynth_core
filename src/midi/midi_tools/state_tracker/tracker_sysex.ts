@@ -4,11 +4,7 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import { analyzeSysEx } from "../midi_utils";
 import { sysExAction } from "./system_rules";
 import { channelParameterId } from "./part_parameters";
-import {
-    drumSetupReaches,
-    rxChannelAfterRxPort,
-    rxChannelFromEntry
-} from "./part_rules";
+import { rxChannelAfterRxPort, rxChannelFromEntry } from "./part_rules";
 
 /**
  * Decides a System Exclusive like the synthesizer (systemExclusive in processor.ts) and applies the analyzer's
@@ -36,6 +32,7 @@ export function systemExclusive(
     }
     const reached = this.reachedParts;
     for (const entry of analyzed) {
+        this.addReachedParts(entry, reached);
         switch (entry.type) {
             case "Global MIDI Param": {
                 if (entry.parameter === "keyShift")
@@ -70,21 +67,9 @@ export function systemExclusive(
                 break;
             }
 
-            // A drum setup reaches every part that uses its map
-            case "Map Drum Setup": {
-                for (const part of this.parts)
-                    if (
-                        drumSetupReaches(part.drumMap, entry.drumMap) &&
-                        !reached.includes(part.channel)
-                    )
-                        reached.push(part.channel);
-                break;
-            }
-
             case "Controller Change": {
                 const part = this.partAt(entry.part);
                 if (!part) break;
-                if (!reached.includes(part.channel)) reached.push(part.channel);
                 // The synthesizer sends it to the addressed part through its controller handler.
                 // A bank select from a SysEx is received in GM too
                 this.controllerChange(
@@ -99,13 +84,21 @@ export function systemExclusive(
             case "Program Change": {
                 const part = this.partAt(entry.part);
                 if (!part) break;
-                if (!reached.includes(part.channel)) reached.push(part.channel);
                 this.programChange(part, entry.value);
                 break;
             }
 
             case "Channel MIDI Param": {
                 const parameter = entry.parameter;
+                const part = this.partAt(entry.part);
+                // A locked receive channel ignores Rx CHANNEL and RX PORT, the part keeps its port too.
+                // The synthesizer refuses them (setMIDIParameter, MIDIChannel.setRxPort), nothing changes
+                if (
+                    part &&
+                    (parameter === "rxChannel" || parameter === "rxPort") &&
+                    this.isRxLocked(part)
+                )
+                    break;
                 if (
                     parameter === "rxChannel" ||
                     parameter === "rxPort" ||
@@ -113,9 +106,7 @@ export function systemExclusive(
                     parameter === "efxAssign"
                 )
                     result.routingChanged = true;
-                const part = this.partAt(entry.part);
                 if (!part) break;
-                if (!reached.includes(part.channel)) reached.push(part.channel);
                 this.wrote(part, channelParameterId(parameter));
                 switch (parameter) {
                     case "rxChannel": {
@@ -164,7 +155,8 @@ export function systemExclusive(
                 break;
             }
 
-            // These change nothing the tracker follows
+            // These change nothing the tracker follows. A drum setup reaches every part that uses its map
+            case "Map Drum Setup":
             case "GS Reverb Param":
             case "GS Chorus Param":
             case "GS Delay Param":

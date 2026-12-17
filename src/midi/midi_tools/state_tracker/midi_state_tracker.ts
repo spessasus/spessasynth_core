@@ -11,6 +11,7 @@ import { PortTracker } from "../port_tracker";
 import { fillWithDefaults } from "../../../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
 import { buildReceiveTable } from "./receive_rules";
+import { drumSetupReaches } from "./part_rules";
 import type { SysExAction } from "./system_rules";
 import { TrackedPart } from "./tracked_part";
 import { PART_PARAMETER_COUNT } from "./part_parameters";
@@ -66,6 +67,13 @@ export interface MIDIStateTrackerOptions {
      * Without it the tracker creates its own.
      */
     ports?: PortTracker;
+    /**
+     * The parts whose receive channel is locked, with the absolute channel they receive (-1 is OFF),
+     * like a synthesizer part with `lockMIDIParameter("rxChannel")`.
+     * The part starts on that channel and keeps it: its Rx CHANNEL and RX PORT messages are ignored
+     * and a reset keeps the channel and the port.
+     */
+    lockedRx?: ReadonlyMap<number, number>;
 }
 
 /**
@@ -77,7 +85,8 @@ export const DEFAULT_MIDI_STATE_TRACKER_OPTIONS: MIDIStateTrackerOptions = {
     deviceID: -1,
     replaceSystem: undefined,
     getPreset: undefined,
-    ports: undefined
+    ports: undefined,
+    lockedRx: undefined
 };
 
 /**
@@ -157,6 +166,7 @@ const NO_ENTRIES: readonly AnalyzedMessage.SysEx[] = [];
  * Limits (the tracker follows the synthesizer's defaults with a fixed sound bank):
  * - Host settings and locks are not known: muted channels, the black MIDI voice filter, presetLock and the
  *   other locks, nrpnParamLock, the custom vibrato and the system key shift parameters.
+ *   Only a locked receive channel can be given (see {@link MIDIStateTrackerOptions.lockedRx}).
  * - Drum setups are not tracked, so a drum key with rxNoteOn off still sets the portamento note.
  * - MIDI Tuning Standard tunings are not tracked, a tuned note sets the portamento note by its own key.
  * - A sound bank loaded in the middle of a song is not known, the preset lookup is fixed.
@@ -329,6 +339,15 @@ export class MIDIStateTracker {
         this.writtenParameters.length = 0;
         this.ports.reset();
         for (const part of this.parts) part.initialize();
+        // A locked part gets its channel like the synth sets the value and then locks it.
+        // The port is the one of that channel, which is what writing the lock leaves the part on
+        const locked = this.options.lockedRx ?? new Map<number, number>();
+        for (const [index, rx] of locked) {
+            const part = this.parts[index];
+            if (!part) continue;
+            part.rxChannel = rx;
+            if (rx >= 0) part.rxPort = rx >> 4;
+        }
         // The parts start over on their own channels, whatever the table held before
         this.receiversDirty = true;
         this.resetSystem(this.replace(this.options.system));
@@ -437,12 +456,53 @@ export class MIDIStateTracker {
     }
 
     /**
+     * The parts one System Exclusive entry reaches, added to a list once each: a part entry reaches its part,
+     * a drum setup every part that uses its map now. The tracker applies an entry to these parts,
+     * and the MIDI editor asks it for a message it has yet to write.
+     * @param entry The analyzed entry.
+     * @param reached The list to add the parts to.
+     */
+    public addReachedParts(entry: AnalyzedMessage.SysEx, reached: number[]) {
+        switch (entry.type) {
+            case "Map Drum Setup": {
+                for (const part of this.parts)
+                    if (
+                        drumSetupReaches(part.drumMap, entry.drumMap) &&
+                        !reached.includes(part.channel)
+                    )
+                        reached.push(part.channel);
+                return;
+            }
+
+            case "Controller Change":
+            case "Program Change":
+            case "Channel MIDI Param": {
+                const part = this.partAt(entry.part);
+                if (part && !reached.includes(part.channel))
+                    reached.push(part.channel);
+                return;
+            }
+        }
+    }
+
+    /**
+     * If the options lock the receive channel of a part (see {@link MIDIStateTrackerOptions.lockedRx}).
+     * @param part The part.
+     * @internal
+     */
+    protected isRxLocked(part: TrackedPart) {
+        return this.options.lockedRx?.has(part.channel) === true;
+    }
+
+    /**
      * Sets the absolute receive channel of a part, the single place that does it (like setMIDIParameter).
+     * A locked receive channel stays, like in the synthesizer.
      * @param part The part.
      * @param rx The absolute receive channel, -1 is OFF.
      * @internal
      */
     protected setRxChannel(part: TrackedPart, rx: number) {
+        if (this.isRxLocked(part)) return;
         // The receive table only depends on the receive channels
         if (rx !== part.rxChannel) this.receiversDirty = true;
         part.rxChannel = rx;

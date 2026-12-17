@@ -398,8 +398,9 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     );
 }
 
-// 11b. Port wraps the editor joins across ticks keep the track's start port: the conductor track's block A setup
-// Still reaches port A after block B program changes at two ticks are written as channel messages on port B
+// 11b. Port wraps the editor writes on a track without a port event keep the track's start port: the conductor
+// Track's block A setup still reaches port A after the random pan locks of parts 32 and 33 (port C, listening to
+// Port A through RX PORT) come back right after the conductor's pans, wrapped for port C
 {
     const m = new MIDIBuilder({ name: "wraps", format: 1 });
     const conductor = m.tracks[0];
@@ -409,49 +410,56 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         )
     );
     conductor.pushEvents(MIDIUtils.reset(0, "gs"));
+    for (const part of [32, 33])
+        conductor.pushEvents(
+            ...MIDIUtils.fromAnalyzedMessage(
+                {
+                    type: "Channel MIDI Param",
+                    part,
+                    parameter: "rxPort",
+                    value: 0
+                },
+                { ticks: 0, port: 0, preferredSystem: "gs" }
+            )
+        );
     m.addEvent(
         5,
         0,
         MIDIMessageTypes.systemExclusive,
         MIDIUtils.gs(0x40, 0x11, 0x00, [8, 5])
     );
-    m.addEvent(
-        10,
-        0,
-        MIDIMessageTypes.systemExclusive,
-        MIDIUtils.gs(0x50, 0x11, 0x00, [8, 3])
+    // The builder keeps voice messages off the conductor track, the file format allows them
+    conductor.pushEvents(
+        MIDIMessage.controllerChange(600, 0, MIDIControllers.pan, 30),
+        MIDIMessage.controllerChange(700, 1, MIDIControllers.pan, 40)
     );
-    m.addEvent(
-        20,
-        0,
-        MIDIMessageTypes.systemExclusive,
-        MIDIUtils.gs(0x50, 0x12, 0x00, [8, 4])
-    );
-    for (const p of [0, 1]) {
+    for (const p of [0, 2]) {
         m.addTrack(`port ${p}`, p);
-        m.noteOn(480, p + 1, 0, 60, 100);
-        m.noteOn(480, p + 1, 1, 60, 100);
-        m.noteOff(720, p + 1, 0, 60);
-        m.noteOff(720, p + 1, 1, 60);
+        const track = m.tracks.length - 1;
+        m.noteOn(480, track, 0, 60, 100);
+        m.noteOn(480, track, 1, 60, 100);
+        m.noteOff(720, track, 0, 60);
+        m.noteOff(720, track, 1, 60);
     }
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
-    const bankLock = {
-        controllers: new Map([[MIDIControllers.bankSelect, 8]])
-    };
+    const randomPan = { midiParams: { randomPan: true } };
     parsed.modify({
         channels: new Map([
-            [16, bankLock],
-            [17, bankLock]
+            [32, randomPan],
+            [33, randomPan]
         ])
     });
+    const ports = parsed.tracks[0].events
+        .filter((e) => e.statusByte === MIDIMessageTypes.midiPort)
+        .map((e) => `${e.ticks}:${e.data[0]}`)
+        .join(" ");
     check(
-        "11b. joined port wraps keep the conductor track on port A",
-        parsed.tracks[0].port === 0,
-        `port ${parsed.tracks[0].port}, events ${parsed.tracks[0].events
-            .filter((e) => e.statusByte === MIDIMessageTypes.midiPort)
-            .map((e) => `${e.ticks}:${e.data[0]}`)
-            .join(" ")}`
+        "11b. port wraps on the conductor track keep it on port A",
+        parsed.tracks[0].port === 0 &&
+            ports.includes("600:2") &&
+            ports.includes("700:2"),
+        `port ${parsed.tracks[0].port}, port events ${ports}`
     );
 }
 

@@ -3,6 +3,7 @@
 import { MIDIBuilder, MIDIMessage, MIDIMessageTypes } from "../../../src";
 import { EventCursor } from "../../../src/midi/midi_tools/midi_editor/event_cursor";
 import {
+    insertOnPort,
     PortTracker,
     portEvent
 } from "../../../src/midi/midi_tools/port_tracker";
@@ -39,6 +40,33 @@ function newFile(...tracks: number[][]) {
         );
     }
     return midi;
+}
+
+/**
+ * Puts messages for port 1 before the current event of track 0 (on port 0) in a port wrap, the way the editor's
+ * placer does: through the cursor's insertForPart and removeForPart, joining the last wrap.
+ */
+function wrapBefore(
+    midi: MIDIBuilder,
+    cursor: EventCursor,
+    ...events: MIDIMessage[]
+) {
+    const wrap = insertOnPort(
+        midi.tracks[0].events,
+        cursor.beforeIndex,
+        1,
+        0,
+        events,
+        cursor.lastWrap,
+        (index, inserted, insertedPort) => {
+            cursor.insertForPart(index, inserted, insertedPort);
+        },
+        (index) => {
+            cursor.removeForPart(index);
+        }
+    );
+    if (!wrap) throw new Error("The wrap can't go into the track.");
+    cursor.lastWrap = wrap;
 }
 
 const values = (midi: MIDIBuilder, track = 0) =>
@@ -263,9 +291,9 @@ function run(
     const { output, portEvents } = run(midi, (cursor, v) => {
         if (v === 1) {
             cursor.deleteCurrent();
-            cursor.insertBeforeOnPort(1, 0, marker(20, 100));
+            wrapBefore(midi, cursor, marker(20, 100));
         } else if (v === 2) {
-            cursor.insertBeforeOnPort(1, 0, marker(30, 101));
+            wrapBefore(midi, cursor, marker(30, 101));
         }
     });
     // Only the file's own MIDI Port events come through
@@ -293,7 +321,7 @@ function run(
     const { output, portEvents } = run(midi, (cursor, v) => {
         if (v !== 1) return;
         cursor.deleteCurrent();
-        cursor.insertBeforeOnPort(1, 0, marker(20, 100));
+        wrapBefore(midi, cursor, marker(20, 100));
         // Right after the wrapped message, inside the wrap
         const at = midi.tracks[0].events.findIndex((e) => value(e) === 100);
         cursor.insertInGroup(

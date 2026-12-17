@@ -10,15 +10,15 @@ import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { parseEditOptions } from "./edit_options";
-import { createChannelStatus } from "./channel_status";
+import { createPartStatus } from "./part_status";
 import { trackIndexAt } from "./missing_reset";
 import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
 import {
+    openRxUnits,
     openWrittenUnits,
     warnOpenUnits,
-    warnSemitones,
     writeOpenedUnits
 } from "./write_for_part";
 import type { PartPlacer } from "../place_for_part";
@@ -28,8 +28,22 @@ import type { MIDIMessage } from "../../midi_message";
  * A single-use class for editing a MIDI file.
  * It parses the options, then {@link apply} scans the file for the facts that need the future (see {@link scanEdit})
  * and walks it once. The event handlers are plain functions that get the {@link EditContext}.
- * Rx is not followed here yet: the editor treats part N as channel N, so a channel modification applies to the
- * messages of that channel even when the file moves the part with Rx or RX PORT.
+ * A channel modification is a change to that part: the editor follows Rx CHANNEL and RX PORT like the synth
+ * (with the options' own Rx locks, see createSourceTracker) and decides every voice message for the parts that
+ * receive it (see decideEvent).
+ *
+ * Limits:
+ * - An edit that changes the port map (clears a whole port) doesn't walk the file again with the new map.
+ * - Parts that receive one channel play its notes and fine tune messages with the lead part's key shift and
+ *   relative fine tune (see leadPart), the editor warns once per part.
+ * - A cleared parameter (not a cleared part) of a part that shares a channel: the channel's messages for it stay for
+ *   the other parts, so the part hears them. The same for a drum setup data entry that only some of the parts
+ *   lock or clear (the editor doesn't follow drum setups, so there is nothing to write back). Both warn once per
+ *   part and parameter.
+ * - A lock with no part System Exclusive (pitch wheel, pressure, XG fine tune, and a GS patch unless its bank LSB
+ *   and the part's are 0, as the GS tone number has no bank LSB) goes on a shared channel only at the part's first
+ *   note, with a warning. After a file's message or a Reset All Controllers on that channel it
+ *   waits for a place of its own, the end warning reports it when there is none.
  * @internal
  */
 export class MIDIEditor {
@@ -68,10 +82,14 @@ export class MIDIEditor {
         }
         const scan = this.scan();
 
-        // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer.
+        // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer, one part on each.
         // Always at least 16 channels, even if the file has no notes
-        const channels = Array.from({ length: midi.midiChannelCount }, (_, i) =>
-            createChannelStatus(this.options.channelChanges.get(i))
+        const parts = Array.from({ length: midi.midiChannelCount }, (_, i) =>
+            createPartStatus(this.options.channelChanges.get(i))
+        );
+        const noteShifts = Array.from(
+            { length: parts.length },
+            () => new Int16Array(128)
         );
         const ports = new PortTracker(midi);
         const source = createSourceTracker(midi, this.options, ports);
@@ -79,7 +97,7 @@ export class MIDIEditor {
         // The editor replaces the resets in the file itself, the tracker reads what it wrote
         const outputPorts = new PortTracker(midi);
         const output = new MIDIStateTracker(midi, { ports: outputPorts });
-        const locks = createLockState(this.options, channels.length);
+        const locks = createLockState(this.options, parts.length);
         // An event in the output can write a part parameter that the options lock.
         // The lock is written again right after it, unless the event was written for that lock (see openWrittenUnits)
         const process = (
@@ -95,11 +113,8 @@ export class MIDIEditor {
                 (action !== undefined &&
                     action !== "apply" &&
                     action !== "ignore")
-            ) {
+            )
                 locks.routing++;
-                // A part can receive another channel now
-                if (locks.semitones.size > 0) warnSemitones(ctx);
-            }
             if (locks.hasWriteBacks) openWrittenUnits(ctx, result, owner);
         };
         const cursor = new EventCursor(
@@ -142,7 +157,9 @@ export class MIDIEditor {
             midi,
             cursor,
             options: this.options,
-            channels,
+            parts,
+            noteShifts,
+            warnings: new Set(),
             ports,
             placer,
             locks,
@@ -150,6 +167,9 @@ export class MIDIEditor {
             output,
             scan
         };
+
+        // The parts start on their own channels, the receive channel locks go in before anything reaches them
+        openRxUnits(ctx);
 
         let clearedSetup = scan.clearedSystemSetup;
         // An empty track has nothing for the walk to visit, the setup goes in before it.

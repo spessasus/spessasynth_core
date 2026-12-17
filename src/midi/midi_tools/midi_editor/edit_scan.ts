@@ -5,16 +5,16 @@ import * as MIDIUtils from "../midi_utils";
 import { PortTracker } from "../port_tracker";
 import type { EditOptions } from "./types";
 import {
-    channelPart,
     createSourceTracker,
     decideEntry,
     decideEvent,
     decideReset,
     isSystemEntry,
+    playingParts,
     processSource,
     readSelection
 } from "./edit_rules";
-import { nullSelection } from "./channel_status";
+import { nullSelection } from "./part_status";
 
 /**
  * The facts about the edit that need the future, found before the walk.
@@ -54,13 +54,17 @@ export interface EditScan {
      */
     readonly deletedSelections: ReadonlySet<MIDIMessage>;
     /**
-     * The first halves of the relative fine tunes written again, with the file's complete fine tune in cents.
+     * The first halves of the relative fine tunes written again, with the file's complete fine tune in cents
+     * and their channel (with the port offset).
      * Parameter data arrives as two separate data entries (MSB and LSB, in any order),
      * a fine tune written again from its first half only would have a partial value.
      * When the second half follows before a note, a selection or a reset, the first half is written
      * with the complete value and the second half is deleted (see {@link secondHalves}).
      */
-    readonly completedHalves: ReadonlyMap<MIDIMessage, number>;
+    readonly completedHalves: ReadonlyMap<
+        MIDIMessage,
+        { readonly value: number; readonly channel: number }
+    >;
     /**
      * The second halves of the fine tunes in {@link completedHalves}, the walk deletes them when it reaches them.
      */
@@ -152,15 +156,18 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
 
     const meaningfulResets = new Set<MIDIMessage>();
     const deletedSelections = new Set<MIDIMessage>();
-    const completedHalves = new Map<MIDIMessage, number>();
+    const completedHalves = new Map<
+        MIDIMessage,
+        { value: number; channel: number }
+    >();
     const secondHalves = new Set<MIDIMessage>();
     const portEventTracks = new Set<number>();
     const keptNoteTracks = new Set<number>();
     // The last kept reset, it becomes meaningful when a kept note follows it
     let pendingReset: MIDIMessage | undefined;
     let sawNote = false;
-    // Like the walk's channel state: the first note since the last reset, the selection events no data entry
-    // Read yet, and the first half of a relative fine tune that awaits its second half
+    // Like the walk's state: the first note of each part since the last reset, and per channel the selection events
+    // No data entry read yet and the first half of a relative fine tune that awaits its second half
     const notePlayed = new Array<boolean>(channelCount).fill(false);
     const unreadSelection = Array.from({ length: channelCount }, () =>
         nullSelection()
@@ -168,9 +175,9 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
     const firstHalf = new Array<MIDIMessage | undefined>(channelCount);
     // For the setup of a cleared system: the first note on of the file before the edit, without Rx.
     // The earliest note on with a velocity above 0, or the earliest note on of any velocity when there is none.
-    // We don't use BasicMIDI.firstNoteOn here, it follows Rx and leaves out the notes of a part with Rx OFF,
-    // But the editor treats part N as channel N (Rx is not followed in the editor yet),
-    // So those notes would play before the setup
+    // We don't use BasicMIDI.firstNoteOn here, it follows the file's Rx and leaves out the notes of a part with
+    // Rx OFF, while the edit keeps the notes no part receives and can change the Rx with its locks.
+    // So those notes could play before the setup
     let firstNoteTicks = Infinity;
     let firstAnyNoteTicks = Infinity;
     // For format 2: the first note on that the edit keeps, the notes of cleared channels don't count
@@ -196,18 +203,21 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
                         unreadSelection[c] = nullSelection();
                     continue;
                 }
-                // A relative fine tune from a SysEx starts a new message, a later half belongs to it
+                // A relative fine tune from a SysEx starts a new message for its part,
+                // A later half on the channel the part receives belongs to it
                 if (
-                    syx.type === "Channel MIDI Param" &&
-                    decideEntry(options, source, syx, drumMapOf) === "retune"
+                    syx.type !== "Channel MIDI Param" ||
+                    decideEntry(options, source, syx, drumMapOf) !== "retune"
                 )
-                    firstHalf[syx.part] = undefined;
+                    continue;
+                const rx = source.parts[syx.part].rxChannel;
+                if (rx >= 0 && rx < channelCount) firstHalf[rx] = undefined;
             }
             return;
         }
         if (result.kind !== "voice") return;
         const channel = result.channel;
-        const decision = decideEvent(options, source, e, channel);
+        const decision = decideEvent(options, source, e, result);
         if ((e.statusByte & 0xf0) === MIDIMessageTypes.noteOn) {
             firstAnyNoteTicks = Math.min(firstAnyNoteTicks, e.ticks);
             if (isNoteOn(e)) {
@@ -219,8 +229,13 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
             }
         }
         // The walk leaves the messages above the file's channels alone,
-        // And a deleted message reads and selects nothing
-        if (channel < 0 || decision.kind === "delete") return;
+        // And a deleted or replaced message reads and selects nothing
+        if (
+            channel < 0 ||
+            decision.kind === "delete" ||
+            decision.kind === "allNotesOff"
+        )
+            return;
         if (isNoteOn(e)) {
             // A first note after a reset makes it meaningful
             sawNote = true;
@@ -228,7 +243,8 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
                 meaningfulResets.add(pendingReset);
                 pendingReset = undefined;
             }
-            notePlayed[channel] = true;
+            for (const part of playingParts(options, result.receivers))
+                notePlayed[part] = true;
             // Rewriting a pending half afterward would change what the note heard
             firstHalf[channel] = undefined;
             return;
@@ -255,23 +271,34 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
 
             case MIDIControllers.dataEntryMSB:
             case MIDIControllers.dataEntryLSB: {
-                const read = readSelection(
-                    unreadSelection[channel],
-                    channelPart(source, channel).isRegistered
-                );
-                // The deleted data entry takes the selection it read first with it
-                if (decision.kind !== "keep")
-                    for (const selection of read)
-                        deletedSelections.add(selection);
-                // A relative fine tune after the first note is written again, the first half waits
+                // Each playing part reads the selection of its own mode
+                const playing = playingParts(options, result.receivers);
+                for (const registered of [true, false]) {
+                    if (
+                        playing.every(
+                            (p) => source.parts[p].isRegistered !== registered
+                        )
+                    )
+                        continue;
+                    const read = readSelection(
+                        unreadSelection[channel],
+                        registered
+                    );
+                    // The deleted data entry takes the selection it read first with it
+                    if (decision.kind !== "keep")
+                        for (const selection of read)
+                            deletedSelections.add(selection);
+                }
+                // A relative fine tune after the lead part's first note is written again, the first half waits
                 // For the second one
-                if (decision.kind !== "retune" || !notePlayed[channel]) return;
+                if (decision.kind !== "retune" || !notePlayed[decision.part])
+                    return;
                 const half = firstHalf[channel];
                 if (half === undefined) {
                     firstHalf[channel] = e;
                     return;
                 }
-                completedHalves.set(half, decision.value);
+                completedHalves.set(half, { value: decision.value, channel });
                 secondHalves.add(e);
                 firstHalf[channel] = undefined;
                 return;

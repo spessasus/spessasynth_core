@@ -640,6 +640,62 @@ function rxPortLayerFile() {
     );
 }
 
+// Locked Rx: part 2 locked to channel 0 and part 16 to channel 3 (port A) start there, ignore the file's Rx CHANNEL
+// And RX PORT (nothing noted as written, no routing change) and keep both through a reset. Part 5 is unlocked
+{
+    const m = new MIDIBuilder({ name: "locked rx", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B", 1);
+    sysex(m, 0, 1, resetOf("gs"));
+    // Part 2 to channel 5, part 16 to port B, part 5 to channel 7
+    sysex(m, 10, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [5]));
+    sysex(m, 11, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [1]));
+    sysex(m, 12, 1, MIDIUtils.gs(0x40, 0x16, 0x02, [7]));
+    sysex(m, 20, 1, resetOf("gs"));
+    m.noteOn(30, 1, 0, 60, 100);
+    m.noteOff(480, 1, 0, 60);
+    m.noteOn(30, 2, 5, 60, 100);
+    m.noteOff(480, 2, 5, 60);
+    const midi = parse(m);
+    const tracker = new MIDIStateTracker(midi, {
+        lockedRx: new Map([
+            [2, 0],
+            [16, 3]
+        ])
+    });
+    const start = [tracker.parts[2].rxChannel, tracker.parts[16].rxChannel];
+    const rx = indexOfSysEx(midi, [0x41, 0x10, 0x42, 0x12, 0x40, 0x13]);
+    const ignored = walkTo(tracker, midi, rx);
+    const ignoredRoute = ignored.routingChanged;
+    const ignoredWrites = ignored.written.length;
+    const rxPort = indexOfSysEx(midi, [0x41, 0x10, 0x42, 0x12, 0x00, 0x01]);
+    walk(tracker, midi, rxPort + 1);
+    const afterMoves = [
+        tracker.parts[2].rxChannel,
+        tracker.parts[16].rxChannel,
+        tracker.parts[16].rxPort
+    ];
+    const rx5 = indexOfSysEx(midi, [0x41, 0x10, 0x42, 0x12, 0x40, 0x16]);
+    walk(tracker, midi, rx5 + 1);
+    const unlocked = tracker.parts[5].rxChannel;
+    walk(tracker, midi);
+    check(
+        "locked rx: start, ignored messages, reset",
+        same(start, [0, 3]) &&
+            !ignoredRoute &&
+            ignoredWrites === 0 &&
+            same(afterMoves, [0, 3, 0]) &&
+            unlocked === 7 &&
+            same(tracker.receiversOf(0), [0, 2]) &&
+            same(tracker.receiversOf(3), [3, 16]) &&
+            tracker.parts[16].rxPort === 0 &&
+            tracker.parts[5].rxChannel === 5,
+        `start ${start.join(",")}, routing ${ignoredRoute}, written ${ignoredWrites}, ` +
+            `after moves ${afterMoves.join(",")}, part 5 ${unlocked}, ` +
+            `receivers ${tracker.receiversOf(0).join(",")} / ${tracker.receiversOf(3).join(",")}`
+    );
+}
+
 // Step 2: compare with the synthesizer
 
 // A bank built in code: melodic 0:0:0, 8:0:0 (bank 8) and 0:0:16, GM/GS kits 0 and 16, an XG kit and a GM2 kit
@@ -693,7 +749,8 @@ interface ProtectedChannel {
 function synthDiffs(
     midi: BasicMIDI,
     withBank: boolean,
-    options: Partial<MIDIStateTrackerOptions>
+    options: Partial<MIDIStateTrackerOptions>,
+    prepare?: (synth: SpessaSynthProcessor) => void
 ) {
     const synth = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
     if (withBank) synth.soundBankManager.addSoundBank(bank, "main");
@@ -701,6 +758,8 @@ function synthDiffs(
     seq.skipToFirstNoteOn = false;
     seq.loadNewSongList([midi]);
     seq.pause();
+    // Host settings like locks, once the song's channels exist
+    prepare?.(synth);
     const internal = seq as unknown as {
         seekStopIndex: (time: number, ticks: number | undefined) => number;
         processEvent: (event: MIDIMessage, track: number) => void;
@@ -1410,6 +1469,49 @@ for (const [name, make] of cases) {
     const diffs = synthDiffs(parse(m), false, { getPreset: () => undefined });
     check(
         "synth comparison: no bank",
+        diffs.length === 0,
+        diffs.slice(0, 8).join("; ")
+    );
+}
+
+// Locked Rx against the synth with the same locks: part 2 locked to channel 0, part 16 to channel 3 of port A,
+// Part 17 to OFF. The file moves them with Rx and RX PORT and resets in between
+{
+    const m = new MIDIBuilder({ name: "locked rx synth", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B", 1);
+    sysex(m, 0, 1, resetOf("gs"));
+    sysex(m, 10, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [5]));
+    sysex(m, 11, 2, MIDIUtils.gs(0x00, 0x01, 0x11, [1]));
+    sysex(m, 11, 2, MIDIUtils.gs(0x00, 0x01, 0x12, [0]));
+    sysex(m, 12, 2, MIDIUtils.gs(0x40, 0x11, 0x02, [4]));
+    m.noteOn(15, 1, 0, 60, 100);
+    m.noteOff(16, 1, 0, 60);
+    sysex(m, 20, 1, resetOf("gs"));
+    m.noteOn(30, 1, 3, 60, 100);
+    m.noteOff(480, 1, 3, 60);
+    m.noteOn(30, 2, 5, 60, 100);
+    m.noteOff(480, 2, 5, 60);
+    const locks = new Map([
+        [2, 0],
+        [16, 3],
+        [17, -1]
+    ]);
+    const diffs = synthDiffs(
+        parse(m),
+        false,
+        { getPreset: () => undefined, lockedRx: locks },
+        (synth) => {
+            for (const [part, rx] of locks) {
+                const channel = synth.midiChannels[part];
+                if (rx >= 0) channel.setRxPort(rx >> 4);
+                channel.setMIDIParameter("rxChannel", rx);
+                channel.lockMIDIParameter("rxChannel", true);
+            }
+        }
+    );
+    check(
+        "synth comparison: locked rx",
         diffs.length === 0,
         diffs.slice(0, 8).join("; ")
     );

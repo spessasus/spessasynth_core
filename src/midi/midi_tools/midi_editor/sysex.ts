@@ -1,13 +1,13 @@
-import type { MIDIMessage } from "../../midi_message";
-import { SpessaLog } from "../../../utils/loggin";
+import { MIDIMessage } from "../../midi_message";
 import * as MIDIUtils from "../midi_utils";
+import { findPlaceForPart, putForPart } from "../place_for_part";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { EditContext } from "./types";
-import { followChannelParam, retune } from "./controller_change";
+import { followChannelParam, retunedFineTune } from "./controller_change";
 import { followProgramChange } from "./first_note_on";
 import { handleReset } from "./reset";
 import { decideEntry, decideReset, isSystemEntry } from "./edit_rules";
-import { partDrumMap } from "./channel_status";
+import { partDrumMap } from "./part_status";
 
 /**
  * Handles a system exclusive event, called by `handleEvent`.
@@ -38,11 +38,10 @@ export function handleSysEx(
         );
         return;
     }
-    // The entries to keep, or the channel messages that replace one (like a corrected fine tune) with their channel,
-    // In entry order
-    const kept = new Array<
-        AnalyzedMessage.SysEx | { channel: number; messages: MIDIMessage[] }
-    >();
+    // The entries to keep in entry order, a corrected fine tune in place of the file's
+    const kept = new Array<AnalyzedMessage.SysEx>();
+    // The corrected fine tunes, they carry the part's relative fine tune
+    const retuned = new Set<AnalyzedMessage.SysEx>();
     let replaced = false;
     // Each entry is decided after the earlier ones were followed, a drum map they set counts for the later ones
     const drumMapOf = (part: number) => partDrumMap(ctx, part);
@@ -50,10 +49,7 @@ export function handleSysEx(
         const decision = decideEntry(ctx.options, ctx.source, syx, drumMapOf);
         if (decision === "drop") continue;
         // An entry outside the file's channels reaches nothing, it is kept as it is
-        if (
-            "part" in syx &&
-            (syx.part < 0 || syx.part >= ctx.channels.length)
-        ) {
+        if ("part" in syx && (syx.part < 0 || syx.part >= ctx.parts.length)) {
             kept.push(syx);
             continue;
         }
@@ -62,11 +58,13 @@ export function handleSysEx(
             syx.type === "Channel MIDI Param" &&
             syx.parameter === "fineTune"
         ) {
-            kept.push({
-                channel: syx.part,
-                messages: retune(ctx, syx.part, syx.value)
-            });
             replaced = true;
+            const value = retunedFineTune(ctx, syx.part);
+            // Nothing replaces the file's fine tune
+            if (value === undefined) continue;
+            const entry = { ...syx, value };
+            retuned.add(entry);
+            kept.push(entry);
             continue;
         }
         switch (syx.type) {
@@ -95,90 +93,71 @@ export function handleSysEx(
         // XG keeps the message type in the high nibble (1n parameter change), only the device number carries over
         deviceID: system === "xg" ? 0x10 | (e.data[1] & 0x0f) : e.data[1],
         ticks: e.ticks,
-        preferredSystem: system
+        preferredSystem: system,
+        // Written from this track's port, the part channels stay absolute
+        port
     };
+    const { cursor, placer } = ctx;
+    const drumPitchStep = MIDIUtils.DEFAULT_MIDI_ENCODE_OPTIONS.drumPitchStep;
     for (const keep of kept) {
-        if ("messages" in keep) {
-            ctx.cursor.markFor(keep.channel, "fineTune", keep.messages);
-            insertOnChannelPort(ctx, keep.channel, keep.messages);
+        // A system entry, or one outside the file's channels, is written back as it was
+        if (
+            !("part" in keep) ||
+            keep.part < 0 ||
+            keep.part >= ctx.parts.length
+        ) {
+            cursor.insertBefore(
+                ...MIDIUtils.fromAnalyzedMessage(keep, options)
+            );
             continue;
         }
-        // A channel message reaches only its channel's port, so one for another port (like GS block B) goes there.
-        // A SysEx reaches its part from this track like the file's message.
-        // An entry outside the file's channels is written back as SysEx on this track, as it was
-        // We write a part entry back as a channel message when it has one, like before parts and channels were apart.
-        // A channel message follows Rx while the SysEx reached the part directly. That only matters once a file
-        // Changes a part's Rx. channel, and the Rx work in the editor switches this to part messages.
-        if (
-            "part" in keep &&
-            keep.part >= 0 &&
-            keep.part < ctx.channels.length
-        ) {
-            const { part, ...entry } = keep;
-            const channelMessages = MIDIUtils.encodeChannelMessage(
-                // A part parameter without a channel message gives no messages here
-                { ...entry, channel: part % 16 } as Extract<
+        const { part, ...entry } = keep;
+        const onChannel = (midiChannel: number, ticks: number) =>
+            MIDIUtils.encodeChannelMessage(
+                { ...entry, channel: midiChannel } as Extract<
                     AnalyzedMessage.Any,
                     AnalyzedMessage.ChannelAddress
                 >,
-                e.ticks,
-                MIDIUtils.DEFAULT_MIDI_ENCODE_OPTIONS.drumPitchStep
+                ticks,
+                drumPitchStep
             );
-            if (channelMessages) {
-                insertOnChannelPort(ctx, part, channelMessages);
-                continue;
+        // The file's message reached the part from this track's port, so the part SysEx from there always does
+        const partSysEx = () => {
+            // GS sets the program only together with the bank MSB (the tone number). It gets the part's bank MSB in
+            // The output, so the bank stays as it is
+            if (keep.type === "Program Change" && system !== "xg") {
+                const data = MIDIUtils.gsToneNumber(
+                    part,
+                    port,
+                    ctx.output.parts[part].patch.bankMSB,
+                    keep.value
+                );
+                data[1] = options.deviceID;
+                return [MIDIMessage.systemExclusive(e.ticks, data)];
             }
-        }
-        const messages = MIDIUtils.fromAnalyzedMessage(
-            keep,
-            // Written from this track's port, the part channels stay absolute
-            { ...options, port }
-        );
-        ctx.cursor.insertBefore(...messages);
+            return MIDIUtils.fromAnalyzedMessage(keep, options);
+        };
+        // Like a lock, the entry goes where it reaches only its part (see findPlaceForPart): as a channel message on a
+        // Channel only the part receives, otherwise as the part SysEx. A part parameter without a channel message
+        // Has only the SysEx
+        const placement = findPlaceForPart(
+            placer,
+            part,
+            {
+                channel:
+                    onChannel(0, e.ticks) === undefined
+                        ? undefined
+                        : (midiChannel, ticks) =>
+                              onChannel(midiChannel, ticks) ?? [],
+                sysEx: (devicePort) =>
+                    devicePort === port ? partSysEx() : undefined
+            },
+            cursor.track,
+            e.ticks
+        ) ?? { events: partSysEx() };
+        if (retuned.has(keep))
+            cursor.markFor(part, "fineTune", placement.events);
+        putForPart(placer, placement, cursor.track, cursor.beforeIndex);
     }
-    ctx.cursor.deleteCurrent();
-}
-
-/**
- * Inserts channel messages before the current event, on the port of their channel.
- * Drops them when that is not possible, see the comments below.
- * @param ctx The edit context.
- * @param channel The channel, with the port offset.
- * @param messages The messages, written for channel % 16.
- */
-function insertOnChannelPort(
-    ctx: EditContext,
-    channel: number,
-    messages: MIDIMessage[]
-) {
-    // A locked entry comes back as no messages
-    if (messages.length === 0) return;
-    const track = ctx.cursor.track;
-    const offset = channel - (channel % 16);
-    // A track above the file's channels has the channel count as its offset
-    if ((ctx.ports.offset(track) ?? ctx.channels.length) === offset) {
-        ctx.cursor.insertBefore(...messages);
-        return;
-    }
-    const port = ctx.ports.portWithOffset(offset);
-    // The two drops below lose an entry the file applied, and the channel state was already updated as if
-    // It stayed. We keep dropping instead of writing the entry back as a part SysEx because both cases are rare
-    if (port === undefined) {
-        // No port the file names reaches that channel (a part SysEx addressed a device port no track uses).
-        // A message from above the file's channels played nothing at all, it needs no warning
-        if (ctx.ports.offset(track) === undefined) return;
-        SpessaLog.warn(
-            `Dropping a message for channel ${channel}, no port of the file has that channel.`
-        );
-        return;
-    }
-    if (
-        !ctx.cursor.insertBeforeOnPort(port, ctx.ports.port(track), ...messages)
-    )
-        // A port event on this track would change the port channels of the whole file.
-        // This needs a note track without any port event sending a part message for another port,
-        // Like the name-routed Yamaha MU demos
-        SpessaLog.warn(
-            `Dropping a message for channel ${channel}: writing it on its port would change the file's port routing.`
-        );
+    cursor.deleteCurrent();
 }

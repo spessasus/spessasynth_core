@@ -6,6 +6,7 @@ import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
 import type { decideReset } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
+import { openRxUnits } from "./write_for_part";
 
 /**
  * Handles a system reset in the file: deletes it when the system is cleared,
@@ -88,11 +89,10 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
         ConsoleColors.info
     );
 
-    for (const ch of ctx.channels) {
+    for (const ch of ctx.parts) {
         // The reset gives every part its default drum map and bank (see partDrumMap)
         ch.outputDrumMap = undefined;
         ch.outputBankMSB = undefined;
-        ch.fileFineTune = 0;
         ch.fineTuneWritten = false;
         // The first note after it writes every lock again
         ch.openUnits.clear();
@@ -101,4 +101,6 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
         ch.isFirstNoteOn = true;
     }
     ctx.locks.openParts.clear();
+    // The reset puts every part back on its own channel, the receive channel locks go in again
+    openRxUnits(ctx);
 }

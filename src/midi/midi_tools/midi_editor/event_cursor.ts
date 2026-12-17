@@ -1,6 +1,6 @@
 import { isNoteOn, type MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
-import { insertOnPort, PortTracker, type PortWrap } from "../port_tracker";
+import { PortTracker, type PortWrap } from "../port_tracker";
 import type { LockUnit, UnitWrite } from "./lock_units";
 
 /**
@@ -32,6 +32,9 @@ type InsertPlace = "before" | "after" | "end";
 export class EventCursor {
     /**
      * The port and the closing MIDI Port event of the last port wrap, so the next one can join it.
+     * The cursor only inserts around the current event, never inside an earlier wrap.
+     * The setup for a cleared system goes in after the meta events at its tick,
+     * so it can land inside a wrap there. That's fine too because it only has global parameters.
      */
     public lastWrap?: PortWrap;
     private readonly midi;
@@ -49,6 +52,10 @@ export class EventCursor {
      * The current event as it is now, its replacement after {@link replaceCurrent}.
      */
     private current?: MIDIMessage;
+    /**
+     * The file's event the cursor is at, also once deleted or replaced.
+     */
+    private visited?: MIDIMessage;
     private currentTicks = 0;
     private currentGroupStart = 0;
     /**
@@ -188,6 +195,13 @@ export class EventCursor {
     }
 
     /**
+     * The file's event the cursor is at, also once it was deleted or replaced (the scan keeps its facts by it).
+     */
+    public get fileEvent() {
+        return this.visited;
+    }
+
+    /**
      * Moves the cursor to a new event, called for every event of `iterate`.
      * @param track The index of the track the event is on.
      * @param eventIndexes The current event index of every track, owned by `iterate`.
@@ -203,6 +217,7 @@ export class EventCursor {
         this.afterEnd = start + 1;
         this.passFrom = start;
         this.current = this.midi.tracks[track].events[start];
+        this.visited = this.current;
         this.currentTicks = this.current.ticks;
         if (this.inserted.size > 0) this.inserted.clear();
         if (this.owners.size > 0) this.owners.clear();
@@ -268,45 +283,6 @@ export class EventCursor {
     }
 
     /**
-     * Adds channel messages for another port before the current event, like {@link insertBefore}.
-     * They are wrapped in MIDI Port events by {@link insertOnPort}, which has the rules for joining wraps
-     * and for the track's start tick. The cursor only inserts around the current event, never inside an earlier wrap.
-     * The setup for a cleared system goes in after the meta events at its tick,
-     * so it can land inside a wrap there. That's fine too because it only has global parameters.
-     * Joining removes the closing MIDI Port event of the previous wrap, an event the walk wrote before.
-     * We allow this one edit behind the walk because it only joins the editor's own wraps.
-     * The MIDI Port events of a wrap are not passed to `onOutput`, so a join never takes back an event it passed.
-     * @param port The port the messages are for.
-     * @param trackPort The current port of the track.
-     * @param events The messages to insert.
-     * @returns False if nothing was inserted because a port event would change the file's port routing.
-     */
-    public insertBeforeOnPort(
-        port: number,
-        trackPort: number,
-        ...events: MIDIMessage[]
-    ) {
-        if (events.length === 0) return true;
-        const wrap = insertOnPort(
-            this.midi.tracks[this.currentTrack].events,
-            this.beforeIndex,
-            port,
-            trackPort,
-            events,
-            this.lastWrap,
-            (index, inserted, insertedPort) => {
-                this.insertForPart(index, inserted, insertedPort);
-            },
-            (index) => {
-                this.removeForPart(index);
-            }
-        );
-        if (!wrap) return false;
-        this.lastWrap = wrap;
-        return true;
-    }
-
-    /**
      * Adds the events after the current one IN ORDER they are in the array,
      * So the first event in the array will end up as the first one after the current event.
      * @param events The events to insert.
@@ -319,7 +295,7 @@ export class EventCursor {
      * Adds events among the ones written for the current event IN ORDER they are in the array,
      * from {@link groupStart} to right after the last one, but not before an event already passed to `onOutput`.
      * The events may hold MIDI Port events of their own (a setup with a wrap for another port).
-     * Like the wrap of {@link insertBeforeOnPort}, those are not passed to `onOutput`,
+     * Like the MIDI Port events of a port wrap, those are not passed to `onOutput`,
      * and the messages are passed with the port they are on.
      * @param index The index the first event goes to.
      * @param port The port of the track at the index, which can be a wrapped port.
@@ -363,7 +339,10 @@ export class EventCursor {
 
     /**
      * Deletes an event for `placeForPart`: only the closing MIDI Port event of the last port wrap,
-     * right before the insert point, when the next wrap joins it.
+     * right before the insert point, when the next wrap joins it (see `insertOnPort`).
+     * It is an event the walk wrote before. We allow this one edit behind the walk because it only joins the
+     * editor's own wraps. The MIDI Port events of a wrap are not passed to `onOutput`, so a join never takes back
+     * an event it passed.
      * @param index The index of the event.
      */
     public removeForPart(index: number) {

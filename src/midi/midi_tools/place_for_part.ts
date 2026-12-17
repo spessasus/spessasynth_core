@@ -84,10 +84,6 @@ export interface PartForms {
      * A name of what the message sets, for the warning of {@link shared}.
      */
     parameter?: string;
-    /**
-     * If the shared form is tried right after the channel form, before the System Exclusives, without the warning.
-     */
-    sharedFirst?: boolean;
 }
 
 /**
@@ -119,8 +115,7 @@ const sharedWarnings = new WeakMap<PartPlacer, Set<string>>();
  * as part System Exclusives from the track's port,
  * between two MIDI Port events for another port the file names, on such a channel, otherwise as part
  * System Exclusives from a port that addresses the part (its own device port first),
- * and last as the shared form on a channel of the track's port that the part receives
- * (right after the channel form with {@link PartForms.sharedFirst}).
+ * and last as the shared form on a channel of the track's port that the part receives.
  *
  * Limits, where nothing can carry the message and the caller has to wait for a later event:
  * - A message that needs MIDI Port events waits on a track with notes and no MIDI Port event at all, as its first
@@ -158,11 +153,6 @@ export function findPlaceForPart(
         const events = forms.channel?.(sole - offset, ticks);
         if (events) return { events };
     }
-    if (forms.sharedFirst && forms.shared && offset !== undefined) {
-        const channel = receivedChannel(output, part, offset);
-        if (channel !== undefined)
-            return { events: forms.shared(channel, ticks) };
-    }
     const events = forms.sysEx(ports.devicePort(track), ticks);
     if (events) return { events };
     // Another port of the file. A channel that only the part receives always has one (soleChannelOf checks it)
@@ -184,8 +174,7 @@ export function findPlaceForPart(
             if (wrapped) return { events: wrapped, port };
         }
     }
-    if (forms.sharedFirst || !forms.shared || offset === undefined)
-        return undefined;
+    if (!forms.shared || offset === undefined) return undefined;
     const channel = receivedChannel(output, part, offset);
     if (channel === undefined) return undefined;
     // The channel messages reach the other parts of the channel too
