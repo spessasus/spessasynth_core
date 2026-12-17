@@ -370,27 +370,6 @@ export interface PartStatus {
      * If the part's fine tune unit went in since its first note. Its whole semitones go into the notes only then.
      */
     fineTuneWritten: boolean;
-
-    /**
-     * If the editor follows the part's drum map itself, in {@link outputDrumMap}, instead of reading the source tracker.
-     * True when the options set (lock or clear) the part's patch, drum map or bank select:
-     * the editor then deletes program changes, drum map messages or bank selects that the source tracker
-     * still follows, so the edited file gives the part another drum map than the file.
-     */
-    readonly followsDrumMap: boolean;
-
-    /**
-     * The drum map the edited file gives the part, when {@link followsDrumMap} is set.
-     * Undefined is the part's default after the last reset.
-     */
-    outputDrumMap: number | undefined;
-
-    /**
-     * The bank select MSB the edited file gives the part, when the options lock or clear its bank select.
-     * Undefined is the default after the last reset.
-     * Only the program changes the editor keeps read it, for the XG drum setup they switch.
-     */
-    outputBankMSB: number | undefined;
 }
 
 /**
@@ -473,8 +452,7 @@ export interface EditContext {
      * It gets every event of the file before the editor handles it, the events the editor inserts are not in it.
      * A requested system replaces the file's resets and a GM reset counts as its replacement, like {@link system}.
      * A cleared system deletes every reset, so the tracker does not see them.
-     * The parts' drum maps and bank selects come from it, except for the parts in {@link PartStatus.followsDrumMap}.
-     * So do the N/RPN selections and data entries the editor reads.
+     * The N/RPN selections and data entries the editor reads come from it.
      */
     readonly source: MIDIStateTracker;
     /**
@@ -482,6 +460,8 @@ export interface EditContext {
      * the events it inserted included. The cursor passes it the events of a step once the step is over
      * (see {@link EventCursor.finishStep}), so a handler sees everything before its own event and nothing of it.
      * A GM reset that stays in the file is GM here (see `outputSystem` in `edit_rules.ts` for the system to write for).
+     * The parts' drum maps the editor reads come from it (a locked patch's GS drum mode, the drum setups of a map),
+     * since the options can delete the file's program changes, bank selects and drum map messages of a part.
      */
     readonly output: MIDIStateTracker;
     /**

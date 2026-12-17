@@ -3,18 +3,16 @@ import * as MIDIUtils from "../midi_utils";
 import { findPlaceForPart, putForPart } from "../place_for_part";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { EditContext } from "./types";
-import { followChannelParam, retunedFineTune } from "./controller_change";
-import { followProgramChange } from "./first_note_on";
+import { retunedFineTune } from "./controller_change";
 import { handleReset } from "./reset";
 import { decideEntry, decideReset, isSystemEntry } from "./edit_rules";
-import { partDrumMap } from "./part_status";
 
 /**
  * Handles a system exclusive event, called by `handleEvent`.
  * Removes the entries that are locked or cleared (see decideEntry).
  * A message with several entries (like a bulk dump)
  * Keeps the others, written again as single messages with its device ID.
- * Also handles resets and tracks the program, drum map and parameter state the message changes.
+ * Also handles resets.
  * @param ctx The edit context.
  * @param e The event.
  * @param port The track's device port.
@@ -43,8 +41,9 @@ export function handleSysEx(
     // The corrected fine tunes, they carry the part's relative fine tune
     const retuned = new Set<AnalyzedMessage.SysEx>();
     let replaced = false;
-    // Each entry is decided after the earlier ones were followed, a drum map they set counts for the later ones
-    const drumMapOf = (part: number) => partDrumMap(ctx, part);
+    // The drum maps the edited file gives the parts before this message, with the locks written so far.
+    // A map's drum setup reaches only the parts on that map there
+    const drumMapOf = (part: number) => ctx.output.parts[part].drumMap;
     for (const syx of syxs) {
         const decision = decideEntry(ctx.options, ctx.source, syx, drumMapOf);
         if (decision === "drop") continue;
@@ -66,17 +65,6 @@ export function handleSysEx(
             retuned.add(entry);
             kept.push(entry);
             continue;
-        }
-        switch (syx.type) {
-            case "Program Change": {
-                followProgramChange(ctx, syx.part, syx.value);
-                break;
-            }
-
-            case "Channel MIDI Param": {
-                followChannelParam(ctx, syx.part, syx.parameter);
-                break;
-            }
         }
         kept.push(syx);
     }

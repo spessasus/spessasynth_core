@@ -8,7 +8,7 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `midi_editor.ts` - the class itself: parses the options. `apply()` adds a missing reset, scans the file, builds the edit context (with both trackers) and runs the walk.
 - `blocked_controllers.ts` - the controllers the editor refuses to lock or clear, and the check that throws for them.
 - `edit_options.ts` - parses the modify options once (channel changes, cleared channels, requested effects, the GM replacement).
-- `part_status.ts` - creates the edit state of each part, the drum map a part has in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
+- `part_status.ts` - creates the edit state of each part, whether a part plays drums in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
 - `edit_rules.ts` - what one event of the file becomes (kept, deleted or written again), decided from the file and the options only. The scan and the walk both act on it. Also creates and feeds the source tracker.
 - `edit_scan.ts` - the scan before the walk: the meaningful resets, where a cleared system's setup goes, the N/RPN selections to delete, the fine tune halves to join and the tracks a setup can't write a port event on. Also whether the setup needs a reset.
 - `missing_reset.ts` - finds where the added reset goes at the start of the first track.
@@ -20,7 +20,7 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `locks.ts` - checks if the options lock a drum or User Drum Set parameter.
 - `lock_units.ts` - the lock units: each lock the options put on a part, written as a whole. Which units a part has, in write order, and which written part parameter opens which unit.
 - `write_for_part.ts` - writes the lock units of a part with `findPlaceForPart`. `tryUnit` is the only way one goes in: at the part's first note (the only try that may use a channel the part shares), right before an event that reaches the part in the output while the unit is open, or right after an event that wrote the parameter in the output (a write back: Reset All Controllers, a program change over a locked patch, another part's lock on a shared channel, the part's earlier lock, like the drum mode of a patch over a locked drum map). A unit nothing could carry stays open until the routing or the track changes. Also checks the locked values when the options are parsed.
-- `first_note_on.ts` - writes every lock unit of a part before its first note, follows the XG drum setup of a kept program change for a part whose drum map the editor follows.
+- `first_note_on.ts` - writes every lock unit of a part before its first note.
 - `reset.ts` - replaces or deletes the system resets, tracks them and writes the setup after the meaningful ones.
 - `generate_setup.ts` - writes the full setup (parameters, effects, User Drum Sets) after a reset, for the port it goes on.
 

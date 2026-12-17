@@ -4,37 +4,9 @@ import { MIDIMessage } from "../../midi_message";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
-import {
-    type ChannelParamChange,
-    type EventDecision,
-    outputSystem,
-    parameterMeaning,
-    playingParts
-} from "./edit_rules";
+import { type EventDecision, outputSystem, playingParts } from "./edit_rules";
 import { fineTuneOf } from "./lock_units";
 import { fileFineTune, warnOnce } from "./part_status";
-
-/**
- * Follows a channel MIDI parameter change that the edit keeps, from an RPN or a SysEx:
- * the drum map of a part the editor follows it for.
- * @param ctx The edit context.
- * @param part The part it reaches.
- * @param parameter The parameter.
- */
-export function followChannelParam(
-    ctx: EditContext,
-    part: number,
-    parameter: ChannelParamChange["parameter"]
-) {
-    const status = ctx.parts[part];
-    // The message stays, and the source tracker has applied it already.
-    // A part mode sets the drum map whatever it was before, or the part refuses it, the same way in the edited file.
-    // The bank it leaves may differ from the edited file's, but whether it selects a drum kit is the same
-    if (parameter !== "drumMap" || !status.followsDrumMap) return;
-    const tracked = ctx.source.parts[part];
-    status.outputDrumMap = tracked.drumMap;
-    status.outputBankMSB = tracked.patch.bankMSB;
-}
 
 /**
  * The fine tune that replaces a file's fine tune (the current event, an RPN or a SysEx): the file's value with the
@@ -186,12 +158,6 @@ function handleDataEntry(
     }
     const source = ctx.source;
     const playing = playingParts(ctx.options, source.receiversOf(channel));
-    for (const part of playing) {
-        const data = parameterMeaning(source.parts[part]);
-        if (data.type === "Channel MIDI Param")
-            followChannelParam(ctx, part, data.parameter);
-    }
-
     // This entry is kept, but the output's selection may differ from the file's.
     // Re-insert the file's selection right before it, if so:
     // - Deleted with an earlier cleared data entry, like:

@@ -5372,5 +5372,162 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
 }
 
+// 122. GS: a melodic patch lock on part 10, a drum part. The editor reads the part's drum map from the edited file,
+// Where it is still drums, so it writes USE FOR RHYTHM PART off before the patch and the synth plays the program
+{
+    const midi = newFile();
+    midi.noteOn(480, 1, 9, 36, 100);
+    midi.noteOff(720, 1, 9, 36);
+    midi.flush();
+    midi.modify({
+        channels: new Map([
+            [
+                9,
+                {
+                    patch: {
+                        program: 5,
+                        bankMSB: 0,
+                        bankLSB: 0,
+                        isGMGSDrum: false
+                    }
+                }
+            ]
+        ])
+    });
+    const drumModes = sysExResults(midi)
+        .flatMap(({ results }) => results)
+        .filter(
+            (r) =>
+                r.type === "Channel MIDI Param" &&
+                r.part === 9 &&
+                r.parameter === "drumMap"
+        )
+        .map((r) => (r as { value: number }).value);
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.loadNewSongList([midi]);
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    // Play past the note (about 0.5 s)
+    for (let i = 0; i < 230; i++) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    const ch = synth.midiChannels[9];
+    check(
+        "122. a melodic patch on GS part 10 turns its drums off, the synth plays the program",
+        drumModes.length === 1 &&
+            drumModes[0] === 0 &&
+            !ch.drumChannel &&
+            ch.patch.program === 5,
+        `drum modes ${drumModes.join(",") || "none"}, drums ${ch.drumChannel}, program ${ch.patch.program}`
+    );
+}
+
+// 123. GS: part 4 gets a drum patch with a lock on key 36, part 10 plays map 1. Part 4 is melodic in the edited file
+// Until its first note writes the drum patch, so a map 1 edit of key 36 before that stays for part 10
+{
+    const midi = newFile();
+    midi.tracks[0].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: 1,
+                key: 36,
+                parameter: "level",
+                value: 88
+            },
+            { ticks: 0, preferredSystem: "gs" }
+        )
+    );
+    midi.noteOn(480, 1, 9, 36, 100);
+    midi.noteOff(720, 1, 9, 36);
+    midi.noteOn(960, 1, 3, 36, 100);
+    midi.noteOff(1200, 1, 3, 36);
+    midi.flush();
+    midi.modify({
+        channels: new Map([
+            [
+                3,
+                {
+                    patch: {
+                        program: 0,
+                        bankMSB: 0,
+                        bankLSB: 0,
+                        isGMGSDrum: true
+                    },
+                    drumParams: new Map([[36, { level: 100 }]])
+                }
+            ]
+        ])
+    });
+    const mapEdits = sysExResults(midi)
+        .flatMap(({ e, results }) =>
+            results.map((x) => ({ ticks: e.ticks, x }))
+        )
+        .filter(({ x }) => x.type === "Map Drum Setup");
+    check(
+        "123. a map 1 edit before the first note of a part that gets a drum patch stays for part 10",
+        mapEdits.length === 1 && mapEdits[0].ticks === 0,
+        `${mapEdits.length} map edits`
+    );
+}
+
+// 124. GS: part 4 is cleared and the file puts it on map 2, part 10 (map 1) locks key 36. The edit deletes part 4's
+// Drum map message, so the edited file has it on another map than the file. A cleared part locks no key, so the map 2
+// Edit of key 36 stays, and the map 1 edit goes for part 10's lock
+{
+    const midi = newFile();
+    midi.tracks[0].pushEvents(
+        gsPartMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 3,
+                parameter: "drumMap",
+                value: 2
+            },
+            0
+        ),
+        ...[1, 2].flatMap((drumMap) =>
+            MIDIUtils.fromAnalyzedMessage(
+                {
+                    type: "Map Drum Setup",
+                    system: "gs",
+                    drumMap,
+                    key: 36,
+                    parameter: "level",
+                    value: 88
+                },
+                { ticks: 960, preferredSystem: "gs" }
+            )
+        )
+    );
+    midi.noteOn(480, 1, 3, 36, 100);
+    midi.noteOff(720, 1, 3, 36);
+    midi.noteOn(480, 1, 9, 36, 100);
+    midi.noteOff(720, 1, 9, 36);
+    midi.flush();
+    midi.modify({
+        channels: new Map<number, ChannelModification | "clear">([
+            [3, "clear"],
+            [9, { drumParams: new Map([[36, { level: 100 }]]) }]
+        ])
+    });
+    const entries = sysExResults(midi).flatMap(({ results }) => results);
+    const drumModes = entries.filter(
+        (r) => r.type === "Channel MIDI Param" && r.parameter === "drumMap"
+    );
+    const maps = entries
+        .filter((r) => r.type === "Map Drum Setup")
+        .map((r) => (r as { drumMap: number }).drumMap);
+    check(
+        "124. a cleared part's drum map message goes, the map edits are decided by the parts left on each map",
+        drumModes.length === 0 && maps.length === 1 && maps[0] === 2,
+        `${drumModes.length} drum map messages, map edits on ${maps.join(",") || "none"}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

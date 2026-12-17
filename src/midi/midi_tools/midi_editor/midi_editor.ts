@@ -98,8 +98,8 @@ export class MIDIEditor {
 
         // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer, one part on each.
         // Always at least 16 channels, even if the file has no notes
-        const parts = Array.from({ length: midi.midiChannelCount }, (_, i) =>
-            createPartStatus(this.options.channelChanges.get(i))
+        const parts = Array.from({ length: midi.midiChannelCount }, () =>
+            createPartStatus()
         );
         const noteShifts = Array.from(
             { length: parts.length },

@@ -3,7 +3,7 @@ import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
-import { firstNoteOn, followProgramChange } from "./first_note_on";
+import { firstNoteOn } from "./first_note_on";
 import {
     decideEvent,
     leadPart,
@@ -145,12 +145,6 @@ export function handleEvent(
                 0,
                 Math.min(127, e.data[0] + noteShifts[e.data[0]])
             );
-            break;
-        }
-
-        case MIDIMessageTypes.programChange: {
-            for (const part of playing)
-                followProgramChange(ctx, part, e.data[0]);
             break;
         }
 

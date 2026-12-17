@@ -1,8 +1,6 @@
-import { MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
-import { applyProgramChange, resetBankMSB } from "../state_tracker/part_rules";
-import { fileFineTune, partDrumMap } from "./part_status";
+import { fileFineTune } from "./part_status";
 import { outputSystem } from "./edit_rules";
 import { unitsOf } from "./lock_units";
 import { tryUnit } from "./write_for_part";
@@ -50,47 +48,4 @@ export function firstNoteOn(ctx: EditContext, part: number) {
     );
     ctx.cursor.markFor(part, "fineTune", messages);
     ctx.cursor.insertBefore(...messages);
-}
-
-/**
- * Follows a program change of the file that the editor keeps, for a part whose drum map the editor follows
- * (see `followsDrumMap` in the part state). The source tracker follows the other parts by itself.
- * The program change can switch the XG drum setup (see applyProgramChange), with the bank the edited file has.
- * @param ctx The edit context.
- * @param part The part the program change reaches.
- * @param program The program number.
- */
-export function followProgramChange(
-    ctx: EditContext,
-    part: number,
-    program: number
-) {
-    const status = ctx.parts[part];
-    if (!status.followsDrumMap) return;
-    const channelChange = ctx.options.channelChanges.get(part);
-    // The bank the edited file has. The options don't set the patch here, that would delete the program change.
-    // Without a locked or cleared bank select, the file's bank selects stay and the controller table has the last one.
-    // The tracked patch could also have the bank of a drum map message the editor deleted (the options set the drum map)
-    const bankMSB =
-        channelChange?.controllers?.get(MIDIControllers.bankSelect) ===
-        undefined
-            ? ctx.source.parts[part].controllers[MIDIControllers.bankSelect] >>
-              7
-            : (status.outputBankMSB ?? resetBankMSB(outputSystem(ctx)));
-    const current = partDrumMap(ctx, part);
-    const map = applyProgramChange(
-        {
-            bankMSB,
-            bankLSB: 0,
-            program,
-            // XG chooses drums by the bank alone, a tracked XG part never has the GS drum flag
-            isGMGSDrum: false
-        },
-        outputSystem(ctx),
-        part,
-        current,
-        program
-    );
-    // A locked drum map is written again right after it (see openWrittenUnits), which tracks it again
-    status.outputDrumMap = map;
 }

@@ -16,7 +16,7 @@ import {
     MELODIC_MAP,
     PartControllerAddressMap
 } from "../sysex_data";
-import { applyProgramChange, xgGroupBase } from "../state_tracker/part_rules";
+import { xgGroupBase } from "../state_tracker/part_rules";
 import {
     channelParameterId,
     DRUM_MAP_PARAMETER,
@@ -42,7 +42,7 @@ import {
     type UnitWrite,
     unitsOf
 } from "./lock_units";
-import { partDrumMap, tuningUnitValue } from "./part_status";
+import { tuningUnitValue } from "./part_status";
 import { outputSystem } from "./edit_rules";
 
 /**
@@ -192,23 +192,11 @@ function writeUnit(
         );
         return true;
     }
-    const status = ctx.parts[part];
     const form = unitForm(change, part, unit, system);
     if (!form) return true;
     const placement = findPlace(ctx, part, form, unit, firstNote);
     if (!placement) return false;
     put(ctx, placement, part, unit);
-    // A locked bank select replaces the file's, the next program change uses it
-    const bankMSB = change.controllers?.get(MIDIControllers.bankSelect);
-    if (
-        unit === `controller${MIDIControllers.bankSelect}` &&
-        typeof bankMSB === "number"
-    )
-        status.outputBankMSB = bankMSB;
-    // A locked drum map is tracked like the file's
-    const drumMap = change.midiParams?.drumMap;
-    if (unit === "drumMap" && typeof drumMap === "number")
-        status.outputDrumMap = drumMap;
     return true;
 }
 
@@ -396,7 +384,6 @@ function unitForm(
  * Writes the locked patch of a part: the GS drum mode it needs, then the bank select and the program change.
  * The output event order is: drums -> msb -> lsb -> program change.
  * Both go in or neither, the drum mode alone would only switch the file's patch to drums.
- * The drum map they give the part is kept in the part's state, as the source tracker does not see them.
  * @param ctx The edit context.
  * @param part The part.
  * @param patch The patch option.
@@ -413,16 +400,16 @@ function writePatch(
 ) {
     // A cleared patch is not a lock
     if (!patch || patch === "clear") return true;
-    const status = ctx.parts[part];
     const isXG = BankSelectHacks.isSystemXG(system);
     let drumMode: number | undefined;
     if (patch.isGMGSDrum && !isXG && part % 16 !== MIDI_DRUM_CHANNEL)
         drumMode = 1;
-    // A melodic patch on a drum part turns the drums off
+    // A melodic patch on a drum part turns the drums off, the drum map the part has in the edited file so far.
+    // The source tracker can't tell, the options delete the file's drum map messages and program changes of the part
     else if (
         !patch.isGMGSDrum &&
         !isXG &&
-        partDrumMap(ctx, part) !== MELODIC_MAP
+        ctx.output.parts[part].drumMap !== MELODIC_MAP
     )
         drumMode = MELODIC_MAP;
     const { bankMSB, bankLSB, program } = patchSelection(patch, system);
@@ -481,8 +468,6 @@ function writePatch(
             ConsoleColors.value
         );
         put(ctx, drumModePlace, part, "patch");
-        // Track it, so the file's drum map edits for the map get checked against this part
-        status.outputDrumMap = drumMode;
     }
     if (isXG && patch.isGMGSDrum)
         SpessaLog.info(
@@ -491,19 +476,6 @@ function writePatch(
             ConsoleColors.value
         );
     put(ctx, selection, part, "patch");
-    // The program change switches the XG drum setup like the file's own
-    status.outputDrumMap = applyProgramChange(
-        {
-            bankMSB,
-            bankLSB,
-            program,
-            isGMGSDrum: patch.isGMGSDrum
-        },
-        system,
-        part,
-        partDrumMap(ctx, part),
-        program
-    );
     return true;
 }
 

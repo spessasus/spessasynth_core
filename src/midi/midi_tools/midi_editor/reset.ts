@@ -90,9 +90,6 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
     );
 
     for (const ch of ctx.parts) {
-        // The reset gives every part its default drum map and bank (see partDrumMap)
-        ch.outputDrumMap = undefined;
-        ch.outputBankMSB = undefined;
         ch.fineTuneWritten = false;
         // The first note after it writes every lock again
         ch.openUnits.clear();

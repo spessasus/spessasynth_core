@@ -1,34 +1,21 @@
 import { MIDIControllers } from "../../enums";
 import { MELODIC_MAP } from "../sysex_data";
-import { defaultDrumMap } from "../state_tracker/part_rules";
 import type { MIDIMessage } from "../../midi_message";
 import type { ParameterCC } from "../state_tracker/controller_rules";
-import type { ChannelModification, EditContext, PartStatus } from "./types";
+import type { EditContext, PartStatus } from "./types";
 import { leadPart, outputSystem, parameterMeaning } from "./edit_rules";
 import { SpessaLog } from "../../../utils/loggin";
 import { fineTuneOf } from "./lock_units";
 
 /**
  * Creates the edit state of a part at the start of the file.
- * @param change The part's options, if it is modified.
  * @returns The new state.
  */
-export function createPartStatus(
-    change: ChannelModification | undefined
-): PartStatus {
+export function createPartStatus(): PartStatus {
     return {
         isFirstNoteOn: true,
         openUnits: new Map(),
-        fineTuneWritten: false,
-        // The options delete program changes, drum map messages or bank selects of this part
-        followsDrumMap:
-            change !== undefined &&
-            (change.patch !== undefined ||
-                change.midiParams?.drumMap !== undefined ||
-                change.controllers?.get(MIDIControllers.bankSelect) !==
-                    undefined),
-        outputDrumMap: undefined,
-        outputBankMSB: undefined
+        fineTuneWritten: false
     };
 }
 
@@ -181,20 +168,6 @@ export function warnOnce(ctx: EditContext, key: string, message: string) {
     if (ctx.warnings.has(key)) return;
     ctx.warnings.add(key);
     SpessaLog.warn(message);
-}
-
-/**
- * The drum map a part has in the edited file.
- * The source tracker has it, except for a part whose drum map the editor follows itself
- * (see `followsDrumMap` in the channel state).
- * @param ctx The edit context.
- * @param part The part, with the port offset.
- */
-export function partDrumMap(ctx: EditContext, part: number) {
-    const status = ctx.parts[part];
-    return status.followsDrumMap
-        ? (status.outputDrumMap ?? defaultDrumMap(outputSystem(ctx), part))
-        : ctx.source.parts[part].drumMap;
 }
 
 /**
