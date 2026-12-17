@@ -5300,5 +5300,77 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
 }
 
+// 120. XG: part 0 (+2) leads channel 0 and part 2 listens to it. The file selects bank 126 (the SFX kit) on channel 0:
+// Part 2 gets Drum Setup 2 but the drum flag stays off. XG devices play it as drums, so it is a drum part: no key
+// Shift difference, and the warning
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 2,
+                parameter: "rxChannel",
+                value: 0,
+                relative: false
+            },
+            { ticks: 0, port: 0, preferredSystem: "xg" }
+        )
+    );
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(200, 1, 0, 60);
+    midi.controllerChange(300, 1, 0, MIDIControllers.bankSelect, 126);
+    midi.programChange(300, 1, 0, 0);
+    midi.noteOn(400, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) })
+    );
+    const shifts = keyShiftEntries(midi, 2);
+    check(
+        "120. the XG SFX kit off channel 10 is a drum part, it gets no key shift difference and the warning",
+        shifts.at(-1) === 0 && warnings.some((w) => w.includes("Drum part 2")),
+        `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 121. XG: part 9 (part 10) listens to channel 0 where part 0 (+2) leads, and the file selects bank 0 on channel 0.
+// Part 10 keeps Drum Setup 1 and its drum flag (the program change turns the drum request into the drum bank, so bank 0
+// Doesn't make it melodic without a sound bank lookup). It stays a drum part: no difference, and the warning
+{
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 9,
+                parameter: "rxChannel",
+                value: 0,
+                relative: false
+            },
+            { ticks: 0, port: 0, preferredSystem: "xg" }
+        )
+    );
+    midi.controllerChange(50, 1, 0, MIDIControllers.bankSelect, 0);
+    midi.programChange(50, 1, 0, 0);
+    midi.noteOn(100, 1, 0, 60, 100);
+    midi.noteOff(96 * 40, 1, 0, 60);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) })
+    );
+    const shifts = keyShiftEntries(midi, 9);
+    check(
+        "121. part 10 keeps its drum flag with bank 0, it gets no key shift difference and the warning",
+        shifts.length === 0 && warnings.some((w) => w.includes("Drum part 9")),
+        `key shifts of part 9: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

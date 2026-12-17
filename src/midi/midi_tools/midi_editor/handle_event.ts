@@ -11,8 +11,7 @@ import {
     processSource
 } from "./edit_rules";
 import { openMovedKeyShifts, writeOpenUnits } from "./write_for_part";
-import { noteShiftOf, warnOnce } from "./part_status";
-import { MELODIC_MAP } from "../sysex_data";
+import { isDrumPart, noteShiftOf, warnOnce } from "./part_status";
 
 /**
  * Handles one event of the file, called by `BasicMIDI.iterate` for every event after the cursor moved to it.
@@ -122,11 +121,7 @@ export function handleEvent(
             const shift = noteShiftOf(ctx, lead);
             // A drum part has no key shift to make up the difference (see tuningUnitValue)
             for (const part of playing) {
-                if (
-                    part === lead ||
-                    ctx.output.parts[part].drumMap === MELODIC_MAP
-                )
-                    continue;
+                if (part === lead || !isDrumPart(ctx, part)) continue;
                 const own = noteShiftOf(ctx, part);
                 if (own !== shift)
                     warnOnce(

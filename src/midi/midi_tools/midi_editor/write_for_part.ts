@@ -20,7 +20,8 @@ import { applyProgramChange, xgGroupBase } from "../state_tracker/part_rules";
 import {
     channelParameterId,
     DRUM_MAP_PARAMETER,
-    PART_PARAMETER_COUNT
+    PART_PARAMETER_COUNT,
+    PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
 import {
@@ -897,13 +898,14 @@ export function openWrittenUnits(
         const parameter = written % PART_PARAMETER_COUNT;
         keyShiftInput ||=
             parameter === FINE_TUNE_PARAMETER ||
-            parameter === DRUM_MAP_PARAMETER;
+            parameter === DRUM_MAP_PARAMETER ||
+            parameter === PROGRAM_PARAMETER;
         const unit = ctx.locks.writeBackUnits[written];
         if (unit === undefined) continue;
         openUnit(ctx, Math.floor(written / PART_PARAMETER_COUNT), unit, owner);
     }
     // A fine tune can move a part's whole semitones, and with it the key shift of every part on its channel.
-    // A drum part takes no difference (see tuningUnitValue)
+    // A drum part takes no difference (see tuningUnitValue), and a program change can switch the drum flag
     if (keyShiftInput && ctx.options.tuningUnits) openMovedKeyShifts(ctx);
 }
 
@@ -956,6 +958,8 @@ export function openUnit(
  *   the output gets too.
  * - The note shifts of the part and its lead: every fine tune the output gets, and a part's fine tune unit going in
  *   for the first time since its first note.
+ * - The drum flag in the output (with the drum map it decides which parts are drum parts, see isDrumPart): every
+ *   program the output gets, since the flag follows the selected preset. Bank selects don't move it.
  * - The drum map in the output: every drum map the output gets.
  * The part's own key shift (the file's, or the output's) opens the unit as a write back. A part waiting for its
  * first note gets them there.

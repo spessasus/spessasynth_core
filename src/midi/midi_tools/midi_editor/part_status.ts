@@ -1,6 +1,6 @@
 import { MIDIControllers } from "../../enums";
-import { defaultDrumMap } from "../state_tracker/part_rules";
 import { MELODIC_MAP } from "../sysex_data";
+import { defaultDrumMap } from "../state_tracker/part_rules";
 import type { MIDIMessage } from "../../midi_message";
 import type { ParameterCC } from "../state_tracker/controller_rules";
 import type { ChannelModification, EditContext, PartStatus } from "./types";
@@ -30,6 +30,22 @@ export function createPartStatus(
         outputDrumMap: undefined,
         outputBankMSB: undefined
     };
+}
+
+/**
+ * Checks if a part plays drums for the key shift: its drum flag is set, or on XG its drum map is not melodic.
+ * The output tracker has no sound bank lookup. The XG SFX kit (bank 126) off channel 10 leaves the flag off, but it
+ * counts as drums here the way XG devices play it (it has Drum Setup 2). The synth plays it melodic only with a sound
+ * bank that has no SFX kit at bank 126.
+ * @param ctx The edit context.
+ * @param part The part.
+ */
+export function isDrumPart(ctx: EditContext, part: number) {
+    return (
+        ctx.output.parts[part].drumFlag ||
+        (outputSystem(ctx) === "xg" &&
+            ctx.output.parts[part].drumMap !== MELODIC_MAP)
+    );
 }
 
 /**
@@ -108,9 +124,7 @@ export function tuningUnitValue(
     )
         return "wait";
     const difference =
-        lead === -1 ||
-        lead === part ||
-        ctx.output.parts[part].drumMap !== MELODIC_MAP
+        lead === -1 || lead === part || isDrumPart(ctx, part)
             ? 0
             : noteShiftOf(ctx, part) - noteShiftOf(ctx, lead);
     // The message holds -64 to 63 semitones, a locked value or the file's goes in as it is.
