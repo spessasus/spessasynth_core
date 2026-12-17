@@ -810,6 +810,7 @@ export class BasicMIDI {
      * @param opts The modifications to apply.
      * @throws Error if GM is requested as `midiParams.system` or `fallbackReset`.
      * The editor does not write for GM, which ignores bank selects and NRPN (GS and XG setups still work there).
+     * Also if a `keyShift` is not a whole number, or if a controller the editor refuses to lock or clear is given (6, 38, 96-101, 120-127).
      */
     public modify(opts: Partial<ModifyMIDIOptions>) {
         const editor = new MIDIEditor(this, opts);
@@ -831,6 +832,8 @@ export class BasicMIDI {
      * >
      * > `fineTune` parameter will be truncated to range -100 to 99 cents.
      * > Overflow will be applied to the `keyShift` parameter.
+     * > A fractional `keyShift` is cut to its whole part.
+     * > Locked controllers the editor refuses (6, 38, 96-101, 120-127) are skipped with a warning.
      *
      * > **Note**
      * >

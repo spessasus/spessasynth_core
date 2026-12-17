@@ -32,7 +32,7 @@ import {
 } from "./locks";
 
 /**
- * What one voice message of the file becomes in the edited file, decided from the file and the options only.
+ * What one voice message of the file becomes in the edited file, decided from the file and the options, and for a map drum setup the drum maps of the edited file.
  * The scan and the walk act on it and don't check the options again.
  * - `keep`: it stays (a kept note can still be transposed). `unrestored` lists the playing parts that drop it for a
  *   cleared parameter or a drum setup, which have no value to write back after it (the walk warns about them).

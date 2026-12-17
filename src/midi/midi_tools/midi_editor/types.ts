@@ -465,8 +465,9 @@ export interface EditContext {
     readonly source: MIDIStateTracker;
     /**
      * Follows the edited file in output order, event by event: what the walk left in the file so far,
-     * the events it inserted included. The cursor passes it the events of a step once the step is over
-     * (see {@link EventCursor.finishStep}), so a handler sees everything before its own event and nothing of it.
+     * the events it inserted included. The inserts before the current event pass at once.
+     * The event and its inserts after it pass when the step is over (see {@link EventCursor.finishStep}),
+     * so a handler sees everything before its own event and nothing of it.
      * A GM reset that stays in the file is GM here (see `outputSystem` in `edit_rules.ts` for the system to write for).
      * The parts' drum maps the editor reads come from it (a locked patch's GS drum mode, the drum setups of a map),
      * since the options can delete the file's program changes, bank selects and drum map messages of a part.

@@ -9,7 +9,7 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `blocked_controllers.ts` - the controllers the editor refuses to lock or clear, and the check that throws for them.
 - `edit_options.ts` - parses the modify options once (channel changes, cleared channels, requested effects, the GM replacement).
 - `part_status.ts` - creates the edit state of each part, whether a part plays drums in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
-- `edit_rules.ts` - what one event of the file becomes (kept, deleted or written again), decided from the file and the options only. The scan and the walk both act on it. Also creates and feeds the source tracker.
+- `edit_rules.ts` - what one event of the file becomes (kept, deleted or written again), decided from the file and the options, and for a map drum setup the drum maps of the edited file. The scan and the walk both act on it. Also creates and feeds the source tracker.
 - `edit_scan.ts` - the scan before the walk: the meaningful resets, where a cleared system's setup goes, the N/RPN selections to delete, the fine tune halves to join and the tracks a setup can't write a port event on. Also whether the setup needs a reset.
 - `missing_reset.ts` - finds where the added reset goes at the start of the first track.
 - `types.ts` - `ModifyMIDIOptions` and the other modification types, plus the internal part state and the edit context.

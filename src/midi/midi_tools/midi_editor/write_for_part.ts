@@ -38,6 +38,7 @@ import type {
 import {
     canWriteRxLock,
     drumKeyUnit,
+    fineTuneOf,
     lockedChange,
     type LockUnit,
     type UnitWrite,
@@ -1065,12 +1066,27 @@ export function writeOpenedUnits(
 export function warnOpenUnits(ctx: EditContext) {
     for (const part of ctx.locks.openParts) {
         const units = ctx.parts[part].openUnits;
-        for (const [unit, open] of units)
+        const change = ctx.options.channelChanges.get(part);
+        for (const [unit, open] of units) {
             // An Rx lock that no message needed since the last reset was never tried
-            if (open.failedRouting !== -1)
-                SpessaLog.warn(
-                    `Part ${part} ends without its ${unit} lock: no message could reach the part alone ` +
-                        "before its first note or after the file changed it."
-                );
+            if (open.failedRouting === -1) continue;
+            // The tuning units also run without an option, for the part's own tuning from the file
+            // (or the key shift difference to the lead of its channel)
+            let hasOption = true;
+            if (unit === "fineTune")
+                hasOption =
+                    change !== undefined && fineTuneOf(change, 0) !== undefined;
+            else if (unit === "keyShift")
+                hasOption = typeof change?.midiParams?.keyShift === "number";
+            const what = hasOption
+                ? `its ${unit} lock`
+                : unit === "fineTune"
+                  ? "the fine tune of its file"
+                  : "its key shift difference to the lead of its channel";
+            SpessaLog.warn(
+                `Part ${part} ends without ${what}: no message could reach the part alone ` +
+                    "before its first note or after the file changed it."
+            );
+        }
     }
 }
