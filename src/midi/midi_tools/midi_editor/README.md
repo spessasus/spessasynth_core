@@ -5,6 +5,7 @@ It follows the file with a state tracker (the source tracker) and the edited fil
 A scan before the walk finds the facts that need the future, so the walk never edits anything behind itself.
 
 - `midi_editor.ts` - the class itself: parses the options. `apply()` adds a missing reset, scans the file, builds the edit context (with both trackers) and runs the walk.
+- `blocked_controllers.ts` - the controllers the editor refuses to lock or clear, and the check that throws for them.
 - `edit_options.ts` - parses the modify options once (channel changes, cleared channels, requested effects, the GM replacement).
 - `channel_status.ts` - creates the edit state of each part, the drum map a part has in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
 - `edit_rules.ts` - what one event of the file becomes (kept, deleted or written again), decided from the file and the options only. The scan and the walk both act on it. Also creates and feeds the source tracker.

@@ -1,11 +1,12 @@
 import type { ChannelModification, ModifyMIDIOptions } from "./types";
 import { checkLockedValues } from "./write_for_part";
+import { checkBlockedControllers } from "./blocked_controllers";
 
 /**
  * Parses the modify options once for the whole edit.
  * @param opts The modify options.
  * @returns The parsed options.
- * @throws Error for GM as the system, or a locked value that doesn't fit its message.
+ * @throws Error for GM as the system, a blocked controller, or a locked value that doesn't fit its message.
  */
 export function parseEditOptions(opts: ModifyMIDIOptions) {
     const { channels, ...globalOptions } = opts;
@@ -18,6 +19,8 @@ export function parseEditOptions(opts: ModifyMIDIOptions) {
             "GM can't be requested as the system, it ignores the bank selects and NRPN the editor writes."
         );
     }
+
+    if (channels) checkBlockedControllers(channels);
 
     // Track only channels to change here
     const channelChanges = new Map<number, ChannelModification>();

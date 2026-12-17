@@ -4,6 +4,7 @@ import {
     BasicMIDI,
     MIDIBuilder,
     MIDIControllers,
+    type MIDIController,
     MIDIMessage,
     MIDIMessageTypes,
     MIDIUtils,
@@ -2439,7 +2440,7 @@ for (const [name, change] of [
     );
 }
 
-// 55. A selection controller the options clear is never written back by the restore
+// 55. Clearing a selection controller throws, the editor never writes it back or deletes it
 {
     const midi = new MIDIBuilder({ name: "cleared cc", format: 1 });
     midi.addTrack("port A");
@@ -2457,18 +2458,20 @@ for (const [name, change] of [
     midi.noteOn(30, 1, 0, 60, 100);
     midi.noteOff(40, 1, 0, 60);
     midi.flush();
-    midi.modify({
-        channels: new Map<number, ChannelModification>([
-            [0, { controllers: new Map([[nrpn, "clear"]]) }]
-        ])
-    });
-    const msbs = midi.tracks
-        .flatMap((t) => t.events)
-        .filter((e) => (e.statusByte & 0xf) === 0 && isCC(e, nrpn));
+    let error = "";
+    try {
+        midi.modify({
+            channels: new Map<number, ChannelModification>([
+                [0, { controllers: new Map([[nrpn, "clear"]]) }]
+            ])
+        });
+    } catch (error_) {
+        error = String(error_);
+    }
     check(
-        "55. a cleared selection controller is not written back",
-        msbs.length === 0,
-        `${msbs.length} NRPN MSB events on channel 0`
+        "55. clearing a selection controller throws",
+        error.includes("Controller 99 (NRPN MSB)"),
+        error || "no error"
     );
 }
 
@@ -3686,6 +3689,166 @@ const rxPortA16 = () =>
         semitones.length === 1 &&
             semitones[0].startsWith("Part 0 receives channel 2"),
         `warnings: ${semitones.join(" | ") || "none"}`
+    );
+}
+
+// 83. Controllers that select banks, write parameters or are channel mode messages can't be locked or cleared.
+// A normal controller still works, and a snapshot with such a locked controller applies without writing it.
+{
+    const blocked = [
+        6, 38, 96, 97, 98, 99, 100, 101, 120, 121, 122, 123, 124, 125, 126, 127
+    ];
+    const throwsFor = (cc: number, value: number | "clear") => {
+        const midi = newFile();
+        midi.noteOn(480, 1, 0, 60, 100);
+        midi.noteOff(720, 1, 0, 60);
+        midi.flush();
+        try {
+            midi.modify({
+                channels: new Map([
+                    [
+                        0,
+                        {
+                            controllers: new Map([
+                                [cc as MIDIController, value]
+                            ])
+                        }
+                    ]
+                ])
+            });
+        } catch (error) {
+            return error instanceof Error && error.message.includes(`${cc} (`);
+        }
+        return false;
+    };
+    const failures = blocked.filter(
+        (cc) => !throwsFor(cc, 5) || !throwsFor(cc, "clear")
+    );
+    let normalError = "";
+    const normal = newFile();
+    normal.noteOn(480, 1, 0, 60, 100);
+    normal.noteOff(720, 1, 0, 60);
+    normal.flush();
+    try {
+        normal.modify({
+            channels: new Map([
+                [
+                    0,
+                    {
+                        controllers: new Map([[MIDIControllers.mainVolume, 90]])
+                    }
+                ]
+            ])
+        });
+    } catch (error) {
+        normalError = String(error);
+    }
+    const volume = normal.tracks.flatMap((t) =>
+        t.events.filter((e) => isCC(e, MIDIControllers.mainVolume))
+    );
+    check(
+        "83. a blocked controller throws for a lock and a clear, a normal one still works",
+        failures.length === 0 &&
+            normalError === "" &&
+            volume.some((e) => e.data[1] === 90),
+        `no throw for ${failures.join(",")} ${normalError}`
+    );
+
+    const applyLocked = (
+        cc: MIDIController,
+        setup?: (m: MIDIBuilder) => void
+    ) => {
+        const midi = newFile();
+        setup?.(midi);
+        midi.noteOn(480, 1, 0, 60, 100);
+        midi.noteOff(720, 1, 0, 60);
+        midi.flush();
+        const synth = new SpessaSynthProcessor(44_100);
+        synth.midiChannels[0].controllerChange(cc, 0);
+        synth.midiChannels[0].lockController(cc, true);
+        const warnings = new Array<string>();
+        const warn = SpessaLog.logFunctions.warn;
+        SpessaLog.logFunctions.warn = (...message: unknown[]) => {
+            warnings.push(message.join(" "));
+        };
+        SpessaLog.setLogLevel(false, true, false);
+        let error = "";
+        try {
+            midi.applySnapshot(synth.getSnapshot());
+        } catch (error_) {
+            error = String(error_);
+        }
+        SpessaLog.logFunctions.warn = warn;
+        SpessaLog.setLogLevel(false, false, false);
+        return { midi, warnings, error };
+    };
+    const dataEntry = applyLocked(MIDIControllers.dataEntryMSB);
+    const writtenData = dataEntry.midi.tracks.flatMap((t) =>
+        t.events.filter((e) => isCC(e, MIDIControllers.dataEntryMSB))
+    );
+    check(
+        "83. a snapshot with a locked CC 6 applies, writes none and warns",
+        dataEntry.error === "" &&
+            writtenData.length === 0 &&
+            dataEntry.warnings.some((w) => w.includes("Channel 0")),
+        `${dataEntry.error} ${writtenData.length} written, ${dataEntry.warnings.length} warnings`
+    );
+    // A locked CC 126 warns and is skipped, the file's mode messages stay as they are
+    const mono = applyLocked(MIDIControllers.monoModeOn, (m) => {
+        m.controllerChange(100, 1, 0, MIDIControllers.polyModeOn, 0);
+    });
+    const modes = mono.midi.tracks
+        .flatMap((t) => t.events)
+        .filter(
+            (e) =>
+                isCC(e, MIDIControllers.polyModeOn) ||
+                isCC(e, MIDIControllers.monoModeOn)
+        );
+    check(
+        "83. a snapshot with a locked CC 126 warns and leaves the file's mode messages",
+        mono.error === "" &&
+            mono.warnings.some((w) => w.includes("Channel 0")) &&
+            modes.length === 1 &&
+            modes.filter((e) => e.ticks === 100).length === 1,
+        `${mono.error} ${modes.length} mode messages, ${mono.warnings.length} warnings`
+    );
+
+    // A cleared poly mode removes the file's CC 126 and 127
+    const cleared = newFile();
+    cleared.noteOn(90, 1, 0, 62, 100);
+    cleared.controllerChange(100, 1, 0, MIDIControllers.polyModeOn, 0);
+    cleared.controllerChange(110, 1, 0, MIDIControllers.monoModeOn, 0);
+    cleared.noteOff(115, 1, 0, 62);
+    cleared.noteOn(480, 1, 0, 60, 100);
+    cleared.noteOff(720, 1, 0, 60);
+    cleared.flush();
+    cleared.modify({
+        channels: new Map<number, ChannelModification>([
+            [0, { midiParams: { polyMode: "clear" } }]
+        ])
+    });
+    const left = cleared.tracks.flatMap((t) =>
+        t.events.filter(
+            (e) =>
+                (isCC(e, MIDIControllers.polyModeOn) ||
+                    isCC(e, MIDIControllers.monoModeOn)) &&
+                e.ticks >= 100
+        )
+    );
+    const notesOff = cleared.tracks.flatMap((t) =>
+        t.events.filter(
+            (e) =>
+                isCC(e, MIDIControllers.allNotesOff) &&
+                (e.statusByte & 0xf) === 0 &&
+                e.ticks >= 100 &&
+                e.ticks <= 110
+        )
+    );
+    check(
+        "83. a cleared poly mode removes the file's CC 126 and 127 and leaves an all notes off at their ticks",
+        left.length === 0 &&
+            notesOff.map((e) => e.ticks).join(",") === "100,110",
+        `${left.length} mode messages left, all notes off at ${notesOff.map((e) => e.ticks).join(",")}`
     );
 }
 

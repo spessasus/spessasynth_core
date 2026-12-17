@@ -48,6 +48,15 @@ export interface ChannelModification {
      *   - `number` - clear + sets the new controller
      *     before the channel's first note-on, re-applying it after every system reset,
      *     effectively locking it to the set value.
+     *
+     * A bank select (0 and 32) can be locked, it forces the bank and keeps the file's own program changes.
+     * Controllers that write parameters or are channel mode messages can't be locked or cleared,
+     * the edit throws for them. Use the option that sets the same thing instead:
+     * - 6, 38, 96, 97, 98, 99, 100 and 101 (data entry, data increment and decrement, NRPN and RPN select):
+     *   `midiParams`, `fineTune`, `keyShift` and the other options of this channel.
+     * - 120 to 125 (all sound off, reset all controllers, local control, all notes off, omni off and on):
+     *   channel mode messages, they can't be locked.
+     * - 126 and 127 (mono on and poly on): `midiParams.polyMode`. Clearing it also removes the file's 126 and 127.
      */
     controllers?: Map<MIDIController, ClearableParameter<number>>;
 

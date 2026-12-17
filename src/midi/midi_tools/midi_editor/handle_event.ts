@@ -1,5 +1,5 @@
-import type { MIDIMessage } from "../../midi_message";
-import { MIDIMessageTypes } from "../../enums";
+import { MIDIMessage } from "../../midi_message";
+import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { EditContext } from "./types";
 import { drumSetupReaches } from "../state_tracker/part_rules";
@@ -61,6 +61,24 @@ export function handleEvent(
     // A cleared channel's message, or a locked controller, program change, pitch wheel or pressure.
     // It reads and selects nothing, so there is nothing to track
     if (decision.kind === "delete") {
+        // A mono on or poly on also ends the channel's notes, so a cleared poly mode leaves an all notes off in its place
+        if (
+            (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
+            (e.data[0] === MIDIControllers.monoModeOn ||
+                e.data[0] === MIDIControllers.polyModeOn) &&
+            ctx.options.channelChanges.get(channel)?.midiParams?.polyMode ===
+                "clear"
+        ) {
+            ctx.cursor.replaceCurrent(
+                MIDIMessage.controllerChange(
+                    e.ticks,
+                    e.statusByte & 0xf,
+                    MIDIControllers.allNotesOff,
+                    0
+                )
+            );
+            return;
+        }
         ctx.cursor.deleteCurrent();
         return;
     }

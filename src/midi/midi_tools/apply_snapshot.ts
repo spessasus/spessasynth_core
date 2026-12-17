@@ -2,6 +2,8 @@ import type { BasicMIDI } from "../basic_midi";
 import type { SynthesizerSnapshot } from "../../synthesizer/audio_engine/synthesizer_snapshot";
 import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
 import { type MIDIController, MIDIControllers } from "../enums";
+import { SpessaLog } from "../../utils/loggin";
+import { BLOCKED_CONTROLLERS } from "./midi_editor/blocked_controllers";
 import { CONTROLLER_TABLE_SIZE } from "../../synthesizer/audio_engine/synth_constants";
 import type {
     ChannelModification,
@@ -18,6 +20,8 @@ import * as DrumParameterUtils from "../drum_parameter_utils";
  *
  * Note that System Parameters `fineTune` and `keyShift` are passed to the relative tuning parameters of the channels.
  * Only locked MIDI parameters and controllers are applied.
+ * The controllers the editor can't lock (data entry, NRPN and RPN, channel mode messages, mono on and poly on)
+ * are skipped, with one warning per channel. A locked poly mode parameter is applied.
  */
 export function applySnapshotInternal(
     midi: BasicMIDI,
@@ -51,11 +55,16 @@ export function applySnapshotInternal(
         }
 
         const controllers = new Map<MIDIController, number>();
+        const refused = new Array<number>();
         for (let ccNumber = 0; ccNumber < CONTROLLER_TABLE_SIZE; ccNumber++) {
             if (
                 !channelSnapshot.lockedControllers[ccNumber] ||
                 ccNumber === MIDIControllers.bankSelect
             ) {
+                continue;
+            }
+            if (BLOCKED_CONTROLLERS.has(ccNumber as MIDIController)) {
+                refused.push(ccNumber);
                 continue;
             }
             const targetValue = channelSnapshot.midiControllers[ccNumber] >> 7; // Channel controllers are stored as 14 bit values
@@ -76,6 +85,12 @@ export function applySnapshotInternal(
             if (channelSnapshot.lockedMIDIParameters[parameter])
                 // Strange cast, but works?
                 midiParams[parameter] = value as never;
+        }
+
+        if (refused.length > 0) {
+            SpessaLog.warn(
+                `Channel ${channelNumber} has locked controllers the editor can't write, they are skipped: ${refused.join(", ")}.`
+            );
         }
 
         channels.set(channelNumber, {

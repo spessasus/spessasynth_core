@@ -7,7 +7,6 @@ import type { EditContext } from "./types";
 import {
     type ChannelParamChange,
     channelPart,
-    deletesController,
     type EventDecision,
     outputSystem,
     parameterMeaning
@@ -222,14 +221,11 @@ function handleDataEntry(
               MIDIControllers.nonRegisteredParameterMSB,
               MIDIControllers.nonRegisteredParameterLSB
           ] as const);
-    // A mode switch restores both, as a device may not remember the other mode's selection.
-    // A controller the options lock or clear is never written back, the file's value is deleted on purpose
-    const channelChange = ctx.options.channelChanges.get(channel);
+    // A mode switch restores both, as a device may not remember the other mode's selection
     const modeSwitch = inOutput.isRegistered !== inFile.isRegistered;
     const restore = [msbCC, lsbCC].filter(
         (cc) =>
-            !deletesController(channelChange, cc) &&
-            (modeSwitch || inOutput.controllers[cc] !== inFile.controllers[cc])
+            modeSwitch || inOutput.controllers[cc] !== inFile.controllers[cc]
     );
     if (restore.length === 0) return;
 

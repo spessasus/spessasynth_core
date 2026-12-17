@@ -446,7 +446,7 @@ export function decideChannelParam(
 
 /**
  * Checks if the options delete a controller change: a locked controller,
- * a bank select of a part with a locked patch, or a pan that would turn off a locked random pan.
+ * a bank select of a part with a locked patch, a mono on or poly on with a cleared poly mode, or a pan that would turn off a locked random pan.
  * @param channelChange The channel's options.
  * @param cc The controller number.
  */
@@ -459,6 +459,12 @@ export function deletesController(
         case MIDIControllers.bankSelect:
         case MIDIControllers.bankSelectLSB: {
             return Boolean(channelChange?.patch);
+        }
+
+        case MIDIControllers.monoModeOn:
+        case MIDIControllers.polyModeOn: {
+            // A cleared poly mode removes the file's mono on and poly on. A lock leaves them, it is written after them
+            return channelChange?.midiParams?.polyMode === "clear";
         }
 
         case MIDIControllers.pan: {
