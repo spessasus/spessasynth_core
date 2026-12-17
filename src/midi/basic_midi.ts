@@ -796,6 +796,17 @@ export class BasicMIDI {
      *
      * This modifies the MIDI sequence _in-place_.
      *
+     * A channel modification is a change to that part. The editor follows Rx CHANNEL and RX PORT like the synthesizer,
+     * so a part that receives another channel or port is edited as that part, and parts layered on one channel
+     * keep their own locks, clears and key shifts.
+     *
+     * > **Warning**
+     * >
+     * > `keyShift` of a channel modification must be a whole number of semitones, the method throws otherwise.
+     * > Some locks have no part message and can't be written for one part of a shared channel.
+     * > The editor then writes them on the channel with a warning, or leaves them out when nothing can carry them.
+     * > An edit that changes the port map (for example clearing a whole port) doesn't walk the file again with the new map.
+     *
      * @param opts The modifications to apply.
      * @throws Error if GM is requested as `midiParams.system` or `fallbackReset`.
      * The editor does not write for GM, which ignores bank selects and NRPN (GS and XG setups still work there).

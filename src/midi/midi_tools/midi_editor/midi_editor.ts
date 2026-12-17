@@ -50,6 +50,14 @@ import type { MIDIMessage } from "../../midi_message";
  *   note, with a warning. After a file's message or a Reset All Controllers on that channel it
  *   waits for a place of its own, the end warning reports it when there is none. The lead part's first note goes
  *   last, so where the lead has a value of its own the channel keeps it, and the other part's lock waits too.
+ *   The pitch wheel and the pressure come back after a Reset All Controllers the same way, only at the next place
+ *   that reaches the part alone.
+ * - A message for one part waits for a later event when nothing can carry it (see findPlaceForPart). That happens on
+ *   a track with notes and no MIDI Port event at all when the message needs one (a GS layer on a part of port C or
+ *   D in a file that routes its ports by track name), and for a GS part on a device port that no port of the file
+ *   names while another part receives its channel too. The end warning reports what never found a place.
+ * - A GS receive channel lock on another port of the part's group is written as RX PORT first, then Rx CHANNEL.
+ *   XG counts the receive channel in the group and needs no port.
  * @internal
  */
 export class MIDIEditor {

@@ -36,6 +36,8 @@ export type ClearableParameter<T> = T | "clear";
 
 /**
  * This represents modifications applied to a single MIDI channel when using {@link BasicMIDI.modify}.
+ * The change goes to the part that the channel number names, following Rx CHANNEL and RX PORT like the synthesizer.
+ * Parts that receive the same channel get the change on their own, where the file has a part message for it.
  *
  * @group MIDI.Editing
  * */

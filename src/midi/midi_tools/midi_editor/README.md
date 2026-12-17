@@ -2,6 +2,7 @@
 
 The code here is responsible for `MIDIEditor`, the event-level editor behind `BasicMIDI.modify`.
 It follows the file with a state tracker (the source tracker) and the edited file with another one (the output tracker), and rewrites or inserts events.
+A channel modification is a change to the part at that channel, with Rx CHANNEL and RX PORT followed like in the synth. Parts that receive one channel get the lead part's notes (the part at the channel's own address) and their own difference as part messages.
 A scan before the walk finds the facts that need the future, so the walk never edits anything behind itself.
 
 - `midi_editor.ts` - the class itself: parses the options. `apply()` adds a missing reset, scans the file, builds the edit context (with both trackers) and runs the walk.
