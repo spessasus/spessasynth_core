@@ -6,6 +6,10 @@ import type { EditContext } from "./types";
 import { retunedFineTune } from "./controller_change";
 import { handleReset } from "./reset";
 import { decideEntry, decideReset, isSystemEntry } from "./edit_rules";
+import { warnOnce } from "./part_status";
+import { drumSetupReaches } from "../state_tracker/part_rules";
+import { mapDrumWriteBacks } from "./write_for_part";
+import { shouldClearChannelDrum } from "./locks";
 
 /**
  * Handles a system exclusive event, called by `handleEvent`.
@@ -65,6 +69,56 @@ export function handleSysEx(
             retuned.add(entry);
             kept.push(entry);
             continue;
+        }
+        if (syx.type === "Map Drum Setup") {
+            // The parts that lock it get their value back as a drum NRPN after it (see shouldClearMapDrum).
+            // That needs a channel of their own, not one they share with other parts.
+            // When one has none, the edit can't keep both and the lock wins.
+            // A part with a channel of its own that the current track can't reach gets it right before its next event
+            const stuck = mapDrumWriteBacks(ctx, syx).filter(
+                (part) => ctx.output.soleChannelOf(part) === undefined
+            );
+            if (stuck.length > 0) {
+                const losing = new Array<number>();
+                for (let part = 0; part < ctx.parts.length; part++)
+                    if (
+                        !ctx.options.clearedChannels.has(part) &&
+                        drumSetupReaches(drumMapOf(part), syx.drumMap) &&
+                        !shouldClearChannelDrum(
+                            ctx.options.channelChanges,
+                            part,
+                            syx.key,
+                            syx.parameter
+                        )
+                    )
+                        losing.push(part);
+                warnOnce(
+                    ctx,
+                    `map drum removed ${syx.drumMap} ${syx.key}`,
+                    `The edit removes the file's drum setup of key ${syx.key} on drum map ${syx.drumMap}: parts ` +
+                        `${stuck.join(", ")} lock it, and without a MIDI channel of their own they can't get their ` +
+                        `value back after it. Parts ${losing.join(", ")} lose the file's edit.`
+                );
+                continue;
+            }
+            // A part on the map that clears the parameter has no value to get back after it
+            for (let part = 0; part < ctx.parts.length; part++) {
+                const drums = ctx.options.channelChanges.get(part)?.drumParams;
+                const noteParams =
+                    drums === "clear" ? drums : drums?.get(syx.key);
+                if (
+                    !drumSetupReaches(drumMapOf(part), syx.drumMap) ||
+                    (noteParams !== "clear" &&
+                        noteParams?.[syx.parameter] !== "clear")
+                )
+                    continue;
+                warnOnce(
+                    ctx,
+                    `map drum ${part} ${syx.key}`,
+                    `Part ${part} hears the file's drum setup of key ${syx.key} on drum map ${syx.drumMap}, which ` +
+                        "other parts use too: the edit keeps it, and the part has no locked value to get back after it."
+                );
+            }
         }
         kept.push(syx);
     }

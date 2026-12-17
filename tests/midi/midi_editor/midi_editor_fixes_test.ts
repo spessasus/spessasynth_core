@@ -8,6 +8,7 @@ import {
     MIDIMessage,
     MIDIMessageTypes,
     MIDIUtils,
+    NonRegisteredParameterTypesMSB,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer,
@@ -59,6 +60,23 @@ function withPorts(midi: BasicMIDI, track = 0) {
     });
 }
 const isPort = (e: MIDIMessage) => e.statusByte === MIDIMessageTypes.midiPort;
+
+/**
+ * Plays the first 0.75 seconds of a file (720 ticks) in the synthesizer, without a sound bank, and returns it.
+ */
+function playStart(midi: BasicMIDI) {
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.loadNewSongList([midi]);
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    for (let i = 0; i < Math.ceil((0.75 * 44_100) / 128); i++) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    return synth;
+}
 
 /**
  * A GS part message from port A.
@@ -240,7 +258,8 @@ function newFile() {
     );
 }
 
-// 4. A melodic channel given a GS drum patch tracks the drum map.
+// 4. A melodic channel given a GS drum patch tracks the drum map: after its first note a map 1 edit reaches it.
+// Part 10 is on map 1 too and keeps the edit, part 4 gets its locked value back after it
 {
     const midi = newFile();
     midi.noteOn(0, 1, 3, 38, 100);
@@ -280,10 +299,14 @@ function newFile() {
     const mapEdits = sysExResults(midi).filter((r) =>
         r.results.some((x) => x.type === "Map Drum Setup")
     );
+    // Past the map edit, before the next note
+    const synth = playStart(midi);
+    const locked = synth.midiChannels[3].drumParams[38].pitchCoarse;
+    const file = synth.midiChannels[9].drumParams[38].pitchCoarse;
     check(
-        "4. map 1 drum edit of a locked parameter is deleted",
-        mapEdits.length === 0,
-        `${mapEdits.length} left`
+        "4. a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its lock back",
+        mapEdits.length === 1 && locked === 2 && file === 5,
+        `${mapEdits.length} map edits, part 4 ${locked}, part 10 ${file}`
     );
 }
 
@@ -356,7 +379,8 @@ function newFile() {
     );
 }
 
-// 7. A locked drum map is tracked, the deleted file's one is not.
+// 7. A locked drum map is tracked, the deleted file's one is not: the map 1 edit reaches part 3.
+// Part 10 is on map 1 too and keeps the edit, part 3 gets its locked value back after it
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -401,10 +425,13 @@ function newFile() {
     const mapEdits = sysExResults(midi).filter((r) =>
         r.results.some((x) => x.type === "Map Drum Setup")
     );
+    const synth = playStart(midi);
+    const locked = synth.midiChannels[2].drumParams[36].level;
+    const file = synth.midiChannels[9].drumParams[36].level;
     check(
-        "7. map 1 drum edit is checked against a channel locked to map 1",
-        mapEdits.length === 0,
-        `${mapEdits.length} left`
+        "7. a map 1 drum edit reaches a part locked to map 1, it gets its lock back",
+        mapEdits.length === 1 && locked === 120 && file === 20,
+        `${mapEdits.length} map edits, part 3 ${locked}, part 10 ${file}`
     );
 }
 
@@ -525,6 +552,7 @@ function newFile() {
 }
 
 // 11. A drum map edit counts for the channels of every port, like in the synth.
+// Part 10 keeps port 0's map 1 edit, part 17 on port 1 gets its locked value back after it
 {
     const midi = newFile();
     midi.addTrack("port 1", 1);
@@ -566,10 +594,13 @@ function newFile() {
     const mapEdits = sysExResults(midi).filter((r) =>
         r.results.some((x) => x.type === "Map Drum Setup")
     );
+    const synth = playStart(midi);
+    const locked = synth.midiChannels[16].drumParams[38].level;
+    const file = synth.midiChannels[9].drumParams[38].level;
     check(
-        "11. a drum lock on port 1 removes port 0's edit of the same map",
-        mapEdits.length === 0,
-        `${mapEdits.length} left`
+        "11. port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its value back",
+        mapEdits.length === 1 && locked === 120 && file === 20,
+        `${mapEdits.length} map edits, part 17 ${locked}, part 10 ${file}`
     );
 }
 
@@ -5526,6 +5557,287 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         "124. a cleared part's drum map message goes, the map edits are decided by the parts left on each map",
         drumModes.length === 0 && maps.length === 1 && maps[0] === 2,
         `${drumModes.length} drum map messages, map edits on ${maps.join(",") || "none"}`
+    );
+}
+
+/**
+ * A GS file where part 10 and part 11 play key 38 on map 1 (part 11 through a drum patch lock), with a map 1 edit of
+ * key 38's level after their first notes. Returns the warnings of the edit.
+ */
+function mapEditFile(changes: Map<number, ChannelModification>) {
+    const midi = newFile();
+    midi.noteOn(0, 1, 9, 38, 100);
+    midi.noteOff(240, 1, 9, 38);
+    midi.noteOn(0, 1, 10, 38, 100);
+    midi.noteOff(240, 1, 10, 38);
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: 1,
+                key: 38,
+                parameter: "level",
+                value: 50
+            },
+            { ticks: 480, preferredSystem: "gs" }
+        )
+    );
+    midi.noteOn(960, 1, 9, 38, 100);
+    midi.noteOff(1200, 1, 9, 38);
+    midi.noteOn(960, 1, 10, 38, 100);
+    midi.noteOff(1200, 1, 10, 38);
+    midi.flush();
+    const warnings = warningsOf(() => midi.modify({ channels: changes }));
+    return { midi, warnings };
+}
+const drumPatch = {
+    program: 0,
+    bankMSB: 0,
+    bankLSB: 0,
+    isGMGSDrum: true
+};
+/**
+ * The drum level NRPNs (key and data entry) on a channel in track 1, from an event index on.
+ */
+function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
+    const found = new Array<string>();
+    const events = midi.tracks[1].events;
+    for (let i = from; i < events.length - 2; i++) {
+        const [a, b, c] = [events[i], events[i + 1], events[i + 2]];
+        if (
+            [a, b, c].every((e) => e.statusByte === (0xb0 | channel)) &&
+            isCC(a, MIDIControllers.nonRegisteredParameterMSB) &&
+            a.data[1] === NonRegisteredParameterTypesMSB.drumLevel &&
+            isCC(b, MIDIControllers.nonRegisteredParameterLSB) &&
+            isCC(c, MIDIControllers.dataEntryMSB)
+        )
+            found.push(`${b.data[1]}=${c.data[1]}@${a.ticks}`);
+    }
+    return found;
+}
+
+// 125. GS: part 11 gets a drum patch (map 1) and locks key 38's level, part 10 plays map 1 without a lock.
+// A map 1 edit of key 38's level after their first notes stays for part 10.
+// Part 11's lock goes right after it on its own channel.
+// The synth plays part 10 with the file's level and part 11 with the lock
+{
+    const { midi } = mapEditFile(
+        new Map([
+            [
+                10,
+                {
+                    patch: drumPatch,
+                    drumParams: new Map([[38, { level: 100 }]])
+                }
+            ]
+        ])
+    );
+    const events = midi.tracks[1].events;
+    const edit = events.findIndex(
+        (e) =>
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            MIDIUtils.analyzeSysEx(e.data).some(
+                (x) => x.type === "Map Drum Setup"
+            )
+    );
+    const after = edit === -1 ? [] : drumLevelNRPNs(midi, edit + 1, 10);
+    const synth = playStart(midi);
+    const file = synth.midiChannels[9].drumParams[38].level;
+    const locked = synth.midiChannels[10].drumParams[38].level;
+    check(
+        "125. a map edit that part 10 needs stays, part 11 gets its lock back right after it",
+        edit !== -1 &&
+            after[0] === "38=100@480" &&
+            file === 50 &&
+            locked === 100,
+        `map edit at ${edit}, NRPNs after it ${after.join(",") || "none"}, part 10 ${file}, part 11 ${locked}`
+    );
+}
+
+// 126. The same with a lock on part 10 too: every part on map 1 locks key 38's level, so the map edit goes
+{
+    const { midi } = mapEditFile(
+        new Map([
+            [9, { drumParams: new Map([[38, { level: 90 }]]) }],
+            [
+                10,
+                {
+                    patch: drumPatch,
+                    drumParams: new Map([[38, { level: 100 }]])
+                }
+            ]
+        ])
+    );
+    const mapEdits = sysExResults(midi).filter((r) =>
+        r.results.some((x) => x.type === "Map Drum Setup")
+    );
+    const synth = playStart(midi);
+    check(
+        "126. a map edit that every part on the map locks goes",
+        mapEdits.length === 0 &&
+            synth.midiChannels[9].drumParams[38].level === 90 &&
+            synth.midiChannels[10].drumParams[38].level === 100,
+        `${mapEdits.length} map edits`
+    );
+}
+
+// 127. Part 10 clears key 38 (and locks key 40), part 11 plays map 1 without a lock. The map edit stays for part 11.
+// Part 10 has no value to get back: a warning, and nothing written after the edit
+{
+    const { midi, warnings } = mapEditFile(
+        new Map<number, ChannelModification>([
+            [
+                9,
+                {
+                    drumParams: new Map<number, "clear" | { level: number }>([
+                        [38, "clear"],
+                        [40, { level: 90 }]
+                    ])
+                }
+            ],
+            [10, { patch: drumPatch }]
+        ])
+    );
+    const mapEdits = sysExResults(midi).filter((r) =>
+        r.results.some((x) => x.type === "Map Drum Setup")
+    );
+    const after = drumLevelNRPNs(midi, 0, 9).filter((n) => n.startsWith("38="));
+    check(
+        "127. a map edit stays over a cleared key, with a warning and nothing written back",
+        mapEdits.length === 1 &&
+            after.length === 0 &&
+            warnings.filter((w) =>
+                w.includes("Part 9 hears the file's drum setup of key 38")
+            ).length === 1,
+        `${mapEdits.length} map edits, key 38 NRPNs ${after.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 128. Parts 10 and 26 both receive channel 10 of port A (RX PORT A for part 26), both on map 1. Part 10 locks key
+// 38's level, part 26 has no lock. Part 10 has no message of its own to get its lock back after a map 1 edit of key
+// 38's level, so the edit can't keep both. The lock wins: the edit goes, with a warning that names part 26
+{
+    const midi = newFile();
+    midi.tracks[1].pushEvents(rxPortA(25));
+    midi.noteOn(0, 1, 9, 38, 100);
+    midi.noteOff(240, 1, 9, 38);
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: 1,
+                key: 38,
+                parameter: "level",
+                value: 50
+            },
+            { ticks: 480, preferredSystem: "gs" }
+        )
+    );
+    midi.noteOn(960, 1, 9, 38, 100);
+    midi.noteOff(1200, 1, 9, 38);
+    midi.addTrack("port B", 1);
+    midi.noteOn(0, 2, 0, 60, 100);
+    midi.noteOff(240, 2, 0, 60);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [9, { drumParams: new Map([[38, { level: 100 }]]) }]
+            ])
+        })
+    );
+    const mapEdits = sysExResults(midi).filter((r) =>
+        r.results.some((x) => x.type === "Map Drum Setup")
+    );
+    const synth = playStart(midi);
+    const locked = synth.midiChannels[9].drumParams[38].level;
+    const warned = warnings.some(
+        (w) =>
+            w.includes("drum setup of key 38 on drum map 1") &&
+            w.includes("parts 9 lock it") &&
+            w.includes("Parts 25 lose")
+    );
+    check(
+        "128. a map edit goes when a locking part shares its channel, with a warning naming the part that loses it",
+        mapEdits.length === 0 && locked === 100 && warned,
+        `${mapEdits.length} map edits, part 10 ${locked}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 129. Track 1 plays port A with no MIDI Port event, so it can't take a port wrap, and carries a map 1 edit of key
+// 38's level after the first notes. Part 17 (port B, a channel of its own) gets a drum patch and locks key 38's level,
+// Part 10 has no lock. Part 17's lock can't go back on track 1, but the part has a channel of its own.
+// So the edit stays for part 10, and part 17's lock goes in right before its next note, on its own track
+{
+    const midi = newFile();
+    midi.tracks[1].events = midi.tracks[1].events.filter((e) => !isPort(e));
+    midi.noteOn(0, 1, 9, 38, 100);
+    midi.noteOff(240, 1, 9, 38);
+    midi.tracks[1].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: 1,
+                key: 38,
+                parameter: "level",
+                value: 50
+            },
+            { ticks: 480, preferredSystem: "gs" }
+        )
+    );
+    // Port A comes first, so the portless track 1 joins it
+    midi.addTrack("port A", 0);
+    midi.noteOn(0, 2, 1, 60, 100);
+    midi.noteOff(240, 2, 1, 60);
+    midi.addTrack("port B", 1);
+    midi.noteOn(0, 3, 0, 38, 100);
+    midi.noteOff(240, 3, 0, 38);
+    midi.noteOn(600, 3, 0, 38, 100);
+    midi.noteOff(700, 3, 0, 38);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [
+                    16,
+                    {
+                        patch: drumPatch,
+                        drumParams: new Map([[38, { level: 100 }]])
+                    }
+                ]
+            ])
+        })
+    );
+    const mapEdits = sysExResults(midi).filter((r) =>
+        r.results.some((x) => x.type === "Map Drum Setup")
+    );
+    // The lock's data entry has to come before part 17's note at 600
+    const track3 = midi.tracks[3].events;
+    const writeBack = track3.findIndex(
+        (e, i) =>
+            e.ticks > 480 &&
+            isCC(e, MIDIControllers.dataEntryMSB) &&
+            e.data[1] === 100 &&
+            isCC(track3[i - 2], MIDIControllers.nonRegisteredParameterMSB) &&
+            track3[i - 2].data[1] === NonRegisteredParameterTypesMSB.drumLevel
+    );
+    const note = track3.findIndex((e) => e.ticks === 600 && isNoteOn(e));
+    const synth = playStart(midi);
+    const file = synth.midiChannels[9].drumParams[38].level;
+    const locked = synth.midiChannels[16].drumParams[38].level;
+    check(
+        "129. a map edit stays when the locking part has a channel of its own, its lock goes in before its next note",
+        mapEdits.length === 1 &&
+            writeBack !== -1 &&
+            writeBack < note &&
+            file === 50 &&
+            locked === 100 &&
+            warnings.every((w) => !w.includes("removes the file's drum setup")),
+        `${mapEdits.length} map edits, write back at ${writeBack} (${track3[writeBack]?.ticks}), note at ${note}, ` +
+            `part 10 ${file}, part 17 ${locked}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 

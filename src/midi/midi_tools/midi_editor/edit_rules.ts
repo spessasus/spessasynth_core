@@ -499,9 +499,9 @@ export function decideEntry(
     }
     switch (syx.type) {
         case "Map Drum Setup": {
-            // Delete map drum setups affecting modified channels
+            // Deleted only when every part on its map locks or clears it
             return shouldClearMapDrum(
-                options.channelChanges,
+                options,
                 source.parts.length,
                 drumMapOf,
                 syx.drumMap,

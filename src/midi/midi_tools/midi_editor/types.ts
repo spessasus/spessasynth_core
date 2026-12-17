@@ -130,6 +130,14 @@ export interface ChannelModification {
      *   (both NRPN edits and any drum map SysEx edits affecting this channel).
      * - {@link ChannelDrumModification} - modifies the channel's drum notes.
      *
+     * > **Warning**
+     * >
+     * > A drum map SysEx edit reaches every channel on that map. It is removed when all of them lock or clear the
+     * > parameter, and also when a channel that locks it, past its first note, has no MIDI channel of its own (other
+     * > channels receive the same one), because the lock wins over the file. Otherwise it stays: a channel that locks
+     * > it gets its value back right after it, or right before its next event when the edit's track can't reach it,
+     * > and a channel that clears it hears the file's edit.
+     *
      * > **Note**
      * >
      * > `assignGroup`, `rxNoteOn` and `rxNoteOff` are SysEx-only:

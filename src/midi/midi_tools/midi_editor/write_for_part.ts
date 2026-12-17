@@ -16,7 +16,7 @@ import {
     MELODIC_MAP,
     PartControllerAddressMap
 } from "../sysex_data";
-import { xgGroupBase } from "../state_tracker/part_rules";
+import { drumSetupReaches, xgGroupBase } from "../state_tracker/part_rules";
 import {
     channelParameterId,
     DRUM_MAP_PARAMETER,
@@ -37,6 +37,7 @@ import type {
 } from "./types";
 import {
     canWriteRxLock,
+    drumKeyUnit,
     lockedChange,
     type LockUnit,
     type UnitWrite,
@@ -234,6 +235,28 @@ function tuningForm(
 }
 
 /**
+ * The message of one locked drum parameter of a key.
+ * @param key The MIDI note number.
+ * @param parameter The drum parameter.
+ * @param value The locked value.
+ */
+function drumMessage(
+    key: number,
+    parameter: keyof DrumParameter,
+    value: DrumParameter[keyof DrumParameter]
+) {
+    return (address: { channel: number } | { part: number }) =>
+        ({
+            type: "Channel Drum Setup",
+            // Drum setups are channel messages only (NRPN), it is never built for a part
+            ...address,
+            key,
+            parameter,
+            value
+        }) as AnalyzedMessage.ChannelDrumSetup;
+}
+
+/**
  * The messages of a lock unit other than the patch, the fine tune and the key shift, worked out from the options.
  * @param change The part's options.
  * @param part The part.
@@ -247,19 +270,19 @@ function unitForm(
     unit: Exclude<LockUnit, "patch" | "fineTune" | "keyShift">,
     system: MIDISystem
 ): UnitForm | undefined {
+    // Match the synthesizer's drum pitch resolution:
+    // XG and the SC-55 map (bank LSB 1) use 100 cents, otherwise 50 cents
+    const drumPitchStep =
+        system === "xg" ||
+        (change.patch !== undefined &&
+            change.patch !== "clear" &&
+            change.patch.bankLSB === 1)
+            ? 1
+            : 0.5;
     switch (unit) {
         case "drums": {
             const drums = change.drumParams;
             if (!drums || drums === "clear") return undefined;
-            // Match the synthesizer's drum pitch resolution:
-            // XG and the SC-55 map (bank LSB 1) use 100 cents, otherwise 50 cents
-            const drumPitchStep =
-                system === "xg" ||
-                (change.patch !== undefined &&
-                    change.patch !== "clear" &&
-                    change.patch.bankLSB === 1)
-                    ? 1
-                    : 0.5;
             const messages = new Array<PartMessage>();
             for (const [key, noteParams] of drums) {
                 // Note cleared
@@ -272,17 +295,7 @@ function unitForm(
                 }[keyof DrumParameter][]) {
                     // Parameter cleared
                     if (value === "clear" || value === undefined) continue;
-                    messages.push(
-                        (address) =>
-                            ({
-                                type: "Channel Drum Setup",
-                                // Drum setups are channel messages only (NRPN), it is never built for a part
-                                ...address,
-                                key,
-                                parameter,
-                                value
-                            }) as AnalyzedMessage.ChannelDrumSetup
-                    );
+                    messages.push(drumMessage(key, parameter, value));
                 }
             }
             if (messages.length === 0) return undefined;
@@ -323,6 +336,28 @@ function unitForm(
                 sysEx: xg ? "xg" : "gs"
             };
         }
+    }
+    if (unit.startsWith("drumKey")) {
+        const [key, parameter] = unit.slice("drumKey".length).split(":", 2);
+        const drums = change.drumParams;
+        const noteParams = drums === "clear" ? drums : drums?.get(Number(key));
+        const value =
+            noteParams === "clear"
+                ? noteParams
+                : noteParams?.[parameter as keyof DrumParameter];
+        if (value === undefined || value === "clear") return undefined;
+        return {
+            messages: [
+                drumMessage(
+                    Number(key),
+                    parameter as keyof DrumParameter,
+                    value
+                )
+            ],
+            hasChannelForm: true,
+            sysEx: undefined,
+            drumPitchStep
+        };
     }
     if (unit.startsWith("controller")) {
         const cc = Number(unit.slice("controller".length)) as MIDIController;
@@ -854,6 +889,9 @@ export function writeOpenUnits(
  * lock overwrote again after its try. That can't go on forever, it only moves on to later units of the part.
  * A reset is not a write back: it opens nothing, the part's first note after it writes every unit.
  * A receive channel lock that the part's port can't express is not written (the file's message stays on purpose).
+ * The tracker doesn't follow drum setups, so a map's drum setup opens the locked parameter of its key itself, for every
+ * part it reaches after the part's first note (see shouldClearMapDrum). When the current track can't reach the part's
+ * channel, the unit stays open and goes in right before the part's next event.
  * @param ctx The edit context.
  * @param result The output tracker's result for the event.
  * @param owner The lock unit the event was written for (see `EventCursor.markFor`), undefined for none.
@@ -865,6 +903,13 @@ export function openWrittenUnits(
     owner: UnitWrite | undefined
 ) {
     if (result.kind === "sysex" && result.sysExAction !== "apply") return;
+    for (const entry of result.analyzed) {
+        if (entry.type !== "Map Drum Setup") continue;
+        // The synthesizer applies the NRPN to the part's channel only, on purpose, like some software synthesizers.
+        // On the SC-88Pro it edits the drum set of the part's map (verified on 88emu)
+        for (const part of mapDrumWriteBacks(ctx, entry))
+            openUnit(ctx, part, drumKeyUnit(entry.key, entry.parameter), owner);
+    }
     let keyShiftInput = false;
     for (const written of result.written) {
         const parameter = written % PART_PARAMETER_COUNT;
@@ -879,6 +924,36 @@ export function openWrittenUnits(
     // A fine tune can move a part's whole semitones, and with it the key shift of every part on its channel.
     // A drum part takes no difference (see tuningUnitValue), and a program change can switch the drum flag
     if (keyShiftInput && ctx.options.tuningUnits) openMovedKeyShifts(ctx);
+}
+
+/**
+ * The parts that get their locked value back right after a map's drum setup: the ones on its map in the output, past
+ * their first note, that lock its key and parameter. Before the first note there is nothing to get back, the first
+ * note writes every drum lock. A cleared one has no value to write back, the walk warns about it (see handleSysEx).
+ * @param ctx The edit context.
+ * @param entry The drum setup.
+ * @internal
+ */
+export function mapDrumWriteBacks(
+    ctx: EditContext,
+    entry: AnalyzedMessage.MapDrumSetup
+) {
+    const parts = new Array<number>();
+    for (const [part, status] of ctx.parts.entries()) {
+        const drums = ctx.options.channelChanges.get(part)?.drumParams;
+        if (
+            !drums ||
+            drums === "clear" ||
+            status.isFirstNoteOn ||
+            !drumSetupReaches(ctx.output.parts[part].drumMap, entry.drumMap)
+        )
+            continue;
+        const noteParams = drums.get(entry.key);
+        const value =
+            noteParams === "clear" ? noteParams : noteParams?.[entry.parameter];
+        if (value !== undefined && value !== "clear") parts.push(part);
+    }
+    return parts;
 }
 
 /**

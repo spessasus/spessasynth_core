@@ -6,6 +6,7 @@ import {
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
 import type { ChannelModification, EditOptions } from "./types";
+import type { DrumParameter } from "../../types";
 
 /**
  * One lock the options put on a part. It is always written as a whole (see writeUnit), worked out from the options
@@ -18,6 +19,8 @@ import type { ChannelModification, EditOptions } from "./types";
  * - `keyShift`: the locked key shift, or the file's, plus the difference between the part's note shift and the one of
  *   the lead part of its channel (see `tuningUnitValue`).
  * - `drums`: the locked drum parameters.
+ * - `drumKey<number>:<parameter>`: one locked drum parameter of a key. Only a write back after a map's drum setup
+ *   (see drumKeyUnit), never one of the part's units in unitsOf. The `drums` unit writes it at the first note.
  * - `rx`: the locked receive channel.
  * @internal
  */
@@ -27,7 +30,18 @@ export type LockUnit =
     | Exclude<keyof ChannelMIDIParameter, "rxChannel" | "fineTune">
     | "fineTune"
     | "drums"
+    | `drumKey${number}:${keyof DrumParameter}`
     | "rx";
+
+/**
+ * The lock unit of one locked drum parameter of a key (see LockUnit).
+ * @param key The MIDI note number.
+ * @param parameter The drum parameter.
+ * @internal
+ */
+export function drumKeyUnit(key: number, parameter: keyof DrumParameter) {
+    return `drumKey${key}:${parameter}` as const;
+}
 
 /**
  * The lock unit that messages were written for, with its part (see `EventCursor.markFor`).
@@ -147,7 +161,7 @@ export interface LockState {
      */
     readonly unitOrder: readonly (ReadonlyMap<LockUnit, number> | undefined)[];
     /**
-     * If any part parameter opens a unit.
+     * If any part parameter or a map's drum setup opens a unit.
      */
     readonly hasWriteBacks: boolean;
     /**
@@ -212,7 +226,9 @@ export function createLockState(
                 }
 
                 case "drums": {
-                    // The tracker doesn't follow the drum setups
+                    // The tracker doesn't follow the drum setups.
+                    // A map's drum setup that reaches the part opens its locked key (see openWrittenUnits)
+                    hasWriteBacks = true;
                     break;
                 }
 
