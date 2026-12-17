@@ -89,6 +89,30 @@ It seems to work with various multi-port files and might be helpful for others i
     reaches a single connected device. Part messages (GS, XG, the XG effect part numbers) and unrecognized messages
     keep their port, since their meaning depends on it.
 
+### What follows Rx
+
+Rx here means GS Rx. CHANNEL with CHANNEL MSG RX PORT, and XG RECEIVE CHANNEL NUMBER. They change which channel a part
+receives, so a part can receive another channel than its own and several parts can receive the same one.
+
+- The synthesizer: a voice message reaches every part that receives its channel.
+- The sequencer's seek: it runs a state tracker that follows Rx like the synthesizer, so the values it keeps and sends
+  reach the parts that receive the channel, for the synthesizer and for an external output.
+- The MIDI state tracker (`MIDIStateTracker`, internal) follows the file part by part, Rx and RX PORT included.
+- {@link BasicMIDI.usedParts} and {@link BasicMIDI.midiChannelCount} follow Rx (see item 6 above). A file without an
+  Rx or RX PORT message gets the channels its notes are sent on.
+- The RMIDI writer: when it corrects the banks and programs for the embedded bank, its trackers follow Rx and each
+  correction goes where it reaches only that part.
+- {@link BasicMIDI.modify}: it edits per part. A channel modification goes to the part at that channel, and the parts
+  that receive the channel get the lead part's notes and their own difference as part messages. A lock on the receive
+  channel is written as RX PORT, then Rx.
+
+What does not follow it:
+
+- {@link BasicMIDI.playedDevicePorts} is the ports where a note is sent. Rx and RX PORT don't change it.
+- External playback sends the messages as the file has them, the connected device applies Rx itself.
+- The seek's state tracker follows the file only. It doesn't know the host's settings and locks (the synthesizer's
+  locks, a locked receive channel included, and muted channels).
+
 ### Known limits
 
 - Files that use the port event for something else address the wrong parts with XG part numbers, XG Rx or RX PORT

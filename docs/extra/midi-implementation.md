@@ -363,6 +363,8 @@ These are global parameters, affecting the entire synthesizer.
 | SYSTEM MODE SET (SC-88+ Reset) | Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `00` (`Single Module Mode`) and `01` (`Double Module Mode`) are accepted, any other value is ignored. Both modes have 32 parts and the mode set doesn't change the channel count, create the channels for block B with {@link SpessaSynthProcessor.createMIDIChannel}. |
 | CHANNEL MSG RX PORT            | Address `00 01 bb`: part `bb` (its high nibble the port in the sender's group of 4 ports, its low nibble the GS part number) listens to port `vv` (`0-3`) of the group, its Rx. channel moves to the same channel number there. Other values are ignored. A locked Rx. channel keeps the port too, and resets restore it. Measured on hardware.                                             |
 
+> Rx. CHANNEL, RX PORT and the XG RECEIVE CHANNEL NUMBER change which channel a part receives. The parts of the library that follow them are listed in [What follows Rx](about-multi-port.md#what-follows-rx).
+
 #### Patch Common Parameters
 
 These are global parameters, affecting the entire synthesizer.
