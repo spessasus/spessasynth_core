@@ -172,9 +172,10 @@ function handleDataEntry(
     // Selection in the file, otherwise the edit warns once for the channel.
     // A part that doesn't receive the channel in the output (its Rx lock can't go in yet) needs nothing
     const output = ctx.output;
-    const reading = output.receiversOf(channel);
-    if (playing.length === 0 || reading.length === 0) return;
-    const reader = source.parts[playing[0]];
+    const reading = new Set(output.receiversOf(channel));
+    const readers = playing.filter((part) => reading.has(part));
+    if (readers.length === 0) return;
+    const reader = source.parts[readers[0]];
     const [msbCC, lsbCC] = reader.isRegistered
         ? ([
               MIDIControllers.registeredParameterMSB,
@@ -187,7 +188,7 @@ function handleDataEntry(
     let sameSelection = true;
     let restoreMSB = false;
     let restoreLSB = false;
-    for (const part of playing) {
+    for (const part of readers) {
         const inFile = source.parts[part];
         if (
             inFile.isRegistered !== reader.isRegistered ||
@@ -195,7 +196,6 @@ function handleDataEntry(
             inFile.controllers[lsbCC] !== reader.controllers[lsbCC]
         )
             sameSelection = false;
-        if (!reading.includes(part)) continue;
         const inOutput = output.parts[part];
         // A mode switch restores both, as a device may not remember the other mode's selection
         const modeSwitch = inOutput.isRegistered !== inFile.isRegistered;
@@ -224,7 +224,7 @@ function handleDataEntry(
         warnOnce(
             ctx,
             `selection ${channel}`,
-            `The parts that receive channel ${channel} (${playing.join(", ")}) have different N/RPN selections ` +
+            `The parts that receive channel ${channel} (${readers.join(", ")}) have different N/RPN selections ` +
                 "in the file, so the edit can't give each one its own selection back for the file's data entries."
         );
         return;

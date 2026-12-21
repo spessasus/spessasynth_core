@@ -74,9 +74,13 @@ export function handleSysEx(
             // The parts that lock it get their value back as a drum NRPN after it (see shouldClearMapDrum).
             // That needs a channel of their own, not one they share with other parts.
             // When one has none, the edit can't keep both and the lock wins.
-            // A part with a channel of its own that the current track can't reach gets it right before its next event
+            // A part with a channel of its own that the current track can't reach gets it right before its next event.
+            // A part with Rx OFF hears nothing now, so it gets its lock when it receives a channel of its own again.
+            // If it comes back on a channel it shares, the lock is lost and the end warning names it
             const stuck = mapDrumWriteBacks(ctx, syx).filter(
-                (part) => ctx.output.soleChannelOf(part) === undefined
+                (part) =>
+                    ctx.output.parts[part].rxChannel >= 0 &&
+                    ctx.output.soleChannelOf(part) === undefined
             );
             if (stuck.length > 0) {
                 const losing = new Array<number>();

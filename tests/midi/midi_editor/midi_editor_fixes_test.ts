@@ -5841,5 +5841,100 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     );
 }
 
+/**
+ * A GS file where parts 10 and 11 play key 38 on map 1 (part 11 through a drum patch lock), part 10 locks key 38's
+ * level and goes Rx OFF before a map 1 edit of key 38's level. With `rxBack`, part 10 receives that channel
+ * (of port A) after the edit and plays key 38 once more.
+ */
+function rxOffMapEditFile(rxBack: number | undefined) {
+    const midi = newFile();
+    const rx9 = (value: number, ticks: number) =>
+        Object.assign(MIDIUtils.gsMessage(0, 0x40, 0x10, 0x02, [value]), {
+            ticks
+        });
+    midi.noteOn(0, 1, 9, 38, 100);
+    midi.noteOff(240, 1, 9, 38);
+    midi.noteOn(0, 1, 10, 38, 100);
+    midi.noteOff(240, 1, 10, 38);
+    midi.tracks[1].pushEvents(
+        rx9(0x10, 300),
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: 1,
+                key: 38,
+                parameter: "level",
+                value: 50
+            },
+            { ticks: 480, preferredSystem: "gs" }
+        )
+    );
+    if (rxBack !== undefined) midi.tracks[1].pushEvents(rx9(rxBack, 600));
+    midi.noteOn(650, 1, 9, 38, 100);
+    midi.noteOff(700, 1, 9, 38);
+    midi.noteOn(650, 1, 10, 38, 100);
+    midi.noteOff(700, 1, 10, 38);
+    midi.flush();
+    const warnings = warningsOf(() =>
+        midi.modify({
+            channels: new Map([
+                [9, { drumParams: new Map([[38, { level: 100 }]]) }],
+                [10, { patch: drumPatch }]
+            ])
+        })
+    );
+    const mapEdits = sysExResults(midi).filter((r) =>
+        r.results.some((x) => x.type === "Map Drum Setup")
+    );
+    const synth = playStart(midi);
+    return {
+        mapEdits: mapEdits.length,
+        part10: synth.midiChannels[9].drumParams[38].level,
+        part11: synth.midiChannels[10].drumParams[38].level,
+        warnings
+    };
+}
+
+// 130. Part 10 locks key 38's level and has Rx OFF when the map 1 edit comes. It hears nothing then.
+// So the edit stays for part 11, which doesn't lock it, and no warning says the edit goes
+{
+    const { mapEdits, part11, warnings } = rxOffMapEditFile(undefined);
+    check(
+        "130. a map edit stays when the only locking part has Rx OFF",
+        mapEdits === 1 &&
+            part11 === 50 &&
+            warnings.every((w) => !w.includes("removes the file's drum setup")),
+        `${mapEdits} map edits, part 11 ${part11}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 131. The same, and part 10 receives channel 10 again after the edit. Its lock goes in before its next note
+{
+    const { mapEdits, part10, part11, warnings } = rxOffMapEditFile(9);
+    check(
+        "131. a part that gets Rx back after a map edit gets its drum lock back",
+        mapEdits === 1 && part10 === 100 && part11 === 50,
+        `${mapEdits} map edits, part 10 ${part10}, part 11 ${part11}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
+// 132. Part 10 comes back on channel 11, which part 11 receives too. No message reaches it alone,
+// So its lock is lost and the end warning says why
+{
+    const { mapEdits, part10, warnings } = rxOffMapEditFile(10);
+    check(
+        "132. a part that comes back on a shared channel after a map edit loses its drum lock, with a warning",
+        mapEdits === 1 &&
+            part10 === 50 &&
+            warnings.some((w) =>
+                w.includes(
+                    "Part 9 ends without its drum lock of key 38 (level): a map's drum setup changed it"
+                )
+            ),
+        `${mapEdits} map edits, part 10 ${part10}, warnings: ${warnings.join(" | ") || "none"}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);
