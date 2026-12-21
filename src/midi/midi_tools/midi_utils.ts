@@ -71,6 +71,7 @@ import {
     findGSIgnoredParameter
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
+import { splitXGBulkDump } from "./xg_bulk_dump";
 
 const OTHER = Object.freeze({ type: "Other" as const }) as {
     type: "Other";
@@ -2406,7 +2407,21 @@ function analyzeXG(
     syx: SysExAcceptedArray,
     port: number
 ): AnalyzedMessage.SysEx[] {
-    // Ensure XG, and a parameter change (1n). Bulk dumps (0n) and requests (2n, 3n) are laid out differently.
+    if (syx[2] === 0x4c && (syx[1] & 0xf0) === 0x00) {
+        // A bulk dump (0n) holds one whole block, it gives the results of the parameter changes it stands for
+        const messages = splitXGBulkDump(syx);
+        if (!messages) return unrecognized(syx);
+        const results = new Array<AnalyzedMessage.SysEx>();
+        for (const message of messages) {
+            const decoded = analyzeXG(message, port);
+            // One parameter that can't be read spoils the whole dump, so nothing of it is applied
+            if (decoded.some((r) => r.type === "Other With Data"))
+                return unrecognized(syx);
+            results.push(...decoded);
+        }
+        return results;
+    }
+    // Ensure XG, and a parameter change (1n). Requests (2n, 3n) set nothing.
     // Cut off messages are skipped
     if (
         syx[2] !== 0x4c ||

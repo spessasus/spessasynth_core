@@ -1,0 +1,242 @@
+import type { SysExAcceptedArray } from "../types";
+
+/**
+ * One block of the XG parameter change tables, the unit of an XG bulk dump.
+ */
+interface XGBulkBlock {
+    /**
+     * Which address bytes the block fixes:
+     * - `fixed`: all three.
+     * - `numbered`: the first and the third, the second is a part, an insertion effect or a display position.
+     * - `drum`: the high nibble of the first byte (the low one is the drum setup number) and the third,
+     *   the second is the key.
+     */
+    kind: "fixed" | "numbered" | "drum";
+    /**
+     * The start address. The bytes the kind leaves open are 0.
+     */
+    address: readonly [number, number, number];
+    /**
+     * The TOTAL SIZE of the block, the byte count of its dump.
+     */
+    size: number;
+    /**
+     * The parameters that take more than one data byte, by their third address byte, with their byte count.
+     */
+    wide?: Readonly<Record<number, number>>;
+    /**
+     * The bytes the spec marks as not used, by their third address byte. They give no message.
+     */
+    unused?: readonly number[];
+}
+
+/**
+ * Parameters of two data bytes each (MSB and LSB), starting at an address.
+ * @param first The address of the first one.
+ * @param count How many there are.
+ */
+function pairs(first: number, count: number) {
+    const wide: Record<number, number> = {};
+    for (let i = 0; i < count; i++) wide[first + i * 2] = 2;
+    return wide;
+}
+
+/**
+ * Addresses from first to last, both included.
+ * @param first The first address.
+ * @param last The last address.
+ */
+function span(first: number, last: number) {
+    const addresses = new Array<number>();
+    for (let a = first; a <= last; a++) addresses.push(a);
+    return addresses;
+}
+
+/**
+ * The blocks of the XG parameter change tables with a TOTAL SIZE (Yamaha XG spec v1.32, tables 3-1 to 3-9).
+ * The system information (01 00 00) is left out, it is only sent and never received.
+ * The A/D system (11 00 00) has no TOTAL SIZE in the XG spec, its size comes from the MU128 and MU2000 data lists.
+ */
+export const XG_BULK_BLOCKS: readonly XGBulkBlock[] = [
+    // SYSTEM, the master tune takes four nibbles
+    {
+        kind: "fixed",
+        address: [0x00, 0x00, 0x00],
+        size: 0x07,
+        wide: { 0x00: 4 }
+    },
+    // EFFECT 1: reverb, chorus and variation, each type takes MSB and LSB
+    {
+        kind: "fixed",
+        address: [0x02, 0x01, 0x00],
+        size: 0x0e,
+        wide: { 0x00: 2 }
+    },
+    { kind: "fixed", address: [0x02, 0x01, 0x10], size: 0x06 },
+    {
+        kind: "fixed",
+        address: [0x02, 0x01, 0x20],
+        size: 0x0f,
+        wide: { 0x20: 2 }
+    },
+    { kind: "fixed", address: [0x02, 0x01, 0x30], size: 0x06 },
+    // The variation parameters 1-10 take MSB and LSB
+    {
+        kind: "fixed",
+        address: [0x02, 0x01, 0x40],
+        size: 0x21,
+        wide: pairs(0x40, 11)
+    },
+    { kind: "fixed", address: [0x02, 0x01, 0x70], size: 0x06 },
+    // MULTI EQ
+    {
+        kind: "fixed",
+        address: [0x02, 0x40, 0x00],
+        size: 0x15,
+        unused: [0x08, 0x0c, 0x10]
+    },
+    // EFFECT 2, insertion n
+    {
+        kind: "numbered",
+        address: [0x03, 0x00, 0x00],
+        size: 0x12,
+        wide: { 0x00: 2 }
+    },
+    { kind: "numbered", address: [0x03, 0x00, 0x20], size: 0x06 },
+    {
+        kind: "numbered",
+        address: [0x03, 0x00, 0x30],
+        size: 0x14,
+        wide: pairs(0x30, 10)
+    },
+    // DISPLAY DATA, the letters and the bitmap are one message each
+    {
+        kind: "fixed",
+        address: [0x06, 0x00, 0x00],
+        size: 0x20,
+        wide: { 0x00: 0x20 }
+    },
+    {
+        kind: "numbered",
+        address: [0x07, 0x00, 0x00],
+        size: 0x30,
+        wide: { 0x00: 0x30 }
+    },
+    // MULTI PART, the detune takes two nibbles
+    {
+        kind: "numbered",
+        address: [0x08, 0x00, 0x00],
+        size: 0x29,
+        wide: { 0x09: 2 }
+    },
+    { kind: "numbered", address: [0x08, 0x00, 0x30], size: 0x3f },
+    { kind: "numbered", address: [0x08, 0x00, 0x70], size: 0x04 },
+    { kind: "numbered", address: [0x08, 0x00, 0x74], size: 0x0c },
+    // MULTI PART for VL
+    {
+        kind: "numbered",
+        address: [0x09, 0x00, 0x00],
+        size: 0x17,
+        unused: [0x01]
+    },
+    // MULTI PART additional: output select, high pass filter, high pass filter control depths
+    { kind: "numbered", address: [0x0a, 0x00, 0x10], size: 0x01 },
+    { kind: "numbered", address: [0x0a, 0x00, 0x20], size: 0x02 },
+    { kind: "numbered", address: [0x0a, 0x00, 0x22], size: 0x06 },
+    // A/D PART
+    {
+        kind: "numbered",
+        address: [0x10, 0x00, 0x00],
+        size: 0x15,
+        unused: [...span(0x05, 0x0a), 0x0c, 0x0d, 0x0f, 0x10]
+    },
+    {
+        kind: "numbered",
+        address: [0x10, 0x00, 0x30],
+        size: 0x31,
+        unused: [
+            0x30,
+            0x31,
+            ...span(0x34, 0x38),
+            ...span(0x3c, 0x3f),
+            ...span(0x41, 0x58),
+            ...span(0x5a, 0x5f)
+        ]
+    },
+    // A/D SYSTEM
+    { kind: "fixed", address: [0x11, 0x00, 0x00], size: 0x01 },
+    // DRUM SETUP n, the source drum kit takes four bytes (bank MSB, bank LSB, program and key)
+    { kind: "drum", address: [0x30, 0x00, 0x00], size: 0x10 },
+    // The XG spec gives a TOTAL SIZE of 0F but names only 20-2D.
+    // The MU128 and MU2000 data lists give 0E, which is also what files send
+    { kind: "drum", address: [0x30, 0x00, 0x20], size: 0x0e },
+    { kind: "drum", address: [0x30, 0x00, 0x40], size: 0x01 },
+    { kind: "drum", address: [0x30, 0x00, 0x50], size: 0x02 },
+    { kind: "drum", address: [0x30, 0x00, 0x60], size: 0x02 },
+    { kind: "drum", address: [0x30, 0x00, 0x70], size: 0x04, wide: { 0x70: 4 } }
+];
+
+/**
+ * Splits an XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) into the parameter change messages it stands for.
+ * A dump holds one whole block of the parameter change tables (Yamaha XG spec v1.32, page 19), so each parameter of
+ * the block becomes one message, in address order. Parameters of more than one byte stay whole, the unused bytes give
+ * no message.
+ * @param syx The dump, without F0.
+ * @returns The parameter change messages (`43 1n 4C a1 a2 a3 data... F7`, without F0, `n` is the dump's device
+ * number), or undefined if the dump is malformed: the address isn't the start of a block, the byte count isn't the
+ * block's size, the data is cut off or the checksum is wrong.
+ */
+export function splitXGBulkDump(syx: SysExAcceptedArray) {
+    if (syx[0] !== 0x43 || (syx[1] & 0xf0) !== 0x00 || syx[2] !== 0x4c)
+        return undefined;
+    const count = (syx[3] << 7) | syx[4];
+    const a1 = syx[5];
+    const a2 = syx[6];
+    const a3 = syx[7];
+    const block = XG_BULK_BLOCKS.find((b) => {
+        const [b1, b2, b3] = b.address;
+        if (b3 !== a3) return false;
+        switch (b.kind) {
+            case "fixed": {
+                return b1 === a1 && b2 === a2;
+            }
+
+            case "numbered": {
+                return b1 === a1;
+            }
+
+            case "drum": {
+                return a1 >> 4 === b1 >> 4;
+            }
+        }
+    });
+    if (block?.size !== count) return undefined;
+    // The checksum makes the low seven bits of the byte count, address, data and itself zero
+    const checksum = 8 + count;
+    let sum = 0;
+    for (let i = 3; i <= checksum; i++) {
+        const byte = syx[i];
+        if (byte === undefined || byte > 0x7f) return undefined;
+        sum += byte;
+    }
+    if ((sum & 0x7f) !== 0) return undefined;
+    // More data after the checksum means the byte count is wrong
+    const after = syx[checksum + 1];
+    if (after !== undefined && after <= 0x7f) return undefined;
+
+    const device = 0x10 | (syx[1] & 0x0f);
+    const messages = new Array<number[]>();
+    for (let offset = 0; offset < count;) {
+        const address = a3 + offset;
+        const size = block.wide?.[address] ?? 1;
+        if (!block.unused?.includes(address)) {
+            const message = [0x43, device, 0x4c, a1, a2, address];
+            for (let i = 8 + offset; i < 8 + offset + size; i++)
+                message.push(syx[i]);
+            message.push(0xf7);
+            messages.push(message);
+        }
+        offset += size;
+    }
+    return messages;
+}

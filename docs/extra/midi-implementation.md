@@ -724,6 +724,18 @@ Verified on hardware.
 | Display Letter | The text that XG MIDIs display on the device. A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted with the System Exclusive data. |
 | Display Bitmap | Dot matrix display data for the XG devices. A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted with the System Exclusive data.   |
 
+#### Bulk Dump
+
+An XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) holds one whole block of the XG parameter change tables,
+starting at the block's first address with the block's TOTAL SIZE as the byte count (XG spec v1.32, page 19).
+SpessaSynth reads it as the parameter changes it stands for (`43 1n 4C`), one per parameter, with the same results
+from the same port. A display letters or bitmap block is one {@link SynthesizerEvent.displayMessage `displayMessage`}
+event with that parameter change. The device ID {@link GlobalSystemParameter.deviceID `deviceID`} `0x1n` also
+takes the dumps of device `n`.
+
+A dump that doesn't start a block, whose byte count isn't the block's size, that is cut off, that has a wrong checksum
+or that holds a value the parameter change would ignore is ignored as a whole.
+
 ### Universal MIDI System Exclusive
 
 SpessaSynth has good support for the Universal MIDI System Exclusives, including General MIDI 2 and Device Control messages.

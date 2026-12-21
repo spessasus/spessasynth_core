@@ -3603,5 +3603,84 @@ const seekSong = (name: string) => {
     );
 }
 
+// 95. XG bulk dumps on a port without notes: a dump with part entries stays on its port as one message.
+// A SYSTEM dump moves to a played port like a single master volume. Playback and the external seek agree
+{
+    const bulk = (address: number[], data: number[]) => {
+        const body = [
+            data.length >> 7,
+            data.length & 0x7f,
+            ...address,
+            ...data
+        ];
+        const sum = body.reduce((a, b) => a + b, 0);
+        return [0x43, 0x00, 0x4c, ...body, (0x80 - (sum & 0x7f)) & 0x7f, 0xf7];
+    };
+    const part = new Array<number>(0x29).fill(0x40);
+    part[0x03] = 0x10;
+    part[0x04] = 0x01;
+    const partDump = bulk([0x08, 0x01, 0x00], part);
+    const systemDump = bulk(
+        [0x00, 0x00, 0x00],
+        [0x00, 0x04, 0x00, 0x00, 0x64, 0x00, 0x40]
+    );
+    const song = () => {
+        const m = new MIDIBuilder({ name: "xg dumps on port B", format: 1 });
+        m.addTrack("A", 0);
+        m.addTrack("B setup", 1);
+        m.systemExclusive(0, 2, partDump);
+        m.systemExclusive(0, 2, systemDump);
+        m.noteOn(20, 1, 0, 60, 100);
+        m.noteOff(480, 1, 0, 60);
+        return m;
+    };
+    const m = song();
+    m.flush();
+    const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage") sent.push(e.data);
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([parsed]);
+    seq.play();
+    playFor(seq, synth, 400);
+    const ports = (
+        list: { message: number[]; port: number }[],
+        bytes: number[]
+    ) =>
+        list
+            .filter(
+                (s) =>
+                    s.message.length === bytes.length + 1 &&
+                    bytes.every((b, j) => s.message[j + 1] === b)
+            )
+            .map((s) => s.port);
+    const playedPart = ports(sent, partDump);
+    const playedSystem = ports(sent, systemDump);
+    check(
+        "95. playback: the part dump goes out whole on port B, the SYSTEM dump on port A",
+        playedPart.length > 0 &&
+            playedPart.every((p) => p === 1) &&
+            playedSystem.length > 0 &&
+            playedSystem.every((p) => p === 0),
+        `${playedPart.join(",")} / ${playedSystem.join(",")}`
+    );
+    const r = externalSeek(song(), 200);
+    const seekPart = ports(r.sent, partDump);
+    const seekSystem = ports(r.sent, systemDump);
+    check(
+        "95. external seek: the part dump goes out whole on port B, the SYSTEM dump on port A",
+        seekPart.length === 1 &&
+            seekPart[0] === 1 &&
+            seekSystem.length === 1 &&
+            seekSystem[0] === 0,
+        `${seekPart.join(",")} / ${seekSystem.join(",")}: ${r.dump()}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

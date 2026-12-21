@@ -56,6 +56,8 @@ The `midi_tools/` directory.
 - `sysex_data.ts` - the GS/XG System Exclusive address tables read by both the analyzer and the encoder (effect, drum
   and part parameter addresses, the XG effect block layouts, the XG and GS parameters the synth has no sound for) and constants. Addresses with their own value rules
   stay code in `midi_utils.ts`.
+- `xg_bulk_dump.ts` - the blocks of the XG parameter change tables and `splitXGBulkDump`, which splits an XG bulk dump
+  into the parameter changes it stands for. `analyzeSysEx` decodes each of them and joins the results.
 - `port_tracker.ts` - `PortTracker` and `insertOnPort`, the MIDI port of each track and the wrap of MIDI Port events around a message for another port.
 - `place_for_part.ts` - `placeForPart`, puts a message for one part where it reaches that part alone (its sole channel, part System Exclusive, a wrap for another port). `findPlaceForPart` and `putForPart` split it in two, so several messages can find their places before any goes in. Used by the RMIDI writer and the MIDI editor, each through its own `PartPlacer` (how events go in, and if a track can take MIDI Port events).
 - `parameter_tracker.ts` - `ParameterTracker`, tracks the RPN/NRPN state of a channel. Only the test script `tests/midi/analyze_midi_data.ts` uses it now.

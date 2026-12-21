@@ -18,7 +18,8 @@ function isGSDataSet(syx: SysExAcceptedArray) {
 
 /**
  * A Yamaha XG parameter change (1n) with its whole address and data byte.
- * Bulk dumps (0n) and requests (2n, 3n) are laid out differently.
+ * A bulk dump (0n) is never a reset: it holds one block of the parameter change tables, and the resets are outside
+ * every block. Requests (2n, 3n) set nothing.
  * @param syx The message without the F0 byte.
  */
 function isXGParameterChange(syx: SysExAcceptedArray) {
@@ -64,7 +65,11 @@ function isXGReset(syx: SysExAcceptedArray) {
  * @internal
  */
 export function sysExDeviceMatches(syx: SysExAcceptedArray, deviceID: number) {
-    return deviceID === -1 || syx[1] === 0x7f || syx[1] === deviceID;
+    if (deviceID === -1 || syx[1] === 0x7f) return true;
+    // The XG device ID is the parameter change form (1n), a bulk dump (0n) with the same device number matches it
+    if (syx[0] === 0x43 && syx[2] === 0x4c && (syx[1] & 0xf0) === 0x00)
+        return (syx[1] | 0x10) === deviceID;
+    return syx[1] === deviceID;
 }
 
 /**
