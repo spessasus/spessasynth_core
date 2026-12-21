@@ -99,10 +99,10 @@ check(
             OWN_RULE_PART_CONTROLLERS.gs.length,
     "GS part controllers"
 );
-// Rx. channel and random pan have their own rules
+// Rx. channel and random pan have their own rules, the tone map is GS only
 const plainParameters = tableSize(PartParamAddressMap) - 2;
 check(
-    XG_PART_PARAMETER_BY_ADDRESS.size === plainParameters,
+    XG_PART_PARAMETER_BY_ADDRESS.size === plainParameters - 1,
     "XG part parameters"
 );
 check(
@@ -182,11 +182,11 @@ for (const [address, controller] of XG_PART_CONTROLLER_BY_ADDRESS)
         value: VALUE
     });
 for (const [address, parameter] of GS_PART_PARAMETER_BY_ADDRESS)
-    expect(`GS 40 11 ${address.toString(16)}`, gs(0x40, 0x11, address), {
-        type: "Channel MIDI Param",
-        parameter,
-        value: VALUE
-    });
+    expect(
+        `GS part ${address.toString(16)}`,
+        gs(0x40, ((address >> 8) << 4) | 1, address & 0xff),
+        { type: "Channel MIDI Param", parameter, value: VALUE }
+    );
 for (const [address, parameter] of XG_PART_PARAMETER_BY_ADDRESS)
     expect(`XG 08 00 ${address.toString(16)}`, xg(0x08, 0, address), {
         type: "Channel MIDI Param",

@@ -830,6 +830,7 @@ function compareStates(
         diff(`${p} rx port`, t.rxPort, ch.rxPort);
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
         diff(`${p} fine tune`, t.fineTune, ch.midiParameters.fineTune);
+        diff(`${p} tone map 0`, t.toneMap0, ch.midiParameters.toneMap0);
         diff(`${p} pitch wheel`, t.pitchWheel, ch.midiParameters.pitchWheel);
         diff(`${p} pressure`, t.pressure, ch.midiParameters.pressure);
         for (let cc = 0; cc < CONTROLLER_TABLE_SIZE; cc++)
@@ -1370,6 +1371,33 @@ const cases: [string, () => BasicMIDI][] = [
             m.noteOff(26, 1, 4, 67);
             m.noteOn(30, 1, 0, 60, 100);
             m.noteOff(480, 1, 0, 60);
+            return parse(m);
+        }
+    ],
+    [
+        "tone map 0",
+        () => {
+            const m = new MIDIBuilder({ name: "tone map 0", format: 1 });
+            m.addTrack("A", 0);
+            // Part 1 picks map 1 at its program change and keeps it over the GS reset and GM System On.
+            // Part 2 has CC 32 = 2, part 10 is drums, both ignore it
+            sysex(m, 0, 1, resetOf("gs"));
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x41, 0x01, [1]));
+            sysex(m, 2, 1, MIDIUtils.gs(0x40, 0x42, 0x01, [1]));
+            sysex(m, 3, 1, MIDIUtils.gs(0x40, 0x40, 0x01, [1]));
+            m.controllerChange(4, 1, 1, MIDIControllers.bankSelectLSB, 2);
+            m.programChange(5, 1, 0, 16);
+            m.programChange(6, 1, 1, 16);
+            m.programChange(7, 1, 9, 16);
+            sysex(m, 8, 1, resetOf("gs"));
+            sysex(m, 9, 1, GM_ON);
+            sysex(m, 10, 1, resetOf("gs"));
+            m.programChange(11, 1, 0, 16);
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(480, 1, 0, 60);
+            // XG ignores it
+            sysex(m, 481, 1, resetOf("xg"));
+            m.programChange(482, 1, 0, 16);
             return parse(m);
         }
     ]

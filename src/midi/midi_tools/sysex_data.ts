@@ -276,21 +276,26 @@ export const GSEqualizerAddressMap: Record<
 };
 
 /**
- * The SysEx addresses of the channel MIDI parameters that GS and XG both set per part.
- * `gs` is the third address byte of GS PATCH PART (`40 1x xx`) and `xg` is the third address byte of
- * XG MULTI PART (`08 nn xx`).
+ * The SysEx addresses of the channel MIDI parameters that are set per part with one data byte.
+ * `gs` is the upper nibble of the second address byte (1 patch part, 4 tone map) and the third address byte
+ * of the GS part block (`40 bx xx`), `xg` is the third address byte of XG MULTI PART (`08 nn xx`).
+ * A parameter without `xg` is GS only.
  */
 export const PartParamAddressMap = {
-    rxChannel: { gs: 0x02, xg: 0x04 },
-    assignMode: { gs: 0x14, xg: 0x06 },
-    drumMap: { gs: 0x15, xg: 0x07 },
-    velocitySenseDepth: { gs: 0x1a, xg: 0x0c },
-    velocitySenseOffset: { gs: 0x1b, xg: 0x0d },
-    randomPan: { gs: 0x1c, xg: 0x0e },
-    cc1: { gs: 0x1f, xg: 0x59 },
-    cc2: { gs: 0x20, xg: 0x60 }
+    rxChannel: { gs: [1, 0x02], xg: 0x04 },
+    assignMode: { gs: [1, 0x14], xg: 0x06 },
+    drumMap: { gs: [1, 0x15], xg: 0x07 },
+    velocitySenseDepth: { gs: [1, 0x1a], xg: 0x0c },
+    velocitySenseOffset: { gs: [1, 0x1b], xg: 0x0d },
+    randomPan: { gs: [1, 0x1c], xg: 0x0e },
+    cc1: { gs: [1, 0x1f], xg: 0x59 },
+    cc2: { gs: [1, 0x20], xg: 0x60 },
+    toneMap0: { gs: [4, 0x01] }
 } as const satisfies Partial<
-    Record<keyof ChannelMIDIParameter, { gs: number; xg: number }>
+    Record<
+        keyof ChannelMIDIParameter,
+        { gs: readonly [number, number]; xg?: number }
+    >
 >;
 
 /**
@@ -524,20 +529,28 @@ const PLAIN_PART_PARAMETERS = Object.keys(PartParamAddressMap).filter(
 /**
  * The plain part parameters by the third address byte of XG MULTI PART (`08 nn xx`).
  */
-export const XG_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
-    PLAIN_PART_PARAMETERS.map(
-        (parameter) => [PartParamAddressMap[parameter].xg, parameter] as const
-    )
-);
-
+export const XG_PART_PARAMETER_BY_ADDRESS = new Map<
+    number,
+    PlainPartParameter
+>();
 /**
- * The plain part parameters by the third address byte of GS PATCH PART (`40 1x xx`).
+ * The plain part parameters by the GS address, `(upper nibble of the second byte << 8) | third byte`
+ * (see {@link PartParamAddressMap}).
  */
-export const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
-    PLAIN_PART_PARAMETERS.map(
-        (parameter) => [PartParamAddressMap[parameter].gs, parameter] as const
-    )
-);
+export const GS_PART_PARAMETER_BY_ADDRESS = new Map<
+    number,
+    PlainPartParameter
+>();
+for (const parameter of PLAIN_PART_PARAMETERS) {
+    const address: { gs: readonly [number, number]; xg?: number } =
+        PartParamAddressMap[parameter];
+    if (address.xg !== undefined)
+        XG_PART_PARAMETER_BY_ADDRESS.set(address.xg, parameter);
+    GS_PART_PARAMETER_BY_ADDRESS.set(
+        (address.gs[0] << 8) | address.gs[1],
+        parameter
+    );
+}
 
 /**
  * Where a parameter that the synthesizer has no sound for sits, see {@link AnalyzedMessage.IgnoredParam}.

@@ -151,6 +151,11 @@ export function systemExclusive(
                         part.setPolyMode(entry.value);
                         break;
                     }
+
+                    case "toneMap0": {
+                        part.toneMap0 = entry.value;
+                        break;
+                    }
                 }
                 break;
             }

@@ -70,7 +70,7 @@ const GS_AND_XG = { gs: true, xg: true } as const;
 const FINE_TUNE_PARAMETER = channelParameterId("fineTune");
 
 // The part System Exclusives of the channel MIDI parameters in the encoder.
-// The XG part has no fine tune, and the pressure and the pitch wheel are channel messages only
+// The XG part has no fine tune or tone map, and the pressure and the pitch wheel are channel messages only
 const PARAMETER_SYSEX: Record<keyof ChannelMIDIParameter, SysExForms> = {
     pressure: {},
     pitchWheel: {},
@@ -89,7 +89,8 @@ const PARAMETER_SYSEX: Record<keyof ChannelMIDIParameter, SysExForms> = {
     drumMap: GS_AND_XG,
     velocitySenseDepth: GS_AND_XG,
     velocitySenseOffset: GS_AND_XG,
-    dryLevel: { xg: true }
+    dryLevel: { xg: true },
+    toneMap0: { gs: true }
 };
 
 /**

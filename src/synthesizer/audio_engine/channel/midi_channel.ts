@@ -642,11 +642,13 @@ export class MIDIChannel {
      * Reset this channel to its default state.
      * Except for the locked controllers.
      * @param sendEvent If controller change events should be emitted for the reset controllers.
+     * @param clearToneMap If TONE MAP-0 NUMBER goes back to its default too. The MIDI resets keep it.
      * @internal
      */
-    public reset(sendEvent = true) {
+    public reset(sendEvent = true, clearToneMap = false) {
         // Patched with core in the constructor.
         void sendEvent;
+        void clearToneMap;
     }
 
     /*

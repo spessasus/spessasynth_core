@@ -922,8 +922,7 @@ function encodeSysEx(
                             return gsPart(
                                 channel,
                                 port,
-                                1,
-                                PartParamAddressMap.rxChannel.gs,
+                                ...PartParamAddressMap.rxChannel.gs,
                                 [v === -1 ? 0x10 : v]
                             );
                         },
@@ -979,8 +978,7 @@ function encodeSysEx(
                             gsPart(
                                 channel,
                                 port,
-                                1,
-                                PartParamAddressMap.randomPan.gs,
+                                ...PartParamAddressMap.randomPan.gs,
                                 [v]
                             ),
                         xg: () =>
@@ -1015,15 +1013,26 @@ function encodeSysEx(
                 case "velocitySenseDepth":
                 case "velocitySenseOffset":
                 case "cc1":
-                case "cc2": {
-                    const address = PartParamAddressMap[msg.parameter];
+                case "cc2":
+                case "toneMap0": {
+                    const address: {
+                        gs: readonly [number, number];
+                        xg?: number;
+                    } = PartParamAddressMap[msg.parameter];
                     const v = msg.value;
+                    const xgAddress = address.xg;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 1, address.gs, [v]),
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), address.xg, [
-                                v
-                            ])
+                        gs: () => gsPart(channel, port, ...address.gs, [v]),
+                        xg:
+                            xgAddress === undefined
+                                ? undefined
+                                : () =>
+                                      xg(
+                                          0x08,
+                                          xgPartNumber(channel, port),
+                                          xgAddress,
+                                          [v]
+                                      )
                     });
                 }
             }
@@ -3080,7 +3089,7 @@ function analyzeGS(
                         readPartTables(
                             channel,
                             GS_PART_CONTROLLER_BY_ADDRESS.get((1 << 8) | a3),
-                            GS_PART_PARAMETER_BY_ADDRESS.get(a3),
+                            GS_PART_PARAMETER_BY_ADDRESS.get((1 << 8) | a3),
                             value
                         ) ??
                         readGSIgnored(syx, channel, port) ??
@@ -3254,7 +3263,7 @@ function analyzeGS(
                         readPartTables(
                             channel,
                             GS_PART_CONTROLLER_BY_ADDRESS.get((4 << 8) | a3),
-                            undefined,
+                            GS_PART_PARAMETER_BY_ADDRESS.get((4 << 8) | a3),
                             value
                         ) ??
                         readGSIgnored(syx, channel, port) ??
@@ -3262,7 +3271,6 @@ function analyzeGS(
                     );
                 }
 
-                // TONE MAP-0 NUMBER (01) is not handled
                 case 0x20: {
                     return [
                         {

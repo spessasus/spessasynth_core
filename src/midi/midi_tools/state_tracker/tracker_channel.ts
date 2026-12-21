@@ -23,6 +23,7 @@ import {
     monoRestoreNote,
     partMIDIKeyShift,
     portamentoGlides,
+    programBankLSB,
     selectsUserDrumSet
 } from "./part_rules";
 import {
@@ -270,6 +271,7 @@ export function programChange(
     const system = this.system;
     const patch = part.patch;
     this.wrote(part, PROGRAM_PARAMETER);
+    patch.bankLSB = programBankLSB(system, patch, part.toneMap0);
     const drumMap = applyProgramChange(
         patch,
         system,

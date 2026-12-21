@@ -7,7 +7,8 @@ import { ConsoleColors } from "../../../utils/other";
 import {
     applyProgramChange,
     drumFlagAfterPreset,
-    isDefaultDrumPart
+    isDefaultDrumPart,
+    programBankLSB
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 
 /**
@@ -19,6 +20,11 @@ export function programChange(this: MIDIChannel, program: number) {
         return;
     }
 
+    this.patch.bankLSB = programBankLSB(
+        this.channelSystem,
+        this.patch,
+        this._midiParameters.toneMap0
+    );
     const drumMap = applyProgramChange(
         this.patch,
         this.channelSystem,

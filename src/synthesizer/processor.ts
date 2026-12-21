@@ -875,7 +875,7 @@ export class SpessaSynthProcessor {
         // Double module only means two sets of system effects (SC-88Pro manual p.115-116)
         if (action !== "apply") {
             SpessaLog.coolInfo("MIDI System", SYSTEM_NAMES[action]);
-            this.reset(action);
+            this.resetInternal(action, false);
             return;
         }
 
@@ -1224,9 +1224,19 @@ export class SpessaSynthProcessor {
      * Executes a full system reset of the synthesizer.
      * This will stop all notes and reset all controllers to their default values,
      * except for the locked controllers.
+     * Unlike a reset System Exclusive, it also clears {@link ChannelMIDIParameter.toneMap0}, like turning the device on.
      * @param system The MIDI system to reset the synthesizer to. Defaults to `gs`.
      */
     public reset(system: MIDISystem = DEFAULT_SYNTH_MODE) {
+        this.resetInternal(system, true);
+    }
+
+    /**
+     * The reset of {@link reset} and the reset System Exclusives.
+     * @param system The MIDI system to reset to.
+     * @param clearToneMaps If TONE MAP-0 NUMBER goes back to its default. The MIDI resets keep it (verified on 88emu).
+     */
+    private resetInternal(system: MIDISystem, clearToneMaps: boolean) {
         // Listeners get this before anything is reset
         this.callEvent("reset", system);
         this.stopAll();
@@ -1392,7 +1402,7 @@ export class SpessaSynthProcessor {
 
         // Reset channels
         // Do not send CC changes as we call reset
-        for (const ch of this.midiChannels) ch.reset(false);
+        for (const ch of this.midiChannels) ch.reset(false, clearToneMaps);
 
         // The GS delay stops at a reset, and its reset above leaves no tail for later.
         // A locked delay keeps its line and runs on, since the lock switches it back on below.

@@ -121,8 +121,13 @@ function isValueEntry(entry: AnalyzedMessage.SysEx) {
             return entry.parameter !== "system";
         }
 
-        // The routing parameters (Rx, drum map, EFX assign) never get here, they change the routing
-        case "Channel MIDI Param":
+        // The routing parameters (Rx, drum map, EFX assign) never get here, they change the routing.
+        // TONE MAP-0 NUMBER keeps its place like a bank select, since it acts at the next program change.
+        // A kept copy would reach a device after that program change, or be forgotten at a reset that keeps it
+        case "Channel MIDI Param": {
+            return entry.parameter !== "toneMap0";
+        }
+
         case "GS Reverb Param":
         case "GS Chorus Param":
         case "GS Delay Param":
