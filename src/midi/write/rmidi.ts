@@ -21,7 +21,10 @@ import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tool
 import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
 import { splitXGBulkDump } from "../midi_tools/xg_bulk_dump";
-import { splitGSBulkDump } from "../midi_tools/roland_bulk_dump";
+import {
+    gsPacketDataEnd,
+    splitGSBulkDump
+} from "../midi_tools/roland_bulk_dump";
 import {
     MIDIStateTracker,
     type TrackerResult
@@ -120,15 +123,28 @@ function partSysExByte(data: Uint8Array, kind: number) {
 
 /**
  * Splits an XG bulk dump or a GS bulk dump packet into the parameter changes it stands for.
+ * The parameter changes of a GS packet with a wrong checksum get checksums that are off by the same amount.
  * @param data The message, without F0.
  * @returns The parameter changes, or undefined if the message is not a dump that can be split.
  */
 function splitBulkDump(data: Uint8Array) {
     if (data[0] === 0x43 && (data[1] & 0xf0) === 0x00 && data[2] === 0x4c)
         return splitXGBulkDump(data);
-    if (data[0] === 0x41 && data[2] === 0x42 && data[3] === 0x12)
-        return splitGSBulkDump(data);
-    return undefined;
+    if (data[0] !== 0x41 || data[2] !== 0x42 || data[3] !== 0x12)
+        return undefined;
+    const split = splitGSBulkDump(data);
+    const checksum = gsPacketDataEnd(data);
+    if (!split || checksum === undefined) return split;
+    // A device drops a packet with a wrong checksum, and it must drop its parameter changes too.
+    // The synth checks no checksum, so it plays them either way
+    let error = 0;
+    for (let i = 4; i <= checksum; i++) error += data[i];
+    error &= 0x7f;
+    if (error !== 0)
+        for (const message of split)
+            message[message.length - 2] =
+                (message[message.length - 2] + error) & 0x7f;
+    return split;
 }
 
 /**

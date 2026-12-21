@@ -490,6 +490,34 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         moved.join(", ")
     );
     checkPlays("gs bulk dump one port", m, out);
+
+    // The same packet with a wrong checksum, which a device drops. Its real time messages get wrong checksums too,
+    // And the synth, which checks none, still plays the corrected bank
+    const bad = [...packet];
+    bad[bad.length - 2] = (bad[bad.length - 2] + 5) & 0x7f;
+    const badMIDI = new MIDIBuilder({ name: "gs bad checksum", format: 1 });
+    badMIDI.addTrack("A", 0);
+    badMIDI.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    badMIDI.systemExclusive(5, 1, bad);
+    badMIDI.noteOn(20, 1, 0, 60, 100);
+    badMIDI.noteOff(100, 1, 0, 60);
+    const badOut = writeAndRead(badMIDI);
+    const split = badOut.tracks[1].events.filter(
+        (e) => e.statusByte === 0xf0 && e.data[0] === 0x41 && e.data[5] !== 0
+    );
+    const checksumOK = (data: Uint8Array) => {
+        let sum = 0;
+        for (let i = 4; i < data.length - 1; i++) sum += data[i];
+        return (sum & 0x7f) === 0;
+    };
+    check(
+        "gs bulk dump with a wrong checksum: split, every message keeps a wrong checksum",
+        split.length > 1 &&
+            split.some((e) => e.data[5] === 0x11 && e.data[7] === 9) &&
+            split.every((e) => !checksumOK(e.data)),
+        eventsOf(badOut, 1).join(", ")
+    );
+    checkPlays("gs bulk dump with a wrong checksum", badMIDI, badOut);
 }
 
 // GS tone number on a part with its own channel (40 11 is part 1, channel 0): bank and program as one message,
