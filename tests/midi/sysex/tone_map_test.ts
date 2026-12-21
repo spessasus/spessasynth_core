@@ -663,6 +663,29 @@ const editorFile = () => {
     );
 }
 
+// A preset lock from a snapshot locks the preset the map in effect plays
+{
+    const synth = newSynth();
+    synth.systemExclusive(GS_RESET);
+    synth.systemExclusive(toneMap0(1, 3));
+    synth.programChange(0, 48);
+    synth.midiChannels[0].setSystemParameter("presetLock", true);
+    const midi = editorFile();
+    midi.applySnapshot(synth.getSnapshot());
+    const player = newSynth();
+    const seq = new SpessaSynthSequencer(player);
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([midi]);
+    seq.pause();
+    seq.currentTime = midi.midiTicksToSeconds(470);
+    const preset = player.midiChannels[0].preset;
+    check(
+        "snapshot preset lock: the file plays 0:3:48",
+        preset?.bankLSB === 3 && preset.program === 48,
+        `${preset?.bankLSB}:${preset?.program}`
+    );
+}
+
 if (failed > 0) {
     console.error(`${failed} check(s) failed`);
     process.exit(1);
