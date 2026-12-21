@@ -466,7 +466,7 @@ Part (channel) parameters set a specific parameter for a specific channel.
 | ASSIGN MODE                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.assignMode `assignMode`}.                                                                                                                                                                                                                                               |
 | USE FOR RHYTHM PART               | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`} and turns any channel into a drum channel if the value is not `0`.[^3]                                                                                                                                                                               |
 | PITCH KEY SHIFT                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.keyShift `keyShift`}.                                                                                                                                                                                                                                                   |
-| PITCH OFFSET FINE                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.pitchOffsetFine `pitchOffsetFine`}, in Hz from -12 to 12. Drum parts ignore it.                                                                                                                                                                                         |
+| PITCH OFFSET FINE                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.pitchOffsetFine `pitchOffsetFine`}, in Hz from -12 to 12 in steps of 0.1. Drum parts ignore it.                                                                                                                                                                         |
 | PART LEVEL                        | Aliased to MIDI CC#7 (Main Volume).                                                                                                                                                                                                                                                                                                 |
 | VELOCITY SENSE DEPTH              | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseDepth `velocitySenseDepth`}.                                                                                                                                                                                                                               |
 | VELOCITY SENSE OFFSET             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseOffset `velocitySenseOffset`}.                                                                                                                                                                                                                             |
@@ -573,8 +573,8 @@ tone is selected. Layout and values were verified on 88emu.
 other port of the pair A/B). Group B leaves out the common block and the EFX and EQ header, as the synthesizer has one
 set of them. Group B DRUM SETUP (`59 xx xx`) is not supported: the drum maps have no port, so its `51` messages would
 edit the maps of every port, and a full dump would overwrite the group A maps with the group B ones.
-The voice reserve (PARTIAL RESERVE, SC-55 only) is decoded, not played (see [Decoded, not played](#decoded-not-played)).
-The undocumented bytes of the dump are left out.
+The voice reserve (PARTIAL RESERVE, SC-55 and SC-55mkII only) and the undocumented bytes of the dump are left out too.
+Only the single message `40 01 10` decodes the voice reserve (see [Decoded, not played](#decoded-not-played)).
 A packet that holds only such bytes, has a wrong checksum, cuts a parameter of more than one byte (such as the bank and
 program of a part) or holds a value the real time message would ignore is ignored as a whole.
 A part's TONE MAP NUMBER in the extension acts like CC 32: it is used at the part's next program change.
@@ -775,12 +775,12 @@ are decoded only, the synthesizer has no receive switches.
 
 #### Roland GS
 
-Each of these is a part parameter at `40 1x xx` (and the same at `50 1x xx` for the other port of the pair A/B),
-except PARTIAL RESERVE and REVERB SEND LEVEL TO CHORUS.
+The Rx. switches, KEYBOARD RANGE and Rx. BANK SELECT are part parameters at `40 1x xx` (and the same at `50 1x xx` for the other port of the pair A/B).
+OUTPUT ASSIGN is at `40 4x 21`, PARTIAL RESERVE and REVERB SEND LEVEL TO CHORUS are system parameters.
 
 | Parameter                                                                                                                     | Address            |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| PARTIAL RESERVE (16 bytes, one for each part. Only the SC-55 and SC-55mkII honor it, the voice pool here has no limit of 24)  | `40 01 10`         |
+| PARTIAL RESERVE (16 bytes, one for each part. Only the SC-55 and SC-55mkII honor it, a bulk dump leaves it out)               | `40 01 10`         |
 | REVERB SEND LEVEL TO CHORUS (SC-55 only)                                                                                      | `40 01 36`         |
 | Rx. PITCH BEND, Rx. CHANNEL PRESSURE, Rx. PROGRAM CHANGE, Rx. CONTROL CHANGE, Rx. POLY PRESSURE, Rx. NOTE MESSAGE             | `40 1x 03` to `08` |
 | Rx. RPN, Rx. NRPN, Rx. MODULATION, Rx. VOLUME, Rx. PANPOT, Rx. EXPRESSION, Rx. HOLD1, Rx. PORTAMENTO, Rx. SOSTENUTO, Rx. SOFT | `40 1x 09` to `12` |
@@ -795,12 +795,12 @@ except PARTIAL RESERVE and REVERB SEND LEVEL TO CHORUS.
 | Block                            | Parameters                                                                                                                                                             | Address                                    |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
 | Variation controller depths      | MW, BEND, CAT, AC1 and AC2 CONTROL DEPTH                                                                                                                               | `02 01 5C` to `60`                         |
-| MULTI EQ                         | TYPE, and GAIN, FREQUENCY, Q and SHAPE of the 5 bands                                                                                                                  | `02 40 00` to `14`                         |
+| MULTI EQ                         | TYPE, and GAIN, FREQUENCY and Q of the 5 bands and SHAPE of band 1 and 5                                                                                               | `02 40 00` to `14`                         |
 | Insertion controller depths      | MW, BEND, CAT, AC1 and AC2 CONTROL DEPTH of insertion effect 1 to 4                                                                                                    | `03 0n 0D` to `11`                         |
 | Part                             | ELEMENT RESERVE, DETUNE, NOTE LIMIT LOW and HIGH, the Rx. switches (PITCH BEND to BANK SELECT)                                                                         | `08 nn 00`, `09`, `0F`, `10`, `30` to `40` |
 | Part pitch EG and limits         | PITCH EG INITIAL LEVEL, ATTACK TIME, RELEASE LEVEL, RELEASE TIME, VELOCITY LIMIT LOW and HIGH, BEND PITCH LOW CONTROL, FILTER EG DEPTH                                 | `08 nn 69` to `6E`, `70`, `71`             |
 | Part EQ                          | BASS, TREBLE, MID BASS and MID TREBLE gain, frequency and Q, BASS and TREBLE SHAPE                                                                                     | `08 nn 72` to `7F`                         |
-| Multi part for VL                | NOTE ASSIGN, NOTE FILTER and the controller number and depth of the 11 VL controllers (pressure, embouchure, tonguing, scream, breath, growl, throat formant and more) | `09 nn 00` to `16`                         |
+| Multi part for VL                | NOTE ASSIGN, NOTE FILTER and the controller number and depth of the 10 VL controllers (pressure, embouchure, tonguing, scream, breath, growl, throat formant and more) | `09 nn 00`, `02` to `16`                   |
 | Part output and high pass filter | OUTPUT SELECT, HIGH PASS FILTER CUTOFF and RESONANCE, and the high pass filter depths of MW, BEND, CAT, PAT, AC1 and AC2                                               | `0A nn 10`, `20` to `27`                   |
 | A/D part                         | INPUT GAIN, BANK SELECT, PROGRAM NUMBER, Rx. CHANNEL, VOLUME, PAN, DRY LEVEL, the chorus, reverb and variation sends, the Rx. switches, AC1 and AC2 controller numbers | `10 nn xx`                                 |
 | A/D mono and stereo mode         | MONO/STEREO                                                                                                                                                            | `11 00 00`                                 |
