@@ -916,6 +916,13 @@ export type IgnoredParam = {
       }
     | {
           /**
+           * The device port a GS parameter of the whole port reaches (PARTIAL RESERVE), -1 for none.
+           * Block B (`50`) reaches the other port of the pair, like it does for the parts.
+           */
+          devicePort: number;
+      }
+    | {
+          /**
            * The XG plugin board type (0 is the PLG100-VL, 1 the PLG100-SG, 2 the PLG100-DX).
            */
           board: number;

@@ -2426,6 +2426,51 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
 }
 
+// 31e. A silent port's PARTIAL RESERVE reaches that port's parts, so it stays on its port
+{
+    const m = new MIDIBuilder({ name: "partial reserve send port", format: 1 });
+    m.addTrack("A", 0);
+    m.noteOn(0, 1, 0, 60, 100);
+    m.noteOff(240, 1, 0, 60);
+    m.addTrack("B setup", 1);
+    m.addEvent(
+        0,
+        2,
+        MIDIMessageTypes.systemExclusive,
+        MIDIUtils.gs(
+            0x40,
+            0x01,
+            0x10,
+            [10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0]
+        )
+    );
+    m.flush();
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.externalMIDIPlayback = true;
+    const sent = new Array<{ message: number[]; port: number }>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage")
+            sent.push({ message: e.data.message, port: e.data.port });
+    };
+    seq.skipToFirstNoteOn = false;
+    seq.loadNewSongList([BasicMIDI.fromArrayBuffer(m.writeMIDI())]);
+    seq.play();
+    playFor(seq, synth, 20);
+    const reserve = sent.find(
+        (s) =>
+            s.message[0] === 0xf0 &&
+            s.message[5] === 0x40 &&
+            s.message[6] === 0x01 &&
+            s.message[7] === 0x10
+    );
+    check(
+        "31e. a partial reserve from silent port B isn't moved to port A",
+        reserve?.port === 1,
+        `sent on ${reserve?.port}`
+    );
+}
+
 // 26c. A locked XG insertion part that reached no part (sent from port -1) is written as no part
 {
     const synth = new SpessaSynthProcessor(44_100);

@@ -1363,6 +1363,20 @@ function encodeSysEx(
                         : xg(a1, a2, a3, data);
                 }
 
+                case "gsPort": {
+                    if (!("devicePort" in msg))
+                        throw new Error(`${name} has no device port.`);
+                    const block = Number.isSafeInteger(msg.devicePort)
+                        ? gsBlockFor(msg.devicePort * 16, port)
+                        : -1;
+                    if (block === -1) {
+                        throw new Error(
+                            `Invalid ${name}: device port ${msg.devicePort} can not be addressed from port ${port}.`
+                        );
+                    }
+                    return gs(block, a2, a3, data);
+                }
+
                 case "gsPart": {
                     if (!("part" in msg))
                         throw new Error(`${name} has no part.`);
@@ -2720,10 +2734,12 @@ function analyzeXG(
  * Returns undefined if the address isn't one, or the message is cut off before the last data byte.
  * @param syx The message, without F0.
  * @param channel The channel the address reaches, -1 for none.
+ * @param port The port the message arrived on.
  */
 function readGSIgnored(
     syx: SysExAcceptedArray,
-    channel: number
+    channel: number,
+    port: number
 ): AnalyzedMessage.SysEx[] | undefined {
     const parameter = findGSIgnoredParameter(syx[5], syx[6]);
     if (parameter === undefined) return undefined;
@@ -2735,7 +2751,10 @@ function readGSIgnored(
         parameter,
         data: Array.from(syx.slice(7, 7 + size))
     } as const;
-    return [kind === "gsPart" ? { ...base, part: channel } : base];
+    if (kind === "gsPart") return [{ ...base, part: channel }];
+    // The port of the block, -1 for none
+    const reached = gsPartAddress(syx[4], 0, port);
+    return [{ ...base, devicePort: reached < 0 ? -1 : reached >> 4 }];
 }
 
 function analyzeGS(
@@ -2966,7 +2985,7 @@ function analyzeGS(
         // 0x36 is intentionally gone as it was reverb send to chorus in SC-55
         const effect = GS_EFFECT_PARAMETER_BY_ADDRESS.get(a3);
         return effect === undefined
-            ? (readGSIgnored(syx, -1) ?? unrecognized(syx))
+            ? (readGSIgnored(syx, -1, port) ?? unrecognized(syx))
             : [{ ...effect, value }];
     }
 
@@ -3064,7 +3083,7 @@ function analyzeGS(
                             GS_PART_PARAMETER_BY_ADDRESS.get(a3),
                             value
                         ) ??
-                        readGSIgnored(syx, channel) ??
+                        readGSIgnored(syx, channel, port) ??
                         unrecognized(syx)
                     );
                 }
@@ -3238,7 +3257,7 @@ function analyzeGS(
                             undefined,
                             value
                         ) ??
-                        readGSIgnored(syx, channel) ??
+                        readGSIgnored(syx, channel, port) ??
                         unrecognized(syx)
                     );
                 }

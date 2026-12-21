@@ -550,6 +550,8 @@ export const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
  * - `pluginBoard`: the board type goes in the second byte and the serial number in the third.
  * - `gsPart`: GS only, the GS part number goes in the low nibble of the second byte, the high nibble stays as given.
  *   The first byte is block A (`40`) here, block B (`50`) reaches the parts of the other port of the pair.
+ * - `gsPort`: GS only, it reaches the 16 parts of one device port. Block A (`40`) is the sender's port, block B (`50`)
+ *   the other port of its pair, the second and third byte are the address.
  */
 export interface IgnoredParameterAddress {
     /**
@@ -562,7 +564,8 @@ export interface IgnoredParameterAddress {
         | "insertion"
         | "adPart"
         | "pluginBoard"
-        | "gsPart";
+        | "gsPart"
+        | "gsPort";
     /**
      * The address, with 0 in the bytes the kind fills in.
      */
@@ -772,7 +775,7 @@ export const XG_IGNORED_PARAMETERS = {
  * address bytes packed into one number. The rest are the bytes the kind fills in.
  */
 const IGNORED_ADDRESS_MASKS: Record<
-    Exclude<IgnoredParameterAddress["kind"], "gsPart">,
+    Exclude<IgnoredParameterAddress["kind"], "gsPart" | "gsPort">,
     number
 > = {
     global: 0x7f_7f_7f,
@@ -819,12 +822,12 @@ export function findXGIgnoredParameter(a1: number, a2: number, a3: number) {
 /**
  * The GS parameters the synthesizer has no sound for, by their name in the SC-88Pro and SC-8850 manuals
  * (PATCH PART parameters `40 1x xx` and `40 4x xx`, PARTIAL RESERVE `40 01 10`). The analyzer decodes them so a file
- * keeps them, the synthesizer passes them by. Block B (`50`) has the same part parameters for the other port of the pair.
- * The receive switches (Rx. BANK SELECT too) have no effect on purpose, they were removed from the synthesizer.
+ * keeps them, the synthesizer passes them by. Block B (`50`) has the same parameters for the other port of the pair.
+ * The receive switches (Rx. BANK SELECT too) are only decoded, the synthesizer ignores them.
  */
 export const GS_IGNORED_PARAMETERS = {
     // PARTIAL RESERVE, one byte for each of the 16 parts
-    partialReserve: ignored("global", 0x40, 0x01, 0x10, 16),
+    partialReserve: ignored("gsPort", 0x40, 0x01, 0x10, 16),
 
     // PATCH PART (40 1x xx), the receive switches
     rxPitchBend: ignored("gsPart", 0x40, 0x10, 0x03),
@@ -866,9 +869,9 @@ const GS_IGNORED_PART_BY_ADDRESS = new Map<
 for (const name in GS_IGNORED_PARAMETERS) {
     const parameter = name as AnalyzedMessage.GSIgnoredParameter;
     const { kind, address } = GS_IGNORED_PARAMETERS[parameter];
-    (kind === "global"
-        ? GS_IGNORED_GLOBAL_BY_ADDRESS
-        : GS_IGNORED_PART_BY_ADDRESS
+    (kind === "gsPart"
+        ? GS_IGNORED_PART_BY_ADDRESS
+        : GS_IGNORED_GLOBAL_BY_ADDRESS
     ).set((address[1] << 8) | address[2], parameter);
 }
 

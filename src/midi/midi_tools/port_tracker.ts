@@ -274,6 +274,7 @@ export class PortTracker {
                 (r) =>
                     r.type === "Other With Data" ||
                     "part" in r ||
+                    "devicePort" in r ||
                     ("parameter" in r && r.parameter === "partNumber")
             )
         )

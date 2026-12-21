@@ -531,6 +531,45 @@ function checkIgnored(
         data: [0]
     });
 
+    // PARTIAL RESERVE reaches the 16 parts of one device port: block A the sender's, block B the other of the pair
+    checkIgnored(
+        "GS partial reserve, device port",
+        gsMsg(0x40, 0x01, 0x10, ...reserve),
+        {
+            devicePort: 0
+        }
+    );
+    checkIgnored(
+        "GS partial reserve, block B",
+        gsMsg(0x50, 0x01, 0x10, ...reserve),
+        { devicePort: 1, data: reserve }
+    );
+    checkIgnored(
+        "GS partial reserve, block B from port 1",
+        gsMsg(0x50, 0x01, 0x10, ...reserve),
+        { devicePort: 0 },
+        1
+    );
+    checkIgnored(
+        "GS partial reserve from port 3",
+        gsMsg(0x40, 0x01, 0x10, ...reserve),
+        { devicePort: 3 },
+        3
+    );
+    throwsGS("a device port the sender can't reach", {
+        type: "Ignored Param",
+        system: "gs",
+        parameter: "partialReserve",
+        devicePort: 5,
+        data: reserve
+    });
+    throwsGS("a partial reserve without a device port", {
+        type: "Ignored Param",
+        system: "gs",
+        parameter: "partialReserve",
+        data: reserve
+    });
+
     // The synthesizer passes it by: the part still takes the program change with Rx PROGRAM CHANGE off
     const synth = new SpessaSynthProcessor(44_100);
     synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00]));
