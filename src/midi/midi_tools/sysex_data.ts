@@ -636,18 +636,6 @@ export const XG_IGNORED_PARAMETERS = {
     rcvSostenuto: ignored("part", 0x08, 0, 0x3e),
     rcvSoftPedal: ignored("part", 0x08, 0, 0x3f),
     rcvBankSelect: ignored("part", 0x08, 0, 0x40),
-    scaleTuningC: ignored("part", 0x08, 0, 0x41),
-    scaleTuningCSharp: ignored("part", 0x08, 0, 0x42),
-    scaleTuningD: ignored("part", 0x08, 0, 0x43),
-    scaleTuningDSharp: ignored("part", 0x08, 0, 0x44),
-    scaleTuningE: ignored("part", 0x08, 0, 0x45),
-    scaleTuningF: ignored("part", 0x08, 0, 0x46),
-    scaleTuningFSharp: ignored("part", 0x08, 0, 0x47),
-    scaleTuningG: ignored("part", 0x08, 0, 0x48),
-    scaleTuningGSharp: ignored("part", 0x08, 0, 0x49),
-    scaleTuningA: ignored("part", 0x08, 0, 0x4a),
-    scaleTuningASharp: ignored("part", 0x08, 0, 0x4b),
-    scaleTuningB: ignored("part", 0x08, 0, 0x4c),
     pitchEGInitialLevel: ignored("part", 0x08, 0, 0x69),
     pitchEGAttackTime: ignored("part", 0x08, 0, 0x6a),
     pitchEGReleaseLevel: ignored("part", 0x08, 0, 0x6b),
@@ -761,7 +749,10 @@ export const XG_IGNORED_PARAMETERS = {
 
     // PLUGIN BOARD, board type tt, serial number nn (70 tt nn)
     pluginBoardPartAssign: ignored("pluginBoard", 0x70, 0, 0)
-} as const satisfies Record<string, IgnoredParameterAddress>;
+} as const satisfies Record<
+    AnalyzedMessage.XGIgnoredParameter,
+    IgnoredParameterAddress
+>;
 
 /**
  * The address bytes each kind of {@link IgnoredParameterAddress} keeps from a message, as a mask of the three
@@ -783,7 +774,7 @@ const XG_IGNORED_BY_ADDRESS = new Map<
     keyof typeof XG_IGNORED_PARAMETERS
 >();
 for (const name in XG_IGNORED_PARAMETERS) {
-    const parameter = name as keyof typeof XG_IGNORED_PARAMETERS;
+    const parameter = name as AnalyzedMessage.XGIgnoredParameter;
     const [a1, a2, a3] = XG_IGNORED_PARAMETERS[parameter].address;
     XG_IGNORED_BY_ADDRESS.set((a1 << 16) | (a2 << 8) | a3, parameter);
 }

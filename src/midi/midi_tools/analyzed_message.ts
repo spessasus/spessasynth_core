@@ -27,7 +27,6 @@ import type {
 } from "../types";
 import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
 import type { XGVariationConnection } from "../../synthesizer/audio_engine/effects/xg/interface/xg_variation_block";
-import type { XG_IGNORED_PARAMETERS } from "./sysex_data";
 
 /**
  * The part a System Exclusive part message addresses.
@@ -676,9 +675,165 @@ export interface OtherWithData {
 }
 
 /**
- * The parameters an {@link IgnoredParam} can have: the names of the XG parameters the synthesizer has no sound for.
+ * The XG parameters the synthesizer has no sound for, named like in the XG specification (v1.32, tables 3-3 to 3-9)
+ * and the PLUGIN BOARD table of the MU128 and MU2000 manuals. A name the specification uses in more than one block
+ * starts with the block.
  */
-export type IgnoredParameter = keyof typeof XG_IGNORED_PARAMETERS;
+export type XGIgnoredParameter =
+    | "mwVariationControlDepth"
+    | "bendVariationControlDepth"
+    | "catVariationControlDepth"
+    | "ac1VariationControlDepth"
+    | "ac2VariationControlDepth"
+    | "multiEQType"
+    | "multiEQGain1"
+    | "multiEQFrequency1"
+    | "multiEQQ1"
+    | "multiEQShape1"
+    | "multiEQGain2"
+    | "multiEQFrequency2"
+    | "multiEQQ2"
+    | "multiEQGain3"
+    | "multiEQFrequency3"
+    | "multiEQQ3"
+    | "multiEQGain4"
+    | "multiEQFrequency4"
+    | "multiEQQ4"
+    | "multiEQGain5"
+    | "multiEQFrequency5"
+    | "multiEQQ5"
+    | "multiEQShape5"
+    | "mwInsertionControlDepth"
+    | "bendInsertionControlDepth"
+    | "catInsertionControlDepth"
+    | "ac1InsertionControlDepth"
+    | "ac2InsertionControlDepth"
+    | "elementReserve"
+    | "detune"
+    | "noteLimitLow"
+    | "noteLimitHigh"
+    | "rcvPitchBend"
+    | "rcvChannelAfterTouch"
+    | "rcvProgramChange"
+    | "rcvControlChange"
+    | "rcvPolyAfterTouch"
+    | "rcvNoteMessage"
+    | "rcvRPN"
+    | "rcvNRPN"
+    | "rcvModulation"
+    | "rcvVolume"
+    | "rcvPan"
+    | "rcvExpression"
+    | "rcvHold1"
+    | "rcvPortamento"
+    | "rcvSostenuto"
+    | "rcvSoftPedal"
+    | "rcvBankSelect"
+    | "pitchEGInitialLevel"
+    | "pitchEGAttackTime"
+    | "pitchEGReleaseLevel"
+    | "pitchEGReleaseTime"
+    | "velocityLimitLow"
+    | "velocityLimitHigh"
+    | "bendPitchLowControl"
+    | "filterEGDepth"
+    | "partEQBass"
+    | "partEQTreble"
+    | "partEQMidBass"
+    | "partEQMidTreble"
+    | "partEQBassFrequency"
+    | "partEQTrebleFrequency"
+    | "partEQMidBassFrequency"
+    | "partEQMidTrebleFrequency"
+    | "partEQBassQ"
+    | "partEQTrebleQ"
+    | "partEQMidBassQ"
+    | "partEQMidTrebleQ"
+    | "partEQBassShape"
+    | "partEQTrebleShape"
+    | "noteAssign"
+    | "noteFilter"
+    | "pressureControlNumber"
+    | "pressureControlDepth"
+    | "embouchureControlNumber"
+    | "embouchureControlDepth"
+    | "tonguingControlNumber"
+    | "tonguingControlDepth"
+    | "screamControlNumber"
+    | "screamControlDepth"
+    | "breathControlNumber"
+    | "breathControlDepth"
+    | "growlControlNumber"
+    | "growlControlDepth"
+    | "throatFormantControlNumber"
+    | "throatFormantControlDepth"
+    | "harmonicEnhancerControlNumber"
+    | "harmonicEnhancerControlDepth"
+    | "dampingControlNumber"
+    | "dampingControlDepth"
+    | "absorptionControlNumber"
+    | "absorptionControlDepth"
+    | "partOutputSelect"
+    | "partHighPassFilterCutoff"
+    | "partHighPassFilterResonance"
+    | "mwHPFControlDepth"
+    | "bendHPFControlDepth"
+    | "catHPFControlDepth"
+    | "patHPFControlDepth"
+    | "ac1HPFControlDepth"
+    | "ac2HPFControlDepth"
+    | "adInputGain"
+    | "adBankSelectMSB"
+    | "adBankSelectLSB"
+    | "adProgramNumber"
+    | "adRcvChannel"
+    | "adVolume"
+    | "adPan"
+    | "adDryLevel"
+    | "adChorusSend"
+    | "adReverbSend"
+    | "adVariationSend"
+    | "adRcvProgramChange"
+    | "adRcvControlChange"
+    | "adRcvVolume"
+    | "adRcvPan"
+    | "adRcvExpression"
+    | "adRcvBankSelect"
+    | "adAC1ControllerNumber"
+    | "adAC2ControllerNumber"
+    | "adMonoStereoMode"
+    | "drumKeyAssign"
+    | "drumFilterCutoff"
+    | "drumFilterResonance"
+    | "drumEGAttack"
+    | "drumEGDecay1"
+    | "drumEGDecay2"
+    | "drumEQBass"
+    | "drumEQTreble"
+    | "drumEQMidBass"
+    | "drumEQMidTreble"
+    | "drumEQBassFrequency"
+    | "drumEQTrebleFrequency"
+    | "drumEQMidBassFrequency"
+    | "drumEQMidTrebleFrequency"
+    | "drumEQBassQ"
+    | "drumEQTrebleQ"
+    | "drumEQMidBassQ"
+    | "drumEQMidTrebleQ"
+    | "drumEQBassShape"
+    | "drumEQTrebleShape"
+    | "drumOutputSelect"
+    | "drumHighPassFilterCutoff"
+    | "drumHighPassFilterResonance"
+    | "drumVelocityPitchSense"
+    | "drumVelocityLPFCutoffSense"
+    | "drumSourceDrumKit"
+    | "pluginBoardPartAssign";
+
+/**
+ * The parameters an {@link IgnoredParam} can have.
+ */
+export type IgnoredParameter = XGIgnoredParameter;
 
 /**
  * Represents a GS or XG parameter that the specification defines and the synthesizer has no sound for,
@@ -890,7 +1045,9 @@ export type ControllerMatrix = {
 
 /**
  * Represents an analyzed scale tuning of one note of the octave on a part: every C, every C# and so on
- * play a few cents higher or lower. Set by the GS Scale Tuning (`40 1n 40` to `4B`), one result for each note.
+ * play a few cents higher or lower. Set by the GS Scale Tuning (`40 1n 40` to `4B`, one result for each note) and the
+ * XG SCALE TUNING (`08 nn 41` to `4C`). The encoder writes the XG form when the preferred system is XG, the GS form
+ * otherwise.
  */
 export type ScaleTuning = {
     /**

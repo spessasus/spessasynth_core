@@ -1,6 +1,7 @@
 // Assertion tests for the GS and XG parameters the synthesizer has no sound for (the Ignored Param result).
-// The analyzer decodes them, the encoder writes them back byte for byte, the synthesizer and the state tracker pass
-// Them by.
+// The analyzer decodes them and the encoder writes them back byte for byte.
+// The synthesizer and the state tracker pass them by.
+// XG SCALE TUNING is not one of them, it decodes to Scale Tuning (section 6).
 // Usage: npx tsx tests/midi/sysex/ignored_param_test.ts
 import {
     type AnalyzedMessage,
@@ -214,6 +215,19 @@ function checkIgnored(
         part: 70,
         data: [0x40]
     });
+    throws("a data byte above 127", {
+        type: "Ignored Param",
+        system: "xg",
+        parameter: "multiEQType",
+        data: [0x80]
+    });
+    throws("an A/D part above 63", {
+        type: "Ignored Param",
+        system: "xg",
+        parameter: "adVolume",
+        adPart: 0x50,
+        data: [0x64]
+    });
 }
 
 // 4. The synthesizer passes it by: nothing logged as unsupported or unrecognized, the snapshot stays the same
@@ -294,6 +308,61 @@ function checkIgnored(
         check("tracker: no part state changed", state() === before);
     });
     check("tracker: the message was found", checked);
+}
+
+// 6. XG SCALE TUNING decodes to Scale Tuning like the GS one, writes back as XG when the preferred system is XG,
+// And the synthesizer plays it
+{
+    const syx = xg(0x08, 0x00, 0x41, 0x40 + 20);
+    const results = MIDIUtils.analyzeSysEx(syx);
+    const result = results[0];
+    check(
+        "XG scale tuning C: one Scale Tuning",
+        results.length === 1 &&
+            result.type === "Scale Tuning" &&
+            result.part === 0 &&
+            result.note === 0 &&
+            result.value === 20,
+        JSON.stringify(results)
+    );
+    const b = MIDIUtils.analyzeSysEx(xg(0x08, 0x02, 0x4c, 0x40 - 10))[0];
+    check(
+        "XG scale tuning B: note 11, -10 cents",
+        b.type === "Scale Tuning" &&
+            b.part === 2 &&
+            b.note === 11 &&
+            b.value === -10,
+        JSON.stringify(b)
+    );
+    if (result.type === "Scale Tuning") {
+        const asXG = MIDIUtils.fromAnalyzedMessage(result, {
+            preferredSystem: "xg",
+            deviceID: 0x10
+        });
+        check(
+            "XG scale tuning: encodes back as XG",
+            asXG.length === 1 && hex(asXG[0].data) === hex(syx),
+            asXG.map((e) => hex(e.data)).join(", ")
+        );
+        // The GS form is the default, part 0 is GS part 1 (40 11 40)
+        const asGS = MIDIUtils.fromAnalyzedMessage(result);
+        check(
+            "XG scale tuning: GS form by default",
+            asGS.length === 1 &&
+                hex(asGS[0].data.slice(0, 8)) === "41 10 42 12 40 11 40 54",
+            asGS.map((e) => hex(e.data)).join(", ")
+        );
+    }
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.systemExclusive(xg(0x00, 0x00, 0x7e, 0x00));
+    const before = synth.getSnapshot().midiChannels[0].octaveTuning[60];
+    synth.systemExclusive(syx);
+    const after = synth.getSnapshot().midiChannels[0].octaveTuning[60];
+    check(
+        "XG scale tuning C +20: key 60 of channel 0 is 20 cents higher",
+        after - before === 20,
+        `${before} -> ${after}`
+    );
 }
 
 if (failed > 0) {

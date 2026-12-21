@@ -1348,7 +1348,9 @@ function encodeSysEx(
                 );
             }
             const [a1, a2, a3] = entry.address;
-            const data = [...msg.data];
+            const data = msg.data.map((byte, i) =>
+                check7Bit(`${name} data byte ${i}`, byte)
+            );
             switch (entry.kind) {
                 case "global": {
                     return xg(a1, a2, a3, data);
@@ -1373,25 +1375,53 @@ function encodeSysEx(
                             `Invalid XG drum setup: ${msg.drumMap}`
                         );
                     }
-                    return xg(a1 | setup, msg.key, a3, data);
+                    return xg(
+                        a1 | setup,
+                        check7Bit(`${name} key`, msg.key),
+                        a3,
+                        data
+                    );
                 }
 
                 case "insertion": {
                     if (!("insertionNumber" in msg))
                         throw new Error(`${name} has no insertion number.`);
-                    return xg(a1, msg.insertionNumber, a3, data);
+                    return xg(
+                        a1,
+                        check7Bit(
+                            `${name} insertion number`,
+                            msg.insertionNumber
+                        ),
+                        a3,
+                        data
+                    );
                 }
 
                 case "adPart": {
                     if (!("adPart" in msg))
                         throw new Error(`${name} has no A/D part.`);
+                    // The decoder reads A/D parts 0-63 only
+                    if (
+                        !Number.isSafeInteger(msg.adPart) ||
+                        msg.adPart < 0 ||
+                        msg.adPart > 0x3f
+                    ) {
+                        throw new Error(
+                            `Can not encode ${name}: A/D part ${msg.adPart} is outside of 0-63.`
+                        );
+                    }
                     return xg(a1, msg.adPart, a3, data);
                 }
 
                 case "pluginBoard": {
                     if (!("board" in msg))
                         throw new Error(`${name} has no plugin board.`);
-                    return xg(a1, msg.board, msg.serial, data);
+                    return xg(
+                        a1,
+                        check7Bit(`${name} board`, msg.board),
+                        check7Bit(`${name} serial`, msg.serial),
+                        data
+                    );
                 }
             }
             // The switch covers every kind
@@ -1403,7 +1433,12 @@ function encodeSysEx(
             if (!Number.isSafeInteger(note) || note < 0 || note > 11) {
                 throw new Error(`Invalid Scale Tuning note: ${note}.`);
             }
-            return gsPart(msg.part, port, 1, 0x40 + note, [msg.value + 64]);
+            const data = [msg.value + 64];
+            return pickForm(system, "Scale Tuning", {
+                gs: () => gsPart(msg.part, port, 1, 0x40 + note, data),
+                xg: () =>
+                    xg(0x08, xgPartNumber(msg.part, port), 0x41 + note, data)
+            });
         }
 
         case "Octave Tuning": {
@@ -2602,6 +2637,29 @@ function analyzeXG(
                         part: channel,
                         parameter: "pitchWheelRange",
                         value: centeredValue
+                    }
+                ];
+            }
+
+            case 0x41:
+            case 0x42:
+            case 0x43:
+            case 0x44:
+            case 0x45:
+            case 0x46:
+            case 0x47:
+            case 0x48:
+            case 0x49:
+            case 0x4a:
+            case 0x4b:
+            case 0x4c: {
+                // Scale tuning C to B, -64 to +63 cents like the GS one
+                return [
+                    {
+                        type: "Scale Tuning",
+                        part: channel,
+                        note: a3 - 0x41,
+                        value: value - 64
                     }
                 ];
             }
