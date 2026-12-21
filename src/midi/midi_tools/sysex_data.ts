@@ -290,7 +290,9 @@ export const PartParamAddressMap = {
     randomPan: { gs: [1, 0x1c], xg: 0x0e },
     cc1: { gs: [1, 0x1f], xg: 0x59 },
     cc2: { gs: [1, 0x20], xg: 0x60 },
-    toneMap0: { gs: [4, 0x01] }
+    toneMap0: { gs: [4, 0x01] },
+    // Two data bytes, the nibbles of one byte
+    pitchOffsetFine: { gs: [1, 0x17] }
 } as const satisfies Partial<
     Record<
         keyof ChannelMIDIParameter,
@@ -515,15 +517,19 @@ for (const key in PartControllerAddressMap) {
 }
 
 /**
- * The part parameters written as one plain data byte. The Rx. channel and random pan have their own rules.
+ * The part parameters written as one plain data byte. The Rx. channel, random pan and pitch offset fine have their own
+ * rules.
  */
 export type PlainPartParameter = Exclude<
     keyof typeof PartParamAddressMap,
-    "rxChannel" | "randomPan"
+    "rxChannel" | "randomPan" | "pitchOffsetFine"
 >;
 
 const PLAIN_PART_PARAMETERS = Object.keys(PartParamAddressMap).filter(
-    (parameter) => parameter !== "rxChannel" && parameter !== "randomPan"
+    (parameter) =>
+        parameter !== "rxChannel" &&
+        parameter !== "randomPan" &&
+        parameter !== "pitchOffsetFine"
 ) as PlainPartParameter[];
 
 /**

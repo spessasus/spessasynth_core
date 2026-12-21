@@ -73,6 +73,11 @@ import type { Voice } from "../voice/voice";
 import { SpessaLog } from "../../../utils/loggin";
 import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
 
+// The pitch offset fine in cents is this many cents per Hz, divided by the key's frequency plus the shift in Hz.
+// Fitted to the SC-88Pro from key 24 to 66 within 2.5 cents (verified on 88emu)
+const PITCH_OFFSET_CENTS_PER_HZ = 1706.5;
+const PITCH_OFFSET_FREQUENCY_SHIFT = 11;
+
 /**
  * This class represents a single MIDI channel within a {@link SpessaSynthProcessor}.
  *
@@ -337,6 +342,18 @@ export class MIDIChannel {
      * @internal
      */
     protected currentTuning = 0;
+    /**
+     * The pitch offset fine in cents for every key, 0 on a drum part.
+     * It is allocated once and rebuilt in `updateInternalParams` only when the offset changes,
+     * so the voice rendering reads it without any calculation.
+     * @internal
+     */
+    protected readonly pitchOffsetCents = new Float32Array(128);
+    /**
+     * The offset in Hz that {@link pitchOffsetCents} was built for.
+     * @internal
+     */
+    protected pitchOffsetBuilt = 0;
     /**
      * Current key-shift.
      * Updated in `updateInternalParams`.
@@ -979,6 +996,25 @@ export class MIDIChannel {
               channelMIDI.fineTune +
               // MIDI key shift as semitone pitch change
               (pitchBased ? midiKeyShift * 100 : 0);
+
+        // Drum parts ignore the pitch offset fine (verified on 88emu)
+        const pitchOffsetHz = this._drumChannel
+            ? 0
+            : channelMIDI.pitchOffsetFine;
+        if (pitchOffsetHz !== this.pitchOffsetBuilt) {
+            this.pitchOffsetBuilt = pitchOffsetHz;
+            const table = this.pitchOffsetCents;
+            // The measured offset is linear in Hz over the key's frequency plus 11 Hz (verified on 88emu).
+            // Low keys get a little less than a pure frequency ratio would give.
+            // The hardware offset stays in Hz when the pitch wheel bends the note, a bent note here keeps the cents of
+            // Its key
+            for (let key = 0; key < 128; key++) {
+                table[key] =
+                    (PITCH_OFFSET_CENTS_PER_HZ * pitchOffsetHz) /
+                    (440 * Math.pow(2, (key - 69) / 12) +
+                        PITCH_OFFSET_FREQUENCY_SHIFT);
+            }
+        }
 
         // [-1;1] normalized
         const currentPanNormalized =

@@ -156,6 +156,11 @@ export function systemExclusive(
                         part.toneMap0 = entry.value;
                         break;
                     }
+
+                    case "pitchOffsetFine": {
+                        part.pitchOffsetFine = entry.value;
+                        break;
+                    }
                 }
                 break;
             }

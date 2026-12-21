@@ -99,8 +99,8 @@ check(
             OWN_RULE_PART_CONTROLLERS.gs.length,
     "GS part controllers"
 );
-// Rx. channel and random pan have their own rules, the tone map is GS only
-const plainParameters = tableSize(PartParamAddressMap) - 2;
+// Rx. channel, random pan and pitch offset fine have their own rules, the tone map is GS only
+const plainParameters = tableSize(PartParamAddressMap) - 3;
 check(
     XG_PART_PARAMETER_BY_ADDRESS.size === plainParameters - 1,
     "XG part parameters"

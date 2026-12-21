@@ -220,6 +220,15 @@ export interface ChannelMIDIParameter {
      * Drum parts, a locked CC 32, XG and GM2 ignore it.
      */
     toneMap0: number;
+
+    /**
+     * The GS PITCH OFFSET FINE: a pitch offset in Hz, from -12 to 12 in steps of 0.1 Hz.
+     * It is added to every note of a melodic part. The same Hz is more cents on a low key than on a high one.
+     * For example, +12 Hz is about +46 cents on A4 and about +270 cents on C2.
+     *
+     * Drum parts ignore it, the MIDI resets and {@link SpessaSynthProcessor.reset} set it back to 0.
+     */
+    pitchOffsetFine: number;
 }
 
 /**
@@ -252,7 +261,8 @@ export const DEFAULT_CHANNEL_MIDI_PARAMETERS: ChannelMIDIParameter = {
     velocitySenseDepth: 64,
     velocitySenseOffset: 64,
     dryLevel: 127,
-    toneMap0: 0
+    toneMap0: 0,
+    pitchOffsetFine: 0
 };
 
 /**

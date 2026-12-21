@@ -107,6 +107,12 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
                 break;
             }
 
+            case "pitchOffsetFine": {
+                part.pitchOffsetFine =
+                    DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchOffsetFine;
+                break;
+            }
+
             case "drumMap": {
                 part.drumMap = defaultDrumMap(this.system, part.channel);
                 break;

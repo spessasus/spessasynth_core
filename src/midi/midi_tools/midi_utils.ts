@@ -85,6 +85,10 @@ const UNIVERSAL_NON_REALTIME_ID = 0x7e;
 const UNIVERSAL_REALTIME_ID = 0x7f;
 const ROLAND_ID = 0x41;
 const YAMAHA_ID = 0x43;
+// The GS pitch offset fine byte: 0x80 is 0 Hz, 0x08 is -12 Hz and 0xF8 is +12 Hz
+const PITCH_OFFSET_FINE_ZERO_BYTE = 0x80;
+const PITCH_OFFSET_FINE_MIN_BYTE = 0x08;
+const PITCH_OFFSET_FINE_MAX_BYTE = 0xf8;
 
 /**
  * Finds the MIDI system of a MIDI system exclusive message, from its manufacturer ID.
@@ -862,6 +866,25 @@ function encodeSysEx(
                             gsPart(channel, port, 1, 0x2a, [
                                 tune >> 7,
                                 tune & 0x7f
+                            ])
+                    });
+                }
+
+                case "pitchOffsetFine": {
+                    // GS only, the nibbles of one byte in steps of 0.1 Hz
+                    const byte = Math.min(
+                        PITCH_OFFSET_FINE_MAX_BYTE,
+                        Math.max(
+                            PITCH_OFFSET_FINE_MIN_BYTE,
+                            Math.round(msg.value * 10) +
+                                PITCH_OFFSET_FINE_ZERO_BYTE
+                        )
+                    );
+                    return pickForm(system, name, {
+                        gs: () =>
+                            gsPart(channel, port, 1, 0x17, [
+                                byte >> 4,
+                                byte & 0xf
                             ])
                     });
                 }
@@ -3150,6 +3173,28 @@ function analyzeGS(
                             part: channel,
                             parameter: "keyShift",
                             value: value - 64
+                        }
+                    ];
+                }
+
+                case 0x17: {
+                    // Pitch offset fine, two nibbles of one byte, 0x80 is 0 Hz and a step is 0.1 Hz.
+                    // A byte outside the range of 0x08 to 0xF8 is clamped (verified on 88emu)
+                    if (!hasDataBytes(syx, 7, 2, true))
+                        return unrecognized(syx);
+                    const byte = Math.min(
+                        PITCH_OFFSET_FINE_MAX_BYTE,
+                        Math.max(
+                            PITCH_OFFSET_FINE_MIN_BYTE,
+                            (value << 4) | syx[8]
+                        )
+                    );
+                    return [
+                        {
+                            type: "Channel MIDI Param",
+                            part: channel,
+                            parameter: "pitchOffsetFine",
+                            value: (byte - PITCH_OFFSET_FINE_ZERO_BYTE) / 10
                         }
                     ];
                 }

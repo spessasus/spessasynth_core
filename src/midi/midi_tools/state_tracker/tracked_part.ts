@@ -83,6 +83,10 @@ export class TrackedPart {
      */
     public activeToneMap = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
     /**
+     * The GS PITCH OFFSET FINE in Hz (midiParameters.pitchOffsetFine).
+     */
+    public pitchOffsetFine = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchOffsetFine;
+    /**
      * The absolute channel the part receives, -1 is OFF.
      */
     public rxChannel;
@@ -153,6 +157,7 @@ export class TrackedPart {
         this.fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
         this.toneMap0 = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
         this.activeToneMap = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
+        this.pitchOffsetFine = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchOffsetFine;
         this.rxChannel = defaultRxChannel(this.channel);
         this.rxPort = defaultRxPort(this.channel);
         this.portamentoNote = -1;

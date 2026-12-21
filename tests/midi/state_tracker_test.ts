@@ -832,6 +832,11 @@ function compareStates(
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
         diff(`${p} fine tune`, t.fineTune, ch.midiParameters.fineTune);
         diff(`${p} tone map 0`, t.toneMap0, ch.midiParameters.toneMap0);
+        diff(
+            `${p} pitch offset fine`,
+            t.pitchOffsetFine,
+            ch.midiParameters.pitchOffsetFine
+        );
         diff(`${p} tone map in effect`, t.activeToneMap, hidden.activeToneMap);
         diff(`${p} pitch wheel`, t.pitchWheel, ch.midiParameters.pitchWheel);
         diff(`${p} pressure`, t.pressure, ch.midiParameters.pressure);
@@ -1400,6 +1405,32 @@ const cases: [string, () => BasicMIDI][] = [
             // XG ignores it
             sysex(m, 481, 1, resetOf("xg"));
             m.programChange(482, 1, 0, 16);
+            return parse(m);
+        }
+    ],
+    [
+        "pitch offset fine",
+        () => {
+            const m = new MIDIBuilder({
+                name: "pitch offset fine",
+                format: 1
+            });
+            m.addTrack("A", 0);
+            // +12 Hz on part 1, -3.5 Hz on part 2 and part 10, then each reset sets them back
+            sysex(m, 0, 1, resetOf("gs"));
+            sysex(m, 1, 1, MIDIUtils.gs(0x40, 0x11, 0x17, [0x0f, 0x08]));
+            sysex(m, 2, 1, MIDIUtils.gs(0x40, 0x12, 0x17, [0x06, 0x0d]));
+            sysex(m, 3, 1, MIDIUtils.gs(0x40, 0x10, 0x17, [0x06, 0x0d]));
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(100, 1, 0, 60);
+            sysex(m, 120, 1, resetOf("gs"));
+            sysex(m, 121, 1, MIDIUtils.gs(0x40, 0x11, 0x17, [0x0f, 0x08]));
+            sysex(m, 122, 1, GM_ON);
+            sysex(m, 123, 1, MIDIUtils.gs(0x40, 0x12, 0x17, [0x0b, 0x02]));
+            sysex(m, 124, 1, resetOf("xg"));
+            sysex(m, 125, 1, MIDIUtils.gs(0x40, 0x11, 0x17, [0x0b, 0x02]));
+            m.noteOn(140, 1, 0, 60, 100);
+            m.noteOff(480, 1, 0, 60);
             return parse(m);
         }
     ]

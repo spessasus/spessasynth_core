@@ -519,7 +519,8 @@ export const PART_RESET_PARAMETERS: readonly (keyof ChannelMIDIParameter)[] = [
     "drumMap",
     "velocitySenseOffset",
     "velocitySenseDepth",
-    "dryLevel"
+    "dryLevel",
+    "pitchOffsetFine"
 ];
 
 /**
