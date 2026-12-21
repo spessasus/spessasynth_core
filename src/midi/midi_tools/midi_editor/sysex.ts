@@ -5,9 +5,15 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import type { EditContext } from "./types";
 import { retunedFineTune } from "./controller_change";
 import { handleReset } from "./reset";
-import { decideEntry, decideReset, isSystemEntry } from "./edit_rules";
+import {
+    decideEntry,
+    decideReset,
+    isSystemEntry,
+    outputSystem
+} from "./edit_rules";
 import { warnOnce } from "./part_status";
-import { drumSetupReaches } from "../state_tracker/part_rules";
+import { drumSetupReaches, xgGroupBase } from "../state_tracker/part_rules";
+import { MIDIControllers } from "../../enums";
 import { mapDrumWriteBacks } from "./write_for_part";
 import { shouldClearChannelDrum } from "./locks";
 
@@ -16,6 +22,7 @@ import { shouldClearChannelDrum } from "./locks";
  * Removes the entries that are locked or cleared (see decideEntry).
  * A message with several entries (like a bulk dump)
  * Keeps the others, written again as single messages with its device ID.
+ * A kept poly mode or bank select goes back as the part SysEx of the output's system, never as a channel message.
  * Also handles resets.
  * @param ctx The edit context.
  * @param e The event.
@@ -183,6 +190,34 @@ export function handleSysEx(
             }
             return MIDIUtils.fromAnalyzedMessage(keep, options);
         };
+        // The poly mode and the bank selects go back as the part SysEx only, never as their channel messages:
+        // CC 126/127 end the held notes and GM ignores CC 0/32. Both systems have a part SysEx for them,
+        // So they get the one of the system the editor writes for, like the locks
+        const sysExOnly =
+            (keep.type === "Channel MIDI Param" &&
+                keep.parameter === "polyMode") ||
+            (keep.type === "Controller Change" &&
+                (keep.controller === MIDIControllers.bankSelect ||
+                    keep.controller === MIDIControllers.bankSelectLSB));
+        const sysExOnlyForm = (devicePort: number) => {
+            const written = outputSystem(ctx) === "xg" ? "xg" : "gs";
+            // GS addresses the parts of the port and its pair, XG the group of 4 ports
+            const reaches =
+                written === "gs"
+                    ? MIDIUtils.gsBlockFor(part, devicePort) !== -1
+                    : part >= xgGroupBase(devicePort) &&
+                      part <= xgGroupBase(devicePort) + 0x3f;
+            if (reaches)
+                return MIDIUtils.fromAnalyzedMessage(keep, {
+                    ticks: e.ticks,
+                    preferredSystem: written,
+                    // The file's device ID fits only its own system
+                    deviceID: written === system ? options.deviceID : undefined,
+                    port: devicePort
+                });
+            // The file's own system reaches the part from this track's port
+            return devicePort === port ? partSysEx() : undefined;
+        };
         // Like a lock, the entry goes where it reaches only its part (see findPlaceForPart): as a channel message on a
         // Channel only the part receives, otherwise as the part SysEx. A part parameter without a channel message
         // Has only the SysEx
@@ -191,12 +226,16 @@ export function handleSysEx(
             part,
             {
                 channel:
-                    onChannel(0, e.ticks) === undefined
+                    sysExOnly || onChannel(0, e.ticks) === undefined
                         ? undefined
                         : (midiChannel, ticks) =>
                               onChannel(midiChannel, ticks) ?? [],
                 sysEx: (devicePort) =>
-                    devicePort === port ? partSysEx() : undefined
+                    sysExOnly
+                        ? sysExOnlyForm(devicePort)
+                        : devicePort === port
+                          ? partSysEx()
+                          : undefined
             },
             cursor.track,
             e.ticks

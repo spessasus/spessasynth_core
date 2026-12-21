@@ -5936,5 +5936,391 @@ function rxOffMapEditFile(rxBack: number | undefined) {
     );
 }
 
+// Bulk dumps. A dump that holds a locked or cleared entry is written again as its kept entries, each as its own
+// Message. The poly mode and the bank selects go back as part SysEx: CC 126/127 end held notes and GM ignores CC 0/32
+
+// XG MULTI PART of part 1 (08 01 00, 41 bytes): the spec defaults (poly mode, bank 0) with program 0x10
+const XG_MULTI_PART = [
+    0x02, 0x00, 0x00, 0x10, 0x01, 0x01, 0x01, 0x00, 0x40, 0x08, 0x00, 0x50,
+    0x40, 0x40, 0x40, 0x00, 0x7f, 0x7f, 0x00, 0x28, 0x00, 0x40, 0x40, 0x40,
+    0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x0a, 0x00, 0x00, 0x42,
+    0x40, 0x40, 0x00, 0x00, 0x00
+];
+
+// An XG MULTI PART bulk dump of part 1 (08 01 00) without F0, with its checksum and F7
+function xgMultiPartDump() {
+    const body = [
+        XG_MULTI_PART.length >> 7,
+        XG_MULTI_PART.length & 0x7f,
+        0x08,
+        0x01,
+        0x00,
+        ...XG_MULTI_PART
+    ];
+    const sum = body.reduce((a, b) => a + b, 0);
+    return [0x43, 0x00, 0x4c, ...body, (0x80 - (sum & 0x7f)) & 0x7f, 0xf7];
+}
+
+// A GS SYSTEM/PATCH packet (48) without F0 of decoded bytes, nibblized, starting at a decoded offset
+function gsPacket(offset: number, decoded: number[]) {
+    const nibbleOffset = offset * 2;
+    const body = [
+        0x48,
+        nibbleOffset >> 7,
+        nibbleOffset & 0x7f,
+        ...decoded.flatMap((b) => [b >> 4, b & 0xf])
+    ];
+    const sum = body.reduce((a, b) => a + b, 0);
+    return [
+        0x41,
+        0x10,
+        0x42,
+        0x12,
+        ...body,
+        (0x80 - (sum & 0x7f)) & 0x7f,
+        0xf7
+    ];
+}
+
+// The decoded offset of the record of GS part 1 (channel 0) in the SYSTEM/PATCH block, part 2 follows it
+const GS_PART_ONE = 0xb8;
+
+// A whole GS part record (0x70 bytes): bank 0, a program, poly mode, every receive switch on
+function gsPartRecord(program: number, rxChannel: number) {
+    const record = new Array<number>(0x70).fill(0x40);
+    record[0x00] = 0; // Bank
+    record[0x01] = program;
+    record[0x02] = 0xff; // Rx flags
+    record[0x03] = 0xff;
+    record[0x04] = rxChannel;
+    record[0x05] = 0x81; // Poly, assign mode 1, no rhythm
+    record[0x07] = 0x80; // Pitch offset fine, centered
+    record[0x08] = 100; // Level
+    record[0x0c] = 0x00; // Key range low
+    record[0x0d] = 0x7f; // Key range high
+    record[0x0e] = 0x00; // Chorus send
+    record[0x0f] = 0x28; // Reverb send
+    record[0x18] = 0x00; // Rx bank select MSB and LSB on (the bits are inverted)
+    record[0x19] = 0x00; // Delay send
+    record[0x26] = 0x10; // CC1 controller number
+    record[0x27] = 0x11; // CC2 controller number
+    record[0x2b] = 0x00; // Fine tune MSB (signed, + 0x40)
+    record[0x37] = 0x00; // Fine tune LSB
+    return record;
+}
+
+/**
+ * A file with a reset and a dump at tick 10 on track 0 and a note on each given channel from tick 96 on track 1,
+ * edited with
+ * the given channel changes.
+ */
+function dumpFile(
+    system: "gs" | "xg",
+    dump: number[],
+    noteChannels: number[],
+    channels: ModifyMIDIOptions["channels"]
+) {
+    const midi = new MIDIBuilder({ name: "dump", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, system));
+    midi.tracks[0].pushEvents(MIDIMessage.systemExclusive(10, dump));
+    for (const channel of noteChannels) {
+        midi.noteOn(96, 1, channel, 60, 100);
+        midi.noteOff(480, 1, channel, 60);
+    }
+    midi.flush();
+    midi.modify({ channels });
+    return midi;
+}
+
+/**
+ * What the edit wrote at the dump's tick: its channel messages and the results of its SysEx with their system.
+ */
+function atDump(midi: BasicMIDI) {
+    const events = midi.tracks[0].events.filter((e) => e.ticks === 10);
+    return {
+        events,
+        channelMessages: events.filter((e) => e.statusByte < 0xf0),
+        results: events
+            .filter((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
+            .flatMap((e) =>
+                MIDIUtils.analyzeSysEx(e.data).map((r) => ({
+                    r,
+                    system: e.data[0] === 0x43 ? "xg" : "gs"
+                }))
+            )
+    };
+}
+const isModeChange = (e: MIDIMessage) =>
+    isCC(e, MIDIControllers.polyModeOn) || isCC(e, MIDIControllers.monoModeOn);
+const isBankSelect = (e: MIDIMessage) =>
+    isCC(e, MIDIControllers.bankSelect) ||
+    isCC(e, MIDIControllers.bankSelectLSB);
+const partResult = (
+    results: ReturnType<typeof atDump>["results"],
+    part: number,
+    type: string,
+    detail?: string | number
+) =>
+    results.find(
+        ({ r }) =>
+            r.type === type &&
+            "part" in r &&
+            r.part === part &&
+            (detail === undefined ||
+                ("parameter" in r && r.parameter === detail) ||
+                ("controller" in r && r.controller === detail))
+    );
+// The patch lock of the dump tests, program 0x20
+const LOCKED_PROGRAM = {
+    patch: { program: 0x20, bankMSB: 0, bankLSB: 0, isGMGSDrum: false }
+};
+
+// 133. XG: a MULTI PART dump for part 1 with program 0x10, and the edit locks part 1's program to 0x20.
+// The dump goes, its program with it, and the poly mode comes back as XG part SysEx (no CC 126/127, no CC 0).
+// The synth plays part 1 with the locked program
+{
+    const midi = dumpFile(
+        "xg",
+        xgMultiPartDump(),
+        [1],
+        new Map([[1, LOCKED_PROGRAM]])
+    );
+    const { channelMessages, results } = atDump(midi);
+    const allEvents = midi.tracks[0].events;
+    const oldProgram =
+        allEvents.some(
+            (e) =>
+                (e.statusByte & 0xf0) === MIDIMessageTypes.programChange &&
+                e.data[0] === 0x10
+        ) || partResult(results, 1, "Program Change") !== undefined;
+    const poly = partResult(results, 1, "Channel MIDI Param", "polyMode");
+    const synth = playStart(midi);
+    check(
+        "133. XG dump with a locked program: the poly mode comes back as XG SysEx, no CC 126/127 or CC 0 from the dump",
+        !oldProgram &&
+            poly?.system === "xg" &&
+            !allEvents.some((e) => isModeChange(e)) &&
+            channelMessages.every((e) => !isBankSelect(e)) &&
+            synth.midiChannels[1].patch.program === 0x20,
+        `old program ${oldProgram}, poly ${poly?.system}, channel messages at the dump ` +
+            `${channelMessages.map((e) => `${e.statusByte.toString(16)}:${e.data[0]}`).join(",")}, ` +
+            `program ${synth.midiChannels[1].patch.program}`
+    );
+}
+
+// 134. XG: the same dump with a volume lock on part 1. The bank selects stay, as XG part SysEx
+{
+    const midi = dumpFile(
+        "xg",
+        xgMultiPartDump(),
+        [1],
+        new Map([
+            [1, { controllers: new Map([[MIDIControllers.mainVolume, 90]]) }]
+        ])
+    );
+    const { results } = atDump(midi);
+    const msb = partResult(
+        results,
+        1,
+        "Controller Change",
+        MIDIControllers.bankSelect
+    );
+    const lsb = partResult(
+        results,
+        1,
+        "Controller Change",
+        MIDIControllers.bankSelectLSB
+    );
+    const allEvents = midi.tracks[0].events;
+    const synth = playStart(midi);
+    check(
+        "134. XG dump with a locked volume: the bank selects come back as XG SysEx, no CC 0/32 or CC 126/127",
+        msb?.system === "xg" &&
+            lsb?.system === "xg" &&
+            !allEvents.some((e) => isBankSelect(e) || isModeChange(e)) &&
+            synth.midiChannels[1].patch.program === 0x10 &&
+            synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >>
+                7 ===
+                90,
+        `bank ${msb?.system}/${lsb?.system}, program ${synth.midiChannels[1].patch.program}`
+    );
+}
+
+// 135. GS: a SYSTEM/PATCH packet that holds part 1 (channel 0) with program 0x10, and the edit locks its program to
+// 0x20. The poly mode comes back as GS part SysEx, the synth plays the locked program
+{
+    const midi = dumpFile(
+        "gs",
+        gsPacket(GS_PART_ONE, gsPartRecord(0x10, 0)),
+        [0],
+        new Map([[0, LOCKED_PROGRAM]])
+    );
+    const { channelMessages, results } = atDump(midi);
+    const allEvents = midi.tracks[0].events;
+    const oldProgram =
+        allEvents.some(
+            (e) =>
+                (e.statusByte & 0xf0) === MIDIMessageTypes.programChange &&
+                e.data[0] === 0x10
+        ) || partResult(results, 0, "Program Change") !== undefined;
+    const poly = partResult(results, 0, "Channel MIDI Param", "polyMode");
+    const synth = playStart(midi);
+    check(
+        "135. GS packet with a locked program: the poly mode comes back as GS SysEx, no CC 126/127 or CC 0 from it",
+        !oldProgram &&
+            poly?.system === "gs" &&
+            !allEvents.some((e) => isModeChange(e)) &&
+            channelMessages.every((e) => !isBankSelect(e)) &&
+            synth.midiChannels[0].patch.program === 0x20,
+        `old program ${oldProgram}, poly ${poly?.system}, channel messages at the packet ` +
+            `${channelMessages.map((e) => `${e.statusByte.toString(16)}:${e.data[0]}`).join(",")}, ` +
+            `program ${synth.midiChannels[0].patch.program}`
+    );
+}
+
+// 136. GS: a packet that holds part 1 (program 0x10) and the start of part 2 (program 0x30), and the edit clears
+// Part 1. Part 1's entries go, part 2's stay, its bank as GS part SysEx
+{
+    const midi = dumpFile(
+        "gs",
+        gsPacket(GS_PART_ONE, [
+            ...gsPartRecord(0x10, 0),
+            ...gsPartRecord(0x30, 1).slice(0, 0x10)
+        ]),
+        [0, 1],
+        new Map([[0, "clear"]])
+    );
+    const { channelMessages, results } = atDump(midi);
+    const partOne = results.filter(({ r }) => "part" in r && r.part === 0);
+    const bank = partResult(
+        results,
+        1,
+        "Controller Change",
+        MIDIControllers.bankSelect
+    );
+    const synth = playStart(midi);
+    check(
+        "136. a cleared part loses its entries of a GS packet, the other part keeps its own",
+        partOne.length === 0 &&
+            channelMessages.every((e) => (e.statusByte & 0x0f) !== 0) &&
+            bank?.system === "gs" &&
+            channelMessages.every(
+                (e) => !(isBankSelect(e) || isModeChange(e))
+            ) &&
+            synth.midiChannels[1].patch.program === 0x30 &&
+            synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >>
+                7 ===
+                100,
+        `part 1 results ${partOne.length}, bank ${bank?.system}, program ${synth.midiChannels[1].patch.program}`
+    );
+}
+
+// 137. A dump with nothing locked or cleared in it keeps its bytes, XG and GS
+for (const system of ["xg", "gs"] as const) {
+    const dump =
+        system === "xg"
+            ? xgMultiPartDump()
+            : gsPacket(GS_PART_ONE, gsPartRecord(0x10, 0));
+    const midi = dumpFile(
+        system,
+        dump,
+        [1, 3],
+        new Map([
+            [3, { controllers: new Map([[MIDIControllers.mainVolume, 90]]) }]
+        ])
+    );
+    const kept = midi.tracks[0].events.filter(
+        (e) =>
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            e.data.length === dump.length &&
+            e.data.every((b, i) => b === dump[i])
+    );
+    check(
+        `137. an untouched ${system.toUpperCase()} dump keeps its bytes`,
+        kept.length === 1 && kept[0].ticks === 10,
+        `${kept.length} copies`
+    );
+}
+
+// 138. GS: a packet with the extension records of part 1 (channel 0) and part 2 (channel 1), each with a tone map
+// Number and a TONE MAP-0 NUMBER. Part 1's patch is locked, so both of its entries go, like its bank selects.
+// Part 2 keeps both, the tone map number (CC 32) as GS part SysEx
+{
+    const extension = (toneMap: number, toneMap0: number) => {
+        const record = new Array<number>(0x20).fill(0);
+        record[0x00] = toneMap;
+        record[0x01] = toneMap0;
+        record[0x03] = 0xff; // EQ on
+        record[0x0f] = 0x01; // Output assign
+        return record;
+    };
+    // The extension records start at 0x788, block 1 is part 1
+    const midi = dumpFile(
+        "gs",
+        gsPacket(0x7_88 + 0x20, [...extension(1, 2), ...extension(2, 1)]),
+        [0, 1],
+        new Map([[0, LOCKED_PROGRAM]])
+    );
+    const { results } = atDump(midi);
+    const toneMap0 = (part: number) =>
+        partResult(results, part, "Channel MIDI Param", "toneMap0");
+    const toneMap = (part: number) =>
+        partResult(
+            results,
+            part,
+            "Controller Change",
+            MIDIControllers.bankSelectLSB
+        );
+    check(
+        "138. a locked patch removes the part's tone map entries of a GS packet, the other part keeps them",
+        toneMap0(0) === undefined &&
+            toneMap(0) === undefined &&
+            toneMap0(1)?.system === "gs" &&
+            toneMap(1)?.system === "gs" &&
+            atDump(midi).channelMessages.every((e) => !isBankSelect(e)),
+        `part 1 ${toneMap(0)?.system}/${toneMap0(0)?.system}, part 2 ${toneMap(1)?.system}/${toneMap0(1)?.system}`
+    );
+}
+
+// 139. XG dump in a file the edit writes as GS (the requested system): the kept poly mode and bank selects of the
+// Dump follow the output, they come back as GS part SysEx
+{
+    const midi = new MIDIBuilder({ name: "dump", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(
+        MIDIUtils.reset(0, "xg"),
+        MIDIMessage.systemExclusive(10, xgMultiPartDump())
+    );
+    midi.noteOn(96, 1, 1, 60, 100);
+    midi.noteOff(480, 1, 1, 60);
+    midi.flush();
+    midi.modify({
+        midiParams: { system: "gs" },
+        channels: new Map([
+            [1, { controllers: new Map([[MIDIControllers.mainVolume, 90]]) }]
+        ])
+    });
+    const { results } = atDump(midi);
+    const poly = partResult(results, 1, "Channel MIDI Param", "polyMode");
+    const msb = partResult(
+        results,
+        1,
+        "Controller Change",
+        MIDIControllers.bankSelect
+    );
+    const synth = playStart(midi);
+    check(
+        "139. an XG dump in a GS output: the poly mode and the bank come back as GS part SysEx",
+        poly?.system === "gs" &&
+            msb?.system === "gs" &&
+            !midi.tracks[0].events.some(
+                (e) => isBankSelect(e) || isModeChange(e)
+            ) &&
+            synth.midiChannels[1].patch.program === 0x10,
+        `poly ${poly?.system}, bank ${msb?.system}, program ${synth.midiChannels[1].patch.program}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

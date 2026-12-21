@@ -15,7 +15,7 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `types.ts` - `ModifyMIDIOptions` and the other modification types, plus the internal part state and the edit context.
 - `event_cursor.ts` - `EventCursor`, the position in `BasicMIDI.iterate` with the inserts and deletes around the current event. It passes the events of each step to the output tracker in output order: an event inserted before the current event at once, then the current event, so the locks it wrote can go right after it, each one passed at once too. Each event goes with the part and the lock unit it was written for, if it carries one part's value (a lock, a corrected fine tune). It also counts per track if MIDI Port events can go in.
 - `handle_event.ts` - passes every event of the file to the source tracker, then handles it (notes, program changes, controllers, ...) and passes SysEx on.
-- `sysex.ts` - handles system exclusive messages: the locked ones, resets, SysEx program changes and bulk dumps.
+- `sysex.ts` - handles system exclusive messages: the locked ones, resets, SysEx program changes and bulk dumps. A rewritten dump goes back as its kept entries, the poly mode and bank selects as part SysEx only.
 - `controller_change.ts` - controller changes, the channel parameter messages, the corrected fine tune and the inserted N/RPN selection.
 - `locks.ts` - checks if the options lock a drum or User Drum Set parameter.
 - `lock_units.ts` - the lock units: each lock the options put on a part, written as a whole. Which units a part has, in write order, and which written part parameter opens which unit.
