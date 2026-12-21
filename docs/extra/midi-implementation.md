@@ -341,6 +341,7 @@ Jump to the links:
 
 - [Roland GS](#roland-gs)
 - [Yamaha XG](#yamaha-xg)
+- [Decoded, not played](#decoded-not-played)
 - [Universal MIDI System Exclusive](#universal-midi-system-exclusive)
 - [Other](#other)
 
@@ -572,7 +573,8 @@ tone is selected. Layout and values were verified on 88emu.
 other port of the pair A/B). Group B leaves out the common block and the EFX and EQ header, as the synthesizer has one
 set of them. Group B DRUM SETUP (`59 xx xx`) is not supported: the drum maps have no port, so its `51` messages would
 edit the maps of every port, and a full dump would overwrite the group A maps with the group B ones.
-The voice reserve (PARTIAL RESERVE, SC-55 only) and the undocumented bytes of the dump are left out too.
+The voice reserve (PARTIAL RESERVE, SC-55 only) is decoded, not played (see [Decoded, not played](#decoded-not-played)).
+The undocumented bytes of the dump are left out.
 A packet that holds only such bytes, has a wrong checksum, cuts a parameter of more than one byte (such as the bank and
 program of a part) or holds a value the real time message would ignore is ignored as a whole.
 A part's TONE MAP NUMBER in the extension acts like CC 32: it is used at the part's next program change.
@@ -759,6 +761,51 @@ takes the dumps of device `n`.
 
 A dump that doesn't start a block, whose byte count isn't the block's size, that is cut off, that has a wrong checksum
 or that holds a value the parameter change would ignore is ignored as a whole.
+The parameters of a dump that are decoded and not played (see [Decoded, not played](#decoded-not-played)) come out
+as {@link AnalyzedMessage.IgnoredParam `Ignored Param`} results, like their single messages do.
+
+### Decoded, not played
+
+{@link MIDIUtils.analyzeSysEx} decodes these parameters of the GS and XG specifications to an
+{@link AnalyzedMessage.IgnoredParam `Ignored Param`} result, but the synthesizer has no sound for them and passes them by.
+They are decoded so a file keeps them: the MIDI editor and the state tracker treat them like any other part or system
+entry, and the encoder writes them back as they came. A part parameter reaches its part like the played ones.
+The receive switches (Rx. PROGRAM CHANGE, Rx. CONTROL CHANGE, Rx. PANPOT and the rest), KEYBOARD RANGE and NOTE LIMIT
+are decoded only, the synthesizer has no receive switches.
+
+#### Roland GS
+
+Each of these is a part parameter at `40 1x xx` (and the same at `50 1x xx` for the other port of the pair A/B),
+except PARTIAL RESERVE and REVERB SEND LEVEL TO CHORUS.
+
+| Parameter                                                                                                                     | Address            |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| PARTIAL RESERVE (16 bytes, one for each part. Only the SC-55 and SC-55mkII honor it, the voice pool here has no limit of 24)  | `40 01 10`         |
+| REVERB SEND LEVEL TO CHORUS (SC-55 only)                                                                                      | `40 01 36`         |
+| Rx. PITCH BEND, Rx. CHANNEL PRESSURE, Rx. PROGRAM CHANGE, Rx. CONTROL CHANGE, Rx. POLY PRESSURE, Rx. NOTE MESSAGE             | `40 1x 03` to `08` |
+| Rx. RPN, Rx. NRPN, Rx. MODULATION, Rx. VOLUME, Rx. PANPOT, Rx. EXPRESSION, Rx. HOLD1, Rx. PORTAMENTO, Rx. SOSTENUTO, Rx. SOFT | `40 1x 09` to `12` |
+| KEYBOARD RANGE LOW and HIGH                                                                                                   | `40 1x 1D`, `1E`   |
+| Rx. BANK SELECT, Rx. BANK SELECT LSB                                                                                          | `40 1x 23`, `24`   |
+| OUTPUT ASSIGN (the synthesizer has one output)                                                                                | `40 4x 21`         |
+
+#### Yamaha XG
+
+`nn` is the part, `3n rr` is the drum setup n for the note rr.
+
+| Block                            | Parameters                                                                                                                                                             | Address                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Variation controller depths      | MW, BEND, CAT, AC1 and AC2 CONTROL DEPTH                                                                                                                               | `02 01 5C` to `60`                         |
+| MULTI EQ                         | TYPE, and GAIN, FREQUENCY, Q and SHAPE of the 5 bands                                                                                                                  | `02 40 00` to `14`                         |
+| Insertion controller depths      | MW, BEND, CAT, AC1 and AC2 CONTROL DEPTH of insertion effect 1 to 4                                                                                                    | `03 0n 0D` to `11`                         |
+| Part                             | ELEMENT RESERVE, DETUNE, NOTE LIMIT LOW and HIGH, the Rx. switches (PITCH BEND to BANK SELECT)                                                                         | `08 nn 00`, `09`, `0F`, `10`, `30` to `40` |
+| Part pitch EG and limits         | PITCH EG INITIAL LEVEL, ATTACK TIME, RELEASE LEVEL, RELEASE TIME, VELOCITY LIMIT LOW and HIGH, BEND PITCH LOW CONTROL, FILTER EG DEPTH                                 | `08 nn 69` to `6E`, `70`, `71`             |
+| Part EQ                          | BASS, TREBLE, MID BASS and MID TREBLE gain, frequency and Q, BASS and TREBLE SHAPE                                                                                     | `08 nn 72` to `7F`                         |
+| Multi part for VL                | NOTE ASSIGN, NOTE FILTER and the controller number and depth of the 11 VL controllers (pressure, embouchure, tonguing, scream, breath, growl, throat formant and more) | `09 nn 00` to `16`                         |
+| Part output and high pass filter | OUTPUT SELECT, HIGH PASS FILTER CUTOFF and RESONANCE, and the high pass filter depths of MW, BEND, CAT, PAT, AC1 and AC2                                               | `0A nn 10`, `20` to `27`                   |
+| A/D part                         | INPUT GAIN, BANK SELECT, PROGRAM NUMBER, Rx. CHANNEL, VOLUME, PAN, DRY LEVEL, the chorus, reverb and variation sends, the Rx. switches, AC1 and AC2 controller numbers | `10 nn xx`                                 |
+| A/D mono and stereo mode         | MONO/STEREO                                                                                                                                                            | `11 00 00`                                 |
+| Drum setup                       | KEY ASSIGN, FILTER CUTOFF and RESONANCE, EG ATTACK, DECAY1 and DECAY2, EQ (all bands), OUTPUT SELECT, HIGH PASS FILTER, VELOCITY SENSE, the source drum kit            | `3n rr 08` to `70`                         |
+| Plugin board                     | PART ASSIGN of the MU1000 and MU2000 boards (board type tt, serial number nn)                                                                                          | `70 tt nn`                                 |
 
 ### Universal MIDI System Exclusive
 
