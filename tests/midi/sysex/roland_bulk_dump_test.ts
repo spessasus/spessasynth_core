@@ -1,6 +1,6 @@
 // Assertion tests for the Roland GS bulk dumps (41 dev 42 12 48/49/58/59 bb cc nibbles... sum).
 // A packet gives the joined results of the real time messages it stands for, from the same port.
-// Group B (58, 59) stands for the block B messages (50, 51).
+// Group B SYSTEM/PATCH (58) stands for the block B messages (50). Group B DRUM SETUP (59) is not read.
 // A malformed packet, or one with a byte that can't be read, is one Other With Data and nothing of it applies.
 // Usage: npx tsx tests/midi/sysex/roland_bulk_dump_test.ts
 import {
@@ -291,7 +291,7 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     badLevel[0x08] = 0x80;
     const cases: [string, number[]][] = [
         ["cut off", good.slice(0, 40)],
-        ["cut off before F7", good.slice(0, -1)],
+        ["cut off before the checksum", [...good.slice(0, -3), 0xf7]],
         [
             "bad checksum",
             good.map((b, i) => (i === good.length - 2 ? (b + 1) & 0x7f : b))
@@ -300,7 +300,19 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
         ["an odd nibble count", gs(0x48, 0x02, 0x70, 0x00, 0x00, 0x00)],
         ["an odd nibble offset", gs(0x48, 0x02, 0x71, 0x00, 0x00)],
         ["group C (68)", packet(0x68, PART_ONE, RECORD)],
-        ["a level of 0x80", packet(0x48, PART_ONE, badLevel)]
+        ["a level of 0x80", packet(0x48, PART_ONE, badLevel)],
+        // Starts on the program of part 1, without its bank
+        [
+            "starting on a covered byte",
+            packet(0x48, PART_ONE + 1, RECORD.slice(1))
+        ],
+        ["a cut bank and program", packet(0x48, PART_ONE, RECORD.slice(0, 1))],
+        ["a cut fine tune", packet(0x48, PART_ONE, RECORD.slice(0, 0x30))],
+        ["a cut master tune", packet(0x48, 0x00, [0x04])],
+        ["a cut patch name", packet(0x48, 0x08, [0x41, 0x42])],
+        ["a cut drum map name", packet(0x49, 14 * 64, [0x41, 0x42])],
+        ["group B drum setup (59)", packet(0x59, 0x00, [0x40, 0x40])],
+        ["group B raw delay plane", gs(0x59, 0x0f, 0x00, 0x10, 0x20)]
     ];
     for (const [name, syx] of cases) {
         const results = MIDIUtils.analyzeSysEx(syx);
@@ -316,6 +328,18 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     check(
         "a packet with a level of 0x80: the program is not applied",
         synth.midiChannels[0].patch.program === 0
+    );
+    check(
+        "the hand-made 48 02 72 packet starts on the program of part 1",
+        same(packet(0x48, PART_ONE + 1, [0]).slice(4, 7), [0x48, 0x02, 0x72])
+    );
+    // A packet without F7 but with a good checksum is read
+    check(
+        "no F7: decoded",
+        same(
+            MIDIUtils.analyzeSysEx(good.slice(0, -1)),
+            MIDIUtils.analyzeSysEx(good)
+        )
     );
     // A file can write two F7 bytes
     check(
@@ -443,19 +467,30 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
             )
         )
     );
+}
+
+// 5b. A full dump sends group A's DRUM SETUP and then group B's (49 then 59, as the units do, verified on 88emu).
+// Group B's default maps must not overwrite group A's edits, as the synth's maps have no port
+{
+    const edited = new Array<number>(0x8_00).fill(0x7f);
+    edited[2 * 64 + 36] = 100;
+    const defaults = new Array<number>(0x8_00).fill(0x7f);
+    const synth = new SpessaSynthProcessor(44_100, { eventsEnabled: false });
+    synth.systemExclusive(MIDIUtils.reset(0, "gs").data);
+    synth.systemExclusive(gs(0x40, 0x1a, 0x15, 0x01));
+    for (const p of makePackets(0x49, edited)) synth.systemExclusive(p);
+    const afterA = JSON.stringify(synth.midiChannels[10].drumParams);
+    for (const p of makePackets(0x59, defaults)) synth.systemExclusive(p);
+    const afterB = JSON.stringify(synth.midiChannels[10].drumParams);
     check(
-        "group B raw delay plane: the same results as its 51 messages",
-        same(
-            MIDIUtils.analyzeSysEx(gs(0x59, 0x0f, 0x00, ...delay)),
-            joined(
-                delay.map((v, key) => gs(0x51, 0x09, key, v)),
-                0
-            )
-        )
+        "49 then 59: group A's MAP1 edit of key 36 stays",
+        afterA === afterB &&
+            JSON.stringify(synth.midiChannels[10].drumParams[36]) !==
+                JSON.stringify(synth.midiChannels[10].drumParams[35])
     );
 }
 
-// 6. USER DRUM SET (29): a bad checksum or a cut off packet is Other With Data, a good one is read
+// 6. USER DRUM SET (29): a bad checksum or a cut off packet is Other With Data, a good one is read, also without F7
 {
     const flags = gs(0x29, 0x06, 0x00, ...new Array<number>(16).fill(0x19));
     const results = MIDIUtils.analyzeSysEx(flags);
@@ -479,6 +514,10 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     check(
         "user drum, cut off: Other With Data",
         otherWithData(MIDIUtils.analyzeSysEx(flags.slice(0, 12)))
+    );
+    check(
+        "user drum, no F7: 32 results",
+        MIDIUtils.analyzeSysEx(flags.slice(0, -1)).length === 32
     );
     check(
         "user drum, two F7 bytes: 32 results",

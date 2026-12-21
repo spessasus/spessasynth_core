@@ -391,7 +391,7 @@ These are global parameters, affecting the entire synthesizer.
 | REVERB TIME                 | Sets the Reverb Processor property {@link GSReverbProcessor.time `time`}.                                                                                                                                                      |
 | REVERB DELAY FEEDBACK       | Sets the Reverb Processor property {@link GSReverbProcessor.delayFeedback `delayFeedback`}.                                                                                                                                    |
 | REVERB PREDELAY TIME        | Sets the Reverb Processor property {@link GSReverbProcessor.preDelayTime `preDelayTime`}.                                                                                                                                      |
-| REVERB SEND LEVEL TO CHORUS | SC-55 only. Read as the ignored parameter `reverbSendToChorus`, the synthesizer has no such send.                                                                                                                              |
+| REVERB SEND LEVEL TO CHORUS | Listed in the SC-55 manual only. Read as the ignored parameter `reverbSendToChorus`, the synthesizer has no such send.                                                                                                         |
 
 ##### Chorus
 
@@ -565,14 +565,17 @@ tone is selected. Layout and values were verified on 88emu.
 | Block                         | Address                | Description                                                                                                                                                          |
 | ----------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | SYSTEM/PATCH (with EXTENSION) | `48 xx xx`, `58 xx xx` | Master tune, volume, key shift and pan, the patch name, reverb, chorus and delay, EQ, EFX and the 16 part records, including the controllers and the part extension. |
-| DRUM SETUP                    | `49 xx xx`, `59 xx xx` | The drum setup parameters of both drum maps, including the map names.                                                                                                |
+| DRUM SETUP                    | `49 xx xx`             | The drum setup parameters of both drum maps, including the map names.                                                                                                |
 | USER DRUM SET                 | `29 xx xx`             | The User Drum Set parameters, see below.                                                                                                                             |
 
-`4x` is group A (the `40` and `41` messages) and `5x` is group B (the block B messages `50` and `51`, which reach the
+`4x` is group A (the `40` and `41` messages) and `58` is group B (the block B messages `50`, which reach the
 other port of the pair A/B). Group B leaves out the common block and the EFX and EQ header, as the synthesizer has one
-set of them. The voice reserve (PARTIAL RESERVE, SC-55 only) and the undocumented bytes
-of the dump are left out too. A packet that holds only such bytes, has a wrong checksum, is cut off or holds a value
-the real time message would ignore is ignored as a whole.
+set of them. Group B DRUM SETUP (`59 xx xx`) is not supported: the drum maps have no port, so its `51` messages would
+edit the maps of every port, and a full dump would overwrite the group A maps with the group B ones.
+The voice reserve (PARTIAL RESERVE, SC-55 only) and the undocumented bytes of the dump are left out too.
+A packet that holds only such bytes, has a wrong checksum, cuts a parameter of more than one byte (such as the bank and
+program of a part) or holds a value the real time message would ignore is ignored as a whole.
+A part's TONE MAP NUMBER in the extension acts like CC 32: it is used at the part's next program change.
 SETUP (`08 xx xx`), USER TONE (`28 xx xx`), USER EFX (`2A xx xx`), USER PATCH (`2B xx xx`) and the SC-8850 groups C and
 D (`68` to `79`) are not supported.
 
@@ -580,7 +583,7 @@ User Drum Set packets (`29 dp kk`, set `d`, packet `p`) carry one byte per key, 
 Packets `0` to `A` set the parameters in the table above in order, except packet `6`, which holds both Rx flags:
 bit 0 is Rx NOTE OFF, bit 4 is Rx NOTE ON, and bit 3 is ignored. Packet `B` is the 12 character name of the set,
 which emits a {@link SynthesizerEvent.displayMessage `displayMessage`} event like USER DRUM MAP NAME.
-A packet with a wrong checksum or cut off is ignored.
+A packet with a wrong checksum is ignored.
 
 ### Yamaha XG
 

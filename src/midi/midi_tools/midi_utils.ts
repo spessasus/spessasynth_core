@@ -2868,7 +2868,8 @@ function analyzeGS(
     )
         return unrecognized(syx);
 
-    // A bulk dump packet (48 and 49, 58 and 59 for block B) gives the results of the real time messages it stands for
+    // A bulk dump packet (48 and 49, 58 for block B) gives the results of the real time messages it stands for.
+    // Group B DRUM SETUP (59) is Other With Data, see splitGSBulkDump
     if (
         syx[4] === 0x48 ||
         syx[4] === 0x49 ||

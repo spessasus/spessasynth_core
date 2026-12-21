@@ -240,6 +240,7 @@ fillRun(PART_FIELDS, 0x26, 0x10, 0x1f, 1, true);
 fillRun(PART_FIELDS, 0x27, 0x10, 0x20, 1, true);
 // Fine tune (40 1x 2A), its second byte is p37
 PART_FIELDS[0x2b] = { kind: "fineTune", a2: 0x10, a3: 0x2a, perBlock: true };
+PART_FIELDS[0x37] = { kind: "covered", a2: 0x10, a3: 0x2a, perBlock: true };
 // Controller matrices, the pad bytes are skipped
 fillRun(PART_FIELDS, 0x28, 0x20, 0x00, 3, true);
 fillRun(PART_FIELDS, 0x2c, 0x20, 0x03, 8, true);
@@ -273,7 +274,11 @@ fillRun(HEADER_FIELDS, 0x23, 0x03, 0x1f, 1, false);
 const EXTENSION_FIELDS = new Array<BulkDumpField | undefined>(
     EXTENSION_RECORD_SIZE
 );
-// Tone map number and tone map-0 number
+// Tone map number and tone map-0 number.
+// The tone map number is a bank LSB (CC 32), used at the part's next program change.
+// A file that stores the packets in address order has the extension after the part's bank and program.
+// The part then keeps its tone until the next program change, like on the SC-88Pro (verified on 88emu).
+// The units send the extension before the part records, so their own dumps select the tone map at once
 fillRun(EXTENSION_FIELDS, 0x00, 0x40, 0x00, 2, true);
 EXTENSION_FIELDS[0x03] = {
     kind: "eqSwitch",
@@ -323,16 +328,21 @@ function findField(offset: number, withCommon: boolean) {
 
 /**
  * Finds the checksum of a Roland GS bulk dump packet (`41 dev 42 12 a1 a2 a3 data... sum F7`) and checks it.
- * The checksum is the byte before F7, or before F0 when a file runs into the next message.
+ * The checksum is the byte before F7, the last byte of a message without F7, or the byte before F0 when a file runs
+ * into the next message. A cut off packet fails the checksum.
  * @param syx The packet, without F0.
- * @returns The index of the checksum, which is also the end of the data, or undefined if the packet doesn't end
- * with F7 after its data (it is cut off) or the checksum is wrong.
+ * @returns The index of the checksum, which is also the end of the data, or undefined if a byte above 7F other than
+ * F7 or F0 ends the data or the checksum is wrong.
  * @internal
  */
 export function gsPacketChecksum(syx: SysExAcceptedArray) {
     let end = 7;
     while (end < syx.length && syx[end] <= 0x7f) end++;
-    if (end < 8 || (syx[end] !== 0xf7 && syx[end] !== 0xf0)) return undefined;
+    if (
+        end < 8 ||
+        (end !== syx.length && syx[end] !== 0xf7 && syx[end] !== 0xf0)
+    )
+        return undefined;
     // The checksum makes the low seven bits of the address, data and itself zero
     let sum = 0;
     for (let i = 4; i < end; i++) sum += syx[i];
@@ -343,9 +353,9 @@ export function gsPacketChecksum(syx: SysExAcceptedArray) {
  * Splits a Roland GS bulk dump packet into the real time GS messages it stands for.
  *
  * The supported blocks are SYSTEM/PATCH (`48`, with the PATCH EXTENSION) and DRUM SETUP (`49`) of group A,
- * and the same blocks of group B (`58` and `59`), which become the block B messages (`50` and `51`).
- * Group B leaves out the common block and the extension header: the synth has one set of system parameters
- * and effects, and the group B copies would overwrite those of group A.
+ * and the SYSTEM/PATCH block of group B (`58`), which becomes the block B messages (`50`).
+ * Group B leaves out the common block, the extension header and the DRUM SETUP: the synth has one set of system
+ * parameters, effects and drum maps, and the group B copies would overwrite those of group A.
  * Each packet is decoded on its own, so packets can arrive over several ticks.
  * The bank and program messages come after the other messages of the packet,
  * so the part mode is set before the kit or tone is selected.
@@ -353,7 +363,7 @@ export function gsPacketChecksum(syx: SysExAcceptedArray) {
  * @param syx The packet, without F0.
  * @returns The real time messages (`41 dev 42 12 a1 a2 a3 data... sum F7`, without F0, `dev` is the packet's
  * device ID), or undefined if the packet is not a supported bulk dump or is malformed (see {@link gsPacketChecksum}),
- * a nibble is above 0F or the data stops in the middle of a byte.
+ * a nibble is above 0F, the data stops in the middle of a byte or the packet cuts a field of more than one byte.
  * @internal
  */
 export function splitGSBulkDump(syx: SysExAcceptedArray) {
@@ -366,6 +376,10 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
         (!isDrumSetup && (block & 0x0f) !== 0x08)
     )
         return undefined;
+    // Group B DRUM SETUP (59) is left out, as the synth's drum maps have no port.
+    // Its 51 messages would edit the maps of every port, and a full dump sends both groups' maps after each other.
+    // The group B defaults would then overwrite group A's edits
+    if (group === 0x5 && isDrumSetup) return undefined;
     const a1 = group === 0x4 ? 0x40 : 0x50;
     const dataEnd = gsPacketChecksum(syx);
     if (dataEnd === undefined) return undefined;
@@ -452,8 +466,10 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
                         (value >> 4) & 1
                     ])
                 );
-            } else if (plane === 0xe && key === 0 && i + 12 <= count) {
-                // The map name is 12 characters at the start of plane E
+            } else if (plane === 0xe && key < 12) {
+                // The map name is 12 characters at the start of plane E, a packet that cuts it is malformed
+                if (i < key || i - key + 12 > count) return undefined;
+                if (key > 0) continue;
                 const name = new Array<number>();
                 for (let c = 0; c < 12; c++) name.push(byte(i + c) & 0x7f);
                 messages.push(message(a1 + 1, map << 4, 0, name));
@@ -465,6 +481,9 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
     const withCommon = group === 0x4;
     // The bank and program messages go after the rest of the packet
     const late = new Array<number[]>();
+    // A field of more than one byte must be whole in the packet, so a packet that cuts one is malformed.
+    // The other bytes of a field are marked when its first byte is read, a byte that isn't marked is cut from its field
+    const covered = new Uint8Array(count);
     for (let i = 0; i < count; i++) {
         const offset = start + i;
         if (offset >= SYSTEM_PATCH_SIZE) break;
@@ -475,6 +494,7 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
         const value = byte(i);
         switch (field.kind) {
             case "covered": {
+                if (covered[i] === 0) return undefined;
                 break;
             }
 
@@ -485,10 +505,12 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
 
             case "group": {
                 const size = field.count ?? 1;
-                // Groups that do not fit into this packet are dropped
-                if (i + size > count) break;
+                if (i + size > count) return undefined;
                 const data = new Array<number>();
-                for (let b = 0; b < size; b++) data.push(byte(i + b) & 0x7f);
+                for (let b = 0; b < size; b++) {
+                    covered[i + b] = 1;
+                    data.push(byte(i + b) & 0x7f);
+                }
                 (field.late ? late : messages).push(
                     message(a1, a2, field.a3, data)
                 );
@@ -496,8 +518,8 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
             }
 
             case "tune": {
-                // Both bytes must be in the packet
-                if (i + 1 >= count) break;
+                if (i + 1 >= count) return undefined;
+                covered[i + 1] = 1;
                 const tune = (value << 8) | byte(i + 1);
                 messages.push(
                     message(a1, a2, field.a3, [
@@ -511,8 +533,9 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
             }
 
             case "fineTune": {
-                // The MSB is stored signed (minus 0x40), both bytes must be in the packet
-                if (i + 0x0c >= count) break;
+                // The MSB is stored signed (minus 0x40), the LSB is p37
+                if (i + 0x0c >= count) return undefined;
+                covered[i + 0x0c] = 1;
                 messages.push(
                     message(a1, a2, field.a3, [
                         (value + 0x40) & 0x7f,

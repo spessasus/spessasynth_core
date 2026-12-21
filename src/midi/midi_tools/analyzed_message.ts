@@ -831,7 +831,8 @@ export type XGIgnoredParameter =
     | "pluginBoardPartAssign";
 
 /**
- * The GS parameters the synthesizer has no sound for, named like in the SC-88Pro and SC-8850 manuals.
+ * The GS parameters the synthesizer has no sound for, named like in the Sound Canvas manuals that list them
+ * (SC-55, SC-88Pro and SC-8850).
  * The receive switches and the keyboard range are decoded only.
  */
 export type GSIgnoredParameter =
