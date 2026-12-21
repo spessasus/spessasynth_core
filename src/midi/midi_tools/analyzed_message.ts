@@ -831,9 +831,37 @@ export type XGIgnoredParameter =
     | "pluginBoardPartAssign";
 
 /**
+ * The GS parameters the synthesizer has no sound for, named like in the SC-88Pro and SC-8850 manuals.
+ * The receive switches and the keyboard range are decoded only.
+ */
+export type GSIgnoredParameter =
+    | "partialReserve"
+    | "rxPitchBend"
+    | "rxChannelPressure"
+    | "rxProgramChange"
+    | "rxControlChange"
+    | "rxPolyPressure"
+    | "rxNoteMessage"
+    | "rxRPN"
+    | "rxNRPN"
+    | "rxModulation"
+    | "rxVolume"
+    | "rxPanpot"
+    | "rxExpression"
+    | "rxHold1"
+    | "rxPortamento"
+    | "rxSostenuto"
+    | "rxSoft"
+    | "keyboardRangeLow"
+    | "keyboardRangeHigh"
+    | "rxBankSelect"
+    | "rxBankSelectLSB"
+    | "outputAssign";
+
+/**
  * The parameters an {@link IgnoredParam} can have.
  */
-export type IgnoredParameter = XGIgnoredParameter;
+export type IgnoredParameter = XGIgnoredParameter | GSIgnoredParameter;
 
 /**
  * Represents a GS or XG parameter that the specification defines and the synthesizer has no sound for,

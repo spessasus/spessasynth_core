@@ -548,12 +548,21 @@ export const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
  * - `insertion`: the insertion effect number goes in the second byte.
  * - `adPart`: the A/D part number goes in the second byte.
  * - `pluginBoard`: the board type goes in the second byte and the serial number in the third.
+ * - `gsPart`: GS only, the GS part number goes in the low nibble of the second byte, the high nibble stays as given.
+ *   The first byte is block A (`40`) here, block B (`50`) reaches the parts of the other port of the pair.
  */
 export interface IgnoredParameterAddress {
     /**
      * Which address bytes the message fills in.
      */
-    kind: "global" | "part" | "drum" | "insertion" | "adPart" | "pluginBoard";
+    kind:
+        | "global"
+        | "part"
+        | "drum"
+        | "insertion"
+        | "adPart"
+        | "pluginBoard"
+        | "gsPart";
     /**
      * The address, with 0 in the bytes the kind fills in.
      */
@@ -564,13 +573,17 @@ export interface IgnoredParameterAddress {
     size: number;
 }
 
-const ignored = (
-    kind: IgnoredParameterAddress["kind"],
+const ignored = <K extends IgnoredParameterAddress["kind"]>(
+    kind: K,
     a1: number,
     a2: number,
     a3: number,
     size = 1
-): IgnoredParameterAddress => ({ kind, address: [a1, a2, a3], size });
+): IgnoredParameterAddress & { kind: K } => ({
+    kind,
+    address: [a1, a2, a3],
+    size
+});
 
 /**
  * The XG parameters the synthesizer has no sound for, by their spec name (Yamaha XG spec v1.32, tables 3-3 to 3-9,
@@ -758,7 +771,10 @@ export const XG_IGNORED_PARAMETERS = {
  * The address bytes each kind of {@link IgnoredParameterAddress} keeps from a message, as a mask of the three
  * address bytes packed into one number. The rest are the bytes the kind fills in.
  */
-const IGNORED_ADDRESS_MASKS: Record<IgnoredParameterAddress["kind"], number> = {
+const IGNORED_ADDRESS_MASKS: Record<
+    Exclude<IgnoredParameterAddress["kind"], "gsPart">,
+    number
+> = {
     global: 0x7f_7f_7f,
     part: 0x7f_00_7f,
     insertion: 0x7f_00_7f,
@@ -798,4 +814,73 @@ export function findXGIgnoredParameter(a1: number, a2: number, a3: number) {
             return parameter;
     }
     return undefined;
+}
+
+/**
+ * The GS parameters the synthesizer has no sound for, by their name in the SC-88Pro and SC-8850 manuals
+ * (PATCH PART parameters `40 1x xx` and `40 4x xx`, PARTIAL RESERVE `40 01 10`). The analyzer decodes them so a file
+ * keeps them, the synthesizer passes them by. Block B (`50`) has the same part parameters for the other port of the pair.
+ * The receive switches (Rx. BANK SELECT too) have no effect on purpose, they were removed from the synthesizer.
+ */
+export const GS_IGNORED_PARAMETERS = {
+    // PARTIAL RESERVE, one byte for each of the 16 parts
+    partialReserve: ignored("global", 0x40, 0x01, 0x10, 16),
+
+    // PATCH PART (40 1x xx), the receive switches
+    rxPitchBend: ignored("gsPart", 0x40, 0x10, 0x03),
+    rxChannelPressure: ignored("gsPart", 0x40, 0x10, 0x04),
+    rxProgramChange: ignored("gsPart", 0x40, 0x10, 0x05),
+    rxControlChange: ignored("gsPart", 0x40, 0x10, 0x06),
+    rxPolyPressure: ignored("gsPart", 0x40, 0x10, 0x07),
+    rxNoteMessage: ignored("gsPart", 0x40, 0x10, 0x08),
+    rxRPN: ignored("gsPart", 0x40, 0x10, 0x09),
+    rxNRPN: ignored("gsPart", 0x40, 0x10, 0x0a),
+    rxModulation: ignored("gsPart", 0x40, 0x10, 0x0b),
+    rxVolume: ignored("gsPart", 0x40, 0x10, 0x0c),
+    rxPanpot: ignored("gsPart", 0x40, 0x10, 0x0d),
+    rxExpression: ignored("gsPart", 0x40, 0x10, 0x0e),
+    rxHold1: ignored("gsPart", 0x40, 0x10, 0x0f),
+    rxPortamento: ignored("gsPart", 0x40, 0x10, 0x10),
+    rxSostenuto: ignored("gsPart", 0x40, 0x10, 0x11),
+    rxSoft: ignored("gsPart", 0x40, 0x10, 0x12),
+    keyboardRangeLow: ignored("gsPart", 0x40, 0x10, 0x1d),
+    keyboardRangeHigh: ignored("gsPart", 0x40, 0x10, 0x1e),
+    rxBankSelect: ignored("gsPart", 0x40, 0x10, 0x23),
+    rxBankSelectLSB: ignored("gsPart", 0x40, 0x10, 0x24),
+
+    // PATCH PART (40 4x xx)
+    outputAssign: ignored("gsPart", 0x40, 0x40, 0x21)
+} as const satisfies Record<
+    AnalyzedMessage.GSIgnoredParameter,
+    IgnoredParameterAddress
+>;
+
+const GS_IGNORED_GLOBAL_BY_ADDRESS = new Map<
+    number,
+    keyof typeof GS_IGNORED_PARAMETERS
+>();
+const GS_IGNORED_PART_BY_ADDRESS = new Map<
+    number,
+    keyof typeof GS_IGNORED_PARAMETERS
+>();
+for (const name in GS_IGNORED_PARAMETERS) {
+    const parameter = name as AnalyzedMessage.GSIgnoredParameter;
+    const { kind, address } = GS_IGNORED_PARAMETERS[parameter];
+    (kind === "global"
+        ? GS_IGNORED_GLOBAL_BY_ADDRESS
+        : GS_IGNORED_PART_BY_ADDRESS
+    ).set((address[1] << 8) | address[2], parameter);
+}
+
+/**
+ * Finds the GS parameter without sound at an address, see {@link GS_IGNORED_PARAMETERS}.
+ * @param a2 The second address byte, for a part parameter its low nibble is the part and is ignored.
+ * @param a3 The third address byte.
+ * @returns The parameter, or undefined if the address isn't one.
+ */
+export function findGSIgnoredParameter(a2: number, a3: number) {
+    return (
+        GS_IGNORED_GLOBAL_BY_ADDRESS.get((a2 << 8) | a3) ??
+        GS_IGNORED_PART_BY_ADDRESS.get(((a2 & 0xf0) << 8) | a3)
+    );
 }

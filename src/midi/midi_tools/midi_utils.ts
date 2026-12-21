@@ -60,12 +60,15 @@ import {
     GS_INSERTION_PARAMETER_BY_ADDRESS,
     GS_PART_CONTROLLER_BY_ADDRESS,
     GS_PART_PARAMETER_BY_ADDRESS,
+    type IgnoredParameterAddress,
     type PlainPartParameter,
     XG_DRUM_PARAMETER_BY_ADDRESS,
     XG_PART_CONTROLLER_BY_ADDRESS,
     XG_PART_PARAMETER_BY_ADDRESS,
     XG_IGNORED_PARAMETERS,
-    findXGIgnoredParameter
+    GS_IGNORED_PARAMETERS,
+    findXGIgnoredParameter,
+    findGSIgnoredParameter
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 
@@ -1332,11 +1335,13 @@ function encodeSysEx(
 
         case "Ignored Param": {
             const name = `Ignored Param ${msg.parameter}`;
-            const entry =
-                msg.system === "xg" &&
-                Object.hasOwn(XG_IGNORED_PARAMETERS, msg.parameter)
-                    ? XG_IGNORED_PARAMETERS[msg.parameter]
-                    : undefined;
+            const table: Record<string, IgnoredParameterAddress> =
+                msg.system === "gs"
+                    ? GS_IGNORED_PARAMETERS
+                    : XG_IGNORED_PARAMETERS;
+            const entry = Object.hasOwn(table, msg.parameter)
+                ? table[msg.parameter]
+                : undefined;
             if (!entry) {
                 throw new Error(
                     `Invalid ${msg.system.toUpperCase()} ignored parameter: ${msg.parameter}`
@@ -1353,7 +1358,15 @@ function encodeSysEx(
             );
             switch (entry.kind) {
                 case "global": {
-                    return xg(a1, a2, a3, data);
+                    return msg.system === "gs"
+                        ? gs(a1, a2, a3, data)
+                        : xg(a1, a2, a3, data);
+                }
+
+                case "gsPart": {
+                    if (!("part" in msg))
+                        throw new Error(`${name} has no part.`);
+                    return gsPart(msg.part, port, a2 >> 4, a3, data);
                 }
 
                 case "part": {
@@ -2702,6 +2715,29 @@ function analyzeXG(
     return readXGIgnored(syx, port) ?? unrecognized(syx);
 }
 
+/**
+ * Reads a GS parameter that the synthesizer has no sound for (see {@link GS_IGNORED_PARAMETERS}).
+ * Returns undefined if the address isn't one, or the message is cut off before the last data byte.
+ * @param syx The message, without F0.
+ * @param channel The channel the address reaches, -1 for none.
+ */
+function readGSIgnored(
+    syx: SysExAcceptedArray,
+    channel: number
+): AnalyzedMessage.SysEx[] | undefined {
+    const parameter = findGSIgnoredParameter(syx[5], syx[6]);
+    if (parameter === undefined) return undefined;
+    const { kind, size } = GS_IGNORED_PARAMETERS[parameter];
+    if (!hasDataBytes(syx, 7, size, true)) return undefined;
+    const base = {
+        type: "Ignored Param",
+        system: "gs",
+        parameter,
+        data: Array.from(syx.slice(7, 7 + size))
+    } as const;
+    return [kind === "gsPart" ? { ...base, part: channel } : base];
+}
+
 function analyzeGS(
     syx: SysExAcceptedArray,
     port: number
@@ -2930,7 +2966,7 @@ function analyzeGS(
         // 0x36 is intentionally gone as it was reverb send to chorus in SC-55
         const effect = GS_EFFECT_PARAMETER_BY_ADDRESS.get(a3);
         return effect === undefined
-            ? unrecognized(syx)
+            ? (readGSIgnored(syx, -1) ?? unrecognized(syx))
             : [{ ...effect, value }];
     }
 
@@ -3027,7 +3063,9 @@ function analyzeGS(
                             GS_PART_CONTROLLER_BY_ADDRESS.get((1 << 8) | a3),
                             GS_PART_PARAMETER_BY_ADDRESS.get(a3),
                             value
-                        ) ?? unrecognized(syx)
+                        ) ??
+                        readGSIgnored(syx, channel) ??
+                        unrecognized(syx)
                     );
                 }
 
@@ -3199,7 +3237,9 @@ function analyzeGS(
                             GS_PART_CONTROLLER_BY_ADDRESS.get((4 << 8) | a3),
                             undefined,
                             value
-                        ) ?? unrecognized(syx)
+                        ) ??
+                        readGSIgnored(syx, channel) ??
+                        unrecognized(syx)
                     );
                 }
 

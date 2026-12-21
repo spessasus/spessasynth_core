@@ -2,6 +2,7 @@
 // The analyzer decodes them and the encoder writes them back byte for byte.
 // The synthesizer and the state tracker pass them by.
 // XG SCALE TUNING is not one of them, it decodes to Scale Tuning (section 6).
+// The GS ones are in section 7.
 // Usage: npx tsx tests/midi/sysex/ignored_param_test.ts
 import {
     type AnalyzedMessage,
@@ -362,6 +363,185 @@ function checkIgnored(
         "XG scale tuning C +20: key 60 of channel 0 is 20 cents higher",
         after - before === 20,
         `${before} -> ${after}`
+    );
+}
+
+// 7. The GS parameters without sound
+{
+    // The message without F0, with the checksum and F7
+    const gsMsg = (a1: number, a2: number, a3: number, ...data: number[]) =>
+        MIDIUtils.gs(a1, a2, a3, data);
+    checkIgnored("GS Rx PROGRAM CHANGE off", gsMsg(0x40, 0x11, 0x05, 0), {
+        system: "gs",
+        parameter: "rxProgramChange",
+        part: 0,
+        data: [0]
+    });
+    check(
+        "GS Rx PROGRAM CHANGE: the example bytes",
+        hex(gsMsg(0x40, 0x11, 0x05, 0)) === "41 10 42 12 40 11 05 00 2a f7",
+        hex(gsMsg(0x40, 0x11, 0x05, 0))
+    );
+    // GS part 11 (0x1A) is channel 10
+    checkIgnored(
+        "GS keyboard range low, part 11",
+        gsMsg(0x40, 0x1a, 0x1d, 0x24),
+        {
+            parameter: "keyboardRangeLow",
+            part: 10,
+            data: [0x24]
+        }
+    );
+    checkIgnored("GS keyboard range high", gsMsg(0x40, 0x10, 0x1e, 0x60), {
+        parameter: "keyboardRangeHigh",
+        part: 9,
+        data: [0x60]
+    });
+    checkIgnored("GS output assign", gsMsg(0x40, 0x41, 0x21, 2), {
+        parameter: "outputAssign",
+        part: 0,
+        data: [2]
+    });
+    // Block B from port 0 reaches the parts of port 1
+    checkIgnored("GS Rx PANPOT, block B", gsMsg(0x50, 0x11, 0x0d, 0), {
+        parameter: "rxPanpot",
+        part: 16,
+        data: [0]
+    });
+    checkIgnored(
+        "GS Rx PANPOT, block B from port 1",
+        gsMsg(0x50, 0x11, 0x0d, 0),
+        { parameter: "rxPanpot", part: 0, data: [0] },
+        1
+    );
+    // Block B from position 2 of a group reaches nothing at all
+    const dropped = MIDIUtils.analyzeSysEx(gsMsg(0x50, 0x11, 0x0d, 0), 2);
+    check(
+        "GS Rx PANPOT, block B from port 2: Other With Data",
+        dropped.length === 1 && dropped[0].type === "Other With Data",
+        JSON.stringify(dropped)
+    );
+    const reserve = [10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0];
+    checkIgnored("GS partial reserve", gsMsg(0x40, 0x01, 0x10, ...reserve), {
+        system: "gs",
+        parameter: "partialReserve",
+        data: reserve
+    });
+    // Rx BANK SELECT stays a decoded value only
+    checkIgnored("GS Rx BANK SELECT", gsMsg(0x40, 0x12, 0x23, 0), {
+        parameter: "rxBankSelect",
+        part: 1,
+        data: [0]
+    });
+    checkIgnored("GS Rx BANK SELECT LSB", gsMsg(0x40, 0x12, 0x24, 1), {
+        parameter: "rxBankSelectLSB",
+        part: 1,
+        data: [1]
+    });
+
+    // Every receive switch a GS bulk dump emits (40 1x 03-12) is decoded for every part
+    const names = [
+        "rxPitchBend",
+        "rxChannelPressure",
+        "rxProgramChange",
+        "rxControlChange",
+        "rxPolyPressure",
+        "rxNoteMessage",
+        "rxRPN",
+        "rxNRPN",
+        "rxModulation",
+        "rxVolume",
+        "rxPanpot",
+        "rxExpression",
+        "rxHold1",
+        "rxPortamento",
+        "rxSostenuto",
+        "rxSoft"
+    ];
+    let allDecoded = true;
+    for (let part = 0; part < 16; part++)
+        for (let i = 0; i < 16; i++) {
+            const syx = gsMsg(0x40, 0x10 | part, 0x03 + i, 1);
+            const result = MIDIUtils.analyzeSysEx(syx)[0];
+            const back =
+                result.type === "Ignored Param"
+                    ? MIDIUtils.fromAnalyzedMessage(result)
+                    : [];
+            if (
+                result.type !== "Ignored Param" ||
+                result.parameter !== names[i] ||
+                !("part" in result) ||
+                back.length !== 1 ||
+                hex(back[0].data) !== hex(syx)
+            )
+                allDecoded = false;
+        }
+    check(
+        "GS: the 16 receive switches of the 16 parts decode and encode",
+        allDecoded
+    );
+
+    // Cut off, or a data byte above 127
+    for (const [name, syx] of [
+        ["partial reserve cut off", gsMsg(0x40, 0x01, 0x10, 1, 2, 3)],
+        ["no data", [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x05]],
+        ["unnamed byte 40 1x 25", gsMsg(0x40, 0x11, 0x25, 0)]
+    ] as const) {
+        const results = MIDIUtils.analyzeSysEx([...syx]);
+        check(
+            `GS ${name}: Other With Data`,
+            results.length === 1 && results[0].type === "Other With Data",
+            JSON.stringify(results)
+        );
+    }
+
+    const throwsGS = (name: string, message: AnalyzedMessage.Encodable) => {
+        let threw = false;
+        try {
+            MIDIUtils.fromAnalyzedMessage(message);
+        } catch {
+            threw = true;
+        }
+        check(`encoder refuses ${name}`, threw);
+    };
+    throwsGS("a GS part parameter without a part", {
+        type: "Ignored Param",
+        system: "gs",
+        parameter: "rxPanpot",
+        data: [0]
+    });
+    throwsGS("a GS wrong data length", {
+        type: "Ignored Param",
+        system: "gs",
+        parameter: "partialReserve",
+        data: [0]
+    });
+    throwsGS("a GS data byte above 127", {
+        type: "Ignored Param",
+        system: "gs",
+        parameter: "rxPanpot",
+        part: 0,
+        data: [0x80]
+    });
+    throwsGS("an XG name in a GS entry", {
+        type: "Ignored Param",
+        system: "gs",
+        parameter: "detune",
+        part: 0,
+        data: [0]
+    });
+
+    // The synthesizer passes it by: the part still takes the program change with Rx PROGRAM CHANGE off
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00]));
+    synth.systemExclusive(gsMsg(0x40, 0x11, 0x05, 0));
+    synth.systemExclusive(gsMsg(0x40, 0x11, 0x06, 0));
+    synth.systemExclusive(gsMsg(0x40, 0x01, 0x10, ...reserve));
+    synth.programChange(0, 5);
+    check(
+        "synth: Rx PROGRAM CHANGE off still changes the program",
+        synth.midiChannels[0].patch.program === 5,
+        String(synth.midiChannels[0].patch.program)
     );
 }
 
