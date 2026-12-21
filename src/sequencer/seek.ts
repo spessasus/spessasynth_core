@@ -302,6 +302,8 @@ export interface SeekTarget {
  *   Standard tunings, the host's key shift settings, or a device ID the synthesizer is set to (the tracker accepts
  *   the SysEx of every device ID).
  * - The device limits of {@link externalSeekTarget}.
+ * - After the GS reset of an external seek, a device keeps a TONE MAP-0 that a program change already used. Program
+ *   changes before the file's TONE MAP-0 can play another map than from a fresh start.
  * @param time in seconds, the clock is set to it after the seek.
  * @param ticks optional MIDI ticks, when given they decide where the seek stops instead of time.
  * @returns true if the MIDI file is not finished.

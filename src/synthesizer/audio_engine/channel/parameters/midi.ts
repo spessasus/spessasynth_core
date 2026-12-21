@@ -284,6 +284,12 @@ export function setMIDIParameterInternal<P extends keyof ChannelMIDIParameter>(
             16_383,
             Math.max(0, Math.round(value as number))
         ) as ChannelMIDIParameter[P];
+    // The GS range is 12 Hz either way, a larger value would bend the notes past it
+    else if (parameter === "pitchOffsetFine")
+        value = Math.min(
+            12,
+            Math.max(-12, value as number)
+        ) as ChannelMIDIParameter[P];
     const changed = this._midiParameters[parameter] !== value;
     // @ts-expect-error This is the only place where we set them
     this._midiParameters[parameter] = value;

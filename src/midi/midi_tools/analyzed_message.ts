@@ -868,7 +868,8 @@ export type IgnoredParameter = XGIgnoredParameter | GSIgnoredParameter;
 /**
  * Represents a GS or XG parameter that the specification defines and the synthesizer has no sound for,
  * like the XG multi EQ, part EQ or the receive switches. The synthesizer passes it by, it is decoded so that
- * a file keeps it and the encoder writes it back as it came.
+ * a file keeps it. The encoder writes a message that reaches a part back as it came. An entry with part -1 (a part
+ * outside the 64 that a port group reaches) can't be encoded.
  *
  * It has the fields of its address: a part parameter has a {@link PartAddress}, a drum setup parameter a `drumMap`
  * and a `key`, an XG insertion parameter an `insertionNumber`, an XG A/D part parameter an `adPart` and an XG plugin

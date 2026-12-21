@@ -135,6 +135,10 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
     );
     synth.systemExclusive(offset(1, 0x08));
     check("-12 Hz", value() === -12);
+    synth.midiChannels[0].setMIDIParameter("pitchOffsetFine", 20);
+    check("the API clamps 20 to 12", value() === 12, String(value()));
+    synth.midiChannels[0].setMIDIParameter("pitchOffsetFine", -20);
+    check("the API clamps -20 to -12", value() === -12, String(value()));
     for (const [name, reset] of [
         ["GS reset", GS_RESET],
         ["XG reset", XG_RESET],
