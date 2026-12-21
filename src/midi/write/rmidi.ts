@@ -20,6 +20,7 @@ import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
 import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tools";
 import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
+import { splitXGBulkDump } from "../midi_tools/xg_bulk_dump";
 import {
     MIDIStateTracker,
     type TrackerResult
@@ -391,6 +392,45 @@ function correctBankOffsetInternal(
                 parts.push(entry.part);
         return parts;
     };
+
+    // The writer corrects bytes in the XG parameter change layout only.
+    // Before both walks, an XG bulk dump that selects a bank or a program is split into its parameter changes.
+    // Both walks then count the same selections. A dump the walk didn't touch goes back in one piece after it
+    const splitDumps = new Array<{
+        trackNum: number;
+        dump: MIDIMessage;
+        messages: MIDIMessage[];
+    }>();
+    for (const [trackNum, track] of mid.tracks.entries()) {
+        for (let i = 0; i < track.events.length; i++) {
+            const dump = track.events[i];
+            const data = dump.data;
+            if (
+                dump.statusByte !== MIDIMessageTypes.systemExclusive ||
+                data[0] !== 0x43 ||
+                (data[1] & 0xf0) !== 0x00 ||
+                data[2] !== 0x4c
+            )
+                continue;
+            const selects = MIDIUtils.analyzeSysEx(data).some(
+                (entry) =>
+                    entry.type === "Program Change" ||
+                    (entry.type === "Controller Change" &&
+                        (entry.controller === MIDIControllers.bankSelect ||
+                            entry.controller === MIDIControllers.bankSelectLSB))
+            );
+            if (!selects) continue;
+            const split = splitXGBulkDump(data);
+            if (!split) continue;
+            const messages = split.map((m) =>
+                MIDIMessage.systemExclusive(dump.ticks, m)
+            );
+            track.events[i] = messages[0];
+            track.addEvents(i + 1, ...messages.slice(1));
+            i += messages.length - 1;
+            splitDumps.push({ trackNum, dump, messages });
+        }
+    }
 
     // Which selections a note plays: every selection raises the part's selection count, a note on records it.
     // Only a selection a note plays gets corrected
@@ -1071,6 +1111,26 @@ function correctBankOffsetInternal(
                     : result.partModeParts
             );
     });
+
+    // A dump whose parameter changes are still together, none of them edited, goes back in one piece
+    for (const { trackNum, dump, messages } of splitDumps) {
+        const track = mid.tracks[trackNum];
+        const start = track.events.indexOf(messages[0]);
+        const split = splitXGBulkDump(dump.data);
+        const untouched =
+            start !== -1 &&
+            split !== undefined &&
+            messages.every(
+                (m, i) =>
+                    track.events[start + i] === m &&
+                    m.data.length === split[i].length &&
+                    split[i].every((b, j) => m.data[j] === b)
+            );
+        if (!untouched) continue;
+        for (let i = messages.length - 1; i > 0; i--)
+            track.deleteEvent(start + i);
+        track.events[start] = dump;
+    }
 
     mid.flush();
 

@@ -28,7 +28,19 @@ interface XGBulkBlock {
      * The bytes the spec marks as not used, by their third address byte. They give no message.
      */
     unused?: readonly number[];
+    /**
+     * The one-byte forms of the effect parameters 1-10, by their third address byte. A dump always holds them,
+     * but the bulk reception ignores them when the dump's effect type uses the MSB and LSB forms
+     * (see {@link XG_MSB_PARAMETER_TYPES}), so they give no message then.
+     */
+    shortForms?: readonly number[];
 }
+
+/**
+ * The effect type MSBs whose parameters 1-10 take the MSB and LSB form: DELAY L,C,R, DELAY L,R, ECHO and CROSS DELAY
+ * (Yamaha XG spec v1.32, the note under table 3-5).
+ */
+const XG_MSB_PARAMETER_TYPES = new Set([0x05, 0x06, 0x07, 0x08]);
 
 /**
  * Parameters of two data bytes each (MSB and LSB), starting at an address.
@@ -55,7 +67,9 @@ function span(first: number, last: number) {
 /**
  * The blocks of the XG parameter change tables with a TOTAL SIZE (Yamaha XG spec v1.32, tables 3-1 to 3-9).
  * The system information (01 00 00) is left out, it is only sent and never received.
- * The A/D system (11 00 00) has no TOTAL SIZE in the XG spec, its size comes from the MU128 and MU2000 data lists.
+ * The A/D system (11 00 00) has a garbled TOTAL SIZE in the XG spec (an `11 00 nn` A/D SETUP of size 64 under table
+ * 3-8-1), its size comes from the MU128 and MU2000 data lists.
+ * The variation block has no one-byte form of its parameters 1-10, so only the insertion block has short forms.
  */
 export const XG_BULK_BLOCKS: readonly XGBulkBlock[] = [
     // SYSTEM, the master tune takes four nibbles
@@ -100,7 +114,8 @@ export const XG_BULK_BLOCKS: readonly XGBulkBlock[] = [
         kind: "numbered",
         address: [0x03, 0x00, 0x00],
         size: 0x12,
-        wide: { 0x00: 2 }
+        wide: { 0x00: 2 },
+        shortForms: span(0x02, 0x0b)
     },
     { kind: "numbered", address: [0x03, 0x00, 0x20], size: 0x06 },
     {
@@ -224,12 +239,17 @@ export function splitXGBulkDump(syx: SysExAcceptedArray) {
     const after = syx[checksum + 1];
     if (after !== undefined && after <= 0x7f) return undefined;
 
+    // The type MSB is the first data byte of a block that has short forms
+    const skipped =
+        block.shortForms !== undefined && XG_MSB_PARAMETER_TYPES.has(syx[8])
+            ? block.shortForms
+            : undefined;
     const device = 0x10 | (syx[1] & 0x0f);
     const messages = new Array<number[]>();
     for (let offset = 0; offset < count;) {
         const address = a3 + offset;
         const size = block.wide?.[address] ?? 1;
-        if (!block.unused?.includes(address)) {
+        if (!block.unused?.includes(address) && !skipped?.includes(address)) {
             const message = [0x43, device, 0x4c, a1, a2, address];
             for (let i = 8 + offset; i < 8 + offset + size; i++)
                 message.push(syx[i]);

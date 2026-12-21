@@ -285,6 +285,60 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("xg sysex bank", m, out);
 }
 
+// XG MULTI PART bulk dumps from port B for part 1. The writer corrects the parameter change layout only.
+// The dump with the program is written as its parameter changes with the corrected bank.
+// The second MULTI PART block (08 01 30) has no bank or program, so it stays one message.
+// At offset 0 nothing needs a correction and the dumps stay as they are
+{
+    // MULTI PART of part 1: the spec defaults, Rcv CHANNEL 1
+    const multiPartData = [
+        0x02, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x40, 0x08, 0x00, 0x64,
+        0x40, 0x40, 0x40, 0x00, 0x7f, 0x7f, 0x00, 0x28, 0x00, 0x40, 0x40, 0x40,
+        0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x0a, 0x00, 0x00, 0x42,
+        0x40, 0x40, 0x00, 0x00, 0x00
+    ];
+    const bulk = (address: number[], data: number[]) => {
+        const body = [0x00, data.length, ...address, ...data];
+        const sum = body.reduce((a, b) => a + b, 0);
+        return [0x43, 0x00, 0x4c, ...body, (0x80 - (sum & 0x7f)) & 0x7f, 0xf7];
+    };
+    const multiPart = bulk([0x08, 0x01, 0x00], multiPartData);
+    const receive = bulk([0x08, 0x01, 0x30], new Array<number>(0x3f).fill(1));
+    const describe = (bytes: number[]) =>
+        `syx ${bytes.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
+    const m = new MIDIBuilder({ name: "xg bulk dump bank", format: 1 });
+    m.addTrack("A", 0);
+    m.addTrack("B", 1);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "xg").data]);
+    m.systemExclusive(5, 2, multiPart);
+    m.systemExclusive(5, 2, receive);
+    m.noteOn(20, 1, 1, 60, 100);
+    m.noteOff(100, 1, 1, 60);
+    m.noteOn(20, 2, 3, 60, 100);
+    m.noteOff(100, 2, 3, 60);
+    const out = writeAndRead(m);
+    const b = eventsOf(out, 2);
+    check(
+        "xg bulk dump bank: part 1's dump becomes parameter changes with the corrected bank",
+        !b.includes(describe(multiPart)) &&
+            b.includes("syx 43 10 4c 08 01 01 01 f7") &&
+            b.includes("syx 43 10 4c 08 01 03 00 f7"),
+        b.join(", ")
+    );
+    check(
+        "xg bulk dump bank: the dump without a bank or program stays one message",
+        b.includes(describe(receive)),
+        b.join(", ")
+    );
+    checkPlays("xg bulk dump bank", m, out);
+    const same = eventsOf(writeAndRead(m, 0), 2);
+    check(
+        "xg bulk dump bank: at offset 0 both dumps stay",
+        same.includes(describe(multiPart)) && same.includes(describe(receive)),
+        same.join(", ")
+    );
+}
+
 // GS tone number on a part with its own channel (40 11 is part 1, channel 0): bank and program as one message,
 // The corrected bank goes either in the kept SysEx or in a channel pair, never both
 {

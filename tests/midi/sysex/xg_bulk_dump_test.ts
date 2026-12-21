@@ -142,24 +142,47 @@ const joined = (singles: number[][], port: number) =>
     );
 }
 
-// 3. SYSTEM dump: master tune, volume, attenuator and transpose
+// 3. SYSTEM dump: master tune, volume and transpose.
+// The volume and the attenuator become one volume, the master volume lowered by the attenuator like the device plays it
 {
     const data = [0x00, 0x04, 0x00, 0x00, 0x64, 0x10, 0x43];
     const results = MIDIUtils.analyzeSysEx(dump(0, [0x00, 0x00, 0x00], data));
     const expected: AnalyzedMessage.SysEx[] = [
         { type: "Global MIDI Param", parameter: "fineTune", value: 0 },
-        { type: "Global MIDI Param", parameter: "volume", value: 0x64 / 127 },
         {
             type: "Global MIDI Param",
             parameter: "volume",
-            value: (127 - 0x10) / 127
+            value: (0x64 / 127) * ((127 - 0x10) / 127)
         },
         { type: "Global MIDI Param", parameter: "keyShift", value: 3 }
     ];
     check(
-        "SYSTEM dump: master tune, volume, attenuator, transpose",
+        "SYSTEM dump: master tune, joined volume, transpose",
         JSON.stringify(results) === JSON.stringify(expected),
         JSON.stringify(results)
+    );
+    // Volume 0x40 with attenuator 0 plays at half volume, not at full volume
+    const half = MIDIUtils.analyzeSysEx(
+        dump(0, [0x00, 0x00, 0x00], [0x00, 0x04, 0x00, 0x00, 0x40, 0x00, 0x40])
+    );
+    const volumes = half.filter(
+        (r) => r.type === "Global MIDI Param" && r.parameter === "volume"
+    );
+    check(
+        "SYSTEM dump: volume 0x40 with attenuator 0 is one volume of 0x40",
+        volumes.length === 1 &&
+            volumes[0].type === "Global MIDI Param" &&
+            volumes[0].value === 0x40 / 127,
+        JSON.stringify(half)
+    );
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.systemExclusive(
+        dump(0, [0x00, 0x00, 0x00], [0x00, 0x04, 0x00, 0x00, 0x40, 0x00, 0x40])
+    );
+    check(
+        "SYSTEM dump: the synth plays volume 0x40",
+        synth.midiParameters.volume === 0x40 / 127,
+        String(synth.midiParameters.volume)
     );
     // A dump is never a reset, the tracker and the synth apply it
     const midi = new MIDIBuilder({ name: "system dump", format: 0 });
@@ -290,6 +313,72 @@ const joined = (singles: number[][], port: number) =>
             JSON.stringify([...display[0].data]) ===
                 JSON.stringify(xg(0, 0x06, 0x00, 0x00, ...letters)),
         JSON.stringify(display)
+    );
+}
+
+// 6b. EFFECT 2: a dump always holds the one-byte parameters 1-10 (02-0B).
+// DELAY L,C,R, DELAY L,R, ECHO and CROSS DELAY take the MSB and LSB form, so for them 02-0B give no result.
+// For other types they are read. The variation block has only the MSB and LSB form of its parameters 1-10
+{
+    const insertion = (typeMSB: number) => {
+        const data = new Array<number>(0x12).fill(0x11);
+        data[0] = typeMSB;
+        data[1] = 0x00;
+        return MIDIUtils.analyzeSysEx(dump(0, [0x03, 0x00, 0x00], data));
+    };
+    const numbered = (results: AnalyzedMessage.SysEx[]) =>
+        results.filter(
+            (r) =>
+                r.type === "XG Insertion Param" &&
+                typeof r.parameter === "number" &&
+                r.parameter < 10
+        );
+    for (const type of [0x05, 0x06, 0x07, 0x08]) {
+        const results = insertion(type);
+        check(
+            `insertion type ${type}: no parameters 1-10 from 02-0B`,
+            results.length > 0 &&
+                results.every((r) => r.type !== "Other With Data") &&
+                numbered(results).length === 0,
+            JSON.stringify(results)
+        );
+    }
+    const chorus = insertion(0x41);
+    check(
+        "insertion type 0x41: parameters 1-10 from 02-0B",
+        numbered(chorus).length === 10,
+        JSON.stringify(chorus)
+    );
+    // The 14-bit block of a delay type keeps all ten
+    const wide = new Array<number>(0x14).fill(0x01);
+    const delayWide = MIDIUtils.analyzeSysEx(dump(0, [0x03, 0x00, 0x30], wide));
+    check(
+        "insertion 03 n 30: ten 14-bit parameters",
+        numbered(delayWide).length === 10 &&
+            numbered(delayWide).every(
+                (r) => r.type === "XG Insertion Param" && r.value === 0x81
+            ),
+        JSON.stringify(delayWide)
+    );
+    // The variation block with a delay type: the ten 14-bit parameters
+    const variation = new Array<number>(0x21).fill(0x00);
+    variation[0] = 0x05;
+    for (let i = 2; i < 22; i += 2) variation[i + 1] = 0x22;
+    const delayVariation = MIDIUtils.analyzeSysEx(
+        dump(0, [0x02, 0x01, 0x40], variation)
+    ).filter(
+        (r) =>
+            r.type === "XG Variation Param" &&
+            typeof r.parameter === "number" &&
+            r.parameter < 10
+    );
+    check(
+        "variation with a delay type: ten 14-bit parameters",
+        delayVariation.length === 10 &&
+            delayVariation.every(
+                (r) => r.type === "XG Variation Param" && r.value === 0x22
+            ),
+        JSON.stringify(delayVariation)
     );
 }
 

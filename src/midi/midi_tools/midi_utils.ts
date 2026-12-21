@@ -2412,11 +2412,34 @@ function analyzeXG(
         const messages = splitXGBulkDump(syx);
         if (!messages) return unrecognized(syx);
         const results = new Array<AnalyzedMessage.SysEx>();
+        // The SYSTEM block holds both MASTER VOLUME and MASTER ATTENUATOR, which set the same volume.
+        // The device plays the volume lowered by the attenuator, so the two become one result
+        let volumeIndex = -1;
         for (const message of messages) {
             const decoded = analyzeXG(message, port);
             // One parameter that can't be read spoils the whole dump, so nothing of it is applied
             if (decoded.some((r) => r.type === "Other With Data"))
                 return unrecognized(syx);
+            const first = decoded[0];
+            const volume = results[volumeIndex];
+            if (
+                first.type === "Global MIDI Param" &&
+                first.parameter === "volume" &&
+                volume?.type === "Global MIDI Param" &&
+                volume.parameter === "volume"
+            ) {
+                results[volumeIndex] = {
+                    type: "Global MIDI Param",
+                    parameter: "volume",
+                    value: volume.value * first.value
+                };
+                continue;
+            }
+            if (
+                first.type === "Global MIDI Param" &&
+                first.parameter === "volume"
+            )
+                volumeIndex = results.length;
             results.push(...decoded);
         }
         return results;
