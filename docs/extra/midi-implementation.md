@@ -382,15 +382,16 @@ These are global parameters, affecting the entire synthesizer.
 
 ##### Reverb
 
-| Name                  | Description                                                                                                                                                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| REVERB MACRO          | Sets all Reverb Processor parameters to a predefined value. All GS macros are supported. Refer to [SC-8850 Owner's Manual](https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf), page 81. Macro 8 is [Spessa 1](#reverb-1). |
-| REVERB CHARACTER      | Sets the Reverb Processor property {@link GSReverbProcessor.character `character`}. Character 8 is [Spessa 1](#reverb-1).                                                                                                      |
-| REVERB PRE-LPF        | Sets the Reverb Processor property {@link GSReverbProcessor.preLowpass `preLowpass`}.                                                                                                                                          |
-| REVERB LEVEL          | Sets the Reverb Processor property {@link GSReverbProcessor.level `level`}.                                                                                                                                                    |
-| REVERB TIME           | Sets the Reverb Processor property {@link GSReverbProcessor.time `time`}.                                                                                                                                                      |
-| REVERB DELAY FEEDBACK | Sets the Reverb Processor property {@link GSReverbProcessor.delayFeedback `delayFeedback`}.                                                                                                                                    |
-| REVERB PREDELAY TIME  | Sets the Reverb Processor property {@link GSReverbProcessor.preDelayTime `preDelayTime`}.                                                                                                                                      |
+| Name                        | Description                                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| REVERB MACRO                | Sets all Reverb Processor parameters to a predefined value. All GS macros are supported. Refer to [SC-8850 Owner's Manual](https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf), page 81. Macro 8 is [Spessa 1](#reverb-1). |
+| REVERB CHARACTER            | Sets the Reverb Processor property {@link GSReverbProcessor.character `character`}. Character 8 is [Spessa 1](#reverb-1).                                                                                                      |
+| REVERB PRE-LPF              | Sets the Reverb Processor property {@link GSReverbProcessor.preLowpass `preLowpass`}.                                                                                                                                          |
+| REVERB LEVEL                | Sets the Reverb Processor property {@link GSReverbProcessor.level `level`}.                                                                                                                                                    |
+| REVERB TIME                 | Sets the Reverb Processor property {@link GSReverbProcessor.time `time`}.                                                                                                                                                      |
+| REVERB DELAY FEEDBACK       | Sets the Reverb Processor property {@link GSReverbProcessor.delayFeedback `delayFeedback`}.                                                                                                                                    |
+| REVERB PREDELAY TIME        | Sets the Reverb Processor property {@link GSReverbProcessor.preDelayTime `preDelayTime`}.                                                                                                                                      |
+| REVERB SEND LEVEL TO CHORUS | SC-55 only. Read as the ignored parameter `reverbSendToChorus`, the synthesizer has no such send.                                                                                                                              |
 
 ##### Chorus
 
@@ -569,7 +570,7 @@ tone is selected. Layout and values were verified on 88emu.
 
 `4x` is group A (the `40` and `41` messages) and `5x` is group B (the block B messages `50` and `51`, which reach the
 other port of the pair A/B). Group B leaves out the common block and the EFX and EQ header, as the synthesizer has one
-set of them. The voice reserve (PARTIAL RESERVE, SC-55 only), REVERB SEND LEVEL TO CHORUS and the undocumented bytes
+set of them. The voice reserve (PARTIAL RESERVE, SC-55 only) and the undocumented bytes
 of the dump are left out too. A packet that holds only such bytes, has a wrong checksum, is cut off or holds a value
 the real time message would ignore is ignored as a whole.
 SETUP (`08 xx xx`), USER TONE (`28 xx xx`), USER EFX (`2A xx xx`), USER PATCH (`2B xx xx`) and the SC-8850 groups C and

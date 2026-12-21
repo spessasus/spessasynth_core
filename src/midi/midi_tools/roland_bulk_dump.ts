@@ -176,11 +176,8 @@ fillRun(COMMON_FIELDS, 0x05, 0x00, 0x05, 2, false);
 // Patch name. The voice reserve at 0x18 to 0x27 is not sent, only the SC-55 family uses it.
 // The SC-88 and SC-88Pro ignore it on receive and the SC-8850 leaves it out of its dump (verified on 88emu)
 fillGroup(COMMON_FIELDS, 0x08, 0x01, 0x00, 16, false);
-// Reverb, chorus and delay macros and their detail parameters.
-// REVERB SEND LEVEL TO CHORUS (0x30, 40 01 36) is not sent. Only the SC-55 manual lists it.
-// The synth has no such send and doesn't read its real time message either
-fillRun(COMMON_FIELDS, 0x2a, 0x01, 0x30, 6, false);
-fillRun(COMMON_FIELDS, 0x31, 0x01, 0x37, 10, false);
+// Reverb, chorus and delay macros and their detail parameters
+fillRun(COMMON_FIELDS, 0x2a, 0x01, 0x30, 17, false);
 fillRun(COMMON_FIELDS, 0x3b, 0x01, 0x50, 11, false);
 
 /**

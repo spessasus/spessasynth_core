@@ -847,6 +847,8 @@ export function findXGIgnoredParameter(a1: number, a2: number, a3: number) {
 export const GS_IGNORED_PARAMETERS = {
     // PARTIAL RESERVE, one byte for each of the 16 parts
     partialReserve: ignored("gsPort", 0x40, 0x01, 0x10, 16),
+    // REVERB SEND LEVEL TO CHORUS, only the SC-55 manual lists it
+    reverbSendToChorus: ignored("gsPort", 0x40, 0x01, 0x36),
 
     // PATCH PART (40 1x xx), the receive switches
     rxPitchBend: ignored("gsPart", 0x40, 0x10, 0x03),

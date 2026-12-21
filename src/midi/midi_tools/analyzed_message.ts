@@ -836,6 +836,7 @@ export type XGIgnoredParameter =
  */
 export type GSIgnoredParameter =
     | "partialReserve"
+    | "reverbSendToChorus"
     | "rxPitchBend"
     | "rxChannelPressure"
     | "rxProgramChange"

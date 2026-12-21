@@ -3077,7 +3077,7 @@ function analyzeGS(
     if (a2 === 0x01) {
         // Patch name, shown on the display
         if (a3 === 0x00) return [{ type: "Display Data", data: syx }];
-        // 0x36 is intentionally gone as it was reverb send to chorus in SC-55
+        // 0x36 is the SC-55 reverb send to chorus, decoded and ignored by the synthesizer (see GS_IGNORED_PARAMETERS)
         const effect = GS_EFFECT_PARAMETER_BY_ADDRESS.get(a3);
         return effect === undefined
             ? (readGSIgnored(syx, -1, port) ?? unrecognized(syx))

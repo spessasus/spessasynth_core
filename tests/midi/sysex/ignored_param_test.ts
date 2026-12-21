@@ -427,6 +427,18 @@ function checkIgnored(
         parameter: "partialReserve",
         data: reserve
     });
+    // The SC-55 REVERB SEND LEVEL TO CHORUS reaches one device port like PARTIAL RESERVE
+    checkIgnored("GS reverb send to chorus", gsMsg(0x40, 0x01, 0x36, 0x20), {
+        system: "gs",
+        parameter: "reverbSendToChorus",
+        devicePort: 0,
+        data: [0x20]
+    });
+    checkIgnored(
+        "GS reverb send to chorus, block B",
+        gsMsg(0x50, 0x01, 0x36, 0x20),
+        { parameter: "reverbSendToChorus", devicePort: 1, data: [0x20] }
+    );
     // Rx BANK SELECT stays a decoded value only
     checkIgnored("GS Rx BANK SELECT", gsMsg(0x40, 0x12, 0x23, 0), {
         parameter: "rxBankSelect",
