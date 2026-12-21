@@ -12,9 +12,9 @@ import {
     outputSystem
 } from "./edit_rules";
 import { warnOnce } from "./part_status";
-import { drumSetupReaches, xgGroupBase } from "../state_tracker/part_rules";
+import { drumSetupReaches } from "../state_tracker/part_rules";
 import { MIDIControllers } from "../../enums";
-import { mapDrumWriteBacks } from "./write_for_part";
+import { mapDrumWriteBacks, partSysExReaches } from "./write_for_part";
 import { shouldClearChannelDrum } from "./locks";
 
 /**
@@ -191,8 +191,8 @@ export function handleSysEx(
             return MIDIUtils.fromAnalyzedMessage(keep, options);
         };
         // The poly mode and the bank selects go back as the part SysEx only, never as their channel messages:
-        // CC 126/127 end the held notes and GM ignores CC 0/32. Both systems have a part SysEx for them,
-        // So they get the one of the system the editor writes for, like the locks
+        // CC 126/127 end the held notes and GM ignores CC 0/32. Both systems have a part SysEx for them.
+        // Like the locks, they get the one of the system the editor writes for
         const sysExOnly =
             (keep.type === "Channel MIDI Param" &&
                 keep.parameter === "polyMode") ||
@@ -201,13 +201,7 @@ export function handleSysEx(
                     keep.controller === MIDIControllers.bankSelectLSB));
         const sysExOnlyForm = (devicePort: number) => {
             const written = outputSystem(ctx) === "xg" ? "xg" : "gs";
-            // GS addresses the parts of the port and its pair, XG the group of 4 ports
-            const reaches =
-                written === "gs"
-                    ? MIDIUtils.gsBlockFor(part, devicePort) !== -1
-                    : part >= xgGroupBase(devicePort) &&
-                      part <= xgGroupBase(devicePort) + 0x3f;
-            if (reaches)
+            if (partSysExReaches(written, part, devicePort))
                 return MIDIUtils.fromAnalyzedMessage(keep, {
                     ticks: e.ticks,
                     preferredSystem: written,

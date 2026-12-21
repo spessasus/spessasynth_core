@@ -5936,8 +5936,9 @@ function rxOffMapEditFile(rxBack: number | undefined) {
     );
 }
 
-// Bulk dumps. A dump that holds a locked or cleared entry is written again as its kept entries, each as its own
-// Message. The poly mode and the bank selects go back as part SysEx: CC 126/127 end held notes and GM ignores CC 0/32
+// Bulk dumps. A dump that holds a locked or cleared entry is written again as its kept entries.
+// Each kept entry is its own message. The poly mode and the bank selects go back as part SysEx:
+// CC 126/127 end held notes and GM ignores CC 0/32
 
 // XG MULTI PART of part 1 (08 01 00, 41 bytes): the spec defaults (poly mode, bank 0) with program 0x10
 const XG_MULTI_PART = [
@@ -6011,8 +6012,7 @@ function gsPartRecord(program: number, rxChannel: number) {
 
 /**
  * A file with a reset and a dump at tick 10 on track 0 and a note on each given channel from tick 96 on track 1,
- * edited with
- * the given channel changes.
+ * edited with the given channel changes.
  */
 function dumpFile(
     system: "gs" | "xg",
@@ -6179,8 +6179,8 @@ const LOCKED_PROGRAM = {
     );
 }
 
-// 136. GS: a packet that holds part 1 (program 0x10) and the start of part 2 (program 0x30), and the edit clears
-// Part 1. Part 1's entries go, part 2's stay, its bank as GS part SysEx
+// 136. GS: a packet that holds part 1 (program 0x10) and the start of part 2 (program 0x30).
+// The edit clears part 1. Part 1's entries go, part 2's stay, its bank as GS part SysEx
 {
     const midi = dumpFile(
         "gs",
@@ -6243,8 +6243,9 @@ for (const system of ["xg", "gs"] as const) {
     );
 }
 
-// 138. GS: a packet with the extension records of part 1 (channel 0) and part 2 (channel 1), each with a tone map
-// Number and a TONE MAP-0 NUMBER. Part 1's patch is locked, so both of its entries go, like its bank selects.
+// 138. GS: a packet with the extension records of part 1 (channel 0) and part 2 (channel 1).
+// Each has a tone map number and a TONE MAP-0 NUMBER.
+// Part 1's patch is locked, so both of its entries go, like its bank selects.
 // Part 2 keeps both, the tone map number (CC 32) as GS part SysEx
 {
     const extension = (toneMap: number, toneMap0: number) => {
@@ -6283,8 +6284,8 @@ for (const system of ["xg", "gs"] as const) {
     );
 }
 
-// 139. XG dump in a file the edit writes as GS (the requested system): the kept poly mode and bank selects of the
-// Dump follow the output, they come back as GS part SysEx
+// 139. XG dump in a file the edit writes as GS (the requested system).
+// The kept poly mode and bank selects of the dump follow the output, they come back as GS part SysEx
 {
     const midi = new MIDIBuilder({ name: "dump", format: 1 });
     midi.addTrack("track 1");

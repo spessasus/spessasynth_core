@@ -107,6 +107,24 @@ function sysExSystemOf(system: MIDISystem, forms: SysExForms) {
 }
 
 /**
+ * Checks if a part System Exclusive sent from a device port reaches a part.
+ * GS addresses the parts of the port and its pair, XG the group of 4 ports.
+ * @param system The system of the System Exclusive.
+ * @param part The part.
+ * @param devicePort The device port it is sent from.
+ */
+export function partSysExReaches(
+    system: "gs" | "xg",
+    part: number,
+    devicePort: number
+) {
+    return system === "gs"
+        ? MIDIUtils.gsBlockFor(part, devicePort) !== -1
+        : part >= xgGroupBase(devicePort) &&
+              part <= xgGroupBase(devicePort) + 0x3f;
+}
+
+/**
  * How a lock unit is written.
  */
 interface UnitForm {
@@ -616,14 +634,11 @@ function findPlace(
         {
             channel: hasChannelForm ? channelForm : undefined,
             sysEx: (devicePort, ticks) => {
-                if (sysEx === undefined) return undefined;
-                // GS addresses the parts of the port and its pair, XG the group of 4 ports
-                const reaches =
-                    sysEx === "gs"
-                        ? MIDIUtils.gsBlockFor(part, devicePort) !== -1
-                        : part >= xgGroupBase(devicePort) &&
-                          part <= xgGroupBase(devicePort) + 0x3f;
-                if (!reaches) return undefined;
+                if (
+                    sysEx === undefined ||
+                    !partSysExReaches(sysEx, part, devicePort)
+                )
+                    return undefined;
                 if (form.partSysEx)
                     return [
                         MIDIMessage.systemExclusive(
