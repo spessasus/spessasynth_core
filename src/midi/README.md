@@ -57,7 +57,9 @@ The `midi_tools/` directory.
   and part parameter addresses, the XG effect block layouts, the XG and GS parameters the synth has no sound for) and constants. Addresses with their own value rules
   stay code in `midi_utils.ts`.
 - `xg_bulk_dump.ts` - the blocks of the XG parameter change tables and `splitXGBulkDump`, which splits an XG bulk dump
-  into the parameter changes it stands for. `analyzeSysEx` decodes each of them and joins the results.
+  into the parameter changes it stands for, the way S-YXG50 receives it (no byte count or checksum check, any
+  parameter of a block may start it, the data stops at the block end). `analyzeSysEx` decodes each of them and joins
+  the results.
 - `roland_bulk_dump.ts` - `splitGSBulkDump`, which splits a GS bulk dump packet (SYSTEM/PATCH of groups A and B and
   DRUM SETUP of group A) into the real time messages it stands for, and `gsPacketChecksum`. `analyzeSysEx` decodes each
   message and joins the results.

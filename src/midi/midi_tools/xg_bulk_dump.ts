@@ -17,7 +17,7 @@ interface XGBulkBlock {
      */
     address: readonly [number, number, number];
     /**
-     * The TOTAL SIZE of the block, the byte count of its dump.
+     * The TOTAL SIZE of the block, the byte count of a dump of the whole block.
      */
     size: number;
     /**
@@ -29,7 +29,7 @@ interface XGBulkBlock {
      */
     unused?: readonly number[];
     /**
-     * The one-byte forms of the effect parameters 1-10, by their third address byte. A dump always holds them,
+     * The one-byte forms of the effect parameters 1-10, by their third address byte. A dump of the whole block holds them,
      * but the bulk reception ignores them when the dump's effect type uses the MSB and LSB forms
      * (see {@link XG_MSB_PARAMETER_TYPES}), so they give no message then.
      */
@@ -192,25 +192,32 @@ export const XG_BULK_BLOCKS: readonly XGBulkBlock[] = [
 ];
 
 /**
- * Splits an XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) into the parameter change messages it stands for.
- * A dump holds one whole block of the parameter change tables (Yamaha XG spec v1.32, page 19), so each parameter of
- * the block becomes one message, in address order. Parameters of more than one byte stay whole, the unused bytes give
- * no message.
+ * Splits an XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) into the parameter change messages it stands for,
+ * the way S-YXG50 receives it (verified on S-YXG50).
+ * The byte count and the checksum are never checked. The data runs from the start address up to the byte before the
+ * end of the message (F7, any other status byte or the end of the array), that last byte is the checksum.
+ * The start may be any parameter of a block. The data fills the parameters from there in address order and stops at the
+ * end of the block, the bytes after it are ignored. A parameter of more than one byte that the data cuts off is left
+ * out. Parameters of more than one byte stay whole, the unused bytes give no message.
  * @param syx The dump, without F0.
  * @returns The parameter change messages (`43 1n 4C a1 a2 a3 data... F7`, without F0, `n` is the dump's device
- * number), or undefined if the dump is malformed: the address isn't the start of a block, the byte count isn't the
- * block's size, the data is cut off or the checksum is wrong.
+ * number), or undefined if the dump can't be received (the start address isn't a parameter of a block) or gives no
+ * message.
  */
 export function splitXGBulkDump(syx: SysExAcceptedArray) {
     if (syx[0] !== 0x43 || (syx[1] & 0xf0) !== 0x00 || syx[2] !== 0x4c)
         return undefined;
-    const count = (syx[3] << 7) | syx[4];
+    // The message ends at the first status byte (normally F7) or at the end of the array
+    let end = 3;
+    while (end < syx.length && syx[end] <= 0x7f) end++;
+    // The byte count and the three address bytes come before the data
+    if (end < 8) return undefined;
     const a1 = syx[5];
     const a2 = syx[6];
     const a3 = syx[7];
     const block = XG_BULK_BLOCKS.find((b) => {
         const [b1, b2, b3] = b.address;
-        if (b3 !== a3) return false;
+        if (a3 < b3 || a3 >= b3 + b.size) return false;
         switch (b.kind) {
             case "fixed": {
                 return b1 === a1 && b2 === a2;
@@ -225,38 +232,39 @@ export function splitXGBulkDump(syx: SysExAcceptedArray) {
             }
         }
     });
-    if (block?.size !== count) return undefined;
-    // The checksum makes the low seven bits of the byte count, address, data and itself zero
-    const checksum = 8 + count;
-    let sum = 0;
-    for (let i = 3; i <= checksum; i++) {
-        const byte = syx[i];
-        if (byte === undefined || byte > 0x7f) return undefined;
-        sum += byte;
-    }
-    if ((sum & 0x7f) !== 0) return undefined;
-    // More data after the checksum means the byte count is wrong
-    const after = syx[checksum + 1];
-    if (after !== undefined && after <= 0x7f) return undefined;
+    if (!block) return undefined;
+    const blockStart = block.address[2];
+    const blockEnd = blockStart + block.size;
+    // The start must be a parameter, not the second byte of one
+    let address = blockStart;
+    while (address < a3) address += block.wide?.[address] ?? 1;
+    if (address !== a3) return undefined;
 
-    // The type MSB is the first data byte of a block that has short forms
+    // The last byte before the end is the checksum, it is never data
+    const dataEnd = end - 1;
+    // The type MSB is the first data byte of a block that has short forms.
+    // A dump that starts after it doesn't hold the type, so its short forms are read like parameter changes
     const skipped =
-        block.shortForms !== undefined && XG_MSB_PARAMETER_TYPES.has(syx[8])
+        block.shortForms !== undefined &&
+        a3 === blockStart &&
+        dataEnd > 8 &&
+        XG_MSB_PARAMETER_TYPES.has(syx[8])
             ? block.shortForms
             : undefined;
     const device = 0x10 | (syx[1] & 0x0f);
     const messages = new Array<number[]>();
-    for (let offset = 0; offset < count;) {
-        const address = a3 + offset;
+    for (let i = 8; address < blockEnd;) {
         const size = block.wide?.[address] ?? 1;
+        // S-YXG50 drops a value the end of the data cuts off and keeps the ones before it
+        if (i + size > dataEnd) break;
         if (!block.unused?.includes(address) && !skipped?.includes(address)) {
             const message = [0x43, device, 0x4c, a1, a2, address];
-            for (let i = 8 + offset; i < 8 + offset + size; i++)
-                message.push(syx[i]);
+            for (let j = i; j < i + size; j++) message.push(syx[j]);
             message.push(0xf7);
             messages.push(message);
         }
-        offset += size;
+        address += size;
+        i += size;
     }
-    return messages;
+    return messages.length > 0 ? messages : undefined;
 }

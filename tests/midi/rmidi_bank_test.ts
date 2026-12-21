@@ -385,6 +385,53 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("xg bulk dump one port", m, out);
 }
 
+// One-port XG files with dumps that hold part of the MULTI PART block, received like S-YXG50: one from 08 01 01
+// (bank MSB to program) and a short one from 08 01 00 with a wrong byte count and checksum. At offset 0 each stays
+// One event, at offset 1 it is split with the corrected bank
+{
+    const partial = (address: number, data: number[]) => [
+        0x43,
+        0x00,
+        0x4c,
+        0x00,
+        0x7f,
+        0x08,
+        0x01,
+        address,
+        ...data,
+        0x00,
+        0xf7
+    ];
+    const dumps: [string, number[]][] = [
+        ["mid-block", partial(0x01, [0x00, 0x00, 0x00, 0x01])],
+        ["short", partial(0x00, [0x02, 0x00, 0x00, 0x00])]
+    ];
+    for (const [name, dump] of dumps) {
+        const dumpText = `syx ${dump.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
+        const m = new MIDIBuilder({ name: `xg ${name} dump`, format: 1 });
+        m.addTrack("A", 0);
+        m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "xg").data]);
+        m.systemExclusive(5, 1, dump);
+        m.noteOn(20, 1, 1, 60, 100);
+        m.noteOff(100, 1, 1, 60);
+        const kept = eventsOf(writeAndRead(m, 0), 1);
+        check(
+            `xg ${name} dump: at offset 0 the dump is written back as one event`,
+            kept.includes(dumpText),
+            kept.join(", ")
+        );
+        const out = writeAndRead(m);
+        const moved = eventsOf(out, 1);
+        check(
+            `xg ${name} dump: at offset 1 the dump is split with the corrected bank`,
+            !moved.includes(dumpText) &&
+                moved.includes("syx 43 10 4c 08 01 01 01 f7"),
+            moved.join(", ")
+        );
+        checkPlays(`xg ${name} dump`, m, out);
+    }
+}
+
 // A one-port GS file with a SYSTEM/PATCH packet that holds part 1's record (bank 8, program 0).
 // The packet is on the track of the notes. At offset 0 it is written back byte for byte.
 // At offset 1 part 1's bank moves, so the packet is written as its real time messages, which stay part SysEx

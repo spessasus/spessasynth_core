@@ -1,6 +1,9 @@
 // Assertion tests for the XG bulk dumps (43 0n 4C bh bl ah am al data... sum).
 // A dump gives the joined results of the parameter changes it stands for, from the same port.
-// A malformed dump, or one with a byte that can't be read, is one Other With Data and nothing of it applies.
+// It is received like S-YXG50 does: no byte count or checksum check, any parameter of a block may start it.
+// The data stops at the block end.
+// A dump that doesn't start on a parameter, or one with a byte that can't be read, is one Other With Data.
+// Nothing of such a dump applies.
 // Usage: npx tsx tests/midi/sysex/xg_bulk_dump_test.ts
 import {
     type AnalyzedMessage,
@@ -200,43 +203,170 @@ const joined = (singles: number[][], port: number) =>
     });
 }
 
-// 4. Malformed dumps: one Other With Data
+// 4. Dumps S-YXG50 ignores: one Other With Data
 {
-    const good = multiPartDump();
     const cases: [string, number[]][] = [
         [
-            "starts in the middle of a block",
-            dump(0, [0x08, 0x01, 0x01], MULTI_PART.slice(1))
+            "starts on the second byte of the detune",
+            dump(0, [0x08, 0x01, 0x0a], MULTI_PART.slice(0x0a))
         ],
         [
-            "byte count isn't the block's size",
-            dump(0, [0x08, 0x01, 0x00], MULTI_PART.slice(0, 0x28))
+            "starts on the variation type LSB",
+            dump(0, [0x02, 0x01, 0x41], new Array<number>(0x20).fill(0x00))
         ],
         [
-            "byte count past the block",
-            dump(0, [0x08, 0x01, 0x00], [...MULTI_PART, 0x00])
+            "starts past the block's last address",
+            dump(0, [0x08, 0x01, 0x29], [0x00, 0x00])
         ],
-        ["cut off", good.slice(0, 20)],
-        ["cut off before the checksum", good.slice(0, -2)],
-        [
-            "bad checksum",
-            good.map((b, i) => (i === good.length - 2 ? (b + 1) & 0x7f : b))
-        ],
-        ["more data after the checksum", [...good.slice(0, -1), 0x00, 0xf7]],
         [
             "address outside every block",
             dump(0, [0x01, 0x00, 0x00], new Array<number>(0x10).fill(0x20))
         ],
-        ["no byte count", [0x43, 0x00, 0x4c, 0xf7]]
+        ["no data, only the checksum", dump(0, [0x08, 0x01, 0x00], [])],
+        ["no byte count", [0x43, 0x00, 0x4c, 0xf7]],
+        ["cut in the address", [0x43, 0x00, 0x4c, 0x00, 0x29, 0x08, 0x01]]
     ];
     for (const [name, syx] of cases) {
         const results = MIDIUtils.analyzeSysEx(syx);
         check(
-            `malformed, ${name}: Other With Data`,
+            `ignored, ${name}: Other With Data`,
             otherWithData(results),
             JSON.stringify(results)
         );
     }
+}
+
+// 4b. Dumps S-YXG50 receives although the count or the checksum is off, or the start is inside the block
+{
+    const good = multiPartDump();
+    const expected = JSON.stringify(joined(multiPartSingles(), 0));
+    const same = (name: string, syx: number[]) => {
+        const results = MIDIUtils.analyzeSysEx(syx);
+        check(
+            `${name}: same results as the single messages`,
+            JSON.stringify(results) === expected,
+            JSON.stringify(results)
+        );
+    };
+    same(
+        "bad checksum",
+        good.map((b, i) => (i === good.length - 2 ? (b + 1) & 0x7f : b))
+    );
+    same(
+        "wrong byte count",
+        good.map((b, i) => (i === 4 ? 0x05 : b))
+    );
+    same("no F7", good.slice(0, -1));
+    // Bytes past the block end don't spill into the next block (08 01 30)
+    const long = dump(0, [0x08, 0x01, 0x00], [...MULTI_PART, 0x11, 0x22]);
+    same("data past the block end", long);
+    // A start inside the block equals the single messages from there
+    const fromVolume = MIDIUtils.analyzeSysEx(
+        dump(0, [0x08, 0x01, 0x0b], MULTI_PART.slice(0x0b))
+    );
+    check(
+        "start at the volume: same results as the single messages from there",
+        JSON.stringify(fromVolume) ===
+            JSON.stringify(
+                joined(
+                    multiPartSingles().filter((m) => m[5] >= 0x0b),
+                    0
+                )
+            ),
+        JSON.stringify(fromVolume)
+    );
+    // The end of the data cuts the detune (09 0A): the values before it are kept, the detune is left out
+    const cut = splitXGBulkDump(
+        dump(0, [0x08, 0x01, 0x00], MULTI_PART.slice(0, 0x0a))
+    );
+    check(
+        "data cut in the detune: 00-08 kept, no detune",
+        cut?.length === 9 && cut.at(-1)?.[5] === 0x08,
+        JSON.stringify(cut)
+    );
+}
+
+// 4c. Variation dump of 32 bytes (count 0x20): parameters 02 01 40-5F, 02 01 60 is not touched
+{
+    const variation = new Array<number>(0x20).fill(0x00);
+    variation[0] = 0x41;
+    const syx = dump(0, [0x02, 0x01, 0x40], variation);
+    check("variation dump: count 0x20", syx[4] === 0x20);
+    const split = splitXGBulkDump(syx);
+    check(
+        "variation dump of 32 bytes: 21 parameters up to 02 01 5F",
+        split?.length === 21 &&
+            split.at(-1)?.[5] === 0x5f &&
+            split.every((m) => m[5] !== 0x60),
+        JSON.stringify(split)
+    );
+    const results = MIDIUtils.analyzeSysEx(syx);
+    check(
+        "variation dump of 32 bytes: decoded",
+        results.length > 0 &&
+            results.every((r) => r.type !== "Other With Data"),
+        JSON.stringify(results)
+    );
+    const singles = split?.map((m) => [...m]) ?? [];
+    check(
+        "variation dump of 32 bytes: same results as the single messages",
+        JSON.stringify(results) === JSON.stringify(joined(singles, 0))
+    );
+}
+
+// 4d. A drum setup split in two packets (30 1F 00 count 0E, then 30 1F 0E count 2) equals the 16 single messages
+{
+    const values = [
+        0x40, 0x40, 0x79, 0x00, 0x40, 0x7f, 0x7f, 0x7f, 0x00, 0x00, 0x01, 0x40,
+        0x40, 0x40, 0x40, 0x40
+    ];
+    const first = dump(0, [0x30, 0x1f, 0x00], values.slice(0, 0x0e));
+    const second = dump(0, [0x30, 0x1f, 0x0e], values.slice(0x0e));
+    const pair = [first, second].flatMap((m) => MIDIUtils.analyzeSysEx(m));
+    const singles = joined(
+        values.map((v, a) => xg(0, 0x30, 0x1f, a, v)),
+        0
+    );
+    check(
+        "drum setup pair: same results as the 16 single messages",
+        pair.length === 16 && JSON.stringify(pair) === JSON.stringify(singles),
+        JSON.stringify(pair)
+    );
+}
+
+// 4e. SYSTEM dump from the attenuator: the attenuator and the transpose, like their single messages
+{
+    const results = MIDIUtils.analyzeSysEx(
+        dump(0, [0x00, 0x00, 0x05], [0x10, 0x43])
+    );
+    check(
+        "SYSTEM dump from 00 00 05: same results as the single messages",
+        JSON.stringify(results) ===
+            JSON.stringify(
+                joined(
+                    [
+                        xg(0, 0x00, 0x00, 0x05, 0x10),
+                        xg(0, 0x00, 0x00, 0x06, 0x43)
+                    ],
+                    0
+                )
+            ),
+        JSON.stringify(results)
+    );
+    // From the master volume, the volume and the attenuator still become one volume
+    const fromVolume = MIDIUtils.analyzeSysEx(
+        dump(0, [0x00, 0x00, 0x04], [0x40, 0x00, 0x40])
+    );
+    const volumes = fromVolume.filter(
+        (r) => r.type === "Global MIDI Param" && r.parameter === "volume"
+    );
+    check(
+        "SYSTEM dump from 00 00 04: one volume of 0x40",
+        volumes.length === 1 &&
+            volumes[0].type === "Global MIDI Param" &&
+            volumes[0].value === 0x40 / 127,
+        JSON.stringify(fromVolume)
+    );
 }
 
 // 5. A byte the analyzer can't read spoils the whole dump. Rcv CHANNEL 0x40 is not a channel.

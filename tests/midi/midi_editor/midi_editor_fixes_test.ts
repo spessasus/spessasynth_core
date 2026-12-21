@@ -6323,5 +6323,71 @@ for (const system of ["xg", "gs"] as const) {
     );
 }
 
+// 140. XG dumps that hold only part of the MULTI PART block: one from 08 01 01 (bank MSB to mono/poly mode) and a short
+// One from 08 01 00 with a wrong byte count and checksum, both received like S-YXG50.
+// A locked program removes the dump's patch entries, the rest comes back. With nothing locked the bytes stay
+{
+    const partial = (address: number, data: number[]) => [
+        0x43,
+        0x00,
+        0x4c,
+        0x00,
+        0x7f,
+        0x08,
+        0x01,
+        address,
+        ...data,
+        0x00,
+        0xf7
+    ];
+    const dumps: [string, number[]][] = [
+        ["mid-block", partial(0x01, [0x00, 0x00, 0x10, 0x01, 0x01])],
+        ["short", partial(0x00, [0x02, 0x00, 0x00, 0x10])]
+    ];
+    for (const [name, dump] of dumps) {
+        const midi = dumpFile("xg", dump, [1], new Map([[1, LOCKED_PROGRAM]]));
+        const { results } = atDump(midi);
+        const synth = playStart(midi);
+        check(
+            `140. a ${name} XG dump with a locked program: the dump and its program go, the rest comes back as XG SysEx`,
+            partResult(results, 1, "Program Change") === undefined &&
+                partResult(results, 1, "Controller Change") === undefined &&
+                !midi.tracks[0].events.some(
+                    (e) =>
+                        e.data.length === dump.length &&
+                        e.data.every((b, i) => b === dump[i])
+                ) &&
+                (name === "short" ||
+                    partResult(results, 1, "Channel MIDI Param", "polyMode")
+                        ?.system === "xg") &&
+                synth.midiChannels[1].patch.program === 0x20,
+            `program ${synth.midiChannels[1].patch.program}`
+        );
+        const untouched = dumpFile(
+            "xg",
+            dump,
+            [1, 3],
+            new Map([
+                [
+                    3,
+                    { controllers: new Map([[MIDIControllers.mainVolume, 90]]) }
+                ]
+            ])
+        );
+        const kept = untouched.tracks[0].events.filter(
+            (e) =>
+                e.statusByte === MIDIMessageTypes.systemExclusive &&
+                e.data.length === dump.length &&
+                e.data.every((b, i) => b === dump[i])
+        );
+        check(
+            `140. an untouched ${name} XG dump keeps its bytes`,
+            kept.length === 1 &&
+                playStart(untouched).midiChannels[1].patch.program === 0x10,
+            `${kept.length} copies`
+        );
+    }
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

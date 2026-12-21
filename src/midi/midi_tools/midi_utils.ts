@@ -2409,7 +2409,7 @@ function analyzeXG(
     port: number
 ): AnalyzedMessage.SysEx[] {
     if (syx[2] === 0x4c && (syx[1] & 0xf0) === 0x00) {
-        // A bulk dump (0n) holds one whole block, it gives the results of the parameter changes it stands for
+        // A bulk dump (0n) holds a block or a part of one, it gives the results of the parameter changes it stands for
         const messages = splitXGBulkDump(syx);
         if (!messages) return unrecognized(syx);
         const results = new Array<AnalyzedMessage.SysEx>();

@@ -752,15 +752,24 @@ Verified on hardware.
 
 #### Bulk Dump
 
-An XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) holds one whole block of the XG parameter change tables,
-starting at the block's first address with the block's TOTAL SIZE as the byte count (XG spec v1.32, page 19).
+An XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) holds a block of the XG parameter change tables. The XG spec
+v1.32 (page 19) has it start at the block's first address with the block's TOTAL SIZE as the byte count.
 SpessaSynth reads it as the parameter changes it stands for (`43 1n 4C`), one per parameter, with the same results
 from the same port. A display letters or bitmap block is one {@link SynthesizerEvent.displayMessage `displayMessage`}
 event with that parameter change. The device ID {@link GlobalSystemParameter.deviceID `deviceID`} `0x1n` also
 takes the dumps of device `n`.
 
-A dump that doesn't start a block, whose byte count isn't the block's size, that is cut off, that has a wrong checksum
-or that holds a value the parameter change would ignore is ignored as a whole.
+The dump is received like S-YXG50 receives it (verified on S-YXG50):
+
+- The byte count and the checksum are never checked. The data runs from the address to the byte before F7, and that
+  last byte is the checksum.
+- The dump may start at any parameter of a block. The data fills the parameters from there and stops at the end of
+  the block. Bytes after the block's last parameter are ignored and never reach the next block.
+- A parameter of more than one byte that the data cuts off is left out, the parameters before it are kept.
+- A dump that starts on no block, past the block's last address or on the second byte of a parameter (such as
+  `02 01 41`, the variation type LSB) is ignored as a whole.
+
+A dump that holds a value the parameter change would ignore is ignored as a whole too.
 The parameters of a dump that are decoded and not played (see [Decoded, not played](#decoded-not-played)) come out
 as {@link AnalyzedMessage.IgnoredParam `Ignored Param`} results, like their single messages do.
 
