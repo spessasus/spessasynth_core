@@ -339,6 +339,52 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
 }
 
+// A one-port XG file with a MULTI PART dump for part 1 on the track of its notes. Part 1 is the only part on
+// Channel 1, but the dump's messages never become channel messages. At offset 0 nothing needs a correction and the
+// Dump is written back byte for byte. At offset 1 part 1's bank moves, so the dump is written as parameter changes
+{
+    const data = [
+        0x02, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x40, 0x08, 0x00, 0x64,
+        0x40, 0x40, 0x40, 0x00, 0x7f, 0x7f, 0x00, 0x28, 0x00, 0x40, 0x40, 0x40,
+        0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x0a, 0x00, 0x00, 0x42,
+        0x40, 0x40, 0x00, 0x00, 0x00
+    ];
+    const body = [0x00, data.length, 0x08, 0x01, 0x00, ...data];
+    const sum = body.reduce((a, b) => a + b, 0);
+    const multiPart = [
+        0x43,
+        0x00,
+        0x4c,
+        ...body,
+        (0x80 - (sum & 0x7f)) & 0x7f,
+        0xf7
+    ];
+    const dumpText = `syx ${multiPart.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
+    const m = new MIDIBuilder({ name: "xg bulk dump one port", format: 1 });
+    m.addTrack("A", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "xg").data]);
+    m.systemExclusive(5, 1, multiPart);
+    m.noteOn(20, 1, 1, 60, 100);
+    m.noteOff(100, 1, 1, 60);
+    const kept = eventsOf(writeAndRead(m, 0), 1);
+    check(
+        "xg bulk dump one port: at offset 0 the dump is written back as one event",
+        kept.filter((e) => e.startsWith("syx 43")).length === 2 &&
+            kept.includes(dumpText) &&
+            kept.every((e) => !e.startsWith("cc") && !e.startsWith("pc")),
+        kept.join(", ")
+    );
+    const out = writeAndRead(m);
+    const moved = eventsOf(out, 1);
+    check(
+        "xg bulk dump one port: at offset 1 the dump is split with the corrected bank",
+        !moved.includes(dumpText) &&
+            moved.includes("syx 43 10 4c 08 01 01 01 f7"),
+        moved.join(", ")
+    );
+    checkPlays("xg bulk dump one port", m, out);
+}
+
 // GS tone number on a part with its own channel (40 11 is part 1, channel 0): bank and program as one message,
 // The corrected bank goes either in the kept SysEx or in a channel pair, never both
 {

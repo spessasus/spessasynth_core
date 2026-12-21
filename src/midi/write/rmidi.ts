@@ -395,7 +395,9 @@ function correctBankOffsetInternal(
 
     // The writer corrects bytes in the XG parameter change layout only.
     // Before both walks, an XG bulk dump that selects a bank or a program is split into its parameter changes.
-    // Both walks then count the same selections. A dump the walk didn't touch goes back in one piece after it
+    // Both walks then count the same selections. A dump the walk didn't touch goes back in one piece after it.
+    // Its parameter changes never become channel messages, only a bank or program correction changes them
+    const splitMessages = new Set<MIDIMessage>();
     const splitDumps = new Array<{
         trackNum: number;
         dump: MIDIMessage;
@@ -429,6 +431,7 @@ function correctBankOffsetInternal(
             track.addEvents(i + 1, ...messages.slice(1));
             i += messages.length - 1;
             splitDumps.push({ trackNum, dump, messages });
+            for (const m of messages) splitMessages.add(m);
         }
     }
 
@@ -1161,6 +1164,7 @@ function correctBankOffsetInternal(
         for (const entry of analyzed) {
             if (
                 offset === undefined ||
+                splitMessages.has(e) ||
                 // A bank select becomes a channel message only outside GM, which ignores the channel message
                 !PartRules.hasEquivalentChannelForm(entry, outputSystem())
             )
