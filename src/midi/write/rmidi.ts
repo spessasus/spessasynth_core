@@ -21,6 +21,7 @@ import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tool
 import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
 import { splitXGBulkDump } from "../midi_tools/xg_bulk_dump";
+import { splitGSBulkDump } from "../midi_tools/roland_bulk_dump";
 import {
     MIDIStateTracker,
     type TrackerResult
@@ -114,6 +115,19 @@ function partSysExByte(data: Uint8Array, kind: number) {
         // The program is there when the message has two data bytes (the analyzer counts the F7 too)
         if (kind === -1 && data.length >= 11) return 8;
     }
+    return undefined;
+}
+
+/**
+ * Splits an XG bulk dump or a GS bulk dump packet into the parameter changes it stands for.
+ * @param data The message, without F0.
+ * @returns The parameter changes, or undefined if the message is not a dump that can be split.
+ */
+function splitBulkDump(data: Uint8Array) {
+    if (data[0] === 0x43 && (data[1] & 0xf0) === 0x00 && data[2] === 0x4c)
+        return splitXGBulkDump(data);
+    if (data[0] === 0x41 && data[2] === 0x42 && data[3] === 0x12)
+        return splitGSBulkDump(data);
     return undefined;
 }
 
@@ -393,8 +407,8 @@ function correctBankOffsetInternal(
         return parts;
     };
 
-    // The writer corrects bytes in the XG parameter change layout only.
-    // Before both walks, an XG bulk dump that selects a bank or a program is split into its parameter changes.
+    // The writer corrects bytes in the XG parameter change and GS data set layouts only.
+    // Before both walks, a dump (XG, or a GS packet) that selects a bank or a program becomes its parameter changes.
     // Both walks then count the same selections. A dump the walk didn't touch goes back in one piece after it.
     // Its parameter changes never become channel messages, only a bank or program correction changes them
     const splitMessages = new Set<MIDIMessage>();
@@ -406,15 +420,10 @@ function correctBankOffsetInternal(
     for (const [trackNum, track] of mid.tracks.entries()) {
         for (let i = 0; i < track.events.length; i++) {
             const dump = track.events[i];
-            const data = dump.data;
-            if (
-                dump.statusByte !== MIDIMessageTypes.systemExclusive ||
-                data[0] !== 0x43 ||
-                (data[1] & 0xf0) !== 0x00 ||
-                data[2] !== 0x4c
-            )
-                continue;
-            const selects = MIDIUtils.analyzeSysEx(data).some(
+            if (dump.statusByte !== MIDIMessageTypes.systemExclusive) continue;
+            const split = splitBulkDump(dump.data);
+            if (!split) continue;
+            const selects = MIDIUtils.analyzeSysEx(dump.data).some(
                 (entry) =>
                     entry.type === "Program Change" ||
                     (entry.type === "Controller Change" &&
@@ -422,8 +431,6 @@ function correctBankOffsetInternal(
                             entry.controller === MIDIControllers.bankSelectLSB))
             );
             if (!selects) continue;
-            const split = splitXGBulkDump(data);
-            if (!split) continue;
             const messages = split.map((m) =>
                 MIDIMessage.systemExclusive(dump.ticks, m)
             );
@@ -1119,7 +1126,7 @@ function correctBankOffsetInternal(
     for (const { trackNum, dump, messages } of splitDumps) {
         const track = mid.tracks[trackNum];
         const start = track.events.indexOf(messages[0]);
-        const split = splitXGBulkDump(dump.data);
+        const split = splitBulkDump(dump.data);
         const untouched =
             start !== -1 &&
             split !== undefined &&

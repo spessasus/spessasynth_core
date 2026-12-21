@@ -72,6 +72,7 @@ import {
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import { splitXGBulkDump } from "./xg_bulk_dump";
+import { gsPacketChecksum, splitGSBulkDump } from "./roland_bulk_dump";
 
 const OTHER = Object.freeze({ type: "Other" as const }) as {
     type: "Other";
@@ -2867,6 +2868,27 @@ function analyzeGS(
     )
         return unrecognized(syx);
 
+    // A bulk dump packet (48 and 49, 58 and 59 for block B) gives the results of the real time messages it stands for
+    if (
+        syx[4] === 0x48 ||
+        syx[4] === 0x49 ||
+        syx[4] === 0x58 ||
+        syx[4] === 0x59
+    ) {
+        const messages = splitGSBulkDump(syx);
+        // A packet that holds only bytes the synth leaves out sets nothing that can be read
+        if (!messages || messages.length === 0) return unrecognized(syx);
+        const results = new Array<AnalyzedMessage.SysEx>();
+        for (const message of messages) {
+            const decoded = analyzeGS(message, port);
+            // One parameter that can't be read spoils the whole packet, so nothing of it is applied
+            if (decoded.some((r) => r.type === "Other With Data"))
+                return unrecognized(syx);
+            results.push(...decoded);
+        }
+        return results;
+    }
+
     // Address
     const a1 = syx[4];
     const a2 = syx[5];
@@ -3003,12 +3025,15 @@ function analyzeGS(
     // Each packet carries one raw byte per key, starting at key a3 (real units always send 0).
     // Guessed by analyzing 95043-2.KYC.mid, verified on hardware
     if (a1 === 0x29) {
+        // A cut off packet or a wrong checksum spoils the whole packet
+        const checksum = gsPacketChecksum(syx);
+        if (checksum === undefined) return unrecognized(syx);
         // Packet B is the 12 character name (plus 4 zero bytes), shown on the display
         if ((a2 & 0x0f) === 0xb)
             return a2 >> 4 <= 1
                 ? [{ type: "Display Data", data: syx }]
                 : unrecognized(syx);
-        const dataLength = syx.length - 9;
+        const dataLength = checksum - 7;
         // Packets 0 to A match the real time parameters, packet 6 holds both Rx flags
         const actualDrumParam = [1, 2, 3, 4, 5, 6, -1, 9, 0xa, 0xb, 0xc][
             a2 & 0x0f

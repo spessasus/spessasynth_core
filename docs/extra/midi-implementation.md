@@ -554,12 +554,32 @@ They are only listed once a sound bank with presets is loaded.
 #### Bulk Dump
 
 Bulk dump messages set many parameters in one message.
+Sound Canvases send them when asked for a dump, and some files contain them in place of program changes and controllers.
 
-SpessaSynth currently recognizes the bulk dump messages for User Drum Set only.
-Each packet (`29 dp kk`, set `d`, packet `p`) carries one byte per key, starting at key `kk` (real units always send `00`).
+SpessaSynth reads each packet on its own as the real time messages above that it stands for, with the same results from
+the same port, so the packets may arrive over several ticks.
+The bank and program of a part come after the other parameters of the packet, so the part mode is set before the kit or
+tone is selected. Layout and values were verified on 88emu.
+
+| Block                         | Address                | Description                                                                                                                                                          |
+| ----------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SYSTEM/PATCH (with EXTENSION) | `48 xx xx`, `58 xx xx` | Master tune, volume, key shift and pan, the patch name, reverb, chorus and delay, EQ, EFX and the 16 part records, including the controllers and the part extension. |
+| DRUM SETUP                    | `49 xx xx`, `59 xx xx` | The drum setup parameters of both drum maps, including the map names.                                                                                                |
+| USER DRUM SET                 | `29 xx xx`             | The User Drum Set parameters, see below.                                                                                                                             |
+
+`4x` is group A (the `40` and `41` messages) and `5x` is group B (the block B messages `50` and `51`, which reach the
+other port of the pair A/B). Group B leaves out the common block and the EFX and EQ header, as the synthesizer has one
+set of them. The voice reserve (PARTIAL RESERVE, SC-55 only), REVERB SEND LEVEL TO CHORUS and the undocumented bytes
+of the dump are left out too. A packet that holds only such bytes, has a wrong checksum, is cut off or holds a value
+the real time message would ignore is ignored as a whole.
+SETUP (`08 xx xx`), USER TONE (`28 xx xx`), USER EFX (`2A xx xx`), USER PATCH (`2B xx xx`) and the SC-8850 groups C and
+D (`68` to `79`) are not supported.
+
+User Drum Set packets (`29 dp kk`, set `d`, packet `p`) carry one byte per key, starting at key `kk` (real units always send `00`).
 Packets `0` to `A` set the parameters in the table above in order, except packet `6`, which holds both Rx flags:
 bit 0 is Rx NOTE OFF, bit 4 is Rx NOTE ON, and bit 3 is ignored. Packet `B` is the 12 character name of the set,
 which emits a {@link SynthesizerEvent.displayMessage `displayMessage`} event like USER DRUM MAP NAME.
+A packet with a wrong checksum or cut off is ignored.
 
 ### Yamaha XG
 

@@ -385,6 +385,66 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("xg bulk dump one port", m, out);
 }
 
+// A one-port GS file with a SYSTEM/PATCH packet that holds part 1's record (bank 8, program 0).
+// The packet is on the track of the notes. At offset 0 it is written back byte for byte.
+// At offset 1 part 1's bank moves, so the packet is written as its real time messages, which stay part SysEx
+{
+    const record = new Array<number>(0x38).fill(0x40);
+    record[0x00] = 8;
+    record[0x01] = 0;
+    record[0x02] = 0xff;
+    record[0x03] = 0xff;
+    record[0x04] = 0x00;
+    record[0x05] = 0x81;
+    record[0x07] = 0x80;
+    record[0x08] = 100;
+    record[0x18] = 0x00;
+    record[0x2b] = 0x00;
+    record[0x37] = 0x00;
+    // Part 1's record starts at decoded offset B8, nibble offset 170
+    const nibbles = record.flatMap((b) => [b >> 4, b & 0x0f]);
+    const sum = [0x48, 0x02, 0x70, ...nibbles].reduce((a, b) => a + b, 0);
+    const packet = [
+        0x41,
+        0x10,
+        0x42,
+        0x12,
+        0x48,
+        0x02,
+        0x70,
+        ...nibbles,
+        (0x80 - (sum & 0x7f)) & 0x7f,
+        0xf7
+    ];
+    const packetText = `syx ${packet.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
+    const m = new MIDIBuilder({ name: "gs bulk dump one port", format: 1 });
+    m.addTrack("A", 0);
+    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+    m.systemExclusive(5, 1, packet);
+    m.noteOn(20, 1, 0, 60, 100);
+    m.noteOff(100, 1, 0, 60);
+    const kept = eventsOf(writeAndRead(m, 0), 1);
+    check(
+        "gs bulk dump one port: at offset 0 the packet is written back as one event",
+        kept.filter((e) => e.startsWith("syx 41")).length === 2 &&
+            kept.includes(packetText) &&
+            kept.every((e) => !e.startsWith("cc") && !e.startsWith("pc")),
+        kept.join(", ")
+    );
+    const out = writeAndRead(m);
+    const moved = eventsOf(out, 1);
+    check(
+        "gs bulk dump one port: at offset 1 the packet is split with the corrected bank",
+        !moved.includes(packetText) &&
+            moved.some((e) =>
+                e.startsWith("syx 41 10 42 12 40 11 00 09 00 ")
+            ) &&
+            moved.every((e) => !e.startsWith("cc") && !e.startsWith("pc")),
+        moved.join(", ")
+    );
+    checkPlays("gs bulk dump one port", m, out);
+}
+
 // GS tone number on a part with its own channel (40 11 is part 1, channel 0): bank and program as one message,
 // The corrected bank goes either in the kept SysEx or in a channel pair, never both
 {
