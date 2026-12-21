@@ -169,6 +169,7 @@ export function systemExclusive(
             case "Scale Tuning":
             case "Octave Tuning":
             case "Key Tuning":
+            case "Ignored Param":
             case "Other With Data": {
                 break;
             }

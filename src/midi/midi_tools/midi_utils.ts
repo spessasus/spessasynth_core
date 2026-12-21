@@ -63,7 +63,9 @@ import {
     type PlainPartParameter,
     XG_DRUM_PARAMETER_BY_ADDRESS,
     XG_PART_CONTROLLER_BY_ADDRESS,
-    XG_PART_PARAMETER_BY_ADDRESS
+    XG_PART_PARAMETER_BY_ADDRESS,
+    XG_IGNORED_PARAMETERS,
+    findXGIgnoredParameter
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 
@@ -1328,6 +1330,74 @@ function encodeSysEx(
             );
         }
 
+        case "Ignored Param": {
+            const name = `Ignored Param ${msg.parameter}`;
+            const entry =
+                msg.system === "xg" &&
+                Object.hasOwn(XG_IGNORED_PARAMETERS, msg.parameter)
+                    ? XG_IGNORED_PARAMETERS[msg.parameter]
+                    : undefined;
+            if (!entry) {
+                throw new Error(
+                    `Invalid ${msg.system.toUpperCase()} ignored parameter: ${msg.parameter}`
+                );
+            }
+            if (msg.data.length !== entry.size) {
+                throw new Error(
+                    `${name} takes ${entry.size} data bytes, got ${msg.data.length}.`
+                );
+            }
+            const [a1, a2, a3] = entry.address;
+            const data = [...msg.data];
+            switch (entry.kind) {
+                case "global": {
+                    return xg(a1, a2, a3, data);
+                }
+
+                case "part": {
+                    if (!("part" in msg))
+                        throw new Error(`${name} has no part.`);
+                    return xg(a1, xgPartNumber(msg.part, port), a3, data);
+                }
+
+                case "drum": {
+                    if (!("drumMap" in msg))
+                        throw new Error(`${name} has no drum map.`);
+                    const setup = msg.drumMap - DEFAULT_XG_DRUM_MAP;
+                    if (
+                        !Number.isSafeInteger(setup) ||
+                        setup < 0 ||
+                        setup > 15
+                    ) {
+                        throw new Error(
+                            `Invalid XG drum setup: ${msg.drumMap}`
+                        );
+                    }
+                    return xg(a1 | setup, msg.key, a3, data);
+                }
+
+                case "insertion": {
+                    if (!("insertionNumber" in msg))
+                        throw new Error(`${name} has no insertion number.`);
+                    return xg(a1, msg.insertionNumber, a3, data);
+                }
+
+                case "adPart": {
+                    if (!("adPart" in msg))
+                        throw new Error(`${name} has no A/D part.`);
+                    return xg(a1, msg.adPart, a3, data);
+                }
+
+                case "pluginBoard": {
+                    if (!("board" in msg))
+                        throw new Error(`${name} has no plugin board.`);
+                    return xg(a1, msg.board, msg.serial, data);
+                }
+            }
+            // The switch covers every kind
+            throw new Error(`${name} has an unknown address.`);
+        }
+
         case "Scale Tuning": {
             const { note } = msg;
             if (!Number.isSafeInteger(note) || note < 0 || note > 11) {
@@ -2178,6 +2248,66 @@ function readXGEffect<Named extends string>(
         : undefined;
 }
 
+/**
+ * Reads an XG parameter that the synthesizer has no sound for (see {@link XG_IGNORED_PARAMETERS}).
+ * Returns undefined if the address isn't one, or the message is cut off before the last data byte.
+ * @param syx The message, without F0.
+ * @param port The port the message arrived on, part numbers count from its group.
+ */
+function readXGIgnored(
+    syx: SysExAcceptedArray,
+    port: number
+): AnalyzedMessage.SysEx[] | undefined {
+    const a1 = syx[3];
+    const a2 = syx[4];
+    const a3 = syx[5];
+    const parameter = findXGIgnoredParameter(a1, a2, a3);
+    if (parameter === undefined) return undefined;
+    const { kind, size } = XG_IGNORED_PARAMETERS[parameter];
+    if (!hasDataBytes(syx, 6, size, false)) return undefined;
+    const data = new Array<number>();
+    for (let i = 6; i < 6 + size; i++) data.push(syx[i]);
+    const base = {
+        type: "Ignored Param",
+        system: "xg",
+        parameter,
+        data
+    } as const;
+    switch (kind) {
+        case "global": {
+            return [base];
+        }
+
+        case "part": {
+            // Part numbers count from the sender's group, -1 reaches no part (port -1, part 40-7F)
+            return [{ ...base, part: xgPartAddress(a2, port) }];
+        }
+
+        case "drum": {
+            return [
+                {
+                    ...base,
+                    drumMap: (a1 & 0xf) + DEFAULT_XG_DRUM_MAP,
+                    key: a2
+                }
+            ];
+        }
+
+        case "insertion": {
+            return [{ ...base, insertionNumber: a2 }];
+        }
+
+        case "adPart": {
+            // The A/D part numbers go up to 63, like the parts
+            return a2 > 0x3f ? undefined : [{ ...base, adPart: a2 }];
+        }
+
+        case "pluginBoard": {
+            return [{ ...base, board: a2, serial: a3 }];
+        }
+    }
+}
+
 function analyzeXG(
     syx: SysExAcceptedArray,
     port: number
@@ -2313,13 +2443,13 @@ function analyzeXG(
                     ...variation
                 }
             ];
-        return unrecognized(syx);
+        return readXGIgnored(syx, port) ?? unrecognized(syx);
     }
 
     // XG EFFECT 2 (insertion, a2 = insertion effect number)
     if (a1 === 0x03) {
         const insertion = readXGEffect(XG_INSERTION_LAYOUT, syx, a3, value);
-        if (!insertion) return unrecognized(syx);
+        if (!insertion) return readXGIgnored(syx, port) ?? unrecognized(syx);
         return [
             {
                 type: "XG Insertion Param",
@@ -2359,7 +2489,7 @@ function analyzeXG(
                         }
                     ];
                 }
-                return unrecognized(syx);
+                return readXGIgnored(syx, port) ?? unrecognized(syx);
             }
 
             case 0x03: {
@@ -2493,7 +2623,8 @@ function analyzeXG(
     // Drum part setup
     if (a1 >> 4 === 3) {
         const parameter = XG_DRUM_PARAMETER_BY_ADDRESS.get(a3);
-        if (parameter === undefined) return unrecognized(syx);
+        if (parameter === undefined)
+            return readXGIgnored(syx, port) ?? unrecognized(syx);
         return [
             {
                 type: "Map Drum Setup",
@@ -2510,7 +2641,7 @@ function analyzeXG(
             } as AnalyzedMessage.MapDrumSetup
         ];
     }
-    return unrecognized(syx);
+    return readXGIgnored(syx, port) ?? unrecognized(syx);
 }
 
 function analyzeGS(

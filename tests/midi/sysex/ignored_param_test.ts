@@ -1,0 +1,303 @@
+// Assertion tests for the GS and XG parameters the synthesizer has no sound for (the Ignored Param result).
+// The analyzer decodes them, the encoder writes them back byte for byte, the synthesizer and the state tracker pass
+// Them by.
+// Usage: npx tsx tests/midi/sysex/ignored_param_test.ts
+import {
+    type AnalyzedMessage,
+    MIDIBuilder,
+    MIDIMessageTypes,
+    MIDIUtils,
+    SpessaLog,
+    SpessaSynthProcessor
+} from "../../../src";
+import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
+
+SpessaLog.setLogLevel(false, false, false);
+
+let failed = 0;
+function check(name: string, condition: boolean, detail = "") {
+    if (condition) {
+        console.info(`ok   ${name}`);
+    } else {
+        failed++;
+        console.error(`FAIL ${name} ${detail}`);
+    }
+}
+
+const hex = (bytes: ArrayLike<number>) =>
+    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
+
+// The message without F0, with F7
+const xg = (...bytes: number[]) => [0x43, 0x10, 0x4c, ...bytes, 0xf7];
+
+/**
+ * Analyzes a message, checks that it gives one Ignored Param with the expected fields
+ * and that encoding it again from the same port gives the same bytes.
+ */
+function checkIgnored(
+    name: string,
+    syx: number[],
+    expected: Record<string, unknown>,
+    port = 0
+) {
+    const results = MIDIUtils.analyzeSysEx(syx, port);
+    const result = results[0];
+    check(
+        `${name}: one Ignored Param`,
+        results.length === 1 && result.type === "Ignored Param",
+        JSON.stringify(results)
+    );
+    if (result.type !== "Ignored Param") return;
+    const wrong = Object.entries(expected).filter(
+        ([key, value]) =>
+            JSON.stringify(result[key as keyof typeof result]) !==
+            JSON.stringify(value)
+    );
+    check(`${name}: fields`, wrong.length === 0, JSON.stringify(result));
+    // Only the fields of its address
+    for (const field of [
+        "part",
+        "drumMap",
+        "key",
+        "insertionNumber",
+        "adPart",
+        "board",
+        "serial"
+    ])
+        if (!Object.hasOwn(expected, field))
+            check(
+                `${name}: no ${field}`,
+                !Object.hasOwn(result, field),
+                JSON.stringify(result)
+            );
+    const encoded = MIDIUtils.fromAnalyzedMessage(result, {
+        port,
+        deviceID: syx[1]
+    });
+    check(
+        `${name}: encodes back`,
+        encoded.length === 1 && hex(encoded[0].data) === hex(syx),
+        encoded.map((e) => hex(e.data)).join(", ")
+    );
+}
+
+// 1. The analyzer and the encoder, one message of each address kind
+{
+    checkIgnored("multi EQ type", xg(0x02, 0x40, 0x00, 0x01), {
+        system: "xg",
+        parameter: "multiEQType",
+        data: [1]
+    });
+    checkIgnored("part EQ bass", xg(0x08, 0x01, 0x72, 0x40), {
+        system: "xg",
+        parameter: "partEQBass",
+        part: 1,
+        data: [0x40]
+    });
+    // XG part numbers count from the sender's group of 4 ports: port 1 is in the first group, port 4 in the second
+    checkIgnored(
+        "part EQ bass from port 1",
+        xg(0x08, 0x01, 0x72, 0x40),
+        { parameter: "partEQBass", part: 1, data: [0x40] },
+        1
+    );
+    checkIgnored(
+        "part EQ bass from port 4",
+        xg(0x08, 0x01, 0x72, 0x40),
+        { parameter: "partEQBass", part: 65, data: [0x40] },
+        4
+    );
+    checkIgnored("detune", xg(0x08, 0x01, 0x09, 0x08, 0x00), {
+        parameter: "detune",
+        part: 1,
+        data: [8, 0]
+    });
+    checkIgnored("drum filter cutoff", xg(0x30, 0x24, 0x0b, 0x40), {
+        system: "xg",
+        parameter: "drumFilterCutoff",
+        drumMap: 2,
+        key: 0x24,
+        data: [0x40]
+    });
+    checkIgnored("drum EQ bass, setup 2", xg(0x31, 0x26, 0x20, 0x40), {
+        parameter: "drumEQBass",
+        drumMap: 3,
+        key: 0x26,
+        data: [0x40]
+    });
+    checkIgnored("AC1 insertion control depth", xg(0x03, 0x00, 0x10, 0x40), {
+        parameter: "ac1InsertionControlDepth",
+        insertionNumber: 0,
+        data: [0x40]
+    });
+    checkIgnored("A/D part volume", xg(0x10, 0x01, 0x0b, 0x64), {
+        parameter: "adVolume",
+        adPart: 1,
+        data: [0x64]
+    });
+    checkIgnored("plugin board part assign", xg(0x70, 0x00, 0x03, 0x02), {
+        parameter: "pluginBoardPartAssign",
+        board: 0,
+        serial: 3,
+        data: [2]
+    });
+    checkIgnored("source drum kit", xg(0x30, 0x24, 0x70, 0x7f, 0, 0, 0x24), {
+        parameter: "drumSourceDrumKit",
+        drumMap: 2,
+        key: 0x24,
+        data: [0x7f, 0, 0, 0x24]
+    });
+    // A device ID other than 0 is kept
+    checkIgnored(
+        "rcv pitch bend, device 3",
+        [0x43, 0x13, 0x4c, 0x08, 0x02, 0x30, 0x00, 0xf7],
+        { parameter: "rcvPitchBend", part: 2, data: [0] }
+    );
+}
+
+// 2. What stays Other With Data: an address outside the tables, a part above 63, a cut off message,
+// A spec byte without a name and an address that is decoded but ignores the value (Rcv CHANNEL 40-7E)
+{
+    for (const [name, syx] of [
+        // 08 nn 7F is EQ TREBLE shape (table 3-7-3), 6F is past the part table
+        ["no such address", xg(0x08, 0x01, 0x6f, 0x00)],
+        ["not used multi EQ byte", xg(0x02, 0x40, 0x08, 0x00)],
+        ["A/D part above 63", xg(0x10, 0x49, 0x00, 0x00)],
+        ["detune cut off", xg(0x08, 0x01, 0x09, 0x08)],
+        ["source drum kit cut off", xg(0x30, 0x24, 0x70, 0x7f, 0, 0)],
+        ["Rcv CHANNEL 40", xg(0x08, 0x01, 0x04, 0x40)]
+    ] as const) {
+        const results = MIDIUtils.analyzeSysEx([...syx]);
+        check(
+            `${name}: Other With Data`,
+            results.length === 1 && results[0].type === "Other With Data",
+            JSON.stringify(results)
+        );
+    }
+    // A part number above 63 reaches no part, like the other part parameters
+    const high = MIDIUtils.analyzeSysEx(xg(0x08, 0x41, 0x72, 0x40))[0];
+    check(
+        "part EQ bass of part 41: part -1",
+        high.type === "Ignored Param" && "part" in high && high.part === -1,
+        JSON.stringify(high)
+    );
+}
+
+// 3. The encoder refuses entries it can't write
+{
+    const throws = (name: string, message: AnalyzedMessage.Encodable) => {
+        let threw = false;
+        try {
+            MIDIUtils.fromAnalyzedMessage(message);
+        } catch {
+            threw = true;
+        }
+        check(`encoder refuses ${name}`, threw);
+    };
+    throws("a wrong data length", {
+        type: "Ignored Param",
+        system: "xg",
+        parameter: "detune",
+        part: 0,
+        data: [8]
+    });
+    throws("a part parameter without a part", {
+        type: "Ignored Param",
+        system: "xg",
+        parameter: "partEQBass",
+        data: [0x40]
+    });
+    throws("a part outside the port's group", {
+        type: "Ignored Param",
+        system: "xg",
+        parameter: "partEQBass",
+        part: 70,
+        data: [0x40]
+    });
+}
+
+// 4. The synthesizer passes it by: nothing logged as unsupported or unrecognized, the snapshot stays the same
+{
+    const synth = new SpessaSynthProcessor(44_100);
+    synth.systemExclusive(xg(0x00, 0x00, 0x7e, 0x00));
+    const before = JSON.stringify(synth.getSnapshot());
+    const logs = new Array<string>();
+    const info = SpessaLog.logFunctions.info;
+    SpessaLog.setLogLevel(true, true, false);
+    SpessaLog.logFunctions.info = (...m: unknown[]) => {
+        logs.push(m.map((x) => JSON.stringify(x)).join(" "));
+    };
+    SpessaLog.logFunctions.warn = SpessaLog.logFunctions.info;
+    for (const syx of [
+        xg(0x08, 0x01, 0x72, 0x40),
+        xg(0x02, 0x40, 0x00, 0x01),
+        xg(0x30, 0x24, 0x0b, 0x40),
+        xg(0x03, 0x00, 0x10, 0x40),
+        xg(0x08, 0x01, 0x09, 0x08, 0x00)
+    ])
+        synth.systemExclusive(syx);
+    SpessaLog.setLogLevel(false, false, false);
+    SpessaLog.logFunctions.info = info;
+    check(
+        "synth: no unsupported or unrecognized log",
+        logs.every(
+            (l) => !l.includes("Unsupported") && !l.includes("Other With Data")
+        ),
+        logs.join("\n")
+    );
+    check(
+        "synth: snapshot unchanged",
+        JSON.stringify(synth.getSnapshot()) === before
+    );
+}
+
+// 5. The state tracker applies it and no part changes
+{
+    const midi = new MIDIBuilder({ name: "ignored", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.systemExclusive(0, 1, xg(0x08, 0x01, 0x72, 0x40));
+    midi.noteOn(0, 1, 1, 60, 100);
+    midi.noteOff(480, 1, 1, 60);
+    midi.flush();
+    const tracker = new MIDIStateTracker(midi);
+    const state = () => JSON.stringify(tracker.parts);
+    let before = "";
+    let checked = false;
+    midi.iterate((e, track) => {
+        const sysEx =
+            e.statusByte === MIDIMessageTypes.systemExclusive &&
+            e.data[3] === 0x08;
+        if (!sysEx) {
+            tracker.process(e, track);
+            return;
+        }
+        before = state();
+        const result = tracker.process(e, track);
+        checked = true;
+        check(
+            "tracker: sysExAction apply",
+            result.sysExAction === "apply",
+            String(result.sysExAction)
+        );
+        check(
+            "tracker: analyzed as Ignored Param",
+            result.analyzed.length === 1 &&
+                result.analyzed[0].type === "Ignored Param",
+            JSON.stringify(result.analyzed)
+        );
+        check(
+            "tracker: no part reached",
+            result.parts.length === 0,
+            JSON.stringify(result.parts)
+        );
+        check("tracker: no part state changed", state() === before);
+    });
+    check("tracker: the message was found", checked);
+}
+
+if (failed > 0) {
+    console.error(`${failed} check(s) failed`);
+    process.exit(1);
+}
+console.info("All checks passed");

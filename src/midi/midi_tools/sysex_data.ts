@@ -538,3 +538,273 @@ export const GS_PART_PARAMETER_BY_ADDRESS = new Map<number, PlainPartParameter>(
         (parameter) => [PartParamAddressMap[parameter].gs, parameter] as const
     )
 );
+
+/**
+ * Where a parameter that the synthesizer has no sound for sits, see {@link AnalyzedMessage.IgnoredParam}.
+ * The bytes the kind fills in are 0 in the address:
+ * - `global`: none, the address is the whole address.
+ * - `part`: the part number goes in the second byte.
+ * - `drum`: the drum setup number goes in the low nibble of the first byte and the key in the second.
+ * - `insertion`: the insertion effect number goes in the second byte.
+ * - `adPart`: the A/D part number goes in the second byte.
+ * - `pluginBoard`: the board type goes in the second byte and the serial number in the third.
+ */
+export interface IgnoredParameterAddress {
+    /**
+     * Which address bytes the message fills in.
+     */
+    kind: "global" | "part" | "drum" | "insertion" | "adPart" | "pluginBoard";
+    /**
+     * The address, with 0 in the bytes the kind fills in.
+     */
+    address: readonly [number, number, number];
+    /**
+     * The number of data bytes.
+     */
+    size: number;
+}
+
+const ignored = (
+    kind: IgnoredParameterAddress["kind"],
+    a1: number,
+    a2: number,
+    a3: number,
+    size = 1
+): IgnoredParameterAddress => ({ kind, address: [a1, a2, a3], size });
+
+/**
+ * The XG parameters the synthesizer has no sound for, by their spec name (Yamaha XG spec v1.32, tables 3-3 to 3-9,
+ * and the PLUGIN BOARD table of the MU128 and MU2000 manuals). A name the spec uses in more than one block starts
+ * with the block. The analyzer decodes them so a file keeps them, the synthesizer passes them by.
+ * Bytes the spec marks as not used without a name aren't here.
+ */
+export const XG_IGNORED_PARAMETERS = {
+    // EFFECT 1, variation (02 01 xx)
+    mwVariationControlDepth: ignored("global", 0x02, 0x01, 0x5c),
+    bendVariationControlDepth: ignored("global", 0x02, 0x01, 0x5d),
+    catVariationControlDepth: ignored("global", 0x02, 0x01, 0x5e),
+    ac1VariationControlDepth: ignored("global", 0x02, 0x01, 0x5f),
+    ac2VariationControlDepth: ignored("global", 0x02, 0x01, 0x60),
+
+    // MULTI EQ (02 40 xx)
+    multiEQType: ignored("global", 0x02, 0x40, 0x00),
+    multiEQGain1: ignored("global", 0x02, 0x40, 0x01),
+    multiEQFrequency1: ignored("global", 0x02, 0x40, 0x02),
+    multiEQQ1: ignored("global", 0x02, 0x40, 0x03),
+    multiEQShape1: ignored("global", 0x02, 0x40, 0x04),
+    multiEQGain2: ignored("global", 0x02, 0x40, 0x05),
+    multiEQFrequency2: ignored("global", 0x02, 0x40, 0x06),
+    multiEQQ2: ignored("global", 0x02, 0x40, 0x07),
+    multiEQGain3: ignored("global", 0x02, 0x40, 0x09),
+    multiEQFrequency3: ignored("global", 0x02, 0x40, 0x0a),
+    multiEQQ3: ignored("global", 0x02, 0x40, 0x0b),
+    multiEQGain4: ignored("global", 0x02, 0x40, 0x0d),
+    multiEQFrequency4: ignored("global", 0x02, 0x40, 0x0e),
+    multiEQQ4: ignored("global", 0x02, 0x40, 0x0f),
+    multiEQGain5: ignored("global", 0x02, 0x40, 0x11),
+    multiEQFrequency5: ignored("global", 0x02, 0x40, 0x12),
+    multiEQQ5: ignored("global", 0x02, 0x40, 0x13),
+    multiEQShape5: ignored("global", 0x02, 0x40, 0x14),
+
+    // EFFECT 2, insertion n (03 nn xx)
+    mwInsertionControlDepth: ignored("insertion", 0x03, 0, 0x0d),
+    bendInsertionControlDepth: ignored("insertion", 0x03, 0, 0x0e),
+    catInsertionControlDepth: ignored("insertion", 0x03, 0, 0x0f),
+    ac1InsertionControlDepth: ignored("insertion", 0x03, 0, 0x10),
+    ac2InsertionControlDepth: ignored("insertion", 0x03, 0, 0x11),
+
+    // MULTI PART (08 nn xx)
+    elementReserve: ignored("part", 0x08, 0, 0x00),
+    // Two nibbles
+    detune: ignored("part", 0x08, 0, 0x09, 2),
+    noteLimitLow: ignored("part", 0x08, 0, 0x0f),
+    noteLimitHigh: ignored("part", 0x08, 0, 0x10),
+    rcvPitchBend: ignored("part", 0x08, 0, 0x30),
+    rcvChannelAfterTouch: ignored("part", 0x08, 0, 0x31),
+    rcvProgramChange: ignored("part", 0x08, 0, 0x32),
+    rcvControlChange: ignored("part", 0x08, 0, 0x33),
+    rcvPolyAfterTouch: ignored("part", 0x08, 0, 0x34),
+    rcvNoteMessage: ignored("part", 0x08, 0, 0x35),
+    rcvRPN: ignored("part", 0x08, 0, 0x36),
+    rcvNRPN: ignored("part", 0x08, 0, 0x37),
+    rcvModulation: ignored("part", 0x08, 0, 0x38),
+    rcvVolume: ignored("part", 0x08, 0, 0x39),
+    rcvPan: ignored("part", 0x08, 0, 0x3a),
+    rcvExpression: ignored("part", 0x08, 0, 0x3b),
+    rcvHold1: ignored("part", 0x08, 0, 0x3c),
+    rcvPortamento: ignored("part", 0x08, 0, 0x3d),
+    rcvSostenuto: ignored("part", 0x08, 0, 0x3e),
+    rcvSoftPedal: ignored("part", 0x08, 0, 0x3f),
+    rcvBankSelect: ignored("part", 0x08, 0, 0x40),
+    scaleTuningC: ignored("part", 0x08, 0, 0x41),
+    scaleTuningCSharp: ignored("part", 0x08, 0, 0x42),
+    scaleTuningD: ignored("part", 0x08, 0, 0x43),
+    scaleTuningDSharp: ignored("part", 0x08, 0, 0x44),
+    scaleTuningE: ignored("part", 0x08, 0, 0x45),
+    scaleTuningF: ignored("part", 0x08, 0, 0x46),
+    scaleTuningFSharp: ignored("part", 0x08, 0, 0x47),
+    scaleTuningG: ignored("part", 0x08, 0, 0x48),
+    scaleTuningGSharp: ignored("part", 0x08, 0, 0x49),
+    scaleTuningA: ignored("part", 0x08, 0, 0x4a),
+    scaleTuningASharp: ignored("part", 0x08, 0, 0x4b),
+    scaleTuningB: ignored("part", 0x08, 0, 0x4c),
+    pitchEGInitialLevel: ignored("part", 0x08, 0, 0x69),
+    pitchEGAttackTime: ignored("part", 0x08, 0, 0x6a),
+    pitchEGReleaseLevel: ignored("part", 0x08, 0, 0x6b),
+    pitchEGReleaseTime: ignored("part", 0x08, 0, 0x6c),
+    velocityLimitLow: ignored("part", 0x08, 0, 0x6d),
+    velocityLimitHigh: ignored("part", 0x08, 0, 0x6e),
+    bendPitchLowControl: ignored("part", 0x08, 0, 0x70),
+    filterEGDepth: ignored("part", 0x08, 0, 0x71),
+    partEQBass: ignored("part", 0x08, 0, 0x72),
+    partEQTreble: ignored("part", 0x08, 0, 0x73),
+    partEQMidBass: ignored("part", 0x08, 0, 0x74),
+    partEQMidTreble: ignored("part", 0x08, 0, 0x75),
+    partEQBassFrequency: ignored("part", 0x08, 0, 0x76),
+    partEQTrebleFrequency: ignored("part", 0x08, 0, 0x77),
+    partEQMidBassFrequency: ignored("part", 0x08, 0, 0x78),
+    partEQMidTrebleFrequency: ignored("part", 0x08, 0, 0x79),
+    partEQBassQ: ignored("part", 0x08, 0, 0x7a),
+    partEQTrebleQ: ignored("part", 0x08, 0, 0x7b),
+    partEQMidBassQ: ignored("part", 0x08, 0, 0x7c),
+    partEQMidTrebleQ: ignored("part", 0x08, 0, 0x7d),
+    partEQBassShape: ignored("part", 0x08, 0, 0x7e),
+    partEQTrebleShape: ignored("part", 0x08, 0, 0x7f),
+
+    // MULTI PART for VL (09 nn xx)
+    noteAssign: ignored("part", 0x09, 0, 0x00),
+    noteFilter: ignored("part", 0x09, 0, 0x02),
+    pressureControlNumber: ignored("part", 0x09, 0, 0x03),
+    pressureControlDepth: ignored("part", 0x09, 0, 0x04),
+    embouchureControlNumber: ignored("part", 0x09, 0, 0x05),
+    embouchureControlDepth: ignored("part", 0x09, 0, 0x06),
+    tonguingControlNumber: ignored("part", 0x09, 0, 0x07),
+    tonguingControlDepth: ignored("part", 0x09, 0, 0x08),
+    screamControlNumber: ignored("part", 0x09, 0, 0x09),
+    screamControlDepth: ignored("part", 0x09, 0, 0x0a),
+    breathControlNumber: ignored("part", 0x09, 0, 0x0b),
+    breathControlDepth: ignored("part", 0x09, 0, 0x0c),
+    growlControlNumber: ignored("part", 0x09, 0, 0x0d),
+    growlControlDepth: ignored("part", 0x09, 0, 0x0e),
+    throatFormantControlNumber: ignored("part", 0x09, 0, 0x0f),
+    throatFormantControlDepth: ignored("part", 0x09, 0, 0x10),
+    harmonicEnhancerControlNumber: ignored("part", 0x09, 0, 0x11),
+    harmonicEnhancerControlDepth: ignored("part", 0x09, 0, 0x12),
+    dampingControlNumber: ignored("part", 0x09, 0, 0x13),
+    dampingControlDepth: ignored("part", 0x09, 0, 0x14),
+    absorptionControlNumber: ignored("part", 0x09, 0, 0x15),
+    absorptionControlDepth: ignored("part", 0x09, 0, 0x16),
+
+    // MULTI PART additional (0A nn xx)
+    partOutputSelect: ignored("part", 0x0a, 0, 0x10),
+    partHighPassFilterCutoff: ignored("part", 0x0a, 0, 0x20),
+    partHighPassFilterResonance: ignored("part", 0x0a, 0, 0x21),
+    mwHPFControlDepth: ignored("part", 0x0a, 0, 0x22),
+    bendHPFControlDepth: ignored("part", 0x0a, 0, 0x23),
+    catHPFControlDepth: ignored("part", 0x0a, 0, 0x24),
+    patHPFControlDepth: ignored("part", 0x0a, 0, 0x25),
+    ac1HPFControlDepth: ignored("part", 0x0a, 0, 0x26),
+    ac2HPFControlDepth: ignored("part", 0x0a, 0, 0x27),
+
+    // A/D PART (10 nn xx)
+    adInputGain: ignored("adPart", 0x10, 0, 0x00),
+    adBankSelectMSB: ignored("adPart", 0x10, 0, 0x01),
+    adBankSelectLSB: ignored("adPart", 0x10, 0, 0x02),
+    adProgramNumber: ignored("adPart", 0x10, 0, 0x03),
+    adRcvChannel: ignored("adPart", 0x10, 0, 0x04),
+    adVolume: ignored("adPart", 0x10, 0, 0x0b),
+    adPan: ignored("adPart", 0x10, 0, 0x0e),
+    adDryLevel: ignored("adPart", 0x10, 0, 0x11),
+    adChorusSend: ignored("adPart", 0x10, 0, 0x12),
+    adReverbSend: ignored("adPart", 0x10, 0, 0x13),
+    adVariationSend: ignored("adPart", 0x10, 0, 0x14),
+    adRcvProgramChange: ignored("adPart", 0x10, 0, 0x32),
+    adRcvControlChange: ignored("adPart", 0x10, 0, 0x33),
+    adRcvVolume: ignored("adPart", 0x10, 0, 0x39),
+    adRcvPan: ignored("adPart", 0x10, 0, 0x3a),
+    adRcvExpression: ignored("adPart", 0x10, 0, 0x3b),
+    adRcvBankSelect: ignored("adPart", 0x10, 0, 0x40),
+    adAC1ControllerNumber: ignored("adPart", 0x10, 0, 0x59),
+    adAC2ControllerNumber: ignored("adPart", 0x10, 0, 0x60),
+
+    // A/D SYSTEM (11 00 00)
+    adMonoStereoMode: ignored("global", 0x11, 0x00, 0x00),
+
+    // DRUM SETUP n, note rr (3n rr xx)
+    drumKeyAssign: ignored("drum", 0x30, 0, 0x08),
+    drumFilterCutoff: ignored("drum", 0x30, 0, 0x0b),
+    drumFilterResonance: ignored("drum", 0x30, 0, 0x0c),
+    drumEGAttack: ignored("drum", 0x30, 0, 0x0d),
+    drumEGDecay1: ignored("drum", 0x30, 0, 0x0e),
+    drumEGDecay2: ignored("drum", 0x30, 0, 0x0f),
+    drumEQBass: ignored("drum", 0x30, 0, 0x20),
+    drumEQTreble: ignored("drum", 0x30, 0, 0x21),
+    drumEQMidBass: ignored("drum", 0x30, 0, 0x22),
+    drumEQMidTreble: ignored("drum", 0x30, 0, 0x23),
+    drumEQBassFrequency: ignored("drum", 0x30, 0, 0x24),
+    drumEQTrebleFrequency: ignored("drum", 0x30, 0, 0x25),
+    drumEQMidBassFrequency: ignored("drum", 0x30, 0, 0x26),
+    drumEQMidTrebleFrequency: ignored("drum", 0x30, 0, 0x27),
+    drumEQBassQ: ignored("drum", 0x30, 0, 0x28),
+    drumEQTrebleQ: ignored("drum", 0x30, 0, 0x29),
+    drumEQMidBassQ: ignored("drum", 0x30, 0, 0x2a),
+    drumEQMidTrebleQ: ignored("drum", 0x30, 0, 0x2b),
+    drumEQBassShape: ignored("drum", 0x30, 0, 0x2c),
+    drumEQTrebleShape: ignored("drum", 0x30, 0, 0x2d),
+    drumOutputSelect: ignored("drum", 0x30, 0, 0x40),
+    drumHighPassFilterCutoff: ignored("drum", 0x30, 0, 0x50),
+    drumHighPassFilterResonance: ignored("drum", 0x30, 0, 0x51),
+    drumVelocityPitchSense: ignored("drum", 0x30, 0, 0x60),
+    drumVelocityLPFCutoffSense: ignored("drum", 0x30, 0, 0x61),
+    // Bank select MSB, LSB, program and note of the source drum kit
+    drumSourceDrumKit: ignored("drum", 0x30, 0, 0x70, 4),
+
+    // PLUGIN BOARD, board type tt, serial number nn (70 tt nn)
+    pluginBoardPartAssign: ignored("pluginBoard", 0x70, 0, 0)
+} as const satisfies Record<string, IgnoredParameterAddress>;
+
+/**
+ * The address bytes each kind of {@link IgnoredParameterAddress} keeps from a message, as a mask of the three
+ * address bytes packed into one number. The rest are the bytes the kind fills in.
+ */
+const IGNORED_ADDRESS_MASKS: Record<IgnoredParameterAddress["kind"], number> = {
+    global: 0x7f_7f_7f,
+    part: 0x7f_00_7f,
+    insertion: 0x7f_00_7f,
+    adPart: 0x7f_00_7f,
+    drum: 0x70_00_7f,
+    pluginBoard: 0x7f_00_00
+};
+
+const IGNORED_MASKS = [...new Set(Object.values(IGNORED_ADDRESS_MASKS))];
+
+const XG_IGNORED_BY_ADDRESS = new Map<
+    number,
+    keyof typeof XG_IGNORED_PARAMETERS
+>();
+for (const name in XG_IGNORED_PARAMETERS) {
+    const parameter = name as keyof typeof XG_IGNORED_PARAMETERS;
+    const [a1, a2, a3] = XG_IGNORED_PARAMETERS[parameter].address;
+    XG_IGNORED_BY_ADDRESS.set((a1 << 16) | (a2 << 8) | a3, parameter);
+}
+
+/**
+ * Finds the XG parameter without sound at an address, see {@link XG_IGNORED_PARAMETERS}.
+ * @param a1 The first address byte.
+ * @param a2 The second address byte.
+ * @param a3 The third address byte.
+ * @returns The parameter, or undefined if the address isn't one.
+ */
+export function findXGIgnoredParameter(a1: number, a2: number, a3: number) {
+    const packed = (a1 << 16) | (a2 << 8) | a3;
+    for (const mask of IGNORED_MASKS) {
+        const parameter = XG_IGNORED_BY_ADDRESS.get(packed & mask);
+        if (
+            parameter !== undefined &&
+            IGNORED_ADDRESS_MASKS[XG_IGNORED_PARAMETERS[parameter].kind] ===
+                mask
+        )
+            return parameter;
+    }
+    return undefined;
+}

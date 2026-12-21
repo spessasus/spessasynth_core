@@ -52,6 +52,11 @@ function applyAnalyzed(
             return;
         }
 
+        // A parameter without sound, nothing to do
+        case "Ignored Param": {
+            return;
+        }
+
         case "Display Data": {
             this.callEvent("displayMessage", [...message.data]);
             return;

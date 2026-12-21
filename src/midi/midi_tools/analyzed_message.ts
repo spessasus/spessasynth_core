@@ -27,6 +27,7 @@ import type {
 } from "../types";
 import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
 import type { XGVariationConnection } from "../../synthesizer/audio_engine/effects/xg/interface/xg_variation_block";
+import type { XG_IGNORED_PARAMETERS } from "./sysex_data";
 
 /**
  * The part a System Exclusive part message addresses.
@@ -675,6 +676,74 @@ export interface OtherWithData {
 }
 
 /**
+ * The parameters an {@link IgnoredParam} can have: the names of the XG parameters the synthesizer has no sound for.
+ */
+export type IgnoredParameter = keyof typeof XG_IGNORED_PARAMETERS;
+
+/**
+ * Represents a GS or XG parameter that the specification defines and the synthesizer has no sound for,
+ * like the XG multi EQ, part EQ or the receive switches. The synthesizer passes it by, it is decoded so that
+ * a file keeps it and the encoder writes it back as it came.
+ *
+ * It has the fields of its address: a part parameter has a {@link PartAddress}, a drum setup parameter a `drumMap`
+ * and a `key`, an XG insertion parameter an `insertionNumber`, an XG A/D part parameter an `adPart` and an XG plugin
+ * board parameter a `board` and a `serial`. A system parameter has none of them.
+ */
+export type IgnoredParam = {
+    /**
+     * The message type identifier.
+     */
+    type: "Ignored Param";
+    /**
+     * The system the message came from.
+     */
+    system: "gs" | "xg";
+    /**
+     * The parameter, named like in the specification.
+     */
+    parameter: IgnoredParameter;
+    /**
+     * The data bytes as they were sent, so the message encodes back byte for byte.
+     */
+    data: readonly number[];
+} & (
+    | PartAddress
+    | Record<never, never>
+    | {
+          /**
+           * The drum map, counted like the `drumMap` of a {@link MapDrumSetup}.
+           */
+          drumMap: number;
+          /**
+           * The MIDI drum note number.
+           */
+          key: number;
+      }
+    | {
+          /**
+           * The XG insertion effect number, 0 is the first insertion effect.
+           */
+          insertionNumber: number;
+      }
+    | {
+          /**
+           * The XG A/D part number, 0 is the first A/D part.
+           */
+          adPart: number;
+      }
+    | {
+          /**
+           * The XG plugin board type (0 is the PLG100-VL, 1 the PLG100-SG, 2 the PLG100-DX).
+           */
+          board: number;
+          /**
+           * The serial number of the board.
+           */
+          serial: number;
+      }
+);
+
+/**
  * Represents an analyzed controller change.
  * An NRPN sets it for a {@link ChannelAddress}, a System Exclusive for a {@link PartAddress}.
  */
@@ -720,7 +789,8 @@ export type Any =
     | ControllerMatrix
     | ScaleTuning
     | OctaveTuning
-    | KeyTuning;
+    | KeyTuning
+    | IgnoredParam;
 
 /**
  * The messages {@link MIDIUtils.fromAnalyzedMessage} accepts: everything but the `Other` of an unknown RPN or NRPN.
