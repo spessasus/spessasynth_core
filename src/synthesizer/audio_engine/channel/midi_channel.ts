@@ -25,10 +25,12 @@ import {
     PART_MODE_SET_DRUMS_PROGRAM_0,
     SET_DRUMS_REFUSED,
     SET_DRUMS_UNCHANGED,
+    toneMapPatch,
     xgPartModeAction
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { ControllerMatrix } from "./controller_matrix";
 import type { MatrixDestination, MatrixSource } from "../../../midi/enums";
+import { MIDIControllers } from "../../../midi/enums";
 import {
     computeModulator,
     computeModulators
@@ -220,6 +222,12 @@ export class MIDIChannel {
     protected readonly lockedControllers = new Array(
         CONTROLLER_TABLE_SIZE
     ).fill(false) as boolean[];
+    /**
+     * The GS TONE MAP-0 NUMBER in effect: the received one ({@link ChannelMIDIParameter.toneMap0}) at the last program
+     * change of a melodic part. The MIDI resets keep it, {@link SpessaSynthProcessor.reset} clears it.
+     * @internal
+     */
+    protected activeToneMap = 0;
 
     /*
     =================
@@ -532,6 +540,19 @@ export class MIDIChannel {
             : this.synthCore.midiParameters.system;
     }
 
+    /**
+     * The patch the preset lookup uses: the patch with the TONE MAP-0 NUMBER in effect applied (see toneMapPatch).
+     * @internal
+     */
+    public get lookupPatch() {
+        return toneMapPatch(
+            this.channelSystem,
+            this.patch,
+            this.activeToneMap,
+            this.lockedControllers[MIDIControllers.bankSelectLSB]
+        );
+    }
+
     /*
     ==========
     PUBLIC API
@@ -642,7 +663,7 @@ export class MIDIChannel {
      * Reset this channel to its default state.
      * Except for the locked controllers.
      * @param sendEvent If controller change events should be emitted for the reset controllers.
-     * @param clearToneMap If TONE MAP-0 NUMBER goes back to its default too. The MIDI resets keep it.
+     * @param clearToneMap If the TONE MAP-0 NUMBER in effect goes back to its default too. The MIDI resets keep it.
      * @internal
      */
     public reset(sendEvent = true, clearToneMap = false) {

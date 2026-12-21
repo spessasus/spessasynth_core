@@ -2715,7 +2715,7 @@ export class SpessaSynthProcessor {
                 // Only point the channel at the new preset object.
                 // No program change, so controllers, drum parameters and playing voices stay as they are
                 const preset = this.soundBankManager.getPreset(
-                    c.patch,
+                    c.lookupPatch,
                     c.channelSystem
                 );
                 if (preset) c.preset = preset;

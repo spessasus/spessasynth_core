@@ -23,8 +23,9 @@ import {
     monoRestoreNote,
     partMIDIKeyShift,
     portamentoGlides,
-    programBankLSB,
-    selectsUserDrumSet
+    selectsUserDrumSet,
+    takesToneMap,
+    toneMapPatch
 } from "./part_rules";
 import {
     channelParameterId,
@@ -271,7 +272,6 @@ export function programChange(
     const system = this.system;
     const patch = part.patch;
     this.wrote(part, PROGRAM_PARAMETER);
-    patch.bankLSB = programBankLSB(system, patch, part.toneMap0);
     const drumMap = applyProgramChange(
         patch,
         system,
@@ -281,11 +281,17 @@ export function programChange(
     );
     if (drumMap !== part.drumMap) this.wrote(part, DRUM_MAP_PARAMETER);
     part.drumMap = drumMap;
+    if (takesToneMap(patch)) part.activeToneMap = part.toneMap0;
     const channel10 = isDefaultDrumPart(part.channel);
     const getPreset = this.options.getPreset;
     let presetIsDrum: boolean;
     if (getPreset) {
-        const pick = getPreset(patch, system, channel10);
+        // The tracker doesn't know the synthesizer's locks, CC 32 counts as unlocked
+        const pick = getPreset(
+            toneMapPatch(system, patch, part.activeToneMap, false),
+            system,
+            channel10
+        );
         part.preset = pick;
         if (!pick) {
             // No preset: the part plays nothing and keeps its drum flag

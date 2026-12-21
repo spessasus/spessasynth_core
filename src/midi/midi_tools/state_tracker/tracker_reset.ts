@@ -121,6 +121,8 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
     part.lastMonoNote = -1;
     part.isRegistered = resetParameterSelection(controllers);
 
+    // A reset keeps the TONE MAP-0 NUMBER in effect and drops a received one no program change used yet
+    part.toneMap0 = part.activeToneMap;
     // The default bank goes in directly, without the bank select rules
     part.patch.bankMSB = resetBankMSB(this.system);
     part.patch.bankLSB = 0;

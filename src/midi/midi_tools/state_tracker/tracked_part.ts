@@ -74,9 +74,14 @@ export class TrackedPart {
      */
     public fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
     /**
-     * The GS TONE MAP-0 NUMBER (midiParameters.toneMap0). The MIDI resets keep it.
+     * The received GS TONE MAP-0 NUMBER (midiParameters.toneMap0).
      */
     public toneMap0 = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
+    /**
+     * The TONE MAP-0 NUMBER in effect, MIDIChannel.activeToneMap: the received one at the last program change of a
+     * melodic part. The MIDI resets keep it.
+     */
+    public activeToneMap = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
     /**
      * The absolute channel the part receives, -1 is OFF.
      */
@@ -147,6 +152,7 @@ export class TrackedPart {
         this.keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
         this.fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
         this.toneMap0 = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
+        this.activeToneMap = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
         this.rxChannel = defaultRxChannel(this.channel);
         this.rxPort = defaultRxPort(this.channel);
         this.portamentoNote = -1;

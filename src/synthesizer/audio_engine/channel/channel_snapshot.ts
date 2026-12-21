@@ -104,6 +104,12 @@ export interface ChannelSnapshot {
     controllerMatrix?: ControllerMatrixSnapshot;
 
     /**
+     * The GS TONE MAP-0 NUMBER in effect: the received {@link ChannelMIDIParameter.toneMap0} at the channel's last
+     * melodic program change. Bank LSB 0 selects this map.
+     */
+    activeToneMap: number;
+
+    /**
      * Indicates whether this channel is a drum channel.
      */
     drumChannel: boolean;
@@ -149,6 +155,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
 
         drumParams: this.drumParams.map((d) => ({ ...d })),
         controllerMatrix: this.matrix.getSnapshot(),
+        activeToneMap: this.activeToneMap,
         drumChannel: this._drumChannel,
         channel: this.channel
     };
@@ -179,6 +186,11 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     // Disable to set patch
     // Restored in system params
     this.setSystemParameter("presetLock", false);
+    // The program change below puts the received TONE MAP-0 NUMBER in effect, so it gets the one in effect first.
+    // The received one comes back with the MIDI parameters below
+    this.activeToneMap = snapshot.activeToneMap;
+    this.lockMIDIParameter("toneMap0", false);
+    this.setMIDIParameter("toneMap0", snapshot.activeToneMap);
     if (snapshot.patch) {
         this.setBankMSB(snapshot.patch.bankMSB);
         this.setBankLSB(snapshot.patch.bankLSB);

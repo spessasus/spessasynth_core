@@ -21,7 +21,8 @@ import * as DrumParameterUtils from "../drum_parameter_utils";
  * Note that System Parameters `fineTune` and `keyShift` are passed to the relative tuning parameters of the channels.
  * Only locked MIDI parameters and controllers are applied.
  * The controllers the editor can't lock (data entry, NRPN and RPN, channel mode messages, mono on and poly on)
- * are skipped, with one warning per channel. A locked poly mode parameter is applied.
+ * are skipped, with one warning per channel. A locked poly mode parameter is applied, a locked TONE MAP-0 NUMBER is
+ * skipped with a warning.
  */
 export function applySnapshotInternal(
     midi: BasicMIDI,
@@ -84,9 +85,16 @@ export function applySnapshotInternal(
         ) as {
             [K in keyof ChannelMIDIParameter]: [K, ChannelMIDIParameter[K]];
         }[keyof ChannelMIDIParameter][]) {
-            if (channelSnapshot.lockedMIDIParameters[parameter])
-                // Strange cast, but works?
-                midiParams[parameter] = value as never;
+            if (!channelSnapshot.lockedMIDIParameters[parameter]) continue;
+            // The editor refuses it, a lock written before the first note comes after the program change it needs
+            if (parameter === "toneMap0") {
+                SpessaLog.warn(
+                    `Channel ${channelNumber} has a locked TONE MAP-0 NUMBER, the editor can't write it, it is skipped.`
+                );
+                continue;
+            }
+            // Strange cast, but works?
+            midiParams[parameter] = value as never;
         }
 
         if (refused.length > 0) {

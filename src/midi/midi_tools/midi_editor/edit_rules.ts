@@ -618,6 +618,8 @@ export function decideChannelParam(
         channelChange.patch !== "clear"
     )
         return "drop";
+    // TONE MAP-0 NUMBER picks the map of bank LSB 0, so it goes with the patch like the bank selects
+    if (data.parameter === "toneMap0" && channelChange?.patch) return "drop";
     // The file's fine tune is written again with the relative tune added
     return data.parameter === "fineTune" && channelChange?.fineTune
         ? "retune"

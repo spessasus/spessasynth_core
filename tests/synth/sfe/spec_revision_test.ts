@@ -1,7 +1,7 @@
 // Rules of the SFe 4 spec revision: one DMOD per file (4.2), the DMOD size (7.3),
 // The zero xdta shdr terminal (5.5), isng and sampleModes in SF2 conversion (9.1), the generator saturation and the
 // Generators that are not plain values (7.1), No Controller (7.2), duplicate modulators (7.3, 7.4),
-// The resonance gain (7.1.1) and the removed TONE MAP-0 NUMBER (11.6.2)
+// The resonance gain (7.1.1) and TONE MAP-0 NUMBER, which 11.6.2 doesn't define and the synthesizer plays on its own
 import {
     ModulatorCurve,
     SOURCE_VALUE_14_BIT,
@@ -730,7 +730,8 @@ for (const [label, sourceEnum] of [
     );
 }
 
-// 11.6.2: TONE MAP-0 NUMBER (40 4x 01) is not handled any more
+// 11.6.2 doesn't define TONE MAP-0 NUMBER (40 4x 01). The synthesizer decodes it and keeps the patch's own bank LSB,
+// Only its preset lookup uses the map (see tests/midi/sysex/tone_map_test.ts)
 {
     const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
         effectsEnabled: false,
@@ -741,15 +742,18 @@ for (const [label, sourceEnum] of [
     const checksum = (128 - (body.reduce((x, y) => x + y, 0) % 128)) % 128;
     const toneMap0 = [0x41, 0x10, 0x42, 0x12, ...body, checksum, 0xf7];
     synth.systemExclusive(toneMap0);
+    synth.programChange(0, 0);
     check(
         synth.midiChannels[0].patch.bankLSB === 0,
-        `TONE MAP-0 NUMBER does not set the bank LSB (${synth.midiChannels[0].patch.bankLSB})`
+        `TONE MAP-0 NUMBER does not set the bank LSB of the patch (${synth.midiChannels[0].patch.bankLSB})`
     );
+    const analyzed = MIDIUtils.analyzeSysEx(toneMap0);
     check(
-        MIDIUtils.analyzeSysEx(toneMap0).every(
-            (m) => m.type === "Other With Data"
-        ),
-        "the analyzer does not report TONE MAP-0 NUMBER either"
+        analyzed.length === 1 &&
+            analyzed[0].type === "Channel MIDI Param" &&
+            analyzed[0].parameter === "toneMap0" &&
+            analyzed[0].value === 5,
+        "the analyzer reports TONE MAP-0 NUMBER"
     );
 }
 

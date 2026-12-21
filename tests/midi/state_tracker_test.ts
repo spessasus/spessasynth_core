@@ -738,6 +738,7 @@ check(
 );
 
 interface ProtectedChannel {
+    activeToneMap: number;
     lastParameterIsRegistered: boolean;
     lastPortamentoNote: number;
     lastMonoNote: number;
@@ -831,6 +832,7 @@ function compareStates(
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
         diff(`${p} fine tune`, t.fineTune, ch.midiParameters.fineTune);
         diff(`${p} tone map 0`, t.toneMap0, ch.midiParameters.toneMap0);
+        diff(`${p} tone map in effect`, t.activeToneMap, hidden.activeToneMap);
         diff(`${p} pitch wheel`, t.pitchWheel, ch.midiParameters.pitchWheel);
         diff(`${p} pressure`, t.pressure, ch.midiParameters.pressure);
         for (let cc = 0; cc < CONTROLLER_TABLE_SIZE; cc++)

@@ -35,7 +35,7 @@ DEFAULT_DRUM_REVERB[36] = 0;
  * This will reset all controllers to their default values,
  * except for the locked controllers.
  * @param sendCCEvents If controller change events should be emitted for the reset controllers.
- * @param clearToneMap If TONE MAP-0 NUMBER goes back to its default too. The MIDI resets keep it.
+ * @param clearToneMap If the TONE MAP-0 NUMBER in effect goes back to its default too. The MIDI resets keep it.
  */
 export function resetChannelInternal(
     this: MIDIChannel,
@@ -86,9 +86,11 @@ export function resetChannelInternal(
     for (const parameter of PART_RESET_PARAMETERS)
         this.resetMIDIParameter(parameter);
     // Before the program change below, which uses it.
-    // The MIDI resets keep it, also a value that no program change has used yet.
-    // The hardware drops such a value at a reset (verified on 88emu). We keep it since songs send it after the reset
-    if (clearToneMap) this.resetMIDIParameter("toneMap0");
+    // A MIDI reset keeps the TONE MAP-0 NUMBER in effect and drops a received one that no program change used yet
+    // (verified on 88emu). Setting it sends the kept value after the reset event, which hosts take as all defaults
+    if (clearToneMap) this.activeToneMap = 0;
+    if (this.activeToneMap !== 0 || this._midiParameters.toneMap0 !== 0)
+        this.setMIDIParameter("toneMap0", this.activeToneMap);
 
     // Reset various other things
     this.octaveTuning.fill(0);

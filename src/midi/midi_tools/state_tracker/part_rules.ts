@@ -107,26 +107,40 @@ export function acceptsBankLSB(fromSysEx: boolean, system: MIDISystem) {
 }
 
 /**
- * The bank LSB a program change selects with. On a melodic GS part, bank LSB 0 selects the map that the
- * GS TONE MAP-0 NUMBER (`40 4x 01`) names, so the value waits for the part's next program change and then plays like
- * CC 32 with that program change. The program change writes it into the patch. Drum parts ignore it, while CC 32 does
- * change their kit (verified on 88emu). A TONE MAP-0 NUMBER of 0 is the synthesizer's own default map.
- * Since the patch keeps the value, a later TONE MAP-0 NUMBER on the same part only acts after CC 32 = 0, while the
- * hardware applies it at the next program change. We keep it in the patch so the patch shows the bank that plays,
- * and songs send the value once.
- * @param system The MIDI system.
- * @param patch The requested patch.
- * @param toneMap0 The part's TONE MAP-0 NUMBER.
+ * If a program change puts the part's received GS TONE MAP-0 NUMBER (`40 4x 01`) in effect: only a melodic part's does.
+ * The value waits for that program change like CC 32, and drum parts ignore it (verified on 88emu).
+ * @param patch The patch after the program change.
  * @internal
  */
-export function programBankLSB(
+export function takesToneMap(patch: MIDIPatch) {
+    return !patch.isGMGSDrum;
+}
+
+/**
+ * The patch a part looks its preset up with. In GS and GM, bank LSB 0 on a melodic part selects the map of the
+ * TONE MAP-0 NUMBER in effect, so it plays like CC 32 = that map (verified on 88emu, GM included).
+ * The patch itself keeps the bank LSB the song set. Drum parts never use the map, CC 32 does change their kit there.
+ * A locked CC 32 keeps the part on its bank. A map of 0 is the synthesizer's own default map.
+ * @param system The MIDI system.
+ * @param patch The requested patch.
+ * @param toneMap The TONE MAP-0 NUMBER in effect.
+ * @param bankLSBLocked If CC 32 is locked on the part.
+ * @returns The patch itself, or a copy with the map as the bank LSB.
+ * @internal
+ */
+export function toneMapPatch(
     system: MIDISystem,
     patch: MIDIPatch,
-    toneMap0: number
+    toneMap: number,
+    bankLSBLocked: boolean
 ) {
-    return system === "gs" && !patch.isGMGSDrum && patch.bankLSB === 0
-        ? toneMap0
-        : patch.bankLSB;
+    return toneMap === 0 ||
+        patch.bankLSB !== 0 ||
+        patch.isGMGSDrum ||
+        bankLSBLocked ||
+        (system !== "gs" && system !== "gm")
+        ? patch
+        : { ...patch, bankLSB: toneMap };
 }
 
 /**

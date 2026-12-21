@@ -208,14 +208,16 @@ export interface ChannelMIDIParameter {
     dryLevel: number;
 
     /**
-     * The GS TONE MAP-0 NUMBER: the map a program change on a melodic GS part selects when its bank LSB (CC 32) is 0.
-     * The part's bank LSB becomes this value at that program change, so it waits for the next one like CC 32.
+     * The received GS TONE MAP-0 NUMBER: the map that bank LSB (CC 32) 0 selects on a melodic part in GS and GM.
+     * It waits for the part's next program change like CC 32, which puts it in effect. The patch keeps its own bank LSB,
+     * only the preset lookup uses the map.
      *
      * - 0 is the synthesizer's own default map (no change).
      * - 1 to 4 select the SC-55, SC-88, SC-88Pro and SC-8850 maps like CC 32 does.
      *
-     * The MIDI resets (GS, XG, GM System On) keep it, {@link SpessaSynthProcessor.reset} sets it back to 0.
-     * Drum parts and the other systems ignore it.
+     * The MIDI resets (GS, XG, GM System On) keep the map in effect and set this value back to it, so a value that no
+     * program change used is dropped. {@link SpessaSynthProcessor.reset} sets both back to 0.
+     * Drum parts, a locked CC 32, XG and GM2 ignore it.
      */
     toneMap0: number;
 }

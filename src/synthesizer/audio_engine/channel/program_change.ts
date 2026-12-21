@@ -8,7 +8,7 @@ import {
     applyProgramChange,
     drumFlagAfterPreset,
     isDefaultDrumPart,
-    programBankLSB
+    takesToneMap
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 
 /**
@@ -20,11 +20,6 @@ export function programChange(this: MIDIChannel, program: number) {
         return;
     }
 
-    this.patch.bankLSB = programBankLSB(
-        this.channelSystem,
-        this.patch,
-        this._midiParameters.toneMap0
-    );
     const drumMap = applyProgramChange(
         this.patch,
         this.channelSystem,
@@ -34,14 +29,20 @@ export function programChange(this: MIDIChannel, program: number) {
     );
     if (drumMap !== this._midiParameters.drumMap)
         this.setMIDIParameter("drumMap", drumMap);
+    if (takesToneMap(this.patch))
+        this.activeToneMap = this._midiParameters.toneMap0;
+    const lookupPatch = this.lookupPatch;
 
     let preset = this.synthCore.soundBankManager.getPreset(
-        this.patch,
+        lookupPatch,
         this.channelSystem,
         isDefaultDrumPart(this.channel)
     );
     if (!preset) {
-        preset = this.synthCore.onMissingPreset(this.patch, this.channelSystem);
+        preset = this.synthCore.onMissingPreset(
+            lookupPatch,
+            this.channelSystem
+        );
         if (!preset) {
             // A channel without a selected preset plays nothing until a later selection finds one (SFe 4.0, section 11.2.3)
             this.preset = undefined;
