@@ -61,8 +61,8 @@ The `midi_tools/` directory.
   parameter of a block may start it, the data stops at the block end). `analyzeSysEx` decodes each of them and joins
   the results.
 - `roland_bulk_dump.ts` - `splitGSBulkDump`, which splits a GS bulk dump packet (SYSTEM/PATCH of groups A and B and
-  DRUM SETUP of group A) into the real time messages it stands for, and `gsPacketChecksum`. `analyzeSysEx` decodes each
-  message and joins the results.
+  DRUM SETUP of group A) into the real time messages it stands for, and `gsPacketDataEnd`, which finds where a
+  packet's data ends (the checksum is not checked). `analyzeSysEx` decodes each message and joins the results.
 - `port_tracker.ts` - `PortTracker` and `insertOnPort`, the MIDI port of each track and the wrap of MIDI Port events around a message for another port.
 - `place_for_part.ts` - `placeForPart`, puts a message for one part where it reaches that part alone (its sole channel, part System Exclusive, a wrap for another port). `findPlaceForPart` and `putForPart` split it in two, so several messages can find their places before any goes in. Used by the RMIDI writer and the MIDI editor, each through its own `PartPlacer` (how events go in, and if a track can take MIDI Port events).
 - `parameter_tracker.ts` - `ParameterTracker`, tracks the RPN/NRPN state of a channel. Only the test script `tests/midi/analyze_midi_data.ts` uses it now.

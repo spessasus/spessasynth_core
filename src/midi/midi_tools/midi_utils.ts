@@ -72,7 +72,7 @@ import {
 } from "./sysex_data";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import { splitXGBulkDump } from "./xg_bulk_dump";
-import { gsPacketChecksum, splitGSBulkDump } from "./roland_bulk_dump";
+import { gsPacketDataEnd, splitGSBulkDump } from "./roland_bulk_dump";
 
 const OTHER = Object.freeze({ type: "Other" as const }) as {
     type: "Other";
@@ -3026,8 +3026,8 @@ function analyzeGS(
     // Each packet carries one raw byte per key, starting at key a3 (real units always send 0).
     // Guessed by analyzing 95043-2.KYC.mid, verified on hardware
     if (a1 === 0x29) {
-        // A cut off packet or a wrong checksum spoils the whole packet
-        const checksum = gsPacketChecksum(syx);
+        // The checksum isn't checked, it only marks the end of the data
+        const checksum = gsPacketDataEnd(syx);
         if (checksum === undefined) return unrecognized(syx);
         // Packet B is the 12 character name (plus 4 zero bytes), shown on the display
         if ((a2 & 0x0f) === 0xb)

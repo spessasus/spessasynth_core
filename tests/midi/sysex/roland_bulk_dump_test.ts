@@ -1,6 +1,7 @@
 // Assertion tests for the Roland GS bulk dumps (41 dev 42 12 48/49/58/59 bb cc nibbles... sum).
 // A packet gives the joined results of the real time messages it stands for, from the same port.
 // Group B SYSTEM/PATCH (58) stands for the block B messages (50). Group B DRUM SETUP (59) is not read.
+// The checksum isn't checked, it only marks the end of the data.
 // A malformed packet, or one with a byte that can't be read, is one Other With Data and nothing of it applies.
 // Usage: npx tsx tests/midi/sysex/roland_bulk_dump_test.ts
 import {
@@ -290,12 +291,7 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     const badLevel = [...RECORD];
     badLevel[0x08] = 0x80;
     const cases: [string, number[]][] = [
-        ["cut off", good.slice(0, 40)],
         ["cut off before the checksum", [...good.slice(0, -3), 0xf7]],
-        [
-            "bad checksum",
-            good.map((b, i) => (i === good.length - 2 ? (b + 1) & 0x7f : b))
-        ],
         ["a nibble above 0F", gs(0x48, 0x02, 0x70, 0x10, 0x00)],
         ["an odd nibble count", gs(0x48, 0x02, 0x70, 0x00, 0x00, 0x00)],
         ["an odd nibble offset", gs(0x48, 0x02, 0x71, 0x00, 0x00)],
@@ -322,6 +318,30 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
             JSON.stringify(results).slice(0, 200)
         );
     }
+    // The checksum isn't checked, a packet with a wrong one gives the same results as the good one
+    const badChecksum = good.map((b, i) =>
+        i === good.length - 2 ? (b + 1) & 0x7f : b
+    );
+    check(
+        "bad checksum: same results as the good packet",
+        JSON.stringify(MIDIUtils.analyzeSysEx(badChecksum)) ===
+            JSON.stringify(MIDIUtils.analyzeSysEx(good)) &&
+            !otherWithData(MIDIUtils.analyzeSysEx(good))
+    );
+    // Without the checksum test, a packet cut off with no F7 reads like a shorter packet: its last byte is taken as
+    // The checksum, the bytes before it are data. Here 32 nibbles stay, the first 16 bytes of the record
+    const cut = MIDIUtils.analyzeSysEx(good.slice(0, 40));
+    check(
+        "cut off without F7: same results as a packet of the first 16 bytes",
+        !otherWithData(cut) &&
+            JSON.stringify(cut) ===
+                JSON.stringify(
+                    MIDIUtils.analyzeSysEx(
+                        packet(0x48, PART_ONE, RECORD.slice(0, 16))
+                    )
+                ),
+        JSON.stringify(cut).slice(0, 200)
+    );
     // The program in a packet that can't be read is not applied
     const synth = new SpessaSynthProcessor(44_100, { eventsEnabled: false });
     synth.systemExclusive(packet(0x48, PART_ONE, badLevel));
@@ -490,7 +510,8 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     );
 }
 
-// 6. USER DRUM SET (29): a bad checksum or a cut off packet is Other With Data, a good one is read, also without F7
+// 6. USER DRUM SET (29): a good packet is read, also without F7 or with a bad checksum.
+// A packet cut off with no F7 reads like a shorter one, a packet with no checksum byte is Other With Data
 {
     const flags = gs(0x29, 0x06, 0x00, ...new Array<number>(16).fill(0x19));
     const results = MIDIUtils.analyzeSysEx(flags);
@@ -502,18 +523,18 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
             )
     );
     check(
-        "user drum, bad checksum: Other With Data",
-        otherWithData(
-            MIDIUtils.analyzeSysEx(
-                flags.map((b, i) =>
-                    i === flags.length - 2 ? (b + 1) & 0x7f : b
-                )
-            )
-        )
+        "user drum, bad checksum: 32 results",
+        MIDIUtils.analyzeSysEx(
+            flags.map((b, i) => (i === flags.length - 2 ? (b + 1) & 0x7f : b))
+        ).length === 32
     );
     check(
-        "user drum, cut off: Other With Data",
-        otherWithData(MIDIUtils.analyzeSysEx(flags.slice(0, 12)))
+        "user drum, cut off without F7: the four keys before the last byte",
+        MIDIUtils.analyzeSysEx(flags.slice(0, 12)).length === 8
+    );
+    check(
+        "user drum, cut before the data: Other With Data",
+        otherWithData(MIDIUtils.analyzeSysEx(flags.slice(0, 7)))
     );
     check(
         "user drum, no F7: 32 results",

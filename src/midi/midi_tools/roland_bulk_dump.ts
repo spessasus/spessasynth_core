@@ -327,26 +327,21 @@ function findField(offset: number, withCommon: boolean) {
 }
 
 /**
- * Finds the checksum of a Roland GS bulk dump packet (`41 dev 42 12 a1 a2 a3 data... sum F7`) and checks it.
- * The checksum is the byte before F7, the last byte of a message without F7, or the byte before F0 when a file runs
- * into the next message. A cut off packet fails the checksum.
+ * Finds the end of the data of a Roland GS bulk dump packet (`41 dev 42 12 a1 a2 a3 data... sum F7`).
+ * The data ends at the checksum: the byte before F7, the last byte of a message without F7, or the byte before F0
+ * when a file runs into the next message. The checksum itself is not checked, like single GS messages.
  * @param syx The packet, without F0.
  * @returns The index of the checksum, which is also the end of the data, or undefined if a byte above 7F other than
- * F7 or F0 ends the data or the checksum is wrong.
+ * F7 or F0 ends the data or the packet stops before the checksum.
  * @internal
  */
-export function gsPacketChecksum(syx: SysExAcceptedArray) {
+export function gsPacketDataEnd(syx: SysExAcceptedArray) {
     let end = 7;
     while (end < syx.length && syx[end] <= 0x7f) end++;
-    if (
-        end < 8 ||
+    return end < 8 ||
         (end !== syx.length && syx[end] !== 0xf7 && syx[end] !== 0xf0)
-    )
-        return undefined;
-    // The checksum makes the low seven bits of the address, data and itself zero
-    let sum = 0;
-    for (let i = 4; i < end; i++) sum += syx[i];
-    return (sum & 0x7f) === 0 ? end - 1 : undefined;
+        ? undefined
+        : end - 1;
 }
 
 /**
@@ -362,7 +357,7 @@ export function gsPacketChecksum(syx: SysExAcceptedArray) {
  * Layout and values were verified on 88emu (SC-55, SC-55mkII, SC-88, SC-88Pro and SC-8850).
  * @param syx The packet, without F0.
  * @returns The real time messages (`41 dev 42 12 a1 a2 a3 data... sum F7`, without F0, `dev` is the packet's
- * device ID), or undefined if the packet is not a supported bulk dump or is malformed (see {@link gsPacketChecksum}),
+ * device ID), or undefined if the packet is not a supported bulk dump or is malformed (see {@link gsPacketDataEnd}),
  * a nibble is above 0F, the data stops in the middle of a byte or the packet cuts a field of more than one byte.
  * @internal
  */
@@ -381,7 +376,7 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
     // The group B defaults would then overwrite group A's edits
     if (group === 0x5 && isDrumSetup) return undefined;
     const a1 = group === 0x4 ? 0x40 : 0x50;
-    const dataEnd = gsPacketChecksum(syx);
+    const dataEnd = gsPacketDataEnd(syx);
     if (dataEnd === undefined) return undefined;
     const dataLength = dataEnd - 7;
 

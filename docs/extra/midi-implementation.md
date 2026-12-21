@@ -575,8 +575,9 @@ set of them. Group B DRUM SETUP (`59 xx xx`) is not supported: the drum maps hav
 edit the maps of every port, and a full dump would overwrite the group A maps with the group B ones.
 The voice reserve (PARTIAL RESERVE, SC-55 and SC-55mkII only) and the undocumented bytes of the dump are left out too.
 Only the single message `40 01 10` decodes the voice reserve (see [Decoded, not played](#decoded-not-played)).
-A packet that holds only such bytes, has a wrong checksum, cuts a parameter of more than one byte (such as the bank and
-program of a part) or holds a value the real time message would ignore is ignored as a whole.
+The checksum isn't checked, like in the real time messages. It only marks the end of the data.
+A packet that holds only such bytes, cuts a parameter of more than one byte (such as the bank and program of a part) or
+holds a value the real time message would ignore is ignored as a whole.
 A part's TONE MAP NUMBER in the extension acts like CC 32: it is used at the part's next program change.
 SETUP (`08 xx xx`), USER TONE (`28 xx xx`), USER EFX (`2A xx xx`), USER PATCH (`2B xx xx`) and the SC-8850 groups C and
 D (`68` to `79`) are not supported.
@@ -585,7 +586,7 @@ User Drum Set packets (`29 dp kk`, set `d`, packet `p`) carry one byte per key, 
 Packets `0` to `A` set the parameters in the table above in order, except packet `6`, which holds both Rx flags:
 bit 0 is Rx NOTE OFF, bit 4 is Rx NOTE ON, and bit 3 is ignored. Packet `B` is the 12 character name of the set,
 which emits a {@link SynthesizerEvent.displayMessage `displayMessage`} event like USER DRUM MAP NAME.
-A packet with a wrong checksum is ignored.
+The checksum of a packet isn't checked either.
 
 ### Yamaha XG
 
