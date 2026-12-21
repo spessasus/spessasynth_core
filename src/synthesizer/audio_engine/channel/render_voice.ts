@@ -112,7 +112,9 @@ export function renderVoice(
         voice.pitchOffset + // Voice pitch offset
         modulated[GeneratorTypes.fineTune] + // Soundfont fine tune
         this.octaveTuning[targetKey] + // MTS octave tuning
-        this.pitchOffsetCents[targetKey] + // GS pitch offset fine
+        this.pitchOffsetCents[
+            Math.min(127, Math.max(0, targetKey + this.pitchOffsetKeyShift))
+        ] + // GS pitch offset fine
         this.currentTuning; // Channel tuning
     let semitones = modulated[GeneratorTypes.coarseTune]; // Soundfont coarse tuning
 

@@ -355,6 +355,13 @@ export class MIDIChannel {
      */
     protected pitchOffsetBuilt = 0;
     /**
+     * The whole semitones of the MIDI key shift (GS PITCH KEY SHIFT, RPN coarse tuning, master key shift) that sound as
+     * cents instead of moving the key, so the pitch offset table is read at the key that sounds.
+     * Updated in `updateInternalParams`.
+     * @internal
+     */
+    protected pitchOffsetKeyShift = 0;
+    /**
      * Current key-shift.
      * Updated in `updateInternalParams`.
      * @internal
@@ -1006,8 +1013,9 @@ export class MIDIChannel {
             const table = this.pitchOffsetCents;
             // The measured offset is linear in Hz over the key's frequency plus 11 Hz (verified on 88emu).
             // Low keys get a little less than a pure frequency ratio would give.
-            // The hardware offset stays in Hz when the pitch wheel bends the note, a bent note here keeps the cents of
-            // Its key
+            // The table is read at the key that sounds, with the whole-semitone key shift of the part.
+            // The fine tuning, the pitch wheel and the bank's coarse tune are not counted.
+            // On the hardware a pitch wheel bend moves the offset, a bent note here keeps the cents of its key.
             for (let key = 0; key < 128; key++) {
                 table[key] =
                     (PITCH_OFFSET_CENTS_PER_HZ * pitchOffsetHz) /
@@ -1015,6 +1023,10 @@ export class MIDIChannel {
                         PITCH_OFFSET_FREQUENCY_SHIFT);
             }
         }
+
+        // A pitch based key shift sounds as cents, so it doesn't move the key the voice has
+        this.pitchOffsetKeyShift =
+            pitchBased && !this._drumChannel ? Math.round(midiKeyShift) : 0;
 
         // [-1;1] normalized
         const currentPanNormalized =

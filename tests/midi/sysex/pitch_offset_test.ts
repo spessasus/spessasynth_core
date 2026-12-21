@@ -268,6 +268,25 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
         toDrums > 0 && Math.abs(toDrums - toDrumsPlain) < 0.1,
         `${toDrums} against ${toDrumsPlain}`
     );
+    // A key shift of -12 sounds key 69 as key 57 (220 Hz), where +12 Hz is +88.7 cents: 231.5 Hz.
+    // With the pitch based key shift the voice keeps key 69 and the shift sounds as cents
+    for (const pitchBased of [false, true]) {
+        const shifted = await pitchOf([
+            {
+                time: 0,
+                run: (s) =>
+                    s.setSystemParameter("pitchBasedKeyShift", pitchBased)
+            },
+            sysex(0, MIDIUtils.gs(0x40, 0x11, 0x16, [64 - 12])),
+            sysex(0, offset(1, 0xf8)),
+            noteOn(0, 69)
+        ]);
+        check(
+            `key shift -12 with +12 Hz, pitch based ${pitchBased}: 231.5 Hz`,
+            Math.abs(shifted - 231.5) < 0.5,
+            String(shifted)
+        );
+    }
     const backToMelodic = await pitchOf([
         sysex(0, offset(1, 0xf8)),
         sysex(0.005, MIDIUtils.gs(0x40, 0x11, 0x15, [1])),
