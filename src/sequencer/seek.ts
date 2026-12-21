@@ -53,7 +53,8 @@ const NOTE_STOP_CCS = new Set<MIDIController>([
 /**
  * If a message sent at once sends everything kept before it, because the tracker can't
  * tell which kept values it changes or how. A routing change (the kept values reach the parts they reached in the
- * file), a SysEx the synthesizer ignores (the device may apply it), an unknown SysEx (like GS Rx. Volume),
+ * file), a SysEx the synthesizer ignores (the device may apply it), an unknown SysEx or a parameter the synthesizer
+ * has no sound for (like GS Rx. Volume or XG Rcv VOLUME, the device applies it),
  * a SysEx with global or effect values (not noted per part), a SysEx packet without the closing F7 (nothing may
  * go out between it and its continuation), data increment and decrement (a relative change of the selected
  * parameter), a voice message with a data byte of 128 or more (a damaged file, the tracker doesn't follow
@@ -87,6 +88,7 @@ function flushesAllKept(event: MIDIMessage, result: TrackerResult) {
             for (const entry of result.analyzed)
                 if (
                     entry.type === "Other With Data" ||
+                    entry.type === "Ignored Param" ||
                     (isValueEntry(entry) && !("part" in entry))
                 )
                     return true;

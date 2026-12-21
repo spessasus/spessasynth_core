@@ -310,8 +310,8 @@ function checkIgnored(
     check("tracker: the message was found", checked);
 }
 
-// 6. XG SCALE TUNING decodes to Scale Tuning like the GS one, writes back as XG when the preferred system is XG,
-// And the synthesizer plays it
+// 6. XG SCALE TUNING decodes to Scale Tuning like the GS one and writes back as XG when the preferred system is XG.
+// The synthesizer plays it.
 {
     const syx = xg(0x08, 0x00, 0x41, 0x40 + 20);
     const results = MIDIUtils.analyzeSysEx(syx);

@@ -3540,5 +3540,23 @@ const seekSong = (name: string) => {
     );
 }
 
+// 94. External seek: a value kept before a SysEx the synth has no sound for goes out before it, as the device may
+// Apply that SysEx. Here XG Rcv VOLUME OFF on part 3 after its volume, the device must get the volume first
+{
+    const m = seekSong("kept before an ignored parameter");
+    m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
+    m.controllerChange(0, 1, 3, MIDIControllers.mainVolume, 40);
+    const rcvVolumeOff = MIDIUtils.xg(0x08, 0x03, 0x39, [0x00]);
+    m.systemExclusive(100, 1, rcvVolumeOff);
+    const r = externalSeek(m, 200);
+    const cc = r.position([0xb3, 7, 40]);
+    const rx = r.position([0xf0, ...rcvVolumeOff.slice(0, -1)]);
+    check(
+        "94. the kept volume goes out before the XG Rcv VOLUME OFF after it",
+        cc !== -1 && rx !== -1 && cc < rx,
+        `${cc} / ${rx}: ${r.dump()}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

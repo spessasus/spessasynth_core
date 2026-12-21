@@ -535,7 +535,7 @@ export function decideEntry(
         case "Program Change": {
             // SysEx can change programs.
             // The editor follows the synth here, it ignores the GS/XG receive switches
-            // (they analyze as Other With Data and stay in the file as they are)
+            // (they analyze as Ignored Param or Other With Data and stay in the file as they are)
             return options.channelChanges.get(syx.part)?.patch
                 ? "drop"
                 : "keep";
