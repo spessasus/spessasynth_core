@@ -57,6 +57,12 @@ import type { MIDIMessage } from "../../midi_message";
  *   a track with notes and no MIDI Port event at all when the message needs one (a GS layer on a part of port C or
  *   D in a file that routes its ports by track name), and for a GS part on a device port that no port of the file
  *   names while another part receives its channel too. The end warning reports what never found a place.
+ * - A change in the middle of the song goes in right before the next event, on the track of that event, which can be
+ *   another track than the channel's own. When that place can't reach the part, the change waits like the ones above
+ *   and has the tick of the place it gets. That is also what happens to a later value of a lock with no part System
+ *   Exclusive on a shared channel, since the part's first note is over.
+ * - A change after the last event of the song is not written.
+ * - A User Drum Set change is heard from the next program change that selects the set, like on a Sound Canvas.
  * - A GS receive channel lock on another port of the part's group is written as RX PORT first, then Rx CHANNEL.
  *   XG counts the receive channel in the group and needs no port.
  * @internal

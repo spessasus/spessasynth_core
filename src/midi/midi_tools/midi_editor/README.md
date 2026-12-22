@@ -5,13 +5,15 @@ It follows the file with a state tracker (the source tracker) and the edited fil
 A channel modification is a change to the part at that channel, with Rx CHANNEL and RX PORT followed like in the synth. Parts that receive one channel get the lead part's notes (the part at the channel's own address) and their own difference as part messages.
 A scan before the walk finds the facts that need the future, so the walk never edits anything behind itself.
 
-- `midi_editor.ts` - the class itself: parses the options. `apply()` adds a missing reset, scans the file, builds the edit context (with both trackers) and runs the walk.
+- `midi_editor.ts` - the class itself: parses the modifications. `apply()` adds a missing reset, scans the file, builds the edit context (with both trackers) and runs the walk.
+- `edit_steps.ts` - joins the modifications into steps, sorted by tick. Each step has all options in effect from its tick on, the lock units it changes and the changed part of the setup. Also throws for the options that only work at tick 0.
+- `start_steps.ts` - starts the steps during the walk. The changes of a step go in at its own tick, before the first voice message there or the first event after it. Also keeps the last values of what a step clears.
 - `blocked_controllers.ts` - the controllers the editor refuses to lock or clear, and the check that throws for them.
-- `edit_options.ts` - parses the modify options once (channel changes, cleared channels, requested effects, the GM replacement).
+- `edit_options.ts` - parses the options of a step (channel changes, cleared channels, requested effects, the GM replacement).
 - `part_status.ts` - creates the edit state of each part, whether a part plays drums in the edited file and the key shift of its notes, plus the N/RPN selection records a reset starts with.
 - `edit_rules.ts` - what one event of the file becomes (kept, deleted or written again), decided from the file and the options, and for a map drum setup the drum maps of the edited file. The scan and the walk both act on it. Also creates and feeds the source tracker.
 - `edit_scan.ts` - the scan before the walk: the meaningful resets, where a cleared system's setup goes, the N/RPN selections to delete, the fine tune halves to join and the tracks a setup can't write a port event on. Also whether the setup needs a reset.
-- `types.ts` - `ModifyMIDIOptions` and the other modification types, plus the internal part state and the edit context.
+- `types.ts` - `MIDIModification`, `ModifyMIDIOptions` and the other modification types, plus the internal part state and the edit context.
 - `event_cursor.ts` - `EventCursor`, the position in `BasicMIDI.iterate` with the inserts and deletes around the current event. It passes the events of each step to the output tracker in output order: an event inserted before the current event at once, then the current event, so the locks it wrote can go right after it, each one passed at once too. Each event goes with the part and the lock unit it was written for, if it carries one part's value (a lock, a corrected fine tune). It also counts per track if MIDI Port events can go in.
 - `handle_event.ts` - passes every event of the file to the source tracker, then handles it (notes, program changes, controllers, ...) and passes SysEx on.
 - `sysex.ts` - handles system exclusive messages: the locked ones, resets, SysEx program changes and bulk dumps. A rewritten dump goes back as its kept entries, the poly mode and bank selects as part SysEx only.
@@ -23,5 +25,5 @@ A scan before the walk finds the facts that need the future, so the walk never e
 - `reset.ts` - replaces or deletes the system resets, tracks them and writes the setup after the meaningful ones.
 - `generate_setup.ts` - writes the full setup (parameters, effects, User Drum Sets) after a reset, for the port it goes on.
 
-The handlers are plain functions. They get the edit context (`EditContext`: the file, the cursor, the parsed options, the part states, the note shifts of each channel, the source tracker, the output tracker, the placer, the lock state and the scan)
+The handlers are plain functions. They get the edit context (`EditContext`: the file, the cursor, the steps and the parsed options of the current one, the part states, the note shifts of each channel, the source tracker, the output tracker, the placer, the lock state and the scan)
 or only the parts they need, and call each other directly.

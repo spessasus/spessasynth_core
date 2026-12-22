@@ -799,6 +799,16 @@ export class BasicMIDI {
      * Every modification has the tick it starts at, so the options can change in the middle of the song.
      * Use one at tick 0 to change the whole song. An option that a later modification leaves out stays as it is.
      *
+     * `"clear"` removes the file's messages from its tick on and writes nothing, so the last value stays until the
+     * next system reset. A lock can be replaced by a later modification, but not ended.
+     *
+     * These options only work at tick 0, since they are decided once for the whole song:
+     * - `"clear"` for a whole channel
+     * - the relative `keyShift` and `fineTune` of a channel (`midiParams.keyShift` and `midiParams.fineTune` work at
+     *   every tick)
+     * - `midiParams.rxChannel` of a channel
+     * - `midiParams.system` and `fallbackReset`
+     *
      * A channel modification is a change to that part. The editor follows Rx CHANNEL and RX PORT like the synthesizer,
      * so a part that receives another channel or port is edited as that part, and parts layered on one channel
      * keep their own locks, clears and key shifts.
@@ -809,13 +819,30 @@ export class BasicMIDI {
      * > Some locks have no part message and can't be written for one part of a shared channel.
      * > The editor then writes them on the channel with a warning, or leaves them out when nothing can carry them.
      * > An edit that changes the port map (for example clearing a whole port) doesn't walk the file again with the new map.
+     * > A change in the middle of the song goes on the track of the next event, which can be another track than the
+     * > channel's own.
      *
      * @param modifications The modifications to apply, in any order. At one tick the later one in the list wins.
      * @throws Error if GM is requested as `midiParams.system` or `fallbackReset`.
      * The editor does not write for GM, which ignores bank selects and NRPN (GS and XG setups still work there).
      * Also if a `keyShift` is not a whole number, or if a controller the editor refuses to lock or clear is given (6, 38, 96-101, 120-127).
-     * Also for a tick that isn't a whole number of 0 or more, and for an option after tick 0 that only works for the
-     * whole song (see {@link MIDIModification.change}).
+     * Also for a tick that isn't a whole number of 0 or more, and for an option after tick 0 that only works there.
+     *
+     * @example
+     *
+     * This locks the volume of the first channel for the whole song and makes it quieter from tick 9600 on
+     *
+     * ```ts
+     * const volume = (value: number) => ({
+     *     channels: new Map([
+     *         [0, { controllers: new Map([[MIDIControllers.mainVolume, value]]) }]
+     *     ])
+     * });
+     * midi.modify([
+     *     { ticks: 0, change: volume(100) },
+     *     { ticks: 9600, change: volume(50) }
+     * ]);
+     * ```
      */
     public modify(modifications: readonly MIDIModification[]) {
         const editor = new MIDIEditor(this, modifications);

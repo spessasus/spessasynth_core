@@ -31,6 +31,8 @@ import type { XGInsertionBlockSnapshot } from "../../../synthesizer/audio_engine
  * - `clear` - clear all changes of this parameter from the MIDI file.
  * - `T` - clear all changes of this parameter from the MIDI file and add `T` (replace this parameter with `T`).
  *
+ * Both work from the tick of their {@link MIDIModification} on.
+ *
  * @group MIDI.Editing
  */
 export type ClearableParameter<T> = T | "clear";
@@ -359,12 +361,17 @@ export interface ModifyMIDIOptions {
 
 /**
  * A change to a MIDI sequence from a tick on, for {@link BasicMIDI.modify}.
+ * - A value replaces the file's messages for that option from the tick on, until a later change sets another one.
+ * Nothing gives the option back to the file.
+ * - `"clear"` removes the file's messages for that option from the tick on and writes nothing.
+ * The last value stays until the next system reset.
  *
  * @group MIDI.Editing
  */
 export interface MIDIModification {
     /**
      * The absolute MIDI tick the change starts at. The song plays as written before the first change to an option.
+     * A note that is already playing keeps its key.
      */
     ticks: number;
     /**

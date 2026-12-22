@@ -104,7 +104,7 @@ receives, so a part can receive another channel than its own and several parts c
   correction goes where it reaches only that part.
 - {@link BasicMIDI.modify}: it edits per part. A channel modification goes to the part at that channel, and the parts
   that receive the channel get the lead part's notes and their own difference as part messages. A lock on the receive
-  channel is written as RX PORT, then Rx.
+  channel is written as RX PORT, then Rx, and only works for the whole song (at tick 0).
 
 What does not follow it:
 
