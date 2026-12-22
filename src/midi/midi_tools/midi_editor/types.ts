@@ -357,6 +357,28 @@ export interface ModifyMIDIOptions {
 }
 
 /**
+ * A change to a MIDI sequence from a tick on, for {@link BasicMIDI.modify}.
+ *
+ * @group MIDI.Editing
+ */
+export interface MIDIModification {
+    /**
+     * The absolute MIDI tick the change starts at. The song plays as written before the first change to an option.
+     */
+    ticks: number;
+    /**
+     * The options that change. The ones left out stay as the changes before this one set them.
+     *
+     * > **Warning**
+     * >
+     * > These only work at tick 0 and throw later, as the editor decides them once for the whole song:
+     * > `"clear"` for a whole channel, a channel's relative `keyShift` and `fineTune`, a channel's `rxChannel`,
+     * > the `system` and `fallbackReset`.
+     */
+    change: ModifyMIDIOptions;
+}
+
+/**
  * The edit state of a part, indexed like the parts (the channel with the port offset).
  * @internal
  */

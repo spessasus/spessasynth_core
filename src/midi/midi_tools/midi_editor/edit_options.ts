@@ -3,13 +3,26 @@ import { checkLockedValues } from "./write_for_part";
 import { checkBlockedControllers } from "./blocked_controllers";
 
 /**
- * Parses the modify options once for the whole edit.
- * @param opts The modify options.
+ * Checks if an effect option has new values.
+ * @param effect The option.
+ */
+function isSet(effect: unknown) {
+    return Boolean(effect) && effect !== "clear";
+}
+
+/**
+ * Parses the modify options of one step of the edit.
+ * @param opts The options in effect in the step.
+ * @param all The options of every step. The facts about the whole edit come from them (the requested effects,
+ * the GM replacement and the tuning units), so they are the same in every step.
  * @returns The parsed options.
  * @throws Error for GM as the system, a blocked controller, a key shift that isn't a whole number of semitones,
  * a locked TONE MAP-0 NUMBER, or a locked value that doesn't fit its message.
  */
-export function parseEditOptions(opts: ModifyMIDIOptions) {
+export function parseEditOptions(
+    opts: ModifyMIDIOptions,
+    all: readonly ModifyMIDIOptions[] = [opts]
+) {
     const { channels, ...globalOptions } = opts;
     // The types already exclude GM, this catches JavaScript callers
     if (
@@ -48,21 +61,21 @@ export function parseEditOptions(opts: ModifyMIDIOptions) {
         }
     }
 
-    const hasXGEffects =
-        (Boolean(opts.xgReverbParams) && opts.xgReverbParams !== "clear") ||
-        (Boolean(opts.xgChorusParams) && opts.xgChorusParams !== "clear") ||
-        (Boolean(opts.xgVariationParams) &&
-            opts.xgVariationParams !== "clear") ||
-        [...(opts.xgInsertionParams?.values() ?? [])].some(
-            (p) => p !== "clear"
-        );
-    const hasGSEffects =
-        (Boolean(opts.gsReverbParams) && opts.gsReverbParams !== "clear") ||
-        (Boolean(opts.gsChorusParams) && opts.gsChorusParams !== "clear") ||
-        (Boolean(opts.gsDelayParams) && opts.gsDelayParams !== "clear") ||
-        (Boolean(opts.gsEqualizerParams) &&
-            opts.gsEqualizerParams !== "clear") ||
-        (Boolean(opts.gsInsertionParams) && opts.gsInsertionParams !== "clear");
+    const hasXGEffects = all.some(
+        (o) =>
+            isSet(o.xgReverbParams) ||
+            isSet(o.xgChorusParams) ||
+            isSet(o.xgVariationParams) ||
+            [...(o.xgInsertionParams?.values() ?? [])].some((p) => isSet(p))
+    );
+    const hasGSEffects = all.some(
+        (o) =>
+            isSet(o.gsReverbParams) ||
+            isSet(o.gsChorusParams) ||
+            isSet(o.gsDelayParams) ||
+            isSet(o.gsEqualizerParams) ||
+            isSet(o.gsInsertionParams)
+    );
 
     // Are only xg changes requested?
     const xgOnly = hasXGEffects && !hasGSEffects;
@@ -73,14 +86,17 @@ export function parseEditOptions(opts: ModifyMIDIOptions) {
         clearedChannels,
         hasGSEffects,
         hasXGEffects,
-        tuningUnits: [...channelChanges.values()].some((change) => {
-            const fineTune = change.midiParams?.fineTune;
-            return (
-                (change.keyShift ?? 0) !== 0 ||
-                (change.fineTune ?? 0) !== 0 ||
-                (typeof fineTune === "number" && Math.abs(fineTune) >= 100)
-            );
-        }),
+        tuningUnits: all.some((o) =>
+            [...(o.channels?.values() ?? [])].some((change) => {
+                if (change === "clear") return false;
+                const fineTune = change.midiParams?.fineTune;
+                return (
+                    (change.keyShift ?? 0) !== 0 ||
+                    (change.fineTune ?? 0) !== 0 ||
+                    (typeof fineTune === "number" && Math.abs(fineTune) >= 100)
+                );
+            })
+        ),
         // A meaningful GM reset always gets replaced.
         // XG when only XG setups are requested, otherwise they would never be written
         gmReplacement: opts.fallbackReset ?? (xgOnly ? "xg" : "gs")
