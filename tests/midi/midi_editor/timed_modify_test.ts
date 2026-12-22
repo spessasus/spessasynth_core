@@ -2,9 +2,15 @@
 // Usage: npx tsx tests/midi/midi_editor/timed_modify_test.ts
 import { isDeepStrictEqual } from "node:util";
 import {
+    type BasicMIDI,
     type ChannelModification,
     type ClearableParameter,
+    MIDIBuilder,
+    type MIDIController,
     MIDIControllers,
+    type MIDIMessage,
+    MIDIMessageTypes,
+    MIDIUtils,
     type ModifyMIDIOptions,
     SpessaLog
 } from "../../../src";
@@ -286,6 +292,180 @@ const drumPatch = (program: number) => ({
     check(
         "11c. the facts about the whole edit are the same in every step",
         steps[0].options.tuningUnits && steps[1].options.tuningUnits
+    );
+}
+
+const isCC = (e: MIDIMessage, cc: MIDIController) =>
+    (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
+    e.data[0] === cc;
+const isNoteOn = (e: MIDIMessage) =>
+    (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn && e.data[1] > 0;
+
+/**
+ * A file with a GS reset at tick 0 on its first track and short notes of channel 0 on its second track.
+ */
+function newFile(noteTicks: number[]) {
+    const midi = new MIDIBuilder({ name: "timed", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    for (const ticks of noteTicks) {
+        midi.noteOn(ticks, 1, 0, 60, 100);
+        midi.noteOff(ticks + 60, 1, 0, 60);
+    }
+    return midi;
+}
+
+/**
+ * The file's own volume: 64 at tick 0 and 100 at tick 720.
+ */
+function volumeFile(noteTicks: number[]) {
+    const midi = newFile(noteTicks);
+    midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 64);
+    midi.controllerChange(720, 1, 0, MIDIControllers.mainVolume, 100);
+    midi.flush();
+    return midi;
+}
+
+/**
+ * The values of a controller in the second track as "tick:value", in file order.
+ */
+const valuesOf = (
+    midi: BasicMIDI,
+    cc: MIDIController = MIDIControllers.mainVolume
+) =>
+    midi.tracks[1].events
+        .filter((e) => isCC(e, cc))
+        .map((e) => `${e.ticks}:${e.data[1]}`)
+        .join(",");
+
+/**
+ * The controller value right before the note on at a tick in the second track, undefined for anything else there.
+ */
+function volumeBeforeNote(midi: BasicMIDI, ticks: number) {
+    const events = midi.tracks[1].events;
+    const e =
+        events[events.findIndex((n) => isNoteOn(n) && n.ticks === ticks) - 1];
+    return isCC(e, MIDIControllers.mainVolume) ? e.data[1] : undefined;
+}
+
+/**
+ * The warnings that a function logs.
+ */
+function warningsOf(run: () => void) {
+    const warnings = new Array<string>();
+    const warn = SpessaLog.logFunctions.warn;
+    SpessaLog.logFunctions.warn = (...message: unknown[]) => {
+        warnings.push(message.join(" "));
+    };
+    SpessaLog.setLogLevel(false, true, false);
+    try {
+        run();
+    } finally {
+        SpessaLog.logFunctions.warn = warn;
+        SpessaLog.setLogLevel(false, false, false);
+    }
+    return warnings;
+}
+
+/**
+ * A GS Rx CHANNEL message at tick 0 for a part from port A, the channel counted on the part's port.
+ */
+const gsRx = (part: number, value: number) =>
+    MIDIUtils.fromAnalyzedMessage(
+        {
+            type: "Channel MIDI Param",
+            part,
+            parameter: "rxChannel",
+            value,
+            relative: true
+        },
+        { ticks: 0, port: 0, preferredSystem: "gs" }
+    )[0];
+
+// 12. A clear in the middle of the song
+{
+    const midi = volumeFile([0, 480, 960]);
+    midi.modify([at(480, volume("clear"))]);
+    check(
+        "12. a clear at tick 480 keeps the volume before it and removes the one after it",
+        valuesOf(midi) === "0:64",
+        valuesOf(midi)
+    );
+}
+
+// 13. The first note writes the values of its own tick
+{
+    const midi = volumeFile([960]);
+    midi.modify([at(0, volume(1)), at(480, volume(2))]);
+    check(
+        "13. entries before the first note give one message",
+        valuesOf(midi) === "960:2" && volumeBeforeNote(midi, 960) === 2,
+        valuesOf(midi)
+    );
+}
+
+// 14. A reset later in the song
+{
+    const midi = volumeFile([0, 480, 960]);
+    midi.tracks[0].pushEvents(MIDIUtils.reset(720, "gs"));
+    midi.flush();
+    midi.modify([at(0, volume(1)), at(480, volume(2))]);
+    check(
+        "14. a reset after an entry gets the new value",
+        volumeBeforeNote(midi, 0) === 1 && volumeBeforeNote(midi, 960) === 2,
+        valuesOf(midi)
+    );
+}
+
+// 15. A selection that two data entries read
+{
+    const midi = newFile([0, 480, 960]);
+    midi.controllerChange(0, 1, 0, MIDIControllers.registeredParameterMSB, 0);
+    midi.controllerChange(0, 1, 0, MIDIControllers.registeredParameterLSB, 0);
+    midi.controllerChange(0, 1, 0, MIDIControllers.dataEntryMSB, 12);
+    midi.controllerChange(720, 1, 0, MIDIControllers.dataEntryMSB, 24);
+    midi.flush();
+    midi.modify([
+        at(480, channel({ midiParams: { pitchWheelRange: "clear" } }))
+    ]);
+    const selection =
+        valuesOf(midi, MIDIControllers.registeredParameterMSB) +
+        " " +
+        valuesOf(midi, MIDIControllers.registeredParameterLSB);
+    const data = valuesOf(midi, MIDIControllers.dataEntryMSB);
+    check(
+        "15. a selection is deleted only with a data entry that is deleted",
+        selection === "0:0 0:0" && data === "0:12",
+        `selection ${selection}, data entries ${data}`
+    );
+}
+
+// 15b. A lock that waits for a place when a clear ends it.
+// Part 1 receives channel 0 too, so its pressure can't go back in after the Reset All Controllers
+{
+    const warnings = (modifications: ReturnType<typeof at>[]) => {
+        const midi = newFile([0, 480, 960]);
+        midi.tracks[0].pushEvents(gsRx(1, 0));
+        midi.controllerChange(
+            240,
+            1,
+            0,
+            MIDIControllers.resetAllControllers,
+            0
+        );
+        midi.flush();
+        return warningsOf(() => {
+            midi.modify(modifications);
+        }).filter((w) => w.includes("ends without"));
+    };
+    const lock = at(0, channel({ midiParams: { pressure: 50 } }, 1));
+    const clear = at(480, channel({ midiParams: { pressure: "clear" } }, 1));
+    const locked = warnings([lock]);
+    const cleared = warnings([lock, clear]);
+    check(
+        "15b. a clear ends a lock that still waits for a place",
+        locked.length === 1 && cleared.length === 0,
+        `locked: ${locked.join(" | ")}, cleared: ${cleared.join(" | ")}`
     );
 }
 

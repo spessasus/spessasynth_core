@@ -16,15 +16,20 @@ SpessaLog.setLogLevel(true, true, true);
  * Some files have a GS reset and note on, on the same tick (tick 0)
  * Test that effects don't get inserted before GS!
  */
-midi.modify({
-    gsReverbParams: {
-        time: 80,
-        character: 4,
-        level: 67,
-        delayFeedback: 0,
-        preDelayTime: 1,
-        preLowpass: 1
+midi.modify([
+    {
+        ticks: 0,
+        change: {
+            gsReverbParams: {
+                time: 80,
+                character: 4,
+                level: 67,
+                delayFeedback: 0,
+                preDelayTime: 1,
+                preLowpass: 1
+            }
+        }
     }
-});
+]);
 
 await fs.writeFile(args[1], new Uint8Array(midi.writeMIDI()));

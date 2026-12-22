@@ -8,6 +8,7 @@ import type { PortTracker } from "../port_tracker";
 import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EventCursor } from "./event_cursor";
 import type { EditScan } from "./edit_scan";
+import type { EditStep } from "./edit_steps";
 import type { PartPlacer } from "../place_for_part";
 import type { LockState, LockUnit, OpenUnit } from "./lock_units";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
@@ -448,7 +449,18 @@ export interface EditContext {
      * The position in the file, with the inserts and deletes.
      */
     readonly cursor: EventCursor;
-    readonly options: EditOptions;
+    /**
+     * The options of the current step (see {@link stepIndex}).
+     */
+    options: EditOptions;
+    /**
+     * The steps of the edit, sorted by tick. The first one is at tick 0.
+     */
+    readonly steps: readonly EditStep[];
+    /**
+     * The step the walk is in, the last one that starts at or before the current event (see startSteps).
+     */
+    stepIndex: number;
     /**
      * The edit state of every part, indexed by the part (the channel with the port offset).
      */

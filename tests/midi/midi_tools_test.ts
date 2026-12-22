@@ -39,9 +39,14 @@ console.info("User Drum Set bulk dump with one locked key:");
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
     midi.flush();
-    midi.modify({
-        userDrumParams: new Map([[0, new Map([[38, { level: 100 }]])]])
-    });
+    midi.modify([
+        {
+            ticks: 0,
+            change: {
+                userDrumParams: new Map([[0, new Map([[38, { level: 100 }]])]])
+            }
+        }
+    ]);
     const entries = userDrumEntries(midi);
     const levelsOf = (key: number) =>
         entries

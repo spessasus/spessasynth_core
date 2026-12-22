@@ -572,21 +572,26 @@ const editorFile = () => {
 
 {
     const midi = editorFile();
-    midi.modify({
-        channels: new Map([
-            [
-                0,
-                {
-                    patch: {
-                        bankMSB: 0,
-                        bankLSB: 0,
-                        program: 48,
-                        isGMGSDrum: false
-                    }
-                }
-            ]
-        ])
-    });
+    midi.modify([
+        {
+            ticks: 0,
+            change: {
+                channels: new Map([
+                    [
+                        0,
+                        {
+                            patch: {
+                                bankMSB: 0,
+                                bankLSB: 0,
+                                program: 48,
+                                isGMGSDrum: false
+                            }
+                        }
+                    ]
+                ])
+            }
+        }
+    ]);
     let toneMaps = 0;
     midi.iterate((e) => {
         if (
@@ -627,9 +632,14 @@ const editorFile = () => {
 {
     let message = "";
     try {
-        editorFile().modify({
-            channels: new Map([[0, { midiParams: { toneMap0: 2 } }]])
-        });
+        editorFile().modify([
+            {
+                ticks: 0,
+                change: {
+                    channels: new Map([[0, { midiParams: { toneMap0: 2 } }]])
+                }
+            }
+        ]);
     } catch (error) {
         message = (error as Error).message;
     }

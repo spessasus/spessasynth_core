@@ -5,11 +5,12 @@ import { MIDIMessageTypes } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import { PortTracker, portEvent } from "../port_tracker";
 import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
-import type { EditContext, ModifyMIDIOptions } from "./types";
+import type { EditContext, MIDIModification } from "./types";
 import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { generateSetup, setupPlacement } from "./generate_setup";
-import { parseEditOptions } from "./edit_options";
+import { type EditStep, parseModifications, stepAt } from "./edit_steps";
+import { startSteps } from "./start_steps";
 import { createPartStatus } from "./part_status";
 import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
@@ -28,6 +29,7 @@ import type { MIDIMessage } from "../../midi_message";
  * A single-use class for editing a MIDI file.
  * It parses the options, then {@link apply} scans the file for the facts that need the future (see {@link scanEdit})
  * and walks it once. The event handlers are plain functions that get the {@link EditContext}.
+ * The options can change in the middle of the song: each event is edited with the options of its tick (see startSteps).
  * A channel modification is a change to that part: the editor follows Rx CHANNEL and RX PORT like the synth
  * (with the options' own Rx locks, see createSourceTracker) and decides every voice message for the parts that
  * receive it (see decideEvent).
@@ -61,18 +63,23 @@ import type { MIDIMessage } from "../../midi_message";
  */
 export class MIDIEditor {
     private readonly midi;
-    private readonly options;
+    private readonly steps: readonly EditStep[];
 
     /**
      * Allows easy editing of the file by removing channels, changing programs,
      * changing controllers and transposing channels, plus lots of other parameters.
      * Note that this modifies the MIDI in-place.
+     * @param midi The file.
+     * @param modifications The changes, each one with the tick it starts at.
      * @internal
      */
-    public constructor(midi: BasicMIDI, opts: ModifyMIDIOptions) {
+    public constructor(
+        midi: BasicMIDI,
+        modifications: readonly MIDIModification[]
+    ) {
         this.midi = midi;
         // Parsed before the log group opens, invalid options throw
-        this.options = parseEditOptions(opts);
+        this.steps = parseModifications(modifications);
         SpessaLog.groupCollapsed(
             "%cApplying changes to the MIDI file...",
             ConsoleColors.info
@@ -87,7 +94,8 @@ export class MIDIEditor {
      * - A cleared system has no resets left, so the setup goes in once right before the first note.
      */
     public apply() {
-        const midi = this.midi;
+        const { midi, steps } = this;
+        const { options } = steps[0];
         // A file without tracks has nothing to edit
         if (midi.tracks.length === 0) {
             SpessaLog.groupEnd();
@@ -105,12 +113,13 @@ export class MIDIEditor {
             () => new Int16Array(128)
         );
         const ports = new PortTracker(midi);
-        const source = createSourceTracker(midi, this.options, ports);
+        // The options the source tracker reads are the same in every step
+        const source = createSourceTracker(midi, options, ports);
         // The output tracker follows the edited file in output order, with no system replacement:
         // The editor replaces the resets in the file itself, the tracker reads what it wrote
         const outputPorts = new PortTracker(midi);
         const output = new MIDIStateTracker(midi, { ports: outputPorts });
-        const locks = createLockState(this.options, parts.length);
+        const locks = createLockState(options, parts.length);
         // An event in the output can write a part parameter that the options lock.
         // The lock is written again right after it, unless the event was written for that lock (see openWrittenUnits)
         const process = (
@@ -129,7 +138,7 @@ export class MIDIEditor {
             ) {
                 locks.routing++;
                 // The key shift units depend on the routing, the notes of a channel get its lead part's shift
-                if (this.options.tuningUnits) openMovedKeyShifts(ctx);
+                if (options.tuningUnits) openMovedKeyShifts(ctx);
             }
             if (locks.hasWriteBacks) openWrittenUnits(ctx, result, owner);
         };
@@ -172,7 +181,9 @@ export class MIDIEditor {
         const ctx: EditContext = {
             midi,
             cursor,
-            options: this.options,
+            options,
+            steps,
+            stepIndex: 0,
             parts,
             noteShifts,
             warnings: new Set(),
@@ -218,6 +229,7 @@ export class MIDIEditor {
                 placeClearedSetup(ctx, clearedSetup, e, portBefore)
             )
                 clearedSetup = undefined;
+            startSteps(ctx, e);
             handleEvent(ctx, e, track);
             if (
                 clearedSetup?.track === track &&
@@ -234,7 +246,7 @@ export class MIDIEditor {
         warnOpenUnits(ctx);
 
         midi.flush();
-        this.options.reportTracker?.(output);
+        steps.at(-1)?.options.reportTracker?.(output);
         SpessaLog.groupEnd();
     }
 
@@ -246,15 +258,17 @@ export class MIDIEditor {
      * or there are no such notes and it is the only reset.
      */
     private scan() {
-        const { midi, options } = this;
-        if (!needsReset(options)) return scanEdit(midi, options);
+        const { midi, steps } = this;
+        if (steps.every((step) => !needsReset(step.options)))
+            return scanEdit(midi, steps);
         // A file without a reset has no meaningful one, the first pass only runs when the file has resets
         if (hasSystemReset(midi)) {
-            const scan = scanEdit(midi, options);
+            const scan = scanEdit(midi, steps);
             if (scan.meaningfulResets.size > 0) return scan;
         }
         // A requested system, or the GM replacement (the fallback, XG for XG-only effects, otherwise GS).
-        // A cleared system never needs a reset
+        // A cleared system never needs a reset. Both are the same in every step
+        const { options } = steps[0];
         const requested = options.midiParams?.system;
         const system =
             requested === undefined || requested === "clear"
@@ -274,7 +288,7 @@ export class MIDIEditor {
             ConsoleColors.info
         );
         // The added reset changes the system and the part state for the whole file, so the scan runs again with it
-        return scanEdit(midi, options);
+        return scanEdit(midi, steps);
     }
 }
 
@@ -354,7 +368,8 @@ function clearedSystemSetup(
 ) {
     const { track, ticks } = setup;
     const output = generateSetup(
-        ctx.options,
+        // The walk can reach the track after a later step started
+        stepAt(ctx.steps, ticks).options,
         ticks,
         outputSystem(ctx),
         setupPlacement(ctx, track, trackPort)

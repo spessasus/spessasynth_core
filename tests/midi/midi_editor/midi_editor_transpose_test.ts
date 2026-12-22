@@ -19,8 +19,13 @@ for (let i = 0; i < 16; i++) {
     });
 }
 
-midi.modify({
-    channels: p
-});
+midi.modify([
+    {
+        ticks: 0,
+        change: {
+            channels: p
+        }
+    }
+]);
 
 await fs.writeFile(args[1], new Uint8Array(midi.writeMIDI()));

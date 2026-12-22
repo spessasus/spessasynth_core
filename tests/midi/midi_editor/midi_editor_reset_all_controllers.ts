@@ -25,23 +25,28 @@ test.text("Reset all controllers, editor should re-insert the messages needed")
 
 test.flush();
 
-test.modify({
-    channels: new Map([
-        [
-            0,
-            {
-                controllers: new Map([
-                    [MIDIControllers.expression, 80],
-                    [MIDIControllers.mainVolume, 30]
-                ]),
-                midiParams: {
-                    pitchWheel: 432,
-                    pressure: 12
-                }
-            }
-        ]
-    ])
-});
+test.modify([
+    {
+        ticks: 0,
+        change: {
+            channels: new Map([
+                [
+                    0,
+                    {
+                        controllers: new Map([
+                            [MIDIControllers.expression, 80],
+                            [MIDIControllers.mainVolume, 30]
+                        ]),
+                        midiParams: {
+                            pitchWheel: 432,
+                            pressure: 12
+                        }
+                    }
+                ]
+            ])
+        }
+    }
+]);
 
 logEventsTest(test);
 

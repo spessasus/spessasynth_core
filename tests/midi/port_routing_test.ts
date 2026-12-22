@@ -386,7 +386,9 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     m.noteOff(240, 3, 3, 62);
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
-    parsed.modify({ channels: new Map([[16 + 3, "clear"]]) });
+    parsed.modify([
+        { ticks: 0, change: { channels: new Map([[16 + 3, "clear"]]) } }
+    ]);
     const voice = (t: number) =>
         parsed.tracks[t].events.filter(
             (e) => e.statusByte >= 0x80 && e.statusByte < 0xf0
@@ -444,12 +446,17 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     const randomPan = { midiParams: { randomPan: true } };
-    parsed.modify({
-        channels: new Map([
-            [32, randomPan],
-            [33, randomPan]
-        ])
-    });
+    parsed.modify([
+        {
+            ticks: 0,
+            change: {
+                channels: new Map([
+                    [32, randomPan],
+                    [33, randomPan]
+                ])
+            }
+        }
+    ]);
     const ports = parsed.tracks[0].events
         .filter((e) => e.statusByte === MIDIMessageTypes.midiPort)
         .map((e) => `${e.ticks}:${e.data[0]}`)
@@ -2213,9 +2220,14 @@ const sortedChannels = (midi: BasicMIDI) => {
     m.noteOff(240, 2, 4, 60);
     m.flush();
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
-    parsed.modify({
-        channels: new Map([[20, { midiParams: { dryLevel: 50 } }]])
-    });
+    parsed.modify([
+        {
+            ticks: 0,
+            change: {
+                channels: new Map([[20, { midiParams: { dryLevel: 50 } }]])
+            }
+        }
+    ]);
     const sysEx = parsed.tracks[2].events
         .filter((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
         .map((e) => [...e.data]);

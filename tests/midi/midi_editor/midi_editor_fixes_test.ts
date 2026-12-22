@@ -19,7 +19,7 @@ import {
 import type { MIDISystem } from "../../../src/soundbank/types";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { scanEdit } from "../../../src/midi/midi_tools/midi_editor/edit_scan";
-import { parseEditOptions } from "../../../src/midi/midi_tools/midi_editor/edit_options";
+import { parseModifications } from "../../../src/midi/midi_tools/midi_editor/edit_steps";
 import { openUnit } from "../../../src/midi/midi_tools/midi_editor/write_for_part";
 import type { LockUnit } from "../../../src/midi/midi_tools/midi_editor/lock_units";
 import type { EditContext } from "../../../src/midi/midi_tools/midi_editor/types";
@@ -36,6 +36,12 @@ function check(name: string, condition: boolean, detail = "") {
     }
 }
 
+/**
+ * Edits the whole song.
+ */
+const modify = (midi: BasicMIDI, change: ModifyMIDIOptions) => {
+    midi.modify([{ ticks: 0, change }]);
+};
 const isCC = (e: MIDIMessage, cc: number) =>
     (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
     e.data[0] === cc;
@@ -139,7 +145,7 @@ function newFile() {
     midi.flush();
     let error = "";
     try {
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [
                     0,
@@ -180,7 +186,7 @@ function newFile() {
     midi.registeredParameter(480, 1, 0, 1, 8192 + 2048);
     midi.noteOff(720, 1, 0, 64);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const at480 = midi.tracks[1].events.filter((e) => e.ticks === 480);
     const note = at480.findIndex((e) => isNoteOn(e));
     const rpn = at480.findIndex((e) =>
@@ -205,7 +211,7 @@ function newFile() {
     midi.tracks[2].deleteEvent(0);
     midi.tracks[2].deleteEvent(0);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const ccs = midi.tracks[2].events
         .filter(
             (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange
@@ -238,7 +244,7 @@ function newFile() {
     midi.noteOff(240, 1, 0, 60);
     midi.tracks[0].pushEvents(MIDIUtils.reset(960, "gs"));
     midi.flush();
-    midi.modify({
+    modify(midi, {
         gsReverbParams: {
             level: 100,
             character: 1,
@@ -280,7 +286,7 @@ function newFile() {
     midi.noteOn(960, 1, 3, 38, 100);
     midi.noteOff(1200, 1, 3, 38);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 3,
@@ -319,7 +325,7 @@ function newFile() {
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         userDrumParams: new Map([[0, new Map([[38, { level: 100 }]])]])
     });
     const all = sysExResults(midi);
@@ -366,7 +372,7 @@ function newFile() {
     midi.flush();
     let error = "";
     try {
-        midi.modify({
+        modify(midi, {
             userDrumParams: new Map([[0, new Map([[38, { level: 100 }]])]])
         });
     } catch (error_) {
@@ -411,7 +417,7 @@ function newFile() {
     );
     midi.noteOn(960, 1, 2, 36, 100);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 2,
@@ -444,7 +450,7 @@ function newFile() {
     midi.flush();
     const snapshot = new SpessaSynthProcessor(44_100).getSnapshot()
         .xgReverbBlock;
-    midi.modify({
+    modify(midi, {
         xgReverbParams: snapshot,
         channels: new Map([
             [
@@ -487,7 +493,7 @@ function newFile() {
     midi.noteOn(0, 1, 9, 36, 100);
     midi.noteOff(240, 1, 9, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 9,
@@ -520,7 +526,7 @@ function newFile() {
     const midi = newFile();
     midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         gsReverbParams: {
             level: 100,
             character: 1,
@@ -575,7 +581,7 @@ function newFile() {
         )
     );
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 16,
@@ -612,7 +618,7 @@ function newFile() {
     midi.noteOn(0, 1, 2, 36, 100);
     midi.noteOff(240, 1, 2, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         fallbackReset: "xg",
         channels: new Map([
             [
@@ -657,7 +663,7 @@ function newFile() {
     );
     midi.noteOn(960, 1, 2, 36, 100);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 2,
@@ -690,7 +696,7 @@ function newFile() {
     midi.tracks.length = 0;
     let error = "";
     try {
-        midi.modify({ midiParams: { system: "gs" } });
+        modify(midi, { midiParams: { system: "gs" } });
     } catch (error_) {
         error = String(error_);
     }
@@ -705,7 +711,7 @@ function newFile() {
     midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
     midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         gsReverbParams: {
             level: 100,
             character: 1,
@@ -735,7 +741,7 @@ function newFile() {
     // The types exclude GM, this is what a JavaScript caller gets
     let error = "";
     try {
-        midi.modify({
+        modify(midi, {
             midiParams: { system: "gm" as "gs", volume: 0.5 }
         });
     } catch (error_) {
@@ -764,7 +770,7 @@ function newFile() {
     );
     midi.noteOn(0, 1, 10, 36, 100);
     midi.flush();
-    midi.modify({ channels: new Map([[10, { patch: "clear" }]]) });
+    modify(midi, { channels: new Map([[10, { patch: "clear" }]]) });
     const drumMaps = sysExResults(midi).filter((r) =>
         r.results.some(
             (x) => x.type === "Channel MIDI Param" && x.parameter === "drumMap"
@@ -785,7 +791,7 @@ function newFile() {
     midi.tracks[0].pushEvents(MIDIUtils.reset(480, "gs"));
     midi.noteOn(960, 1, 3, 36, 100);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .xgReverbBlock,
         channels: new Map([
@@ -820,7 +826,7 @@ function newFile() {
     midi.noteOff(240, 1, 0, 60);
     midi.tracks[0].pushEvents(MIDIUtils.reset(960, "xg"));
     midi.flush();
-    midi.modify({
+    modify(midi, {
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .xgReverbBlock
     });
@@ -843,7 +849,7 @@ function newFile() {
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
     midi.flush();
-    midi.modify({ userDrumParams: new Map([[0, "clear"]]) });
+    modify(midi, { userDrumParams: new Map([[0, "clear"]]) });
     check(
         "19. no reset is added for a removal",
         sysExResults(midi).length === 0,
@@ -862,7 +868,7 @@ function newFile() {
     midi.noteOn(960, 1, 3, 60, 100);
     midi.noteOff(1200, 1, 3, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .xgReverbBlock,
         channels: new Map([[3, "clear"]])
@@ -889,7 +895,7 @@ function newFile() {
         midi.tracks[0].pushEvents(dump);
         midi.noteOn(480, 1, 9, 36, 100);
         midi.flush();
-        midi.modify({
+        modify(midi, {
             userDrumParams: new Map([
                 [0, new Map([[38, { level: 100, rxNoteOff: "clear" }]])]
             ])
@@ -929,7 +935,7 @@ function newFile() {
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .xgReverbBlock
     });
@@ -960,7 +966,7 @@ function newFile() {
         [36, "clear"],
         [38, { level: "clear" }]
     ]);
-    midi.modify({ userDrumParams: new Map([[0, notes]]) });
+    modify(midi, { userDrumParams: new Map([[0, notes]]) });
     check(
         "23. no reset is added for note level removals",
         sysExResults(midi).length === 0,
@@ -973,7 +979,7 @@ function newFile() {
     const midi = newFile();
     midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .xgReverbBlock
     });
@@ -996,7 +1002,7 @@ function newFile() {
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         userDrumParams: new Map([[0, new Map([[36, { pitchFine: 10 }]])]])
     });
     check(
@@ -1013,7 +1019,7 @@ function newFile() {
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
     midi.flush();
-    midi.modify({ midiParams: { keyShift: 2 } });
+    modify(midi, { midiParams: { keyShift: 2 } });
     const results = sysExResults(midi).flatMap((r) => r.results);
     const reset = results.findIndex(
         (x) => x.type === "Global MIDI Param" && x.parameter === "system"
@@ -1035,7 +1041,7 @@ function newFile() {
     midi.noteOn(0, 1, 3, 38, 100);
     midi.noteOff(240, 1, 3, 38);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         midiParams: { system: "clear" },
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .xgReverbBlock,
@@ -1149,7 +1155,7 @@ for (const lockPatch of [false, true]) {
         )
     );
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 1,
@@ -1189,7 +1195,7 @@ for (const lockPatch of [false, true]) {
     midi.noteOn(600, 1, 3, 38, 100);
     midi.noteOff(720, 1, 3, 38);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[3, { midiParams: { drumMap: 0 } }]])
     });
     const synth = new SpessaSynthProcessor(44_100);
@@ -1220,7 +1226,7 @@ for (const lockPatch of [false, true]) {
     midi.noteOn(480, 2, 4, 60, 100);
     midi.noteOff(720, 2, 4, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[20, { midiParams: { rxChannel: 20 } }]])
     });
     const rx = sysExResults(midi)
@@ -1249,7 +1255,7 @@ for (const lockPatch of [false, true]) {
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { controllers: new Map([[MIDIControllers.bankSelect, 8]]) }]
         ])
@@ -1318,7 +1324,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.flush();
     let error = "";
     try {
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [
                     16,
@@ -1379,7 +1385,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(600, 1, 0, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: -56 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: -56 }]]) });
     const events = midi.tracks[1].events;
     const range = events.findIndex(
         (e) => isCC(e, MIDIControllers.dataEntryMSB) && e.data[1] === 12
@@ -1400,7 +1406,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { controllers: new Map([[MIDIControllers.bankSelect, 8]]) }]
         ])
@@ -1476,7 +1482,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOn(1100, 2, 0, 62, 100);
     midi.noteOff(1200, 2, 0, 62);
     midi.flush();
-    midi.modify({ channels: new Map([[16, { fineTune: -56 }]]) });
+    modify(midi, { channels: new Map([[16, { fineTune: -56 }]]) });
     const at900 = midi.tracks
         .flatMap((t) => t.events)
         .filter((e) => e.ticks === 900);
@@ -1523,7 +1529,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOff(60, 2, 2, 62);
     midi.flush();
     const randomPan = { midiParams: { randomPan: true } };
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [32, randomPan],
             [33, randomPan]
@@ -1555,7 +1561,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOn(480, 2, 0, 62, 100);
     midi.noteOff(720, 2, 0, 62);
     midi.flush();
-    midi.modify({ channels: new Map([[16, { midiParams: { drumMap: 2 } }]]) });
+    modify(midi, { channels: new Map([[16, { midiParams: { drumMap: 2 } }]]) });
     const relock = sysExResults(midi)
         .filter(({ e }) => e.ticks === 20)
         .flatMap(({ results }) => results)
@@ -1596,7 +1602,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOff(720, 3, 0, 62);
     midi.flush();
     const offsetsBefore = midi.tracks.map((t) => midi.getPortOffset(t.port));
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [16, { controllers: new Map([[MIDIControllers.bankSelect, 8]]) }]
         ])
@@ -1638,7 +1644,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     midi.noteOff(60, 2, 2, 62);
     midi.flush();
     const randomPan = { midiParams: { randomPan: true } };
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [32, randomPan],
             [33, randomPan]
@@ -1674,7 +1680,7 @@ const wrapSummary = (midi: BasicMIDI) =>
             )
             .join(",");
     const before = noteTicks(midi);
-    midi.modify({ midiParams: { system: "clear", volume: 100 } });
+    modify(midi, { midiParams: { system: "clear", volume: 100 } });
     const conductorEnd = midi.tracks[0].events.at(-1)?.ticks;
     const back = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
     check(
@@ -1693,7 +1699,7 @@ const wrapSummary = (midi: BasicMIDI) =>
         0x10, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, 0x00, 0xff, 0x2f, 0x00
     ];
     const midi = formatTwo([conductor, notes]);
-    midi.modify({ midiParams: { system: "clear", volume: 100 } });
+    modify(midi, { midiParams: { system: "clear", volume: 100 } });
     const setupTrack = midi.tracks.findIndex((t) =>
         t.events.some((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
     );
@@ -1720,7 +1726,7 @@ const wrapSummary = (midi: BasicMIDI) =>
         MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00])
     );
     midi.flush();
-    midi.modify({
+    modify(midi, {
         gsReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .gsReverbProcessor
     });
@@ -1753,7 +1759,7 @@ const wrapSummary = (midi: BasicMIDI) =>
         MIDIUtils.gs(0x50, 0x00, 0x7f, [0x00])
     );
     midi.flush();
-    midi.modify({
+    modify(midi, {
         gsReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
             .gsReverbProcessor
     });
@@ -1780,7 +1786,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     }
     midi.flush();
     // Part 70 is channel 6 of port E (group 1), its Rx locked to channel 5 (group 0)
-    midi.modify({
+    modify(midi, {
         channels: new Map([[70, { midiParams: { rxChannel: 5 } }]])
     });
     const rx = sysExResults(midi)
@@ -1814,7 +1820,7 @@ const wrapSummary = (midi: BasicMIDI) =>
         MIDIUtils.gs(0x00, 0x01, 0x11, [0x00])
     );
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[16, { midiParams: { rxChannel: 16 } }]])
     });
     const rxPorts = sysExResults(midi)
@@ -1871,7 +1877,7 @@ function entriesFromPorts(midi: BasicMIDI) {
         MIDIUtils.gs(0x00, 0x01, 0x11, [0x00])
     );
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[16, { midiParams: { rxChannel: 2 } }]])
     });
     const rx = entriesFromPorts(midi)
@@ -1913,7 +1919,7 @@ for (const system of ["gm2", "gm"] as const) {
     midi.noteOn(10, 1, 9, 38, 100);
     midi.noteOff(1000, 1, 9, 38);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[9, { drumParams: new Map([[38, { level: 50 }]]) }]])
     });
     const level = playHalf(midi).midiChannels[9].drumParams[38].level;
@@ -1944,7 +1950,7 @@ for (const [name, setup] of [
         midi.noteOn(10, 1, 0, 60, 100);
         midi.noteOff(1000, 1, 0, 60);
         midi.flush();
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [
                     0,
@@ -1982,7 +1988,7 @@ for (const [name, setup] of [
     midi.noteOn(10, 1, 0, 60, 100);
     midi.noteOff(100, 1, 0, 60);
     midi.flush();
-    midi.modify({ midiParams: { system: "gs" } });
+    modify(midi, { midiParams: { system: "gs" } });
     const modeSets = midi.tracks
         .flatMap((t) => t.events)
         .filter(
@@ -2012,7 +2018,7 @@ for (const [name, setup] of [
     midi.noteOn(100, 1, 1, 62, 100);
     midi.noteOff(150, 1, 1, 62);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         midiParams: { system: "clear", volume: 100 },
         channels: new Map([[0, { midiParams: { rxChannel: 0 } }]])
     });
@@ -2187,7 +2193,10 @@ for (const [name, setup] of [
         c.build(midi);
         midi.flush();
         const resets = resetsOf(midi).map(({ e }) => e);
-        const scan = scanEdit(midi, parseEditOptions(c.options));
+        const scan = scanEdit(
+            midi,
+            parseModifications([{ ticks: 0, change: c.options }])
+        );
         const scanned = resets.flatMap((e, i) =>
             scan.meaningfulResets.has(e) ? i : []
         );
@@ -2200,7 +2209,7 @@ for (const [name, setup] of [
                 `setup ${JSON.stringify(scan.clearedSystemSetup)}`
         );
 
-        midi.modify(c.options);
+        modify(midi, c.options);
         const out = resetsOf(midi);
         const added = c.added === undefined ? undefined : out.shift();
         const walked = out.flatMap((r, i) => (isVolume(r.next) ? i : []));
@@ -2259,7 +2268,7 @@ for (const part of [1, 0]) {
     midi.noteOn(20, 1, 0, 38, 100);
     midi.noteOff(40, 1, 0, 38);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 part,
@@ -2296,7 +2305,7 @@ for (const part of [1, 0]) {
     midi.noteOn(10, 1, 0, 60, 100);
     midi.noteOff(20, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         midiParams: { system: "clear" },
         gsReverbParams: {
             level: 100,
@@ -2379,7 +2388,7 @@ for (const part of [1, 0]) {
     ] as const) {
         const midi = build();
         let tracker: MIDIStateTracker | undefined;
-        midi.modify({
+        modify(midi, {
             ...options,
             channels: new Map<number, ChannelModification>([
                 [0, { midiParams: { fineTune: 20 } }],
@@ -2483,7 +2492,7 @@ for (const [name, change] of [
     midi.noteOn(80, 1, 3, 60, 100);
     midi.noteOff(90, 1, 3, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([change])
     });
     const msbs = midi.tracks
@@ -2517,7 +2526,7 @@ for (const [name, change] of [
     midi.controllerChange(70, 1, 0, nrpnLSB, 10);
     midi.controllerChange(70, 1, 0, MIDIControllers.dataEntryMSB, 65);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [0, { midiParams: { rxChannel: 5 } }]
         ])
@@ -2554,7 +2563,7 @@ for (const [name, change] of [
     midi.flush();
     let error = "";
     try {
-        midi.modify({
+        modify(midi, {
             channels: new Map<number, ChannelModification>([
                 [0, { controllers: new Map([[nrpn, "clear"]]) }]
             ])
@@ -2591,7 +2600,7 @@ for (const [name, change] of [
     midi.controllerChange(40, 1, 0, nrpnLSB, 10);
     midi.controllerChange(40, 1, 0, MIDIControllers.dataEntryMSB, 65);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [0, { midiParams: { rxChannel: 5 } }],
             [3, { midiParams: { rxChannel: 0 } }]
@@ -2604,7 +2613,7 @@ for (const [name, change] of [
         );
     let part3MSB = -1;
     let part3Rx = -1;
-    midi.modify({
+    modify(midi, {
         reportTracker: (t) => {
             part3MSB = t.parts[3].controllers[nrpn] >> 7;
             part3Rx = t.parts[3].rxChannel;
@@ -2652,7 +2661,7 @@ for (const [name, change] of [
     midi.noteOn(95, 1, 7, 60, 100);
     midi.noteOff(99, 1, 7, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [3, { midiParams: { rxChannel: "clear" } }]
         ])
@@ -2718,7 +2727,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(600, 2, 0, 62, 100);
     midi.noteOff(96 * 40, 2, 0, 62);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[16, { midiParams: { pitchWheelRange: 7 } }]])
     });
     const range = playTo(midi, midi.duration * 0.9).midiChannels[16]
@@ -2756,7 +2765,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOff(96 * 40, 2, 5, 62);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { controllers: new Map([[MIDIControllers.expression, 77]]) }]
         ])
@@ -2814,7 +2823,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(1200, 1, 0, 62, 100);
     midi.noteOff(96 * 40, 1, 0, 62);
     midi.flush();
-    midi.modify({ channels: new Map([[32, { fineTune: 30 }]]) });
+    modify(midi, { channels: new Map([[32, { fineTune: 30 }]]) });
     const events = channelEvents(midi, 0);
     const note = events.findIndex(({ e }) => isNoteOn(e) && e.ticks === 1200);
     const tune = events.filter(
@@ -2847,7 +2856,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(1200, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 0,
@@ -2896,7 +2905,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(1200, 1, 9, 36, 100);
     midi.noteOff(96 * 40, 1, 9, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[9, { drumParams: new Map([[36, { level: 20 }]]) }]])
     });
     const nrpn = channelEvents(midi, 9).filter(({ e }) =>
@@ -2916,7 +2925,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.controllerChange(300, 1, 0, MIDIControllers.resetAllControllers, 0);
     midi.noteOff(600, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 0,
@@ -2969,7 +2978,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(600, 1, 3, 38, 100);
     midi.noteOff(720, 1, 3, 38);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[3, { midiParams: { drumMap: 0 } }]])
     });
     const events = midi.tracks[1].events;
@@ -3008,7 +3017,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { controllers: new Map([[MIDIControllers.bankSelect, 8]]) }]
         ])
@@ -3071,7 +3080,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOff(96 * 40, 1, 0, 62);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[32, { fineTune: 30 }]]) });
+    modify(midi, { channels: new Map([[32, { fineTune: 30 }]]) });
     const range = playTo(midi, seconds).midiChannels[32].midiParameters
         .pitchWheelRange;
     check(
@@ -3099,7 +3108,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.controllerChange(400, 1, 0, MIDIControllers.bankSelect, 8);
     midi.programChange(400, 1, 0, 5);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 2,
@@ -3162,7 +3171,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOff(60, 2, 5, 62);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 16,
@@ -3233,7 +3242,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(1200, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 150 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 150 }]]) });
     const keys = channelEvents(midi, 0)
         .filter(({ e }) => isNoteOn(e))
         .map(({ e }) => `${e.data[0]}@${e.ticks}`);
@@ -3266,7 +3275,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(400, 1, 5, 62, 100);
     midi.noteOff(96 * 40, 1, 5, 62);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [3, { midiParams: { rxChannel: 5, pitchWheel: 1000 } }]
         ])
@@ -3313,7 +3322,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOff(96 * 40, 2, 0, 62);
     midi.addTrack("port C", 2);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { controllers: new Map([[MIDIControllers.bankSelect, 0]]) }],
             [
@@ -3375,7 +3384,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(1200, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 150 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 150 }]]) });
     const tune = Math.round(
         playTo(midi, midi.midiTicksToSeconds(750)).midiChannels[5]
             .midiParameters.fineTune
@@ -3411,7 +3420,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     midi.noteOn(50, 2, 1, 62, 100);
     midi.noteOff(60, 2, 1, 62);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[32, { midiParams: { randomPan: true } }]])
     });
     const randomPan = playTo(midi, midi.midiTicksToSeconds(150))
@@ -3452,7 +3461,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOff(60, 2, 0, 62);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { fineTune: 50 }],
             [16, { midiParams: { fineTune: 30 } }]
@@ -3484,7 +3493,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOff(60, 2, 0, 62);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [0, { controllers: new Map([[MIDIControllers.bankSelect, 0]]) }],
             [
@@ -3529,7 +3538,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOff(6, 3, 0, 62);
     midi.flush();
     const start = performance.now();
-    midi.modify({
+    modify(midi, {
         channels: new Map([[16, { midiParams: { pitchWheel: 1000 } }]])
     });
     const time = performance.now() - start;
@@ -3564,7 +3573,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { fineTune: 20, midiParams: { fineTune: "clear" } }]
         ])
@@ -3609,7 +3618,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [
                 2,
@@ -3656,7 +3665,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOn(80, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [
                 3,
@@ -3709,7 +3718,7 @@ const rxPortA16 = () => rxPortA(16);
         midi.noteOn(200, 1, 5, 62, 100);
         midi.noteOff(96 * 40, 1, 5, 62);
         midi.flush();
-        midi.modify({
+        modify(midi, {
             channels: new Map<number, ChannelModification>([
                 [3, { midiParams }]
             ])
@@ -3759,7 +3768,7 @@ const rxPortA16 = () => rxPortA(16);
     midi.flush();
     const seconds = midi.duration * 0.9;
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map<number, ChannelModification>([
                 [0, { fineTune: 150, midiParams: { rxChannel: 2 } }]
             ])
@@ -3800,7 +3809,7 @@ const rxPortA16 = () => rxPortA(16);
         midi.noteOff(720, 1, 0, 60);
         midi.flush();
         try {
-            midi.modify({
+            modify(midi, {
                 channels: new Map([
                     [
                         0,
@@ -3826,7 +3835,7 @@ const rxPortA16 = () => rxPortA(16);
     normal.noteOff(720, 1, 0, 60);
     normal.flush();
     try {
-        normal.modify({
+        modify(normal, {
             channels: new Map([
                 [
                     0,
@@ -3918,7 +3927,7 @@ const rxPortA16 = () => rxPortA(16);
     cleared.noteOn(480, 1, 0, 60, 100);
     cleared.noteOff(720, 1, 0, 60);
     cleared.flush();
-    cleared.modify({
+    modify(cleared, {
         channels: new Map<number, ChannelModification>([
             [0, { midiParams: { polyMode: "clear" } }]
         ])
@@ -3968,7 +3977,7 @@ for (const earlier of [true, false]) {
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [
                 2,
@@ -4102,7 +4111,7 @@ const volumeLock = (value = 90): ChannelModification => ({
 // Lock is one GS part volume right before the first note on channel 0, part 0 hears no CC 7
 {
     const midi = twoPortFile([rxPortA16()], [100]);
-    midi.modify({ channels: new Map([[16, volumeLock()]]) });
+    modify(midi, { channels: new Map([[16, volumeLock()]]) });
     const volumes = partVolumes(midi, 16);
     const note = midi.tracks[1].events.findIndex((e) => isNoteOn(e));
     const cc = midi.tracks
@@ -4124,7 +4133,7 @@ const volumeLock = (value = 90): ChannelModification => ({
     midi.noteOn(100, 1, 3, 60, 100);
     midi.noteOff(200, 1, 3, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[3, volumeLock()]]) });
+    modify(midi, { channels: new Map([[3, volumeLock()]]) });
     const events = midi.tracks[1].events;
     const note = events.findIndex((e) => isNoteOn(e));
     const sysEx = midi.tracks
@@ -4169,7 +4178,7 @@ const volumeLock = (value = 90): ChannelModification => ({
     midi.noteOn(5000, 2, 5, 62, 100);
     midi.noteOff(5010, 2, 5, 62);
     midi.flush();
-    midi.modify({ channels: new Map([[17, volumeLock()]]) });
+    modify(midi, { channels: new Map([[17, volumeLock()]]) });
     const xg = midi.tracks[1].events.filter(
         (e) =>
             e.statusByte === MIDIMessageTypes.systemExclusive &&
@@ -4200,7 +4209,7 @@ const volumeLock = (value = 90): ChannelModification => ({
     midi.noteOn(600, 1, 2, 60, 100);
     midi.noteOff(700, 1, 2, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[2, volumeLock()]]) });
+    modify(midi, { channels: new Map([[2, volumeLock()]]) });
     const volumes = partVolumes(midi, 2).map((v) => v.ticks);
     const cc = midi.tracks[1].events
         .filter(
@@ -4235,7 +4244,7 @@ function layeredVolumeFile() {
 {
     const midi = layeredVolumeFile();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[2, volumeLock()]]) });
+    modify(midi, { channels: new Map([[2, volumeLock()]]) });
     const events = midi.tracks[1].events;
     const fileCC = events
         .map((e, index) => ({ e, index }))
@@ -4265,7 +4274,7 @@ function layeredVolumeFile() {
 // 90. When every part that receives the channel locks CC 7, the file's CC 7 goes
 {
     const midi = layeredVolumeFile();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, volumeLock(80)],
             [2, volumeLock()]
@@ -4294,7 +4303,7 @@ for (const cleared of [0, 1]) {
     midi.noteOn(100, 1, 1, 62, 100);
     midi.noteOff(200, 1, 1, 62);
     midi.flush();
-    midi.modify({ channels: new Map([[cleared, "clear"]]) });
+    modify(midi, { channels: new Map([[cleared, "clear"]]) });
     const events = midi.tracks[1].events;
     const notes = events
         .filter((e) => isNoteOn(e))
@@ -4332,7 +4341,7 @@ for (const cleared of [0, 1]) {
 {
     const midi = twoPortFile([rxPortA16()], [100, 300]);
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([[16, { midiParams: { pitchWheel: 1000 } }]])
         })
     );
@@ -4403,7 +4412,7 @@ for (const later of [false, true]) {
             : [])
     );
     const warnings = warningsOf(() =>
-        midi.modify({ channels: new Map([[32, volumeLock()]]) })
+        modify(midi, { channels: new Map([[32, volumeLock()]]) })
     );
     const written = midi.tracks[2].events.filter(
         (e) =>
@@ -4452,7 +4461,7 @@ for (const later of [false, true]) {
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[1, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[1, { fineTune: 20 }]]) });
     const tune = Math.round(
         playTo(midi, seconds).midiChannels[1].midiParameters.fineTune
     );
@@ -4488,7 +4497,7 @@ for (const later of [false, true]) {
     midi.noteOff(96 * 40, 1, 1, 62);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([[0, { fineTune: 50, midiParams: { rxChannel: 0 } }]])
     });
     const synth = playTo(midi, seconds);
@@ -4516,7 +4525,7 @@ for (const later of [false, true]) {
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[1, { fineTune: 30 }]]) });
+    modify(midi, { channels: new Map([[1, { fineTune: 30 }]]) });
     const synth = playTo(midi, seconds);
     const cents = (part: number) =>
         Math.round(synth.midiChannels[part].midiParameters.fineTune);
@@ -4537,7 +4546,7 @@ for (const later of [false, true]) {
         ],
         [480]
     );
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification>([
             [
                 0,
@@ -4597,7 +4606,7 @@ for (const later of [false, true]) {
     midi.noteOn(480, 1, 5, 60, 100);
     midi.noteOff(96 * 40, 1, 5, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const fineTune = playHalf(midi).midiChannels[0].midiParameters.fineTune;
     const rpnCents = ((80 << 7) + 64 - 8192) / 81.92;
     check(
@@ -4634,7 +4643,7 @@ for (const later of [false, true]) {
     midi.noteOn(480, 2, 5, 62, 100);
     midi.noteOff(96 * 40, 2, 5, 62);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 1,
@@ -4670,7 +4679,7 @@ for (const later of [false, true]) {
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 2,
@@ -4728,7 +4737,7 @@ for (const later of [false, true]) {
     midi.noteOn(480, 2, 5, 62, 100);
     midi.noteOff(96 * 40, 2, 5, 62);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const synth = playHalf(midi);
     const part0 = synth.midiChannels[0].midiParameters.fineTune;
     const part16 = synth.midiChannels[16].midiParameters.fineTune;
@@ -4750,7 +4759,7 @@ for (const later of [false, true]) {
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const at600 = midi.tracks[1].events.filter((e) => e.ticks === 600);
     const sysEx = at600.filter(
         (e) => e.statusByte === MIDIMessageTypes.systemExclusive
@@ -4816,7 +4825,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[0, { fineTune: 20 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const tuning = tuningOf(midi, seconds);
     check(
         "103. a part on the lead's channel keeps the file's fine tune of the channel",
@@ -4831,7 +4840,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const midi = layeredTuneFile();
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [0, { keyShift: 2 }],
             [2, { keyShift: 5 }]
@@ -4866,7 +4875,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     );
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[2, { keyShift: 3 }]]) });
+    modify(midi, { channels: new Map([[2, { keyShift: 3 }]]) });
     const events = midi.tracks[1].events;
     const coarse = events.findIndex(
         (e) =>
@@ -4900,7 +4909,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const midi = layeredTuneFile();
     midi.flush();
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[0, { fineTune: 150 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 150 }]]) });
     const notes = midi.tracks[1].events
         .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)
         .map((e) => e.data[0])
@@ -4922,7 +4931,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.noteOff(96 * 40, 1, 1, 64);
     midi.flush();
-    midi.modify({ channels: new Map([[0, { fineTune: 30, keyShift: 2 }]]) });
+    modify(midi, { channels: new Map([[0, { fineTune: 30, keyShift: 2 }]]) });
     const sysEx = midi.tracks[1].events.filter(
         (e) => e.statusByte === MIDIMessageTypes.systemExclusive
     ).length;
@@ -4957,7 +4966,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     midi.flush();
     const layered = midi.midiTicksToSeconds(96 * 5);
     const seconds = midi.duration * 0.9;
-    midi.modify({ channels: new Map([[2, { keyShift: 3 }]]) });
+    modify(midi, { channels: new Map([[2, { keyShift: 3 }]]) });
     const notes = midi.tracks[1].events
         .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)
         .map((e) => `${e.statusByte & 0x0f}:${e.data[0]}`)
@@ -4995,7 +5004,7 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) })
+        modify(midi, { channels: new Map([[0, { keyShift: 2 }]]) })
     );
     const shifts = keyShiftEntries(midi, 9);
     check(
@@ -5031,7 +5040,7 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [0, { keyShift: -12 }],
                 [2, { keyShift: 12 }]
@@ -5056,7 +5065,7 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     midi.flush();
     let error = "";
     try {
-        midi.modify({ channels: new Map([[0, { keyShift: 1.5 }]]) });
+        modify(midi, { channels: new Map([[0, { keyShift: 1.5 }]]) });
     } catch (error_) {
         error = (error_ as Error).message;
     }
@@ -5123,7 +5132,7 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     SpessaLog.setLogLevel(false, false, false);
-    midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) });
+    modify(midi, { channels: new Map([[0, { keyShift: 2 }]]) });
     const shifts = keyShiftEntries(midi, 2);
     check(
         "113. a part that becomes a drum part loses the key shift difference, and gets it back as melodic",
@@ -5195,7 +5204,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.flush();
     const seconds = midi.duration * 0.9;
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [0, { fineTune: 20 }],
                 [2, { fineTune: 30 }]
@@ -5220,7 +5229,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     const midi = layeredTuneFile();
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [0, { midiParams: { pitchWheel: 1000 } }],
                 [2, { midiParams: { pitchWheel: 3000 } }]
@@ -5244,7 +5253,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     const midi = layeredTuneFile();
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([[2, { midiParams: { pitchWheel: 3000 } }]])
         })
     );
@@ -5264,7 +5273,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     const midi = layeredTuneFile();
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([[2, { midiParams: { keyShift: 5 } }]])
         })
     );
@@ -5284,7 +5293,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.flush();
     const seconds = midi.duration * 0.9;
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [0, { fineTune: 150 }],
                 [2, { midiParams: { keyShift: 5 } }]
@@ -5358,7 +5367,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) })
+        modify(midi, { channels: new Map([[0, { keyShift: 2 }]]) })
     );
     const shifts = keyShiftEntries(midi, 2);
     check(
@@ -5393,7 +5402,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({ channels: new Map([[0, { keyShift: 2 }]]) })
+        modify(midi, { channels: new Map([[0, { keyShift: 2 }]]) })
     );
     const shifts = keyShiftEntries(midi, 9);
     check(
@@ -5410,7 +5419,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 9,
@@ -5478,7 +5487,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.noteOn(960, 1, 3, 36, 100);
     midi.noteOff(1200, 1, 3, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map([
             [
                 3,
@@ -5540,7 +5549,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         channels: new Map<number, ChannelModification | "clear">([
             [3, "clear"],
             [9, { drumParams: new Map([[36, { level: 100 }]]) }]
@@ -5588,7 +5597,7 @@ function mapEditFile(changes: Map<number, ChannelModification>) {
     midi.noteOn(960, 1, 10, 38, 100);
     midi.noteOff(1200, 1, 10, 38);
     midi.flush();
-    const warnings = warningsOf(() => midi.modify({ channels: changes }));
+    const warnings = warningsOf(() => modify(midi, { channels: changes }));
     return { midi, warnings };
 }
 const drumPatch = {
@@ -5742,7 +5751,7 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     midi.noteOff(240, 2, 0, 60);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [9, { drumParams: new Map([[38, { level: 100 }]]) }]
             ])
@@ -5799,7 +5808,7 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     midi.noteOff(700, 3, 0, 38);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [
                     16,
@@ -5877,7 +5886,7 @@ function rxOffMapEditFile(rxBack: number | undefined) {
     midi.noteOff(700, 1, 10, 38);
     midi.flush();
     const warnings = warningsOf(() =>
-        midi.modify({
+        modify(midi, {
             channels: new Map([
                 [9, { drumParams: new Map([[38, { level: 100 }]]) }],
                 [10, { patch: drumPatch }]
@@ -6029,7 +6038,7 @@ function dumpFile(
         midi.noteOff(480, 1, channel, 60);
     }
     midi.flush();
-    midi.modify({ channels });
+    modify(midi, { channels });
     return midi;
 }
 
@@ -6296,7 +6305,7 @@ for (const system of ["xg", "gs"] as const) {
     midi.noteOn(96, 1, 1, 60, 100);
     midi.noteOff(480, 1, 1, 60);
     midi.flush();
-    midi.modify({
+    modify(midi, {
         midiParams: { system: "gs" },
         channels: new Map([
             [1, { controllers: new Map([[MIDIControllers.mainVolume, 90]]) }]

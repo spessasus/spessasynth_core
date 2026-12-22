@@ -314,9 +314,14 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
     const file = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
-    file.modify({
-        channels: new Map([[0, { midiParams: { pitchOffsetFine: 5 } }]])
-    });
+    file.modify([
+        {
+            ticks: 0,
+            change: {
+                channels: new Map([[0, { midiParams: { pitchOffsetFine: 5 } }]])
+            }
+        }
+    ]);
     const synth = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
     const seq = new SpessaSynthSequencer(synth);
     seq.loadNewSongList([file]);

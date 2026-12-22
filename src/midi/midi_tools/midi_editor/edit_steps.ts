@@ -456,9 +456,13 @@ export function parseModifications(
                 )
             };
         next = joinOptions(options, next);
-        const nextText = textOf(next);
-        if (nextText === text) continue;
         options = next;
+        const nextText = textOf(next);
+        if (nextText === text) {
+            // The same values, but reportTracker is a function and has no text
+            joined[joined.length - 1].options = next;
+            continue;
+        }
         text = nextText;
         joined.push({ ticks, options });
     }
@@ -475,4 +479,19 @@ export function parseModifications(
         });
     }
     return steps;
+}
+
+/**
+ * The step in effect at a tick: the last one that starts at or before it.
+ * @param steps The steps.
+ * @param ticks The tick.
+ * @internal
+ */
+export function stepAt(steps: readonly EditStep[], ticks: number) {
+    let step = steps[0];
+    for (const next of steps) {
+        if (next.ticks > ticks) break;
+        step = next;
+    }
+    return step;
 }

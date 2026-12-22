@@ -15,7 +15,10 @@ export {
 
 export { MIDIMessage } from "./midi_message";
 export { BasicMIDI } from "./basic_midi";
-export type { ModifyMIDIOptions } from "./midi_tools/midi_editor/types";
+export type {
+    MIDIModification,
+    ModifyMIDIOptions
+} from "./midi_tools/midi_editor/types";
 export * from "./midi_tools/midi_builder";
 export { MIDITrack } from "./midi_track";
 export * as MIDIUtils from "./midi_tools/midi_utils";

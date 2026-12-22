@@ -11,7 +11,7 @@ export function runMIDIEditorTest(
     logEventsTest(test);
     if (showModifyLogs) SpessaLog.setLogLevel(true, true, true);
 
-    test.modify(opts);
+    test.modify([{ ticks: 0, change: opts }]);
     console.info("\n\n--- AFTER ---");
     logEventsTest(test);
 }

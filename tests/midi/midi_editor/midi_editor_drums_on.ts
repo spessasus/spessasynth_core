@@ -27,8 +27,13 @@ const channels = new Map<number, ClearableParameter<ChannelModification>>([
     ]
 ]);
 
-midi.modify({
-    channels
-});
+midi.modify([
+    {
+        ticks: 0,
+        change: {
+            channels
+        }
+    }
+]);
 
 await fs.writeFile(args[1], new Uint8Array(midi.writeMIDI()));

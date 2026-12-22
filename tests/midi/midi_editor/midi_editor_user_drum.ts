@@ -28,45 +28,50 @@ function getBind(
     ] as const;
 }
 
-midi.modify({
-    // Make drum channel use the custom drum set
-    channels: new Map([
-        [
-            9,
-            {
-                patch: {
-                    program: 64,
-                    bankLSB: 0,
-                    bankMSB: 0,
-                    isGMGSDrum: true
-                }
-            }
-        ]
-    ]),
+midi.modify([
+    {
+        ticks: 0,
+        change: {
+            // Make drum channel use the custom drum set
+            channels: new Map([
+                [
+                    9,
+                    {
+                        patch: {
+                            program: 64,
+                            bankLSB: 0,
+                            bankMSB: 0,
+                            isGMGSDrum: true
+                        }
+                    }
+                ]
+            ]),
 
-    userDrumParams: new Map([
-        [
-            0,
-            new Map([
-                // Kick
-                getBind(36, 30),
-                // Snare
-                getBind(40, 17),
-                // Cymbal
-                getBind(42, 24),
-                getBind(46, 30, 70),
-                // Crash
-                getBind(49, 16),
-                // Toms
-                getBind(41, 8),
-                getBind(43, 8),
-                getBind(45, 8),
-                getBind(47, 8),
-                getBind(48, 8),
-                getBind(50, 8)
+            userDrumParams: new Map([
+                [
+                    0,
+                    new Map([
+                        // Kick
+                        getBind(36, 30),
+                        // Snare
+                        getBind(40, 17),
+                        // Cymbal
+                        getBind(42, 24),
+                        getBind(46, 30, 70),
+                        // Crash
+                        getBind(49, 16),
+                        // Toms
+                        getBind(41, 8),
+                        getBind(43, 8),
+                        getBind(45, 8),
+                        getBind(47, 8),
+                        getBind(48, 8),
+                        getBind(50, 8)
+                    ])
+                ]
             ])
-        ]
-    ])
-});
+        }
+    }
+]);
 
 await fs.writeFile(args[1], new Uint8Array(midi.writeMIDI()));

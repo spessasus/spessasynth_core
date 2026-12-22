@@ -4,6 +4,7 @@ import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import { PortTracker } from "../port_tracker";
 import type { EditOptions } from "./types";
+import type { EditStep } from "./edit_steps";
 import {
     createSourceTracker,
     decideEntry,
@@ -144,10 +145,12 @@ export function hasSystemReset(midi: BasicMIDI) {
  * Scans the file before the edit for the facts that need the future.
  * A reset the editor adds is already in the file, the scan sees it like the file's own.
  * @param midi The file, before the edit.
- * @param options The edit options.
+ * @param steps The steps of the edit. Each event is decided with the options of its tick, like in the walk.
  * @returns The facts.
  */
-export function scanEdit(midi: BasicMIDI, options: EditOptions) {
+export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
+    let stepIndex = 0;
+    let { options } = steps[0];
     const ports = new PortTracker(midi);
     const source = createSourceTracker(midi, options, ports);
     const channelCount = source.parts.length;
@@ -184,6 +187,11 @@ export function scanEdit(midi: BasicMIDI, options: EditOptions) {
     let firstKeptNote: { track: number; ticks: number } | undefined;
 
     midi.iterate((e, track) => {
+        while (
+            stepIndex + 1 < steps.length &&
+            steps[stepIndex + 1].ticks <= e.ticks
+        )
+            options = steps[++stepIndex].options;
         const result = processSource(options, source, ports, e, track);
         if (result.kind === "port") {
             if (PortTracker.portOf(e) !== undefined) portEventTracks.add(track);

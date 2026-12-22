@@ -167,43 +167,48 @@ export function applySnapshotInternal(
         }
     }
 
-    midi.modify({
-        channels,
-        gsReverbParams: snapshot.systemParameters.gsReverbLock
-            ? snapshot.gsReverbProcessor
-            : undefined,
-        gsChorusParams: snapshot.systemParameters.gsChorusLock
-            ? snapshot.gsChorusProcessor
-            : undefined,
-        gsDelayParams: snapshot.systemParameters.gsDelayLock
-            ? snapshot.gsDelayProcessor
-            : undefined,
-        gsEqualizerParams: snapshot.systemParameters.gsEqualizerLock
-            ? snapshot.gsEqualizerProcessor
-            : undefined,
-        gsInsertionParams: snapshot.systemParameters.gsInsertionLock
-            ? snapshot.gsInsertionBlock
-            : undefined,
-        // XG blocks have dedicated locks mirroring the GS ones.
-        xgReverbParams: snapshot.systemParameters.xgReverbLock
-            ? snapshot.xgReverbBlock
-            : undefined,
-        xgChorusParams: snapshot.systemParameters.xgChorusLock
-            ? snapshot.xgChorusBlock
-            : undefined,
-        xgVariationParams: snapshot.systemParameters.xgVariationLock
-            ? snapshot.xgVariationBlock
-            : undefined,
-        xgInsertionParams: snapshot.systemParameters.xgInsertionLock
-            ? new Map(
-                  snapshot.xgInsertionBlocks.map(
-                      (block, index) => [index, block] as const
-                  )
-              )
-            : undefined,
-        xgInsertionPartChannels: snapshot.xgInsertionPartChannels,
-        xgVariationPartChannel: snapshot.xgVariationPartChannel,
-        userDrumParams,
-        midiParams
-    });
+    midi.modify([
+        {
+            ticks: 0,
+            change: {
+                channels,
+                gsReverbParams: snapshot.systemParameters.gsReverbLock
+                    ? snapshot.gsReverbProcessor
+                    : undefined,
+                gsChorusParams: snapshot.systemParameters.gsChorusLock
+                    ? snapshot.gsChorusProcessor
+                    : undefined,
+                gsDelayParams: snapshot.systemParameters.gsDelayLock
+                    ? snapshot.gsDelayProcessor
+                    : undefined,
+                gsEqualizerParams: snapshot.systemParameters.gsEqualizerLock
+                    ? snapshot.gsEqualizerProcessor
+                    : undefined,
+                gsInsertionParams: snapshot.systemParameters.gsInsertionLock
+                    ? snapshot.gsInsertionBlock
+                    : undefined,
+                // XG blocks have dedicated locks mirroring the GS ones.
+                xgReverbParams: snapshot.systemParameters.xgReverbLock
+                    ? snapshot.xgReverbBlock
+                    : undefined,
+                xgChorusParams: snapshot.systemParameters.xgChorusLock
+                    ? snapshot.xgChorusBlock
+                    : undefined,
+                xgVariationParams: snapshot.systemParameters.xgVariationLock
+                    ? snapshot.xgVariationBlock
+                    : undefined,
+                xgInsertionParams: snapshot.systemParameters.xgInsertionLock
+                    ? new Map(
+                          snapshot.xgInsertionBlocks.map(
+                              (block, index) => [index, block] as const
+                          )
+                      )
+                    : undefined,
+                xgInsertionPartChannels: snapshot.xgInsertionPartChannels,
+                xgVariationPartChannel: snapshot.xgVariationPartChannel,
+                userDrumParams,
+                midiParams
+            }
+        }
+    ]);
 }

@@ -155,15 +155,15 @@ export interface LockState {
      * The unit a written part parameter opens, by `part * PART_PARAMETER_COUNT + parameter`
      * (the indexes of `TrackerResult.written`). Undefined when the part doesn't lock it.
      */
-    readonly writeBackUnits: readonly (LockUnit | undefined)[];
+    readonly writeBackUnits: (LockUnit | undefined)[];
     /**
      * The place of each lock unit of a part in the order of unitsOf, by part. Undefined for a part without options.
      */
-    readonly unitOrder: readonly (ReadonlyMap<LockUnit, number> | undefined)[];
+    readonly unitOrder: (ReadonlyMap<LockUnit, number> | undefined)[];
     /**
      * If any part parameter or a map's drum setup opens a unit.
      */
-    readonly hasWriteBacks: boolean;
+    hasWriteBacks: boolean;
     /**
      * Counts the output's changes that can decide where a part's messages go: a System Exclusive that changes the
      * routing (Rx, RX PORT, a part mode), a MIDI Port event, a reset, a cleared system's setup,
@@ -188,22 +188,48 @@ export interface LockState {
 
 /**
  * Creates the lock state of an edit.
- * @param options The edit options.
+ * @param options The edit options of the first step.
  * @param partCount The number of parts the trackers follow.
  * @internal
  */
-export function createLockState(
+export function createLockState(options: EditOptions, partCount: number) {
+    const locks: LockState = {
+        writeBackUnits: new Array<LockUnit | undefined>(
+            partCount * PART_PARAMETER_COUNT
+        ),
+        unitOrder: new Array<Map<LockUnit, number> | undefined>(partCount),
+        hasWriteBacks: false,
+        routing: 0,
+        opened: [],
+        openParts: new Set(),
+        // The same in every step, so they are only worked out here.
+        // A cleared part has only its Rx OFF, which never opens from a write
+        rxParts: Array.from({ length: partCount }, (_, part) => part).filter(
+            (part) =>
+                options.clearedChannels.has(part) ||
+                unitsOf(options, part).includes("rx")
+        )
+    };
+    setLockOptions(locks, options, partCount);
+    return locks;
+}
+
+/**
+ * Sets what opens the lock units to the options of a step.
+ * @param locks The lock state.
+ * @param options The edit options of the step.
+ * @param partCount The number of parts the trackers follow.
+ * @internal
+ */
+export function setLockOptions(
+    locks: LockState,
     options: EditOptions,
     partCount: number
-): LockState {
-    const writeBackUnits = new Array<LockUnit | undefined>(
-        partCount * PART_PARAMETER_COUNT
-    ).fill(undefined);
-    const unitOrder = new Array<Map<LockUnit, number> | undefined>(
-        partCount
-    ).fill(undefined);
-    let hasWriteBacks = false;
-    const rxParts = new Array<number>();
+) {
+    const { writeBackUnits, unitOrder } = locks;
+    writeBackUnits.fill(undefined);
+    unitOrder.fill(undefined);
+    locks.hasWriteBacks = false;
     for (let part = 0; part < partCount; part++) {
         const units = unitsOf(options, part);
         if (units.length === 0) continue;
@@ -214,7 +240,7 @@ export function createLockState(
         const set = (parameter: number, unit: LockUnit) => {
             if (parameter < 0) return;
             writeBackUnits[base + parameter] = unit;
-            hasWriteBacks = true;
+            locks.hasWriteBacks = true;
         };
         for (const unit of units) {
             order.set(unit, order.size);
@@ -228,13 +254,12 @@ export function createLockState(
                 case "drums": {
                     // The tracker doesn't follow the drum setups.
                     // A map's drum setup that reaches the part opens its locked key (see openWrittenUnits)
-                    hasWriteBacks = true;
+                    locks.hasWriteBacks = true;
                     break;
                 }
 
                 case "rx": {
                     set(channelParameterId("rxChannel"), unit);
-                    rxParts.push(part);
                     break;
                 }
 
@@ -285,18 +310,6 @@ export function createLockState(
             }
         }
     }
-    // A cleared part has only its Rx OFF, which never opens from a write
-    for (const part of options.clearedChannels)
-        if (part >= 0 && part < partCount) rxParts.push(part);
-    return {
-        writeBackUnits,
-        unitOrder,
-        hasWriteBacks,
-        routing: 0,
-        opened: [],
-        openParts: new Set(),
-        rxParts
-    };
 }
 
 /**

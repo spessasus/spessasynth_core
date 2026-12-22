@@ -29,7 +29,7 @@ import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
 import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
-import type { ModifyMIDIOptions } from "./midi_tools/midi_editor/types";
+import type { MIDIModification } from "./midi_tools/midi_editor/types";
 import { getUsedProgramsAndKeys } from "./midi_tools/used_programs_and_keys";
 import { MIDITrack } from "./midi_track";
 import { parseSMFInternal } from "./read/midi";
@@ -796,6 +796,9 @@ export class BasicMIDI {
      *
      * This modifies the MIDI sequence _in-place_.
      *
+     * Every modification has the tick it starts at, so the options can change in the middle of the song.
+     * Use one at tick 0 to change the whole song. An option that a later modification leaves out stays as it is.
+     *
      * A channel modification is a change to that part. The editor follows Rx CHANNEL and RX PORT like the synthesizer,
      * so a part that receives another channel or port is edited as that part, and parts layered on one channel
      * keep their own locks, clears and key shifts.
@@ -807,13 +810,15 @@ export class BasicMIDI {
      * > The editor then writes them on the channel with a warning, or leaves them out when nothing can carry them.
      * > An edit that changes the port map (for example clearing a whole port) doesn't walk the file again with the new map.
      *
-     * @param opts The modifications to apply.
+     * @param modifications The modifications to apply, in any order. At one tick the later one in the list wins.
      * @throws Error if GM is requested as `midiParams.system` or `fallbackReset`.
      * The editor does not write for GM, which ignores bank selects and NRPN (GS and XG setups still work there).
      * Also if a `keyShift` is not a whole number, or if a controller the editor refuses to lock or clear is given (6, 38, 96-101, 120-127).
+     * Also for a tick that isn't a whole number of 0 or more, and for an option after tick 0 that only works for the
+     * whole song (see {@link MIDIModification.change}).
      */
-    public modify(opts: Partial<ModifyMIDIOptions>) {
-        const editor = new MIDIEditor(this, opts);
+    public modify(modifications: readonly MIDIModification[]) {
+        const editor = new MIDIEditor(this, modifications);
         editor.apply();
     }
 

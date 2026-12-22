@@ -41,14 +41,19 @@ for (let i = 1; i < 16; i++) {
     });
 }
 
-midi.modify({
-    midiParams: {
-        keyShift: -2,
-        fineTune: 30,
-        volume: 0.7,
-        pan: -0.7
-    },
-    channels
-});
+midi.modify([
+    {
+        ticks: 0,
+        change: {
+            midiParams: {
+                keyShift: -2,
+                fineTune: 30,
+                volume: 0.7,
+                pan: -0.7
+            },
+            channels
+        }
+    }
+]);
 
 await fs.writeFile(args[1], new Uint8Array(midi.writeMIDI()));
