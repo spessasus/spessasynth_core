@@ -466,6 +466,11 @@ export interface EditContext {
      */
     pendingStep: EditStep | undefined;
     /**
+     * If the setup went in after the last reset. The global options of a step are written on their own only then,
+     * the setup has them otherwise.
+     */
+    setupWritten: boolean;
+    /**
      * The edit state of every part, indexed by the part (the channel with the port offset).
      */
     readonly parts: PartStatus[];

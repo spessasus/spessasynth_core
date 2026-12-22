@@ -76,6 +76,7 @@ export function handleReset(
             setupPlacement(ctx, track, ctx.ports.port(track))
         )
     );
+    ctx.setupWritten = true;
 }
 
 /**
@@ -100,6 +101,7 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
     ctx.locks.openParts.clear();
     // The first notes after it write the new values of a step at its tick
     ctx.pendingStep = undefined;
+    ctx.setupWritten = false;
     // The reset puts every part back on its own channel, the receive channel locks go in again
     openRxUnits(ctx);
 }

@@ -185,6 +185,7 @@ export class MIDIEditor {
             steps,
             stepIndex: 0,
             pendingStep: undefined,
+            setupWritten: false,
             parts,
             noteShifts,
             warnings: new Set(),

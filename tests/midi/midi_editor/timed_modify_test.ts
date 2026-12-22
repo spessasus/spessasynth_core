@@ -809,5 +809,198 @@ for (const [letter, port] of [
     );
 }
 
+/**
+ * The System Exclusive entries of a file in playback order, as "tick:what:value".
+ */
+function setupOf(midi: BasicMIDI) {
+    const entries = new Array<string>();
+    midi.iterate((e, track) => {
+        if (e.statusByte !== MIDIMessageTypes.systemExclusive) return;
+        for (const syx of MIDIUtils.analyzeSysEx(e.data)) {
+            const what =
+                syx.type === "User Drum Setup"
+                    ? `set ${syx.drumSet} key ${syx.midiNote} ${syx.parameter}`
+                    : "parameter" in syx
+                      ? `${syx.type} ${syx.parameter}`
+                      : syx.type;
+            const value =
+                "value" in syx && typeof syx.value === "number"
+                    ? Number(syx.value.toFixed(2))
+                    : "value" in syx
+                      ? String(syx.value)
+                      : "";
+            entries.push(`${e.ticks}:${what}:${value}:track ${track}`);
+        }
+    });
+    return entries;
+}
+
+/**
+ * The entries of {@link setupOf} that name one of the given things, without their track.
+ */
+const setupWith = (midi: BasicMIDI, ...names: string[]) =>
+    setupOf(midi)
+        .filter((entry) => names.some((name) => entry.includes(name)))
+        .map((entry) => entry.replace(/:track \d+$/, ""))
+        .join(",");
+
+const masterVolume = (value: number): ModifyMIDIOptions => ({
+    midiParams: { volume: value }
+});
+const reverb = {
+    level: 64,
+    preLowpass: 0,
+    character: 4,
+    time: 64,
+    delayFeedback: 0,
+    preDelayTime: 0
+};
+const chorus = {
+    level: 64,
+    preLowpass: 0,
+    feedback: 8,
+    delay: 80,
+    rate: 3,
+    depth: 19,
+    sendLevelToReverb: 0,
+    sendLevelToDelay: 0
+};
+
+// 30. A global parameter
+{
+    const midi = heldFile(1920);
+    midi.modify([at(0, masterVolume(1)), at(480, masterVolume(0.5))]);
+    const volumes = setupWith(midi, "Global MIDI Param volume");
+    check(
+        "30. the master volume changes at its tick",
+        volumes ===
+            "0:Global MIDI Param volume:1,480:Global MIDI Param volume:0.5",
+        volumes
+    );
+}
+
+// 31. An effect next to one that stays
+{
+    const midi = heldFile(1920);
+    midi.modify([
+        at(0, { gsReverbParams: reverb, gsChorusParams: chorus }),
+        at(480, { gsReverbParams: { ...reverb, time: 100 } })
+    ]);
+    const entries = setupOf(midi).filter((entry) => entry.startsWith("480:"));
+    check(
+        "31. a new reverb writes only the reverb",
+        entries.length === Object.keys(reverb).length &&
+            entries.every((entry) => entry.includes("GS Reverb Param")) &&
+            entries.some((entry) => entry.includes("time:100")),
+        entries.join(",")
+    );
+}
+
+// 32. A file without a reset
+{
+    const midi = heldFile(1920);
+    midi.tracks[0].deleteEvent(
+        midi.tracks[0].events.findIndex(
+            (e) => e.statusByte === MIDIMessageTypes.systemExclusive
+        )
+    );
+    midi.flush();
+    midi.modify([
+        at(480, {
+            gsDelayParams: {
+                level: 64,
+                preLowpass: 0,
+                timeCenter: 97,
+                timeRatioLeft: 1,
+                timeRatioRight: 1,
+                levelCenter: 127,
+                levelLeft: 0,
+                levelRight: 0,
+                feedback: 80,
+                sendLevelToReverb: 0
+            }
+        })
+    ]);
+    const systems = setupWith(midi, "Global MIDI Param system");
+    const delays = setupOf(midi).filter((entry) => entry.includes("GS Delay"));
+    check(
+        "32. an effect only in a later entry still gets a reset",
+        systems === "0:Global MIDI Param system:gs" &&
+            delays.length === 10 &&
+            delays.every((entry) => entry.startsWith("480:")),
+        `${systems}, ${delays.join(",")}`
+    );
+}
+
+// 33. A cleared system. The walk reaches the setup's track after the change started
+{
+    const midi = newFile([]);
+    midi.noteOn(240, 1, 0, 60, 100);
+    midi.noteOff(960, 1, 0, 60);
+    midi.tracks[0].pushEvents(MIDIUtils.reset(1920, "gs"));
+    midi.flush();
+    midi.modify([
+        at(0, { midiParams: { system: "clear", volume: 1 } }),
+        at(480, masterVolume(0.5))
+    ]);
+    const entries = setupOf(midi)
+        .map((entry) => entry.replace("Global MIDI Param ", ""))
+        .join(",");
+    check(
+        "33. a cleared system has the first value in its setup and the change at its tick",
+        entries === "240:volume:1:track 0,480:volume:0.5:track 1",
+        entries
+    );
+}
+
+// 34. A reset that nothing before it can count on
+{
+    const midi = newFile([0, 480, 960]);
+    midi.tracks[0].deleteEvent(
+        midi.tracks[0].events.findIndex(
+            (e) => e.statusByte === MIDIMessageTypes.systemExclusive
+        )
+    );
+    midi.tracks[0].pushEvents(MIDIUtils.reset(960, "gs"));
+    midi.flush();
+    midi.modify([at(480, masterVolume(0.5))]);
+    const entries = setupWith(midi, "Global MIDI Param");
+    check(
+        "34. a change before the first meaningful reset goes in its setup",
+        entries ===
+            "960:Global MIDI Param system:gs,960:Global MIDI Param volume:0.5",
+        entries
+    );
+}
+
+// 35. A User Drum Set
+{
+    const midi = heldFile(1920);
+    midi.tracks[0].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "User Drum Setup",
+                drumSet: 0,
+                midiNote: 38,
+                parameter: "level",
+                value: 99
+            },
+            { ticks: 600, preferredSystem: "gs" }
+        )
+    );
+    midi.flush();
+    midi.modify([
+        at(480, {
+            userDrumParams: new Map([[0, new Map([[38, { level: 20 }]])]])
+        })
+    ]);
+    const entries = setupWith(midi, "key 38");
+    check(
+        "35. a User Drum Set changes at its tick, and the file's own change after it is gone",
+        entries === "480:set 0 key 38 level:20",
+        entries
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

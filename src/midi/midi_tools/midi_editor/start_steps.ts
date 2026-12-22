@@ -2,6 +2,8 @@ import type { MIDIMessage } from "../../midi_message";
 import { MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
 import type { EditStep } from "./edit_steps";
+import { outputSystem } from "./edit_rules";
+import { generateSetup, setupPlacement } from "./generate_setup";
 import { type LockUnit, setLockOptions } from "./lock_units";
 import { openUnit, writeOpenedUnits } from "./write_for_part";
 
@@ -41,13 +43,35 @@ export function startSteps(ctx: EditContext, e: MIDIMessage) {
 }
 
 /**
- * Writes the changes of a step right before the current event. A part that waits for its first note gets
- * everything there. A lock that can't be placed stays open, like one that the file changed (see tryUnit).
+ * Writes the changes of a step right before the current event, the global options first.
+ * What isn't set up yet waits: the next setup has the global options, and a part gets everything at its first note.
+ * A lock that can't be placed stays open, like one that the file changed (see tryUnit).
  * @param ctx The edit context.
  * @param step The step.
  */
 function writeStep(ctx: EditContext, step: EditStep) {
-    ctx.cursor.withTicks(step.ticks, () => {
+    const { cursor, scan } = ctx;
+    const hasSetup =
+        scan.clearedSystemSetup === undefined
+            ? ctx.setupWritten
+            : step.ticks > scan.clearedSystemSetup.ticks;
+    if (step.setup && hasSetup) {
+        // The current event isn't handled yet, so the tracker still has the port before it
+        const port = ctx.ports.port(cursor.track);
+        cursor.insertInGroup(
+            cursor.beforeIndex,
+            port,
+            ...generateSetup(
+                step.setup,
+                step.ticks,
+                outputSystem(ctx),
+                setupPlacement(ctx, cursor.track, port)
+            )
+        );
+        // Its MIDI Port events can let a part's message wrap on the track
+        ctx.locks.routing++;
+    }
+    cursor.withTicks(step.ticks, () => {
         for (const { part, unit } of step.units)
             // The file may not use the part
             if (part < ctx.parts.length && !ctx.parts[part].isFirstNoteOn)
