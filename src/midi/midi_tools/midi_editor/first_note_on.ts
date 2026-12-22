@@ -11,6 +11,7 @@ import { tryUnit } from "./write_for_part";
  * (unless it went in before, see openRxUnits).
  * Only these tries may use a channel the part shares (see tryUnit).
  * The units that can't be placed stay open (see `PartStatus.openUnits`).
+ * A value that a step cleared before the note goes in too, its last value stays (see `PartStatus.heldChange`).
  * @param ctx The edit context.
  * @param part The part.
  */
@@ -23,11 +24,22 @@ export function firstNoteOn(ctx: EditContext, part: number) {
     status.openUnits.clear();
     locks.openParts.delete(part);
     status.fineTuneWritten = false;
+    const { options } = ctx;
+    const held = status.heldChange;
+    if (held) {
+        const channelChanges = new Map(options.channelChanges);
+        ctx.options = {
+            ...options,
+            channelChanges: channelChanges.set(part, held)
+        };
+        status.heldChange = undefined;
+    }
     for (const unit of unitsOf(ctx.options, part))
         if (unit !== "rx" || rxOpen) tryUnit(ctx, part, unit, "first note");
+    ctx.options = options;
     // The file's fine tune before the first note was left to the fine tune unit (see retune).
     // While a relative one waits for a place, the file's tune goes back on the note's channel as it was
-    const change = ctx.options.channelChanges.get(part);
+    const change = held ?? options.channelChanges.get(part);
     const absolute = change?.midiParams?.fineTune;
     const fileTune = fileFineTune(ctx, part);
     if (

@@ -15,7 +15,10 @@ export function createPartStatus(): PartStatus {
     return {
         isFirstNoteOn: true,
         openUnits: new Map(),
-        fineTuneWritten: false
+        fineTuneWritten: false,
+        clearedFineTune: 0,
+        clearedKeyShift: 0,
+        heldChange: undefined
     };
 }
 
@@ -59,8 +62,9 @@ export function noteShiftOf(ctx: EditContext, part: number) {
  * (decision 3, see unitsOf):
  * - `fineTune`: with a fine tune option the part's tune without its whole semitones (they go into the note shifts),
  *   otherwise the file's fine tune of the part.
- * - `keyShift`: the locked key shift (0 when cleared, otherwise the file's), plus the part's note shift minus the
- *   note shift of the lead part of the channel it receives. The notes there get the lead's shift (see leadPart).
+ * - `keyShift`: the locked key shift (the last one when cleared, otherwise the file's), plus the part's note shift
+ *   minus the note shift of the lead part of the channel it receives. The notes there get the lead's shift
+ *   (see leadPart).
  * A value the options don't lock is written only where the part has another one in the output, compared at the
  * message's resolution (otherwise rounding would write it every time the unit opens).
  * @param ctx The edit context.
@@ -91,7 +95,7 @@ export function tuningUnitValue(
         typeof locked === "number"
             ? locked
             : locked === "clear"
-              ? 0
+              ? ctx.parts[part].clearedKeyShift
               : source.keyShift;
     // The notes of the channel get the lead part's note shift, the part needs the difference to its own.
     // A drum part has no key shift for it (GS ignores it, XG turns it into a pitch change), it plays the lead's
@@ -138,13 +142,13 @@ export function tuningUnitValue(
  * The file's current fine tune of a part in cents, which its relative fine tune is added to:
  * the source tracker's, or the complete value while the current event is the first half of a fine tune whose
  * second half follows (see `EditScan.completedHalves`), since the tracker has only that half.
- * 0 when the options clear the part's fine tune, the edit deletes the file's fine tunes then.
+ * The last one when the options clear the part's fine tune, the edit deletes the file's fine tunes then.
  * @param ctx The edit context.
  * @param part The part.
  */
 export function fileFineTune(ctx: EditContext, part: number) {
     if (ctx.options.channelChanges.get(part)?.midiParams?.fineTune === "clear")
-        return 0;
+        return ctx.parts[part].clearedFineTune;
     const tracked = ctx.source.parts[part];
     const e = ctx.cursor.fileEvent;
     const half = e && ctx.scan.completedHalves.get(e);

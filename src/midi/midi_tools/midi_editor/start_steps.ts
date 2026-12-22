@@ -1,7 +1,7 @@
 import type { MIDIMessage } from "../../midi_message";
 import { MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
-import type { EditStep } from "./edit_steps";
+import { type EditStep, holdChannel } from "./edit_steps";
 import { outputSystem } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { type LockUnit, setLockOptions } from "./lock_units";
@@ -35,10 +35,38 @@ export function startSteps(ctx: EditContext, e: MIDIMessage) {
         }
         if (!isDue) return;
         ctx.stepIndex++;
+        holdLastValues(ctx, next);
         ctx.options = next.options;
         ctx.pendingStep = next;
         setLockOptions(ctx.locks, next.options, ctx.parts.length);
         closeClearedUnits(ctx);
+    }
+}
+
+/**
+ * Keeps the last values of what a step clears where the edit still needs them: the fine tune and the key shift, which
+ * the tuning units are worked out from, and everything of a part whose locks still wait for its first note.
+ * @param ctx The edit context, with the options before the step.
+ * @param step The step.
+ */
+function holdLastValues(ctx: EditContext, step: EditStep) {
+    for (const [part, change] of step.options.channelChanges) {
+        const before = ctx.options.channelChanges.get(part);
+        // The file may not have the part
+        if (change === before || part < 0 || part >= ctx.parts.length) continue;
+        const status = ctx.parts[part];
+        const source = ctx.source.parts[part];
+        const fineTune = before?.midiParams?.fineTune;
+        if (change.midiParams?.fineTune === "clear" && fineTune !== "clear")
+            status.clearedFineTune = fineTune ?? source.fineTune;
+        const keyShift = before?.midiParams?.keyShift;
+        if (change.midiParams?.keyShift === "clear" && keyShift !== "clear")
+            status.clearedKeyShift = keyShift ?? source.keyShift;
+        if (before && status.isFirstNoteOn)
+            status.heldChange = holdChannel(
+                status.heldChange ?? before,
+                change
+            );
     }
 }
 
@@ -73,8 +101,12 @@ function writeStep(ctx: EditContext, step: EditStep) {
     }
     cursor.withTicks(step.ticks, () => {
         for (const { part, unit } of step.units)
-            // The file may not use the part
-            if (part < ctx.parts.length && !ctx.parts[part].isFirstNoteOn)
+            // The file may not have the part
+            if (
+                part >= 0 &&
+                part < ctx.parts.length &&
+                !ctx.parts[part].isFirstNoteOn
+            )
                 openUnit(ctx, part, unit, undefined);
         writeOpenedUnits(ctx, "before");
     });

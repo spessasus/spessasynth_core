@@ -111,10 +111,10 @@ export function unitsOf(options: EditOptions, part: number) {
 /**
  * The fine tune a part's `fineTune` unit sets, in cents: the locked fine tune plus the relative fine tune,
  * or without a locked one, the file's fine tune plus the relative fine tune.
- * A cleared fine tune counts as 0, the edit deletes the file's fine tunes of the part.
+ * A cleared fine tune stays at its last value (see fileFineTune), the edit deletes the file's fine tunes of the part.
  * The whole semitones of it go into the key shift of the part's notes, the rest is written as the fine tune.
  * @param change The part's options.
- * @param fileFineTune The file's current fine tune of the part in cents.
+ * @param fileFineTune The file's current fine tune of the part in cents, or the last value of a cleared one.
  * @returns The fine tune, undefined if the part has no `fineTune` unit.
  * @internal
  */
@@ -123,9 +123,14 @@ export function fineTuneOf(change: ChannelModification, fileFineTune: number) {
     const relative = change.fineTune ?? 0;
     if (absolute !== undefined && absolute !== "clear")
         return relative + absolute;
-    if (relative === 0) return undefined;
-    // A cleared fine tune still gets the relative one, on top of 0: the edit deletes the file's fine tunes
-    return relative + (absolute === "clear" ? 0 : fileFineTune);
+    // The whole semitones of a cleared lock stay in the part's notes. A file's own fine tune is not in the notes,
+    // But it only reaches a whole semitone at exactly -100 cents, so we don't tell the two apart
+    if (
+        relative === 0 &&
+        (absolute !== "clear" || Math.abs(fileFineTune) < 100)
+    )
+        return undefined;
+    return relative + fileFineTune;
 }
 
 /**

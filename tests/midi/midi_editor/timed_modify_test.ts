@@ -1002,5 +1002,236 @@ const chorus = {
     );
 }
 
+const isNoteOff = (e: MIDIMessage) =>
+    (e.statusByte & 0xf0) === MIDIMessageTypes.noteOff;
+
+/**
+ * The note numbers of the second track as "tick:key", the note offs after a slash.
+ */
+function keysOf(midi: BasicMIDI) {
+    const events = midi.tracks[1].events;
+    return [isNoteOn, isNoteOff]
+        .map((isWanted) =>
+            events
+                .filter((e) => isWanted(e))
+                .map((e) => `${e.ticks}:${e.data[0]}`)
+                .join(",")
+        )
+        .join("/");
+}
+
+/**
+ * The fine tune in whole cents and the key shift of a part once the song played up to a tick.
+ */
+function tuningAt(midi: BasicMIDI, ticks: number, part = 0) {
+    const { fineTune, keyShift } = playTo(midi, ticks).midiChannels[part]
+        .midiParameters;
+    return `${Math.round(fineTune)}/${keyShift}`;
+}
+
+/**
+ * Sets the key shift of part 0 in the file, with a GS part message.
+ */
+function setKeyShift(midi: BasicMIDI, ticks: number, value: number) {
+    midi.tracks[0].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 0,
+                parameter: "keyShift",
+                value
+            },
+            { ticks, port: 0, preferredSystem: "gs" }
+        )
+    );
+}
+
+/**
+ * The volume and the key shift of a part.
+ */
+const lockedOptions = (value: ClearableParameter<number>) =>
+    ({
+        controllers: new Map([[MIDIControllers.mainVolume, value]]),
+        midiParams: { keyShift: value }
+    }) satisfies ChannelModification;
+
+// 36, 37. The whole semitones of a fine tune go into the notes
+{
+    const fineTunes = [
+        at(0, channel({ midiParams: { fineTune: 0 } })),
+        at(480, channel({ midiParams: { fineTune: 150 } }))
+    ];
+    const midi = newFile([0, 960]);
+    midi.flush();
+    midi.modify(fineTunes);
+    check(
+        "36. a fine tune lock over time moves the notes and the cents",
+        keysOf(midi) === "0:60,960:61/60:60,1020:61" &&
+            tuningAt(midi, 400) === "0/0" &&
+            tuningAt(midi, 700) === "50/0",
+        `${keysOf(midi)}, at 400: ${tuningAt(midi, 400)}, at 700: ${tuningAt(midi, 700)}`
+    );
+    const held = heldFile(960);
+    held.modify(fineTunes);
+    check(
+        "37. a note held over the change ends on its own key",
+        keysOf(held) === "0:60/960:60",
+        keysOf(held)
+    );
+}
+
+// 38, 40. A cleared key shift, next to a relative one that gives every part a key shift unit
+{
+    const file = () => {
+        const midi = newFile([0, 660, 960]);
+        setKeyShift(midi, 600, 5);
+        // The key shifts are checked again after a program change, it can switch the drum flag
+        midi.programChange(630, 1, 0, 1);
+        return midi;
+    };
+    const modifications = [
+        at(0, channel({ keyShift: 2, midiParams: { keyShift: 3 } })),
+        at(480, channel({ midiParams: { keyShift: "clear" } }))
+    ];
+    const midi = file();
+    midi.flush();
+    midi.modify(modifications);
+    check(
+        "38. a cleared key shift keeps its last value",
+        tuningAt(midi, 400) === "0/3" && tuningAt(midi, 700) === "0/3",
+        `at 400: ${tuningAt(midi, 400)}, at 700: ${tuningAt(midi, 700)}`
+    );
+    const reset = file();
+    reset.tracks[0].pushEvents(MIDIUtils.reset(720, "gs"));
+    reset.flush();
+    reset.modify(modifications);
+    check(
+        "40. a reset puts a cleared key shift back to 0",
+        tuningAt(reset, 1000) === "0/0",
+        tuningAt(reset, 1000)
+    );
+}
+
+// 39. A cleared fine tune that comes from the file, with a relative one on top.
+// The part's fine tune goes in at its first note, before the clear or after it
+for (const notes of [[0, 660], [660]]) {
+    const midi = newFile(notes);
+    // 8192 steps are 100 cents
+    midi.registeredParameter(240, 1, 0, 1, 8192 + Math.round(20 * 81.92));
+    midi.registeredParameter(600, 1, 0, 1, 8192 + Math.round(40 * 81.92));
+    midi.flush();
+    midi.modify([
+        at(0, channel({ fineTune: 10 })),
+        at(480, channel({ midiParams: { fineTune: "clear" } }))
+    ]);
+    check(
+        `39. a cleared fine tune keeps the file's last value, first note at ${notes[0]}`,
+        tuningAt(midi, 700) === "30/0",
+        `at 700: ${tuningAt(midi, 700)}`
+    );
+}
+
+// 39b. A cleared fine tune whose whole semitones are in the notes
+{
+    const midi = newFile([0, 960]);
+    midi.flush();
+    midi.modify([
+        at(0, channel({ midiParams: { fineTune: 150 } })),
+        at(480, channel({ midiParams: { fineTune: "clear" } }))
+    ]);
+    check(
+        "39b. a cleared fine tune keeps its whole semitones",
+        keysOf(midi) === "0:61,960:61/60:61,1020:61" &&
+            tuningAt(midi, 1000) === "50/0",
+        `${keysOf(midi)}, at 1000: ${tuningAt(midi, 1000)}`
+    );
+}
+
+// 41. The notes of a channel play with the shift of its lead part
+{
+    const midi = newFile([0, 960]);
+    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.flush();
+    midi.modify([at(480, channel({ midiParams: { fineTune: 200 } }))]);
+    check(
+        "41. parts that share a channel follow the lead's change",
+        keysOf(midi) === "0:60,960:62/60:60,1020:62" &&
+            tuningAt(midi, 400, 1) === "0/0" &&
+            tuningAt(midi, 1000, 1) === "0/-2" &&
+            tuningAt(midi, 1000, 0) === "0/0",
+        `${keysOf(midi)}, part 1 at 400: ${tuningAt(midi, 400, 1)}, at 1000: ${tuningAt(midi, 1000, 1)}`
+    );
+}
+
+// 42. A lock goes in at the part's first note, which can come after a clear already ended it
+{
+    const lockThenClear = [
+        at(0, channel(lockedOptions(5))),
+        at(480, channel(lockedOptions("clear")))
+    ];
+    const played = (midi: BasicMIDI) => {
+        const part = playTo(midi, 1000).midiChannels[0];
+        return [
+            part.midiControllers[MIDIControllers.mainVolume] >> 7,
+            part.midiParameters.keyShift
+        ].join(",");
+    };
+    const midi = volumeFile([960]);
+    midi.modify(lockThenClear);
+    check(
+        "42. a value that was cleared before the first note still goes in there",
+        played(midi) === "5,5" && valuesOf(midi) === "960:5",
+        `${played(midi)}, CC 7: ${valuesOf(midi)}`
+    );
+    // A reset ends it
+    const reset = volumeFile([960]);
+    reset.tracks[0].pushEvents(MIDIUtils.reset(600, "gs"));
+    reset.flush();
+    reset.modify(lockThenClear);
+    check(
+        "42. a reset between the clear and the first note ends it",
+        played(reset) === "100,0" && valuesOf(reset) === "",
+        `${played(reset)}, CC 7: ${valuesOf(reset)}`
+    );
+}
+
+// 43. The same for the setup of a cleared system, which goes in at the first note of the song
+{
+    const midi = newFile([960]);
+    midi.flush();
+    midi.modify([
+        at(0, { midiParams: { system: "clear", volume: 0.5 } }),
+        at(480, { midiParams: { volume: "clear" } })
+    ]);
+    const entries = setupWith(midi, "Global MIDI Param");
+    check(
+        "43. a cleared system's setup has the values that were cleared before it",
+        entries === "960:Global MIDI Param volume:0.5",
+        entries
+    );
+}
+
+// 44. A channel that the file doesn't have
+{
+    const midi = heldFile(1920);
+    const change = (value: ClearableParameter<number>) => ({
+        channels: new Map(
+            [0, 99].map((c) => [c, lockedOptions(value)] as const)
+        )
+    });
+    const error = errorOf(() => {
+        midi.modify([
+            at(0, change(1)),
+            at(480, change(2)),
+            at(960, change("clear"))
+        ]);
+    });
+    check(
+        "44. changes to a channel that the file doesn't have write nothing",
+        error === "" && valuesOf(midi) === "0:1,480:2",
+        `${error} ${valuesOf(midi)}`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

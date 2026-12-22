@@ -401,6 +401,19 @@ export interface PartStatus {
      * If the part's fine tune unit went in since its first note. Its whole semitones go into the notes only then.
      */
     fineTuneWritten: boolean;
+
+    /**
+     * The fine tune in cents and the key shift in semitones that the part had when a step cleared them.
+     * They stay until the next reset, which sets both to 0.
+     */
+    clearedFineTune: number;
+    clearedKeyShift: number;
+
+    /**
+     * While the part waits for its first note after a step changed its options: the options with the last value of
+     * everything that a step cleared since the last reset. The first note writes them.
+     */
+    heldChange: ChannelModification | undefined;
 }
 
 /**

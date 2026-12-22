@@ -92,6 +92,9 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
 
     for (const ch of ctx.parts) {
         ch.fineTuneWritten = false;
+        ch.clearedFineTune = 0;
+        ch.clearedKeyShift = 0;
+        ch.heldChange = undefined;
         // The first note after it writes every lock again
         ch.openUnits.clear();
         // Do not reset noteShifts here, as they will be overwritten by note on when needed

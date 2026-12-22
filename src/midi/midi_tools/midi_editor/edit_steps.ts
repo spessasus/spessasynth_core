@@ -63,6 +63,38 @@ const EFFECT_OPTIONS = [
 ] as const satisfies (keyof GlobalOptions)[];
 
 /**
+ * The entries of a map that aren't cleared.
+ * @param values The map.
+ */
+function mapValues<K, V>(values: ReadonlyMap<K, ClearableParameter<V>>) {
+    return [...values].filter(
+        (entry): entry is [K, Exclude<V, "clear">] => entry[1] !== "clear"
+    );
+}
+
+/**
+ * An object without its undefined and cleared values.
+ * @param values The object.
+ */
+function objectValues<T extends object>(values: T | undefined) {
+    return Object.fromEntries(
+        Object.entries(defined(values)).filter(([, v]) => v !== "clear")
+    ) as Partial<T>;
+}
+
+/**
+ * Drum options without the cleared keys and parameters.
+ * @param drums The drum options.
+ */
+function drumValues<P>(drums: DrumChange<P> | undefined) {
+    if (drums === undefined || drums === "clear") return undefined;
+    const kept = new Map<number, DrumKeyChange<P>>();
+    for (const [key, values] of drums)
+        if (values !== "clear") kept.set(key, objectValues(values));
+    return kept;
+}
+
+/**
  * An object without its undefined values, they change nothing.
  * @param values The object.
  */
@@ -141,6 +173,68 @@ function joinChannel(before: ChannelModification, change: ChannelModification) {
             DrumParameterUtils.DEFAULT_DATA[0]
         );
     return joined;
+}
+
+/**
+ * The options of a part without the cleared values.
+ * @param change The part's options.
+ */
+function channelValues(change: ChannelModification): ChannelModification {
+    return {
+        ...objectValues(change),
+        controllers:
+            change.controllers && new Map(mapValues(change.controllers)),
+        midiParams: objectValues(change.midiParams),
+        drumParams: drumValues(change.drumParams)
+    };
+}
+
+/**
+ * The options of a part in a later step, with the last value of everything that they clear, since a clear leaves it
+ * there. A clear with no value before it stays.
+ * @param before The part's options so far.
+ * @param after The part's options in the later step.
+ * @internal
+ */
+export function holdChannel(
+    before: ChannelModification,
+    after: ChannelModification
+) {
+    return joinChannel(
+        joinChannel(after, channelValues(before)),
+        channelValues(after)
+    );
+}
+
+/**
+ * The global options of a setup that goes in at a tick without a reset before it: the last values up to it,
+ * also of what a step cleared since.
+ * @param steps The steps.
+ * @param ticks The tick.
+ * @internal
+ */
+export function setupOptions(steps: readonly EditStep[], ticks: number) {
+    let held: GlobalOptions = {};
+    for (const { ticks: start, options } of steps) {
+        if (start > ticks) break;
+        const { userDrumParams, xgInsertionParams } = options;
+        held = joinOptions(held, {
+            ...objectValues<GlobalOptions>(options),
+            channels: undefined,
+            midiParams: objectValues(options.midiParams),
+            userDrumParams:
+                userDrumParams &&
+                new Map(
+                    mapValues(userDrumParams).map(([drumSet, drums]) => [
+                        drumSet,
+                        drumValues(drums) ?? new Map()
+                    ])
+                ),
+            xgInsertionParams:
+                xgInsertionParams && new Map(mapValues(xgInsertionParams))
+        });
+    }
+    return held;
 }
 
 /**
@@ -479,19 +573,4 @@ export function parseModifications(
         });
     }
     return steps;
-}
-
-/**
- * The step in effect at a tick: the last one that starts at or before it.
- * @param steps The steps.
- * @param ticks The tick.
- * @internal
- */
-export function stepAt(steps: readonly EditStep[], ticks: number) {
-    let step = steps[0];
-    for (const next of steps) {
-        if (next.ticks > ticks) break;
-        step = next;
-    }
-    return step;
 }
