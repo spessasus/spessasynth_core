@@ -130,7 +130,7 @@ export class EventCursor {
     }
 
     /**
-     * The tick time of the current event, also after it was deleted.
+     * The tick time of the current event, also after it was deleted, or the one given to {@link withTicks}.
      */
     public get ticks() {
         return this.currentTicks;
@@ -221,6 +221,27 @@ export class EventCursor {
         this.currentTicks = this.current.ticks;
         if (this.inserted.size > 0) this.inserted.clear();
         if (this.owners.size > 0) this.owners.clear();
+    }
+
+    /**
+     * Runs writes for an earlier tick than the current event's: {@link ticks} is the given tick while they run.
+     * They go right before the current event, so everything before it on the track must be at or before that tick.
+     * @param ticks The tick.
+     * @param write The writes.
+     * @throws Error if the tick is after the current event.
+     */
+    public withTicks(ticks: number, write: () => void) {
+        const current = this.currentTicks;
+        if (ticks > current)
+            throw new Error(
+                `Can't write at tick ${ticks}, it is after the current event (tick ${current}).`
+            );
+        this.currentTicks = ticks;
+        try {
+            write();
+        } finally {
+            this.currentTicks = current;
+        }
     }
 
     /**

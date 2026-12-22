@@ -98,6 +98,8 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
         ch.isFirstNoteOn = true;
     }
     ctx.locks.openParts.clear();
+    // The first notes after it write the new values of a step at its tick
+    ctx.pendingStep = undefined;
     // The reset puts every part back on its own channel, the receive channel locks go in again
     openRxUnits(ctx);
 }

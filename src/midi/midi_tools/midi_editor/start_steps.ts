@@ -1,24 +1,59 @@
 import type { MIDIMessage } from "../../midi_message";
+import { MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
+import type { EditStep } from "./edit_steps";
 import { type LockUnit, setLockOptions } from "./lock_units";
+import { openUnit, writeOpenedUnits } from "./write_for_part";
 
 /**
  * Starts every step of the edit that is due at an event, right before the walk handles it: from here on the edit
  * works with the options of the last one.
+ * The changes of a step go in right before the current event, at the step's own tick. The meta events and the
+ * System Exclusives at that tick go first (a reset there gets the new values in its setup), so the step waits for
+ * the first voice message at its tick or the first event after it. All events before that are at or before the tick,
+ * so the track stays sorted.
  * @param ctx The edit context.
  * @param e The current event.
  */
 export function startSteps(ctx: EditContext, e: MIDIMessage) {
     const { steps } = ctx;
-    while (
-        ctx.stepIndex + 1 < steps.length &&
-        steps[ctx.stepIndex + 1].ticks <= e.ticks
-    ) {
+    const isVoice =
+        e.statusByte >= MIDIMessageTypes.noteOff &&
+        e.statusByte < MIDIMessageTypes.systemExclusive;
+    for (;;) {
+        const next =
+            ctx.stepIndex + 1 < steps.length
+                ? steps[ctx.stepIndex + 1]
+                : undefined;
+        const isDue = next !== undefined && next.ticks <= e.ticks;
+        const pending = ctx.pendingStep;
+        if (pending && (isDue || isVoice || e.ticks > pending.ticks)) {
+            writeStep(ctx, pending);
+            ctx.pendingStep = undefined;
+        }
+        if (!isDue) return;
         ctx.stepIndex++;
-        ctx.options = steps[ctx.stepIndex].options;
-        setLockOptions(ctx.locks, ctx.options, ctx.parts.length);
+        ctx.options = next.options;
+        ctx.pendingStep = next;
+        setLockOptions(ctx.locks, next.options, ctx.parts.length);
         closeClearedUnits(ctx);
     }
+}
+
+/**
+ * Writes the changes of a step right before the current event. A part that waits for its first note gets
+ * everything there. A lock that can't be placed stays open, like one that the file changed (see tryUnit).
+ * @param ctx The edit context.
+ * @param step The step.
+ */
+function writeStep(ctx: EditContext, step: EditStep) {
+    ctx.cursor.withTicks(step.ticks, () => {
+        for (const { part, unit } of step.units)
+            // The file may not use the part
+            if (part < ctx.parts.length && !ctx.parts[part].isFirstNoteOn)
+                openUnit(ctx, part, unit, undefined);
+        writeOpenedUnits(ctx, "before");
+    });
 }
 
 /**
@@ -34,7 +69,7 @@ function closeClearedUnits(ctx: EditContext) {
             // The receive channel locks are the same in every step, and a cleared part has no other unit
             if (unit === "rx" || locks.unitOrder[part]?.has(unit) === true)
                 return true;
-            // A map's drum setup opens a single drum parameter (see mapDrumWriteBacks)
+            // A map's drum setup and a step open a single drum parameter (see mapDrumWriteBacks and changedUnits)
             const drumKey = /^drumKey(\d+):(\w+)$/.exec(unit);
             if (!drumKey || !(drums instanceof Map)) return false;
             const key = drums.get(Number(drumKey[1]));

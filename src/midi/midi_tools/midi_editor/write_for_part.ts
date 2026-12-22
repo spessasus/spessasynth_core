@@ -1095,12 +1095,13 @@ export function warnOpenUnits(ctx: EditContext) {
                     change !== undefined && fineTuneOf(change, 0) !== undefined;
             else if (unit === "keyShift")
                 hasOption = typeof change?.midiParams?.keyShift === "number";
-            // A drum key lock is open only after a map's drum setup (see mapDrumWriteBacks)
+            // A drum key lock is open only after a map's drum setup or a step (see mapDrumWriteBacks and writeStep)
             const drumKey = /^drumKey(\d+):(\w+)$/.exec(unit);
             if (drumKey) {
                 SpessaLog.warn(
                     `Part ${part} ends without its drum lock of key ${drumKey[1]} (${drumKey[2]}): a map's drum ` +
-                        "setup changed it, and the part had no channel of its own after it to get its value back."
+                        "setup changed it or it changed during the song, and the part had no channel of its own " +
+                        "after it to get its value."
                 );
                 continue;
             }
@@ -1111,7 +1112,7 @@ export function warnOpenUnits(ctx: EditContext) {
                   : "its key shift difference to the lead of its channel";
             SpessaLog.warn(
                 `Part ${part} ends without ${what}: no message could reach the part alone ` +
-                    "before its first note or after the file changed it."
+                    "before its first note or after the file or a modification changed it."
             );
         }
     }

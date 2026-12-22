@@ -364,6 +364,43 @@ function run(
     );
 }
 
+// 13. A change writes at its own tick, which can be before the current event
+{
+    const midi = newFile([0, 1]);
+    const ticks = new Array<number>();
+    let thrown = "";
+    let later = "";
+    run(midi, (cursor, v) => {
+        if (v !== 1) return;
+        cursor.withTicks(15, () => {
+            ticks.push(cursor.ticks);
+        });
+        ticks.push(cursor.ticks);
+        try {
+            cursor.withTicks(16, () => {
+                throw new Error("stop");
+            });
+        } catch (error) {
+            thrown = String(error);
+        }
+        ticks.push(cursor.ticks);
+        try {
+            cursor.withTicks(21, () => {
+                ticks.push(-1);
+            });
+        } catch (error) {
+            later = String(error);
+        }
+    });
+    check("13. the ticks change only for the writes", ticks, [15, 20, 20]);
+    check("13. an error in the writes gets out", thrown, "Error: stop");
+    check(
+        "13. a tick after the current event throws",
+        later.includes("after the current event"),
+        true
+    );
+}
+
 if (failed > 0) {
     console.error(`${failed} failed.`);
     process.exitCode = 1;

@@ -2,7 +2,7 @@
 // Usage: npx tsx tests/midi/midi_editor/timed_modify_test.ts
 import { isDeepStrictEqual } from "node:util";
 import {
-    type BasicMIDI,
+    BasicMIDI,
     type ChannelModification,
     type ClearableParameter,
     MIDIBuilder,
@@ -12,7 +12,10 @@ import {
     MIDIMessageTypes,
     MIDIUtils,
     type ModifyMIDIOptions,
-    SpessaLog
+    NonRegisteredParameterTypesMSB,
+    SpessaLog,
+    SpessaSynthProcessor,
+    SpessaSynthSequencer
 } from "../../../src";
 import {
     type EditStep,
@@ -368,15 +371,15 @@ function warningsOf(run: () => void) {
 }
 
 /**
- * A GS Rx CHANNEL message at tick 0 for a part from port A, the channel counted on the part's port.
+ * A GS Rx CHANNEL message at tick 0 that puts part 1 of port A on channel 0.
  */
-const gsRx = (part: number, value: number) =>
+const partOneOnChannelZero = () =>
     MIDIUtils.fromAnalyzedMessage(
         {
             type: "Channel MIDI Param",
-            part,
+            part: 1,
             parameter: "rxChannel",
-            value,
+            value: 0,
             relative: true
         },
         { ticks: 0, port: 0, preferredSystem: "gs" }
@@ -445,7 +448,7 @@ const gsRx = (part: number, value: number) =>
 {
     const warnings = (modifications: ReturnType<typeof at>[]) => {
         const midi = newFile([0, 480, 960]);
-        midi.tracks[0].pushEvents(gsRx(1, 0));
+        midi.tracks[0].pushEvents(partOneOnChannelZero());
         midi.controllerChange(
             240,
             1,
@@ -466,6 +469,343 @@ const gsRx = (part: number, value: number) =>
         "15b. a clear ends a lock that still waits for a place",
         locked.length === 1 && cleared.length === 0,
         `locked: ${locked.join(" | ")}, cleared: ${cleared.join(" | ")}`
+    );
+}
+
+/**
+ * A file like the one from newFile with a single note of channel 0, held from tick 0 to the given one.
+ */
+function heldFile(until: number) {
+    const midi = newFile([]);
+    midi.noteOn(0, 1, 0, 60, 100);
+    midi.noteOff(until, 1, 0, 60);
+    midi.flush();
+    return midi;
+}
+
+/**
+ * Plays a file in the synthesizer up to a tick and returns it, without a sound bank.
+ */
+function playTo(midi: BasicMIDI, ticks: number) {
+    const synth = new SpessaSynthProcessor(44_100);
+    const seq = new SpessaSynthSequencer(synth);
+    seq.loadNewSongList([midi]);
+    seq.play();
+    const l = new Float32Array(128);
+    const r = new Float32Array(128);
+    const seconds = midi.midiTicksToSeconds(ticks);
+    for (let i = 0; i < Math.ceil((seconds * 44_100) / 128); i++) {
+        seq.processTick();
+        synth.process(l, r, 0, 128);
+    }
+    return synth;
+}
+
+const fromOneToTwo = [at(0, volume(1)), at(480, volume(2))];
+
+// 16. Nothing else happens in the file at the tick of the change
+{
+    const midi = heldFile(1920);
+    midi.modify(fromOneToTwo);
+    check(
+        "16. a change during a held note is at its own tick",
+        valuesOf(midi) === "0:1,480:2",
+        valuesOf(midi)
+    );
+}
+
+// 17. A note at the tick of the change
+{
+    const midi = newFile([0, 480]);
+    midi.flush();
+    midi.modify(fromOneToTwo);
+    check(
+        "17. a change goes in before a note at the same tick",
+        valuesOf(midi) === "0:1,480:2" && volumeBeforeNote(midi, 480) === 2,
+        valuesOf(midi)
+    );
+}
+
+// 18. A reset at the tick of the change, the first note after it writes the new value
+{
+    const midi = newFile([0, 480]);
+    midi.tracks[0].pushEvents(MIDIUtils.reset(480, "gs"));
+    midi.flush();
+    midi.modify(fromOneToTwo);
+    check(
+        "18. a change at the tick of a reset is written once, after it",
+        valuesOf(midi) === "0:1,480:2" &&
+            midi.tracks[0].events.every(
+                (e) => !isCC(e, MIDIControllers.mainVolume)
+            ) &&
+            volumeBeforeNote(midi, 480) === 2,
+        valuesOf(midi)
+    );
+}
+
+// 19. Two changes with no event between them
+{
+    const midi = heldFile(1920);
+    midi.modify([...fromOneToTwo, at(720, volume(3))]);
+    check(
+        "19. two entries before the next event keep their ticks",
+        valuesOf(midi) === "0:1,480:2,720:3",
+        valuesOf(midi)
+    );
+}
+
+// 20. After the end of the song
+{
+    const changed = heldFile(1920);
+    const warnings = warningsOf(() => {
+        changed.modify([at(0, volume(1)), at(99_999, volume(2))]);
+    });
+    check(
+        "20. an entry after the last event writes nothing",
+        valuesOf(changed) === "0:1" && warnings.length === 0,
+        `${valuesOf(changed)}, warnings: ${warnings.join(" | ")}`
+    );
+}
+
+// 21, 22. The file's own volume at 240 and 600
+{
+    const file = () => {
+        const midi = heldFile(1920);
+        midi.controllerChange(240, 1, 0, MIDIControllers.mainVolume, 80);
+        midi.controllerChange(600, 1, 0, MIDIControllers.mainVolume, 90);
+        midi.flush();
+        return midi;
+    };
+    const locked = file();
+    locked.modify(fromOneToTwo);
+    check(
+        "21. the file's volume after a change is removed",
+        valuesOf(locked) === "0:1,480:2",
+        valuesOf(locked)
+    );
+    const later = file();
+    later.modify([at(480, volume(2))]);
+    check(
+        "22. without a lock at tick 0 the file plays as written before the change",
+        valuesOf(later) === "240:80,480:2",
+        valuesOf(later)
+    );
+}
+
+// 23. The write back after a Reset All Controllers
+{
+    const modulation = (value: number) =>
+        channel({
+            controllers: new Map([[MIDIControllers.modulationWheel, value]])
+        });
+    const midi = heldFile(1920);
+    midi.controllerChange(600, 1, 0, MIDIControllers.resetAllControllers, 0);
+    midi.flush();
+    midi.modify([at(0, modulation(10)), at(480, modulation(20))]);
+    const values = valuesOf(midi, MIDIControllers.modulationWheel);
+    check(
+        "23. Reset All Controllers after a change brings back the new value",
+        values === "0:10,480:20,600:20",
+        values
+    );
+}
+
+// 24. The synth resets the drum parameters on the new program change
+{
+    const midi = newFile([]);
+    midi.noteOn(0, 1, 9, 38, 100);
+    midi.noteOff(960, 1, 9, 38);
+    midi.flush();
+    midi.modify([
+        at(
+            0,
+            channel(
+                {
+                    patch: drumPatch(0),
+                    drumParams: new Map([[38, { level: 20 }]])
+                },
+                9
+            )
+        ),
+        at(480, channel({ patch: drumPatch(8) }, 9))
+    ]);
+    const after = midi.tracks[1].events.filter((e) => e.ticks === 480);
+    const program = after.findIndex(
+        (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.programChange
+    );
+    const nrpn = after.findIndex(
+        (e) =>
+            isCC(e, MIDIControllers.nonRegisteredParameterMSB) &&
+            e.data[1] === NonRegisteredParameterTypesMSB.drumLevel
+    );
+    const selections = after.filter((e) =>
+        isCC(e, MIDIControllers.nonRegisteredParameterMSB)
+    );
+    const data = after.find((e) => isCC(e, MIDIControllers.dataEntryMSB));
+    check(
+        "24. a new patch on a drum part writes its drum locks again, once",
+        after[program]?.data[0] === 8 &&
+            nrpn > program &&
+            selections.length === 1 &&
+            data?.data[1] === 20,
+        `program at ${program}, NRPN at ${nrpn}, ${selections.length} selections, value ${data?.data[1]}`
+    );
+}
+
+// 25. The options of test 10
+{
+    const midi = heldFile(1920);
+    midi.modify([
+        at(
+            0,
+            channel({
+                controllers: new Map([[MIDIControllers.pan, 64]]),
+                midiParams: { randomPan: true }
+            })
+        ),
+        at(480, channel({ midiParams: { randomPan: false } }))
+    ]);
+    const values = valuesOf(midi, MIDIControllers.pan);
+    check(
+        "25. random pan off with a locked pan writes the pan at the change",
+        values.split(",").at(-1) === "480:64" &&
+            !playTo(midi, 600).midiChannels[0].midiParameters.randomPan,
+        values
+    );
+}
+
+// 26. Two parts on one channel
+{
+    const midi = heldFile(1920);
+    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.flush();
+    const volumes = (first: number, second: number): ModifyMIDIOptions => ({
+        channels: new Map([
+            ...(volume(first).channels ?? []),
+            [
+                1,
+                {
+                    controllers: new Map([[MIDIControllers.mainVolume, second]])
+                }
+            ]
+        ])
+    });
+    midi.modify([at(0, volumes(10, 20)), at(480, volumes(30, 40))]);
+    const played = (ticks: number) =>
+        playTo(midi, ticks)
+            .midiChannels.slice(0, 2)
+            .map((c) => c.midiControllers[MIDIControllers.mainVolume] >> 7)
+            .join(",");
+    check(
+        "26. two parts on one channel each get their own change",
+        played(400) === "10,20" && played(600) === "30,40",
+        `at 400: ${played(400)}, at 600: ${played(600)}`
+    );
+}
+
+// 27. The track names pick the ports, so no track can take a MIDI Port event.
+// The change is due on the track of port A, where a GS part message reaches port B but not port C
+for (const [letter, port] of [
+    ["B", 1],
+    ["C", 2]
+] as const) {
+    const midi = new MIDIBuilder({ name: "names", format: 1 });
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    for (const [i, name] of ["A1 piano", `${letter}1 bass`].entries()) {
+        const track = i + 1;
+        midi.addTrack(name, i * port);
+        midi.tracks[track].deleteEvent(
+            midi.tracks[track].events.findIndex(
+                (e) => e.statusByte === MIDIMessageTypes.midiPort
+            )
+        );
+        midi.noteOn(0, track, 0, 60, 100);
+        midi.noteOff(960, track, 0, 60);
+    }
+    midi.controllerChange(500, 1, 0, MIDIControllers.pan, 30);
+    midi.flush();
+    const part = port * 16;
+    midi.modify([
+        at(
+            480,
+            channel(
+                { controllers: new Map([[MIDIControllers.mainVolume, 2]]) },
+                part
+            )
+        )
+    ]);
+    const portEvents = midi.tracks
+        .slice(1)
+        .flatMap((t) =>
+            t.events.filter((e) => e.statusByte === MIDIMessageTypes.midiPort)
+        );
+    const volumes = midi.tracks.map((t) =>
+        t.events
+            .filter((e) => isCC(e, MIDIControllers.mainVolume))
+            .map((e) => `${e.ticks}:${e.data[1]}`)
+            .join(",")
+    );
+    const { midiChannels } = playTo(midi, 600);
+    const played = [0, part]
+        .map(
+            (c) =>
+                midiChannels[c].midiControllers[MIDIControllers.mainVolume] >> 7
+        )
+        .join(",");
+    check(
+        port === 1
+            ? "27. a file that picks its ports by track name gets a change on port B as a part message"
+            : "27. a change on port C waits for the part's next event there",
+        portEvents.length === 0 &&
+            midi.portChannelOffsetMap.includes(part) &&
+            (port === 1
+                ? volumes.join("/") === "//" && played === "100,2"
+                : volumes.join("/") === "//960:2" && played === "100,100"),
+        `CC 7 by track: ${volumes.join("/")}, played at 600: ${played}, ${portEvents.length} port events`
+    );
+}
+
+// 28. A fade
+{
+    const midi = heldFile(10_000);
+    const fade = Array.from({ length: 1000 }, (_, i) =>
+        at(i * 10, volume(i % 128))
+    );
+    const start = performance.now();
+    midi.modify(fade);
+    const time = performance.now() - start;
+    check(
+        "28. a fade of 1,000 entries has every value at its tick, in under 2 seconds",
+        valuesOf(midi) ===
+            fade.map(({ ticks }, i) => `${ticks}:${i % 128}`).join(",") &&
+            time < 2000,
+        `${valuesOf(midi).split(",").length} messages, ${time.toFixed(0)} ms`
+    );
+}
+
+// 29. The tracks of a format 2 file play one after another, their ticks count through the whole song
+{
+    // A held note from tick 0 to 960, then the end of the track
+    const body = [
+        0x00, 0x90, 0x3c, 0x64, 0x87, 0x40, 0x80, 0x3c, 0x40, 0x00, 0xff, 0x2f,
+        0x00
+    ];
+    const track = [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, body.length, ...body];
+    const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 2, 0, 2, 0x01, 0xe0];
+    const midi = BasicMIDI.fromArrayBuffer(
+        new Uint8Array([...header, ...track, ...track]).buffer
+    );
+    midi.modify([at(1200, volume(2))]);
+    const volumes = midi.tracks.map((t) =>
+        t.events
+            .filter((e) => isCC(e, MIDIControllers.mainVolume))
+            .map((e) => `${e.ticks}:${e.data[1]}`)
+            .join(",")
+    );
+    check(
+        "29. a change in the second track of a format 2 file goes on that track",
+        volumes.join("/") === "/1200:2",
+        volumes.join("/")
     );
 }
 

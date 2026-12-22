@@ -462,6 +462,10 @@ export interface EditContext {
      */
     stepIndex: number;
     /**
+     * The current step while its changes are not written yet, undefined once they are (see startSteps).
+     */
+    pendingStep: EditStep | undefined;
+    /**
      * The edit state of every part, indexed by the part (the channel with the port offset).
      */
     readonly parts: PartStatus[];
