@@ -125,21 +125,6 @@ export class SpessaLog {
     /**
      * @internal
      */
-    public static gmInfo(what: string, value: number | string, unit = "") {
-        if (this.infoEnabled)
-            this.coolInfo(`General MIDI ${what}`, value, unit);
-    }
-
-    /**
-     * @internal
-     */
-    public static gmFail(what: string, syx: SysExAcceptedArray) {
-        if (this.infoEnabled) this.unsupported(`General MIDI ${what}`, syx);
-    }
-
-    /**
-     * @internal
-     */
     public static gsInfo(what: string, value: number | string, unit = "") {
         if (this.infoEnabled) this.coolInfo(`Roland GS ${what}`, value, unit);
     }
@@ -150,21 +135,6 @@ export class SpessaLog {
     public static gsFail(what: string, syx: SysExAcceptedArray, reason = "") {
         if (this.infoEnabled)
             this.unsupported(`Roland GS ${what}`, syx, reason);
-    }
-
-    /**
-     * @internal
-     */
-    public static xgInfo(what: string, value: number | string, unit = "") {
-        if (this.infoEnabled) this.coolInfo(`Yamaha XG ${what}`, value, unit);
-    }
-
-    /**
-     * @internal
-     */
-    public static xgFail(what: string, syx: SysExAcceptedArray, reason = "") {
-        if (this.infoEnabled)
-            this.unsupported(`Yamaha XG ${what}`, syx, reason);
     }
 
     /**

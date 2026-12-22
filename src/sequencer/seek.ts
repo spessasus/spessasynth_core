@@ -313,6 +313,7 @@ export function seek(
     time: number,
     ticks: number | undefined = undefined
 ): boolean {
+    this.positionChanges++;
     const midi = this._midiData;
     if (!midi) {
         return false;

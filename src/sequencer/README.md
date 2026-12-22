@@ -3,7 +3,6 @@
 The code here is responsible for playing back the parsed MIDI sequence with the synthesizer.
 
 - `sequencer.ts` - the core sequencer engine.
-- `set_time_to.ts` - the entry point of a seek, it counts the position change and calls `seek.ts`.
 - `seek.ts` - the seek, for the synthesizer and for external MIDI playback. It follows the file with the MIDI state
   tracker and keeps the values whose last write is all that matters (controllers, pitch wheels, pressures and
   GS/XG/universal parameter SysEx) in their original form, everything else goes out in file order. A message the

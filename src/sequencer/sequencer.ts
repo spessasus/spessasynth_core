@@ -8,7 +8,7 @@ import { loadNewSequenceInternal } from "./load_new_sequence";
 import type { PortTracker } from "../midi/midi_tools/port_tracker";
 import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
 import type { KeptValues } from "./kept_values";
-import { setTimeToInternal } from "./set_time_to";
+import { seek } from "./seek";
 import { completeSeek, seekStopIndex } from "./seek_end";
 import { SongTiming } from "./song_timing";
 import { BasicMIDI } from "../midi/basic_midi";
@@ -199,8 +199,7 @@ export class SpessaSynthSequencer {
     /**
      * @internal
      */
-    protected setTimeTo: typeof setTimeToInternal =
-        setTimeToInternal.bind(this);
+    protected setTimeTo: typeof seek = seek.bind(this);
     /**
      * @internal
      */
@@ -845,27 +844,5 @@ export class SpessaSynthSequencer {
             return;
         }
         this.sendMIDIMessage([MIDIMessageTypes.systemExclusive, ...syx], 0);
-    }
-
-    /**
-     * Sets the pitch of the given channel
-     * @param channel usually 0-15: the channel to change pitch
-     * @param pitch the 14-bit pitch value
-     * @internal
-     */
-    protected sendMIDIPitchWheel(channel: number, pitch: number) {
-        if (!this.externalMIDIPlayback) {
-            this.synth.pitchWheel(channel, pitch);
-            return;
-        }
-        const midiChannel = channel % 16;
-        this.sendMIDIMessage(
-            [
-                MIDIMessageTypes.pitchWheel | midiChannel,
-                pitch & 0x7f,
-                pitch >> 7
-            ],
-            channel >> 4
-        );
     }
 }

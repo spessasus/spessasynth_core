@@ -1,14 +1,13 @@
-import { PortTracker } from "../../src/midi/midi_tools/port_tracker";
 import {
     BasicMIDI,
-    type MIDIController,
     MIDIControllers,
     MIDIMessageTypes,
     MIDIUtils,
     SpessaLog
 } from "../../src";
 import fs from "node:fs/promises";
-import { ParameterTracker } from "../../src/midi/midi_tools/parameter_tracker";
+import { MIDIStateTracker } from "../../src/midi/midi_tools/state_tracker/midi_state_tracker";
+import { selectedParameter } from "../../src/midi/midi_tools/state_tracker/controller_rules";
 import { arrayToHexString } from "../../src/utils/other";
 
 // A test for analyzing MIDI file NRPN and system exclusive data
@@ -28,82 +27,61 @@ console.timeEnd("Parsed MIDI file in");
 
 console.group("\n\n\n--- MIDI File Analysis ---");
 
-// Set up channel trackers
-const channelsAmount = mid.midiChannelCount;
-const channels = Array.from({ length: channelsAmount }, (_, i) => ({
-    tracker: new ParameterTracker(i),
-    firstNoteOn: false
-}));
-
-// Tracks follow their port events like in the sequencer, tracks without notes too
-const ports = new PortTracker(mid);
+// The tracker follows the file like the synthesizer: the ports, Rx CHANNEL and RX PORT and the parameter selections
+const tracker = new MIDIStateTracker(mid);
+const startedParts = new Set<number>();
 
 let recognized = 0;
 let unrecognized = 0;
 const { timeline, tracks } = mid;
-for (const t of timeline) {
-    const trackNum = t.tr;
-    const event = t.ev;
-    const e = tracks[trackNum].events[event];
-    if (ports.update(e, trackNum)) continue;
-    const status = e.statusByte & 0xf0;
-    if (
-        status !== MIDIMessageTypes.noteOn &&
-        status !== MIDIMessageTypes.controllerChange &&
-        status !== MIDIMessageTypes.systemExclusive
-    ) {
-        continue;
-    }
-
-    // A port without notes plays nothing, the sequencer drops its voice messages
-    // And its SysEx only applies global parameters (past the last channel here too)
-    const portOffset = ports.offset(trackNum);
-    if (portOffset === undefined && status !== MIDIMessageTypes.systemExclusive)
-        continue;
-    const channelOffset = portOffset ?? channelsAmount;
-    switch (status) {
+for (const { tr: trackNum, ev } of timeline) {
+    const e = tracks[trackNum].events[ev];
+    // Part addresses depend on the port the message is sent on
+    const syxs =
+        e.statusByte === MIDIMessageTypes.systemExclusive
+            ? MIDIUtils.analyzeSysEx(e.data, tracker.devicePort(trackNum))
+            : undefined;
+    // A voice message has no receivers when nothing plays it
+    const { receivers } = tracker.process(e, trackNum, syxs);
+    switch (e.statusByte & 0xf0) {
         case MIDIMessageTypes.noteOn: {
-            const channel = (e.statusByte & 0x0f) + channelOffset;
-            const velocity = e.data[1];
-            if (velocity > 0 && !channels[channel].firstNoteOn) {
+            if (e.data[1] === 0) break;
+            for (const part of receivers) {
+                if (startedParts.has(part)) continue;
+                startedParts.add(part);
                 console.info(
-                    `[CH ${channel.toString().padStart(2, " ")}] First Note On at tick ${e.ticks}. Track ${trackNum}`
+                    `[PART ${part.toString().padStart(2, " ")}] First Note On at tick ${e.ticks}. Track ${trackNum}`
                 );
-                channels[channel].firstNoteOn = true;
             }
             break;
         }
 
         case MIDIMessageTypes.controllerChange: {
-            const channel = (e.statusByte & 0xf) + channelOffset;
-            const ch = channels[channel];
-
-            const cc = e.data[0] as MIDIController;
-            const value = e.data[1];
-            switch (cc) {
-                // Registered param tracking
-                case MIDIControllers.registeredParameterMSB:
-                case MIDIControllers.registeredParameterLSB:
-                case MIDIControllers.nonRegisteredParameterLSB:
-                case MIDIControllers.nonRegisteredParameterMSB: {
-                    ch.tracker.controllerChange(cc, value, trackNum, event);
-                    break;
-                }
-
+            switch (e.data[0]) {
                 case MIDIControllers.dataEntryMSB:
                 case MIDIControllers.dataEntryLSB: {
-                    const analyzed = ch.tracker.controllerChange(
-                        cc,
-                        value,
-                        trackNum,
-                        event
-                    );
-                    if (analyzed) {
+                    // Every part that receives the channel reads its own selection
+                    for (const part of receivers) {
+                        const { controllers, isRegistered } =
+                            tracker.parts[part];
+                        const selected = selectedParameter(
+                            controllers,
+                            isRegistered
+                        );
+                        const analyzed = (
+                            isRegistered
+                                ? MIDIUtils.analyzeRPN
+                                : MIDIUtils.analyzeNRPN
+                        )(
+                            part,
+                            selected,
+                            controllers[MIDIControllers.dataEntryMSB]
+                        );
                         recognized++;
                         switch (analyzed.type) {
                             case "Channel Drum Setup": {
                                 console.info(
-                                    `[CH ${analyzed.channel?.toString()?.padStart(2, " ")}] N/RPN Drum Setup: key ${analyzed.key}, ${
+                                    `[PART ${analyzed.channel?.toString()?.padStart(2, " ")}] N/RPN Drum Setup: key ${analyzed.key}, ${
                                         analyzed.parameter
                                     } = ${analyzed.value}`
                                 );
@@ -112,7 +90,7 @@ for (const t of timeline) {
 
                             case "Channel MIDI Param": {
                                 console.info(
-                                    `[CH ${analyzed.channel.toString().padStart(2, " ")}] N/RPN Param change: ${
+                                    `[PART ${analyzed.channel.toString().padStart(2, " ")}] N/RPN Param change: ${
                                         analyzed.parameter
                                     } = ${
                                         typeof analyzed.value === "number"
@@ -127,14 +105,14 @@ for (const t of timeline) {
                                 recognized--;
                                 unrecognized++;
                                 console.info(
-                                    `[UNREC] N/RPN: param ${(ch.tracker.paramMSB.v << 7).toString(16)} ${ch.tracker.paramLSB.v.toString(16)}`
+                                    `[UNREC] ${isRegistered ? "RPN" : "NRPN"}: param ${(selected >> 7).toString(16)} ${(selected & 0x7f).toString(16)}`
                                 );
                                 break;
                             }
 
                             case "Controller Change": {
                                 console.info(
-                                    `[CH ${analyzed.channel.toString().padStart(2, " ")}] N/RPN Controller change: ${Object.keys(
+                                    `[PART ${analyzed.channel.toString().padStart(2, " ")}] N/RPN Controller change: ${Object.keys(
                                         MIDIControllers
                                     ).find(
                                         (k) =>
@@ -149,18 +127,14 @@ for (const t of timeline) {
                     }
                     break;
                 }
-
-                case MIDIControllers.resetAllControllers: {
-                    ch.tracker.reset();
-                    break;
-                }
             }
             break;
         }
 
         case MIDIMessageTypes.systemExclusive: {
-            const analyzedMessages = MIDIUtils.analyzeSysEx(e.data);
-            for (const analyzed of analyzedMessages) {
+            // A SysEx escape comes here too, it isn't analyzed
+            if (!syxs) break;
+            for (const analyzed of syxs) {
                 recognized++;
                 switch (analyzed.type) {
                     default: {

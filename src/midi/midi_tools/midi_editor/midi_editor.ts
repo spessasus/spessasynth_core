@@ -11,7 +11,6 @@ import { handleEvent } from "./handle_event";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { parseEditOptions } from "./edit_options";
 import { createPartStatus } from "./part_status";
-import { trackIndexAt } from "./missing_reset";
 import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
@@ -261,8 +260,13 @@ export class MIDIEditor {
             requested === undefined || requested === "clear"
                 ? options.gmReplacement
                 : requested;
+        // It goes after the meta events at the start, before the first voice message or SysEx
+        const events = midi.tracks[0].events;
+        const index = events.findIndex(
+            (e) => e.ticks > 0 || e.statusByte >= MIDIMessageTypes.noteOff
+        );
         midi.tracks[0].addEvents(
-            trackIndexAt(midi, 0),
+            index === -1 ? events.length : index,
             MIDIUtils.reset(0, system)
         );
         SpessaLog.info(
