@@ -14,7 +14,7 @@ import type {
 import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
 import type { GlobalMIDIParameter } from "../../synthesizer/audio_engine/parameters/midi";
 import * as DrumParameterUtils from "../drum_parameter_utils";
-import { toneMapPatch } from "./state_tracker/part_rules";
+import * as BankSelectHacks from "../../utils/bank_select_hacks";
 
 /**
  * Modifies the sequence *in-place* according to the locked presets and controllers in the given snapshot.
@@ -55,17 +55,16 @@ export function applySnapshotInternal(
             channelSnapshot.systemParameters.presetLock &&
             channelSnapshot.patch
         ) {
-            // The lock removes the file's TONE MAP-0 NUMBER, so it holds the bank the map in effect plays
-            patch = {
-                ...toneMapPatch(
-                    channelSnapshot.lockedSystem,
-                    channelSnapshot.patch,
-                    channelSnapshot.activeToneMap,
-                    channelSnapshot.lockedControllers[
-                        MIDIControllers.bankSelectLSB
-                    ]
-                )
-            };
+            // The lock removes the file's bank selects and TONE MAP-0 NUMBER, so it holds the bank the channel plays
+            patch = { ...channelSnapshot.lookupPatch };
+            // In XG and GM2 the bank alone selects a drum kit, but the file can be GS or GM.
+            // The drum flag gives it the kit of that number there. We can't know the player's sound bank here,
+            // So with one that has both XG and GS kits, a GS or GM file plays the GS kit
+            if (
+                BankSelectHacks.isSystemXG(channelSnapshot.lockedSystem) &&
+                BankSelectHacks.isXGDrum(patch.bankMSB)
+            )
+                patch.isGMGSDrum = true;
         }
 
         const controllers = new Map<MIDIController, number>();

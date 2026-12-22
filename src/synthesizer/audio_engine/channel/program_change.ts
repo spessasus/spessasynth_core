@@ -4,11 +4,13 @@ import { UserDrumSet } from "../user_drum_set";
 import { SpessaLog } from "../../../utils/loggin";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import { ConsoleColors } from "../../../utils/other";
+import { MIDIControllers } from "../../../midi/enums";
 import {
     applyProgramChange,
     drumFlagAfterPreset,
     isDefaultDrumPart,
-    takesToneMap
+    takesToneMap,
+    toneMapPatch
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 
 /**
@@ -31,16 +33,24 @@ export function programChange(this: MIDIChannel, program: number) {
         this.setMIDIParameter("drumMap", drumMap);
     if (takesToneMap(this.patch))
         this.activeToneMap = this._midiParameters.toneMap0;
-    const lookupPatch = this.lookupPatch;
+    Object.assign(
+        this.lookupPatch,
+        toneMapPatch(
+            this.channelSystem,
+            this.patch,
+            this.activeToneMap,
+            this.lockedControllers[MIDIControllers.bankSelectLSB]
+        )
+    );
 
     let preset = this.synthCore.soundBankManager.getPreset(
-        lookupPatch,
+        this.lookupPatch,
         this.channelSystem,
         isDefaultDrumPart(this.channel)
     );
     if (!preset) {
         preset = this.synthCore.onMissingPreset(
-            lookupPatch,
+            this.lookupPatch,
             this.channelSystem
         );
         if (!preset) {

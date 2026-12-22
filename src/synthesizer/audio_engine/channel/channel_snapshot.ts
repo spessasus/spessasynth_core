@@ -1,4 +1,7 @@
-import type { MIDIPatchFull } from "../../../soundbank/basic_soundbank/midi_patch";
+import type {
+    MIDIPatch,
+    MIDIPatchFull
+} from "../../../soundbank/basic_soundbank/midi_patch";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import type { MIDIChannel } from "./midi_channel";
 import type { ChannelGenerators } from "./awe32_nrpn";
@@ -22,8 +25,14 @@ import type { ControllerMatrixSnapshot } from "./controller_matrix";
 export interface ChannelSnapshot {
     /**
      * The currently selected MIDI patch of the channel.
+     * Its bank can be a bank select that still waits for the next program change.
      */
     patch?: MIDIPatchFull;
+    /**
+     * The patch the channel's last program change looked the preset up with,
+     * with the GS TONE MAP-0 NUMBER in effect applied.
+     */
+    lookupPatch: MIDIPatch;
     /**
      * Indicates the MIDI system when the preset was locked.
      */
@@ -129,6 +138,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
                   isDrum: this.preset.isDrum
               }
             : undefined,
+        lookupPatch: { ...this.lookupPatch },
         lockedSystem: this.lockedSystem,
 
         midiControllers: this._midiControllers.slice(),
@@ -186,26 +196,29 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     // Disable to set patch
     // Restored in system params
     this.setSystemParameter("presetLock", false);
-    // The program change below puts the received TONE MAP-0 NUMBER in effect, so it gets the one in effect first.
-    // The received one comes back with the MIDI parameters below
-    this.activeToneMap = snapshot.activeToneMap;
+    // The lookup patch has the TONE MAP-0 NUMBER applied already, so the program change below gets no map.
+    // The one in effect comes back after it, and the received one with the MIDI parameters below
     this.lockMIDIParameter("toneMap0", false);
-    this.setMIDIParameter("toneMap0", snapshot.activeToneMap);
+    this.setMIDIParameter("toneMap0", 0);
     if (snapshot.patch) {
-        this.setBankMSB(snapshot.patch.bankMSB);
-        this.setBankLSB(snapshot.patch.bankLSB);
-        this.setIsGMGSDrum(snapshot.patch.isGMGSDrum);
+        this.setBankMSB(snapshot.lookupPatch.bankMSB);
+        this.setBankLSB(snapshot.lookupPatch.bankLSB);
+        this.setIsGMGSDrum(snapshot.lookupPatch.isGMGSDrum);
         // Note:
         // On XG this program change can switch the drum map (Drum Setup 2)
         // And send a channelParamChange event before the MIDI parameters below restore the saved map.
         // The final state is correct.
-        this.programChange(snapshot.patch.program);
+        this.programChange(snapshot.lookupPatch.program);
+        // The bank selects that wait for the next program change
+        this.setBankMSB(snapshot.patch.bankMSB);
+        this.setBankLSB(snapshot.patch.bankLSB);
         // The selected preset decides if this is a drum channel.
         // Only without a preset the flag from the snapshot is used
         if (!this.preset) this.setDrumFlag(snapshot.drumChannel);
     } else {
         this.setDrumFlag(snapshot.drumChannel);
     }
+    this.activeToneMap = snapshot.activeToneMap;
     this.lockedSystem = snapshot.lockedSystem;
 
     // Restore MIDI parameters

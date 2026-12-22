@@ -25,12 +25,10 @@ import {
     PART_MODE_SET_DRUMS_PROGRAM_0,
     SET_DRUMS_REFUSED,
     SET_DRUMS_UNCHANGED,
-    toneMapPatch,
     xgPartModeAction
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { ControllerMatrix } from "./controller_matrix";
 import type { MatrixDestination, MatrixSource } from "../../../midi/enums";
-import { MIDIControllers } from "../../../midi/enums";
 import {
     computeModulator,
     computeModulators
@@ -233,6 +231,17 @@ export class MIDIChannel {
      * @internal
      */
     protected activeToneMap = 0;
+    /**
+     * The patch the last program change looked the preset up with, with the TONE MAP-0 NUMBER in effect applied
+     * (see toneMapPatch). The patch itself can hold bank selects that still wait for a program change.
+     * @internal
+     */
+    public readonly lookupPatch: MIDIPatch = {
+        bankMSB: 0,
+        bankLSB: 0,
+        program: 0,
+        isGMGSDrum: false
+    };
 
     /*
     =================
@@ -476,6 +485,7 @@ export class MIDIChannel {
             this.patch.bankLSB = drumPreset.bankLSB;
             this.patch.bankMSB = drumPreset.bankMSB;
             this.patch.isGMGSDrum = drumPreset.isGMGSDrum;
+            Object.assign(this.lookupPatch, this.patch);
         }
         this.setDrumFlag(true);
     }
@@ -562,19 +572,6 @@ export class MIDIChannel {
         return this._systemParameters.presetLock
             ? this.lockedSystem
             : this.synthCore.midiParameters.system;
-    }
-
-    /**
-     * The patch the preset lookup uses: the patch with the TONE MAP-0 NUMBER in effect applied (see toneMapPatch).
-     * @internal
-     */
-    public get lookupPatch() {
-        return toneMapPatch(
-            this.channelSystem,
-            this.patch,
-            this.activeToneMap,
-            this.lockedControllers[MIDIControllers.bankSelectLSB]
-        );
     }
 
     /*
