@@ -2,26 +2,22 @@ import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIMessage } from "../../midi_message";
 import { MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
-import { type EditStep, holdChannel } from "./edit_steps";
+import type { EditStep } from "./edit_steps";
 import { outputSystem } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
-import { type LockUnit, setLockOptions } from "./lock_units";
+import { lockedPatch, setLockOptions } from "./lock_units";
 import { openUnit, writeOpenedUnits } from "./write_for_part";
 
-const isVoiceMessage = (e: MIDIMessage) =>
-    e.statusByte >= MIDIMessageTypes.noteOff &&
-    e.statusByte < MIDIMessageTypes.systemExclusive;
-
 /**
- * The last tick where a step can still go in: it needs a voice message at its tick or an event after it
- * (see {@link startSteps}).
+ * The tick of the last voice message or System Exclusive. A step after it changes nothing that can be heard.
  * @param midi The file.
  */
 export function lastStepTick(midi: BasicMIDI) {
     let last = 0;
     for (const { events } of midi.tracks)
         for (const e of events)
-            last = Math.max(last, isVoiceMessage(e) ? e.ticks : e.ticks - 1);
+            if (e.statusByte >= MIDIMessageTypes.noteOff)
+                last = Math.max(last, e.ticks);
     return last;
 }
 
@@ -31,13 +27,19 @@ export function lastStepTick(midi: BasicMIDI) {
  * The changes of a step go in right before the current event, at the step's own tick. The meta events and the
  * System Exclusives at that tick go first (a reset there gets the new values in its setup), so the step waits for
  * the first voice message at its tick or the first event after it. All events before that are at or before the tick,
- * so the track stays sorted.
+ * so the track stays sorted. When that event is on an earlier track than such a System Exclusive, the changes go in
+ * one tick later, otherwise they would play before it.
+ * When such a System Exclusive is the last event of the song, they go in after it (see {@link finishSteps}).
  * @param ctx The edit context.
  * @param e The current event.
  */
 export function startSteps(ctx: EditContext, e: MIDIMessage) {
     const { steps } = ctx;
-    const isVoice = isVoiceMessage(e);
+    // The End of Track that ends the song has to stay the last event
+    const isPlace =
+        e.statusByte >= MIDIMessageTypes.noteOff
+            ? e.statusByte < MIDIMessageTypes.systemExclusive
+            : e === ctx.scan.lastEvent;
     for (;;) {
         const next =
             ctx.stepIndex + 1 < steps.length
@@ -45,49 +47,39 @@ export function startSteps(ctx: EditContext, e: MIDIMessage) {
                 : undefined;
         const isDue = next !== undefined && next.ticks <= e.ticks;
         const pending = ctx.pendingStep;
-        if (pending && (isDue || isVoice || e.ticks > pending.ticks)) {
+        if (pending && (isDue || isPlace || e.ticks > pending.ticks)) {
             writeStep(ctx, pending);
             ctx.pendingStep = undefined;
         }
-        if (!isDue) return;
+        if (!isDue) {
+            // A step that still waits has the tick of this event
+            if (
+                ctx.pendingStep &&
+                e.statusByte === MIDIMessageTypes.systemExclusive
+            )
+                ctx.pendingSysExTrack = ctx.cursor.track;
+            return;
+        }
         ctx.stepIndex++;
-        holdLastValues(ctx, next);
         ctx.options = next.options;
         ctx.pendingStep = next;
+        ctx.pendingSysExTrack = -1;
         setLockOptions(ctx.locks, next.options, ctx.parts.length);
-        closeClearedUnits(ctx);
     }
 }
 
 /**
- * Keeps the last values of what a step clears where the edit still needs them: the fine tune and the key shift, which
- * the tuning units are worked out from, and everything of a part whose locks still wait for its first note.
- * @param ctx The edit context, with the options before the step.
- * @param step The step.
+ * Writes the step that still waits right after the last event of the song, once the walk handled it.
+ * @param ctx The edit context.
  */
-function holdLastValues(ctx: EditContext, step: EditStep) {
-    for (const [part, change] of step.options.channelChanges) {
-        const before = ctx.options.channelChanges.get(part);
-        // The file may not have the part
-        if (change === before || part < 0 || part >= ctx.parts.length) continue;
-        const status = ctx.parts[part];
-        const source = ctx.source.parts[part];
-        const fineTune = before?.midiParams?.fineTune;
-        if (change.midiParams?.fineTune === "clear" && fineTune !== "clear")
-            status.clearedFineTune = fineTune ?? source.fineTune;
-        const keyShift = before?.midiParams?.keyShift;
-        if (change.midiParams?.keyShift === "clear" && keyShift !== "clear")
-            status.clearedKeyShift = keyShift ?? source.keyShift;
-        if (before && status.isFirstNoteOn)
-            status.heldChange = holdChannel(
-                status.heldChange ?? before,
-                change
-            );
-    }
+export function finishSteps(ctx: EditContext) {
+    if (!ctx.pendingStep) return;
+    writeStep(ctx, ctx.pendingStep);
+    ctx.pendingStep = undefined;
 }
 
 /**
- * Writes the changes of a step right before the current event, the global options first.
+ * Writes the changes of a step right before the current event (or after the last one), the global options first.
  * What isn't set up yet waits: the next setup has the global options, and a part gets everything at its first note.
  * A lock that can't be placed stays open, like one that the file changed (see tryUnit).
  * @param ctx The edit context.
@@ -99,15 +91,17 @@ function writeStep(ctx: EditContext, step: EditStep) {
         scan.clearedSystemSetup === undefined
             ? ctx.setupWritten
             : step.ticks > scan.clearedSystemSetup.ticks;
+    const ticks =
+        ctx.pendingSysExTrack > cursor.track ? step.ticks + 1 : step.ticks;
     if (step.setup && hasSetup) {
         // The current event isn't handled yet, so the tracker still has the port before it
         const port = ctx.ports.port(cursor.track);
         cursor.insertInGroup(
-            cursor.beforeIndex,
+            cursor.passed ? cursor.afterIndex : cursor.beforeIndex,
             port,
             ...generateSetup(
                 step.setup,
-                step.ticks,
+                ticks,
                 outputSystem(ctx),
                 setupPlacement(ctx, cursor.track, port)
             )
@@ -115,13 +109,30 @@ function writeStep(ctx: EditContext, step: EditStep) {
         // Its MIDI Port events can let a part's message wrap on the track
         ctx.locks.routing++;
     }
-    cursor.withTicks(step.ticks, () => {
-        for (const { part, unit } of step.units) {
+    const units = [...step.units];
+    // The synthesizer reads a User Drum Set at a program change, and the file has none left for a locked patch
+    if (step.setup?.userDrumParams && hasSetup)
+        for (const [part, change] of ctx.options.channelChanges)
+            if (
+                lockedPatch(change) &&
+                part >= 0 &&
+                part < ctx.parts.length &&
+                step.setup.userDrumParams.has(
+                    ctx.output.parts[part].userDrumSet
+                )
+            ) {
+                ctx.parts[part].rewritesPatch = true;
+                units.push({ part, unit: "patch" });
+            }
+    cursor.withTicks(ticks, () => {
+        for (const { part, unit } of units) {
             // The file may not have the part
             if (
                 part < 0 ||
                 part >= ctx.parts.length ||
-                ctx.parts[part].isFirstNoteOn
+                ctx.parts[part].isFirstNoteOn ||
+                // The song ends with its last voice message, another one after it would make it longer
+                step.ticks > scan.lastVoiceTick
             )
                 continue;
             // The new value can have a place where the one before it had none, so it is tried in any case
@@ -129,35 +140,6 @@ function writeStep(ctx: EditContext, step: EditStep) {
             if (open) open.failedRouting = -1;
             openUnit(ctx, part, unit, undefined);
         }
-        writeOpenedUnits(ctx, "before");
+        writeOpenedUnits(ctx, cursor.passed ? "after" : "before");
     });
-}
-
-/**
- * Takes out the open units that the options don't lock any more, a clear has no value for them to wait with.
- * A lock that never found a place before its clear is not heard then, and the part keeps the value it had. We don't keep
- * such a value, because it only happens where no message could reach the part between the two.
- * @param ctx The edit context.
- */
-function closeClearedUnits(ctx: EditContext) {
-    const { locks, options, parts } = ctx;
-    for (const part of locks.openParts) {
-        const { openUnits } = parts[part];
-        const drums = options.channelChanges.get(part)?.drumParams;
-        const isLocked = (unit: LockUnit) => {
-            // The receive channel locks are the same in every step, and a cleared part has no other unit
-            if (unit === "rx" || locks.unitOrder[part]?.has(unit) === true)
-                return true;
-            // A map's drum setup and a step open a single drum parameter (see mapDrumWriteBacks and changedUnits)
-            const drumKey = /^drumKey(\d+):(\w+)$/.exec(unit);
-            if (!drumKey || !(drums instanceof Map)) return false;
-            const key = drums.get(Number(drumKey[1]));
-            const value =
-                key === "clear" ? key : key?.[drumKey[2] as keyof typeof key];
-            return value !== undefined && value !== "clear";
-        };
-        for (const unit of openUnits.keys())
-            if (!isLocked(unit)) openUnits.delete(unit);
-        if (openUnits.size === 0) locks.openParts.delete(part);
-    }
 }

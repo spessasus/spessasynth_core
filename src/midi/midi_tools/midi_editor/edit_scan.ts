@@ -75,6 +75,18 @@ export interface EditScan {
      * A setup can't write a port event there: the track's first one would change the port routing of the whole file.
      */
     readonly fixedPortTracks: ReadonlySet<number>;
+    /**
+     * The last event of the file in the order of the walk, undefined for a file without events.
+     */
+    readonly lastEvent: MIDIMessage | undefined;
+    /**
+     * The tick of the last voice message of the file, where the song ends.
+     */
+    readonly lastVoiceTick: number;
+    /**
+     * If a note that the edit keeps plays before the file's first reset.
+     */
+    readonly playsBeforeReset: boolean;
 }
 
 /**
@@ -169,7 +181,9 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
     // The last kept reset, it becomes meaningful when a kept note follows it
     let pendingReset: MIDIMessage | undefined;
     let sawNote = false;
-    // Like the walk's state: the first note of each part since the last reset, and per channel the selection events
+    let sawReset = false;
+    let playsBeforeReset = false;
+    // Like the walk's state: the parts started since the last reset, and per channel the selection events
     // No data entry read yet and the first half of a relative fine tune that awaits its second half
     const notePlayed = new Array<boolean>(channelCount).fill(false);
     const unreadSelection = Array.from({ length: channelCount }, () =>
@@ -185,8 +199,11 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
     let firstAnyNoteTicks = Infinity;
     // For format 2: the first note on that the edit keeps, the notes of cleared channels don't count
     let firstKeptNote: { track: number; ticks: number } | undefined;
+    let lastEvent: MIDIMessage | undefined;
+    let lastVoiceTick = 0;
 
     midi.iterate((e, track) => {
+        lastEvent = e;
         while (
             stepIndex + 1 < steps.length &&
             steps[stepIndex + 1].ticks <= e.ticks
@@ -205,6 +222,7 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
                         continue;
                     // A new reset makes the previous one meaningless
                     pendingReset = e;
+                    sawReset = true;
                     notePlayed.fill(false);
                     firstHalf.fill(undefined);
                     for (let c = 0; c < channelCount; c++)
@@ -224,6 +242,7 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
             return;
         }
         if (result.kind !== "voice") return;
+        lastVoiceTick = e.ticks;
         const channel = result.channel;
         const decision = decideEvent(options, source, e, result);
         if ((e.statusByte & 0xf0) === MIDIMessageTypes.noteOn) {
@@ -247,6 +266,7 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
         if (isNoteOn(e)) {
             // A first note after a reset makes it meaningful
             sawNote = true;
+            playsBeforeReset ||= !sawReset;
             if (pendingReset !== undefined) {
                 meaningfulResets.add(pendingReset);
                 pendingReset = undefined;
@@ -339,6 +359,9 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
         deletedSelections,
         completedHalves,
         secondHalves,
-        fixedPortTracks: keptNoteTracks
+        fixedPortTracks: keptNoteTracks,
+        lastEvent,
+        lastVoiceTick,
+        playsBeforeReset
     } satisfies EditScan;
 }

@@ -799,13 +799,15 @@ export class BasicMIDI {
      * Every modification has the tick it starts at, so the options can change in the middle of the song.
      * Use one at tick 0 to change the whole song. An option that a later modification leaves out stays as it is.
      *
-     * `"clear"` removes the file's messages from its tick on and writes nothing, so the last value stays until the
-     * next system reset. A lock can be replaced by a later modification, but not ended.
+     * A value replaces the file's messages for that option from its tick on. A later modification can replace the value,
+     * but nothing gives the option back to the file.
      *
      * These options only work at tick 0, since they are decided once for the whole song:
-     * - `"clear"` for a whole channel
-     * - the relative `keyShift` and `fineTune` of a channel (`midiParams.keyShift` and `midiParams.fineTune` work at
-     *   every tick)
+     * - every `"clear"`, which removes the file's messages (an option that is cleared can get a value later)
+     * - the relative `keyShift` and `fineTune` of a channel (`midiParams.keyShift` works at every tick)
+     * - the whole semitones of a channel's `midiParams.fineTune`. Later it can go from 110 to 150 cents, but not from 50
+     *   to 150. Use `midiParams.keyShift` for the semitones. With a relative `fineTune` on the channel, it needs a value
+     *   or `"clear"` at tick 0 to change later
      * - `midiParams.rxChannel` of a channel
      * - `midiParams.system` and `fallbackReset`
      *

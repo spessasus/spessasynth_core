@@ -281,6 +281,8 @@ export function programChange(
     );
     if (drumMap !== part.drumMap) this.wrote(part, DRUM_MAP_PARAMETER);
     part.drumMap = drumMap;
+    part.programBankMSB = patch.bankMSB;
+    part.programBankLSB = patch.bankLSB;
     if (takesToneMap(patch)) part.activeToneMap = part.toneMap0;
     const channel10 = isDefaultDrumPart(part.channel);
     const getPreset = this.options.getPreset;

@@ -314,7 +314,8 @@ function newFile() {
     const file = synth.midiChannels[9].drumParams[38].pitchCoarse;
     check(
         "4. a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its lock back",
-        mapEdits.length === 1 && locked === 2 && file === 5,
+        // The steps are half semitones on the SC-88 maps
+        mapEdits.length === 1 && locked === 1 && file === 2.5,
         `${mapEdits.length} map edits, part 4 ${locked}, part 10 ${file}`
     );
 }
@@ -4619,10 +4620,9 @@ for (const later of [false, true]) {
     );
 }
 
-// 99. XG: a program change kept for another part doesn't undo the locked drum map of a patch-locked part.
-// Part 1 locks a melodic patch and Drum Setup 2 (map 3), part 17 also receives channel 1.
-// The file's later program change on channel 1 would reset part 1's map, it goes back right after.
-// (The XG part mode written after the patch selects program 0, at the first note too, so the program isn't checked)
+// 99. XG: a program change kept for another part doesn't undo the locked kit and drum map of a part.
+// Part 1 locks a drum kit and Drum Setup 2 (map 3), part 17 also receives channel 1.
+// The file's later bank select and program change on channel 1 would reset part 1's map, it goes back right after.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("port A", 0);
@@ -4640,6 +4640,7 @@ for (const later of [false, true]) {
         )
     );
     midi.noteOn(480, 1, 1, 60, 100);
+    midi.controllerChange(1000, 1, 1, MIDIControllers.bankSelect, 0);
     midi.programChange(1000, 1, 1, 10);
     midi.noteOff(96 * 40, 1, 1, 60);
     midi.addTrack("port B", 1);
@@ -4655,7 +4656,7 @@ for (const later of [false, true]) {
                         bankMSB: 0,
                         bankLSB: 0,
                         program: 5,
-                        isGMGSDrum: false
+                        isGMGSDrum: true
                     },
                     midiParams: { drumMap: 3 }
                 }
@@ -4664,8 +4665,9 @@ for (const later of [false, true]) {
     });
     const tracker = outputTracker(midi);
     check(
-        "99. XG: the patch-locked part keeps its locked drum map after another part's program change",
+        "99. XG: the part keeps its locked kit and drum map after another part's program change",
         tracker.parts[1].drumMap === 3 &&
+            tracker.parts[1].patch.program === 5 &&
             tracker.parts[17].patch.program === 10,
         `part 1 map ${tracker.parts[1].drumMap} program ${tracker.parts[1].patch.program}, part 17 program ${tracker.parts[17].patch.program}`
     );

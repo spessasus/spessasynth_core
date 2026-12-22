@@ -1,6 +1,5 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
-import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
 import * as MIDIPatchTools from "../../../soundbank/basic_soundbank/midi_patch_tools";
 import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import type { MIDISystem } from "../../../soundbank/types";
@@ -13,10 +12,13 @@ import type * as AnalyzedMessage from "../analyzed_message";
 import type { DrumParameter } from "../../types";
 import {
     CHANNEL_MESSAGE_PARAMETERS,
-    MELODIC_MAP,
     PartControllerAddressMap
 } from "../sysex_data";
-import { drumSetupReaches, xgGroupBase } from "../state_tracker/part_rules";
+import {
+    drumSetupReaches,
+    takesToneMap,
+    xgGroupBase
+} from "../state_tracker/part_rules";
 import {
     channelParameterId,
     DRUM_MAP_PARAMETER,
@@ -38,13 +40,21 @@ import type {
 import {
     canWriteRxLock,
     drumKeyUnit,
-    fineTuneOf,
     lockedChange,
+    lockedPatch,
+    setsFineTune,
     type LockUnit,
     type UnitWrite,
     unitsOf
 } from "./lock_units";
-import { isDrumPart, tuningUnitValue } from "./part_status";
+import {
+    isDrumPart,
+    missingFromKit,
+    patchSelection,
+    tuningUnitValue,
+    wantedKit,
+    warnOnce
+} from "./part_status";
 import { outputSystem } from "./edit_rules";
 
 /**
@@ -141,21 +151,17 @@ interface UnitForm {
      */
     readonly sysEx: "gs" | "xg" | undefined;
     /**
-     * The drum pitch resolution of drum NRPNs.
-     */
-    readonly drumPitchStep?: number;
-    /**
      * If it is the part's own value from the file and not a lock of the options (a fine tune or key shift unit of a
      * part without that option, see tuningUnitValue). It never goes on a channel the part shares, not even at the
      * first note: the other parts there would get this part's value in place of theirs.
      */
     readonly unlocked?: boolean;
     /**
-     * Builds the part System Exclusive in place of the encoder, for a message it doesn't write (the GS tone number).
-     * @param devicePort The device port it is sent from, which addresses the part.
-     * @returns The binary data of the message, excluding the starting `0xF0` byte.
+     * Builds the part System Exclusives in place of the encoder, for a message it doesn't write (the GS tone number).
+     * @param devicePort The device port they are sent from, which addresses the part.
+     * @param ticks The tick of the messages.
      */
-    readonly partSysEx?: (devicePort: number) => number[];
+    readonly partSysEx?: (devicePort: number, ticks: number) => MIDIMessage[];
 }
 
 /**
@@ -170,8 +176,7 @@ interface UnitForm {
  * @param firstNote If it is the try at the part's first note, which may go on a channel the part
  * shares with other parts. Any later try never does, it would undo the file's event for the other parts.
  * @returns False if nothing could carry the unit there, `wait` for a key shift that waits for its lead's first note.
- * @throws Error if `at` doesn't match the cursor, or for a drum pitch that only XG can take in a GS file
- * (see {@link checkLockedValues}).
+ * @throws Error if `at` doesn't match the cursor.
  */
 function writeUnit(
     ctx: EditContext,
@@ -204,8 +209,7 @@ function writeUnit(
     }
     const change = lockedChange(ctx.options, part);
     if (!change) return true;
-    if (unit === "patch")
-        return writePatch(ctx, part, change.patch, system, firstNote);
+    if (unit === "patch") return writeKit(ctx, part, firstNote);
     const rx = change.midiParams?.rxChannel;
     if (unit === "rx" && typeof rx === "number" && !canWriteRxLock(part, rx)) {
         // The file's message stays (decideChannelParam keeps it)
@@ -214,9 +218,40 @@ function writeUnit(
         );
         return true;
     }
-    const form = unitForm(change, part, unit, system);
+    // Only a pan turns random pan off. At the first note that is the center, later it is the pan the part has in the
+    // File, since a locked random pan deletes the file's pans. A cleared pan has none, the part keeps what it has.
+    // A damaged file can hold a pan above 127, which no message takes
+    const pan = MIDIControllers.pan;
+    const { controllers } = (
+        change.controllers?.get(pan) === "clear" ? ctx.output : ctx.source
+    ).parts[part];
+    const form =
+        unit === "randomPan" &&
+        !firstNote &&
+        change.midiParams?.randomPan === false
+            ? unitForm(
+                  {
+                      controllers: new Map([
+                          [pan, Math.min(127, controllers[pan] >> 7)]
+                      ])
+                  },
+                  part,
+                  `controller${pan}`,
+                  system
+              )
+            : unitForm(change, part, unit, system);
     if (!form) return true;
-    const placement = findPlace(ctx, part, form, unit, firstNote);
+    const placement = findPlace(
+        ctx,
+        part,
+        // CC 126 and 127 also end the notes of the channel. That is fine at the first note, and right after an event
+        // Of the file that changed the poly mode, since that one ended them already
+        unit === "polyMode" && !firstNote && !afterEvent && form.sysEx
+            ? { ...form, hasChannelForm: false }
+            : form,
+        unit,
+        firstNote
+    );
     if (!placement) return false;
     put(ctx, placement, part, unit);
     return true;
@@ -278,7 +313,7 @@ function drumMessage(
 }
 
 /**
- * The messages of a lock unit other than the patch, the fine tune and the key shift, worked out from the options.
+ * The messages of a lock unit other than the kit, the fine tune and the key shift, worked out from the options.
  * @param change The part's options.
  * @param part The part.
  * @param unit The unit.
@@ -291,15 +326,6 @@ function unitForm(
     unit: Exclude<LockUnit, "patch" | "fineTune" | "keyShift">,
     system: MIDISystem
 ): UnitForm | undefined {
-    // Match the synthesizer's drum pitch resolution:
-    // XG and the SC-55 map (bank LSB 1) use 100 cents, otherwise 50 cents
-    const drumPitchStep =
-        system === "xg" ||
-        (change.patch !== undefined &&
-            change.patch !== "clear" &&
-            change.patch.bankLSB === 1)
-            ? 1
-            : 0.5;
     switch (unit) {
         case "drums": {
             const drums = change.drumParams;
@@ -323,8 +349,7 @@ function unitForm(
             return {
                 messages,
                 hasChannelForm: true,
-                sysEx: undefined,
-                drumPitchStep
+                sysEx: undefined
             };
         }
 
@@ -376,8 +401,7 @@ function unitForm(
                 )
             ],
             hasChannelForm: true,
-            sysEx: undefined,
-            drumPitchStep
+            sysEx: undefined
         };
     }
     if (unit.startsWith("controller")) {
@@ -404,7 +428,7 @@ function unitForm(
     }
     const parameter = unit as Exclude<
         keyof ChannelMIDIParameter,
-        "rxChannel" | "fineTune" | "keyShift"
+        "drumMap" | "rxChannel" | "fineTune" | "keyShift"
     >;
     const value = change.midiParams?.[parameter];
     if (value === undefined || value === "clear") return undefined;
@@ -437,172 +461,218 @@ function unitForm(
 }
 
 /**
- * Writes the locked patch of a part: the GS drum mode it needs, then the bank select and the program change.
- * The output event order is: drums -> msb -> lsb -> program change.
- * Both go in or neither, the drum mode alone would only switch the file's patch to drums.
+ * Writes the drum map and the patch of a part (see {@link wantedKit}): what the part doesn't have in the output, and
+ * a locked patch at the part's first note in any case.
+ *
+ * Each message passes to the output tracker at once, so what it changes besides its own value shows up before the next
+ * one is worked out, and nothing here has to know these side effects:
+ * - A GS drum map puts the part back to the first kit and bank 0, and resets the drum values. The SC-88Pro does that at
+ *   every drum map, also one with the same map (verified on 88emu), so none may go in after the patch.
+ * - The XG drum bank switches a melodic part to Drum Setup 2, so the patch goes in first there. That often leaves no
+ *   drum map to write.
+ * - A program change takes the bank selects that wait for one, they go in again after it.
+ * - A melodic GS program change takes the TONE MAP-0 NUMBER of the file, so a locked patch puts it back to 0 before.
+ * - A program change resets the drum values and takes the User Drum Set edits that wait for one. Only the locked drum
+ *   values go in again (see openWrittenUnits and the limits of MIDIEditor).
+ *
+ * All messages have a part System Exclusive in GS and in XG, so they never go on a channel the part shares.
  * @param ctx The edit context.
  * @param part The part.
- * @param patch The patch option.
- * @param system The system the editor writes for.
  * @param firstNote If it is the try at the part's first note (see {@link writeUnit}).
- * @returns False if nothing could carry the drum mode or the patch.
+ * @returns False if a message had no place. The ones before it stay, the next try writes only the rest.
  */
-function writePatch(
-    ctx: EditContext,
-    part: number,
-    patch: ClearableParameter<MIDIPatch> | undefined,
-    system: MIDISystem,
-    firstNote: boolean
-) {
-    // A cleared patch is not a lock
-    if (!patch || patch === "clear") return true;
+function writeKit(ctx: EditContext, part: number, firstNote: boolean) {
+    const kit = wantedKit(ctx, part);
+    if (!kit) return true;
+    const { drumMap, patch, isPatchLocked, nextBank } = kit;
+    const status = ctx.parts[part];
+    const output = ctx.output.parts[part];
+    const system = outputSystem(ctx);
     const isXG = BankSelectHacks.isSystemXG(system);
-    let drumMode: number | undefined;
-    // Part 10 is a drum part already, unless an earlier melodic patch or the file turned its drums off
-    if (
-        patch.isGMGSDrum &&
-        !isXG &&
-        (part % 16 !== MIDI_DRUM_CHANNEL ||
-            ctx.output.parts[part].drumMap === MELODIC_MAP)
-    )
-        drumMode = 1;
-    // A melodic patch on a drum part turns the drums off, the drum map the part has in the edited file so far.
-    // The source tracker can't tell, the options delete the file's drum map messages and program changes of the part
-    else if (
-        !patch.isGMGSDrum &&
-        !isXG &&
-        ctx.output.parts[part].drumMap !== MELODIC_MAP
-    )
-        drumMode = MELODIC_MAP;
-    const { bankMSB, bankLSB, program } = patchSelection(patch, system);
-    // The GS tone number has no bank LSB, it is the part's message for a patch with LSB 0 while the part has LSB 0
-    // In the output. Otherwise GS has no part message for the patch, like for an SC-55 map patch (LSB 1)
-    const sysEx = isXG
-        ? "xg"
-        : bankLSB === 0 && ctx.output.parts[part].patch.bankLSB === 0
-          ? "gs"
-          : undefined;
-    const selection = findPlace(
-        ctx,
-        part,
-        patchForm(part, bankMSB, bankLSB, program, sysEx),
-        "patch",
-        firstNote
-    );
-    if (!selection) return false;
-    let drumModePlace: PartPlacement | undefined;
-    if (drumMode !== undefined) {
-        const value = drumMode;
-        drumModePlace = findPlace(
-            ctx,
-            part,
-            {
-                messages: [
-                    () => ({
-                        type: "Channel MIDI Param",
-                        part,
-                        parameter: "drumMap",
-                        value
-                    })
-                ],
-                hasChannelForm: false,
-                sysEx: "gs"
-            },
-            "patch",
-            firstNote
+    const sysEx = isXG ? "xg" : "gs";
+    const write = (form: UnitForm) => {
+        const placement = findPlace(ctx, part, form, "patch", firstNote);
+        if (placement) put(ctx, placement, part, "patch");
+        return placement !== undefined;
+    };
+    let isForced = isPatchLocked && (firstNote || status.rewritesPatch);
+    const writePatch = () => {
+        if (!patch || !(isForced || missingFromKit(ctx, part, kit).patch))
+            return true;
+        if (
+            isPatchLocked &&
+            !isXG &&
+            takesToneMap(patch) &&
+            output.toneMap0 !== 0 &&
+            !write(parameterForm(part, "toneMap0", 0, system))
+        )
+            return false;
+        SpessaLog.info(
+            `%cSetting %c${part}%c to %c${MIDIPatchTools.toMIDIString(patch)}%c. Track num: %c${ctx.cursor.track}`,
+            ConsoleColors.info,
+            ConsoleColors.recognized,
+            ConsoleColors.info,
+            ConsoleColors.recognized,
+            ConsoleColors.info,
+            ConsoleColors.recognized
         );
-        if (!drumModePlace) return false;
-    }
+        isForced = false;
+        return write(
+            patchForm(
+                part,
+                patch,
+                sysEx,
+                output.patch.bankLSB !== patch.bankLSB
+            )
+        );
+    };
 
-    SpessaLog.info(
-        `%cSetting %c${part}%c to %c${MIDIPatchTools.toMIDIString(patch)}%c. Track num: %c${ctx.cursor.track}`,
-        ConsoleColors.info,
-        ConsoleColors.recognized,
-        ConsoleColors.info,
-        ConsoleColors.recognized,
-        ConsoleColors.info,
-        ConsoleColors.recognized
-    );
-    if (drumModePlace && drumMode !== undefined) {
+    if (isXG && patch?.isGMGSDrum && !writePatch()) return false;
+    if (drumMap !== undefined && missingFromKit(ctx, part, kit).drumMap) {
         SpessaLog.info(
-            `%cAdding GS ${drumMode === MELODIC_MAP ? "melodic" : "Drum"} change on track %c${ctx.cursor.track}`,
+            `%cSetting the drum map of %c${part}%c to %c${drumMap}%c. Track num: %c${ctx.cursor.track}`,
+            ConsoleColors.info,
             ConsoleColors.recognized,
-            ConsoleColors.value
+            ConsoleColors.info,
+            ConsoleColors.recognized,
+            ConsoleColors.info,
+            ConsoleColors.recognized
         );
-        put(ctx, drumModePlace, part, "patch");
+        if (!write(parameterForm(part, "drumMap", drumMap, system)))
+            return false;
     }
-    if (isXG && patch.isGMGSDrum)
-        SpessaLog.info(
-            `%cAdding XG Drum change on track %c${ctx.cursor.track}`,
-            ConsoleColors.recognized,
-            ConsoleColors.value
-        );
-    put(ctx, selection, part, "patch");
-    return true;
+    if (!writePatch()) return false;
+    status.rewritesPatch = false;
+    return (
+        nextBank === undefined ||
+        !missingFromKit(ctx, part, kit).nextBank ||
+        write({
+            messages: bankMessages(nextBank),
+            hasChannelForm: true,
+            sysEx
+        })
+    );
 }
 
 /**
- * The bank and program a locked patch selects in a system. XG gets the XG drum bank for a drum patch.
- * @param patch The patch.
- * @param system The system.
+ * Opens the kit of every part whose program or drum map an event of the file wrote, when the part doesn't have that
+ * kit in the output. That happens when the edit deleted the event: a drum map message selects the first kit of its map.
+ * Called after the output tracker processed the event. A part that waits for its first note gets its kit there.
+ * @param ctx The edit context.
+ * @param written The part parameters the event wrote in the file (see `TrackerResult.written`).
+ * @internal
  */
-function patchSelection(patch: MIDIPatch, system: MIDISystem) {
-    // Best I can do is XG drums
-    return BankSelectHacks.isSystemXG(system) && patch.isGMGSDrum
-        ? {
-              bankMSB: BankSelectHacks.getDrumBank(system),
-              bankLSB: 0,
-              program: patch.program
-          }
-        : {
-              bankMSB: patch.bankMSB,
-              bankLSB: patch.bankLSB,
-              program: patch.program
-          };
+export function openMovedKits(ctx: EditContext, written: readonly number[]) {
+    // Another message after the last voice message would make the song longer
+    if (written.length === 0 || ctx.cursor.ticks > ctx.scan.lastVoiceTick)
+        return;
+    for (const w of written) {
+        const parameter = w % PART_PARAMETER_COUNT;
+        if (parameter !== PROGRAM_PARAMETER && parameter !== DRUM_MAP_PARAMETER)
+            continue;
+        const part = Math.floor(w / PART_PARAMETER_COUNT);
+        if (ctx.parts[part].isFirstNoteOn) continue;
+        const kit = wantedKit(ctx, part);
+        if (!kit) continue;
+        const missing = missingFromKit(ctx, part, kit);
+        if (missing.drumMap || missing.patch || missing.nextBank)
+            openUnit(ctx, part, "patch", undefined);
+    }
 }
 
 /**
- * The bank select and program change of a locked patch.
+ * The message of a channel MIDI parameter that only a part System Exclusive sets.
  * @param part The part.
- * @param bankMSB The bank select MSB.
- * @param bankLSB The bank select LSB.
- * @param program The program.
- * @param sysEx The system of the part System Exclusives, undefined for none: XG has a message for each,
- * GS the tone number (the bank MSB with the program), which leaves the part's bank LSB as it is.
+ * @param parameter The parameter.
+ * @param value The value.
+ * @param system The system the editor writes for.
  */
-function patchForm(
+function parameterForm(
     part: number,
-    bankMSB: number,
-    bankLSB: number,
-    program: number,
-    sysEx: "gs" | "xg" | undefined
+    parameter: "drumMap" | "toneMap0",
+    value: number,
+    system: MIDISystem
 ): UnitForm {
     return {
         messages: [
-            (address) => ({
-                type: "Controller Change",
-                ...address,
-                controller: MIDIControllers.bankSelect,
-                value: bankMSB
-            }),
-            (address) => ({
-                type: "Controller Change",
-                ...address,
-                controller: MIDIControllers.bankSelectLSB,
-                value: bankLSB
-            }),
+            () => ({ type: "Channel MIDI Param", part, parameter, value })
+        ],
+        hasChannelForm: false,
+        sysEx: sysExSystemOf(system, PARAMETER_SYSEX[parameter])
+    };
+}
+
+/**
+ * The two bank selects.
+ * @param bank The bank.
+ */
+function bankMessages(bank: {
+    readonly bankMSB: number;
+    readonly bankLSB: number;
+}): PartMessage[] {
+    return [
+        (address) => ({
+            type: "Controller Change",
+            ...address,
+            controller: MIDIControllers.bankSelect,
+            value: bank.bankMSB
+        }),
+        (address) => ({
+            type: "Controller Change",
+            ...address,
+            controller: MIDIControllers.bankSelectLSB,
+            value: bank.bankLSB
+        })
+    ];
+}
+
+/**
+ * The bank selects and the program change of a patch.
+ * @param part The part.
+ * @param patch The patch.
+ * @param sysEx The system of the part System Exclusives. XG has a message for each value. GS has the tone number for the
+ * bank MSB with the program, and the TONE MAP NUMBER for the bank LSB, which works like CC 32 right before the tone
+ * number (verified on 88emu).
+ * @param needsLSB If the part has another bank LSB, otherwise the GS tone number is enough.
+ */
+function patchForm(
+    part: number,
+    patch: MIDIPatch,
+    sysEx: "gs" | "xg",
+    needsLSB: boolean
+): UnitForm {
+    const banks = bankMessages(patch);
+    return {
+        messages: [
+            ...banks,
             (address) => ({
                 type: "Program Change",
                 ...address,
-                value: program
+                value: patch.program
             })
         ],
         hasChannelForm: true,
         sysEx,
         partSysEx:
             sysEx === "gs"
-                ? (devicePort) =>
-                      MIDIUtils.gsToneNumber(part, devicePort, bankMSB, program)
+                ? (devicePort, ticks) => [
+                      ...(needsLSB
+                          ? MIDIUtils.fromAnalyzedMessage(banks[1]({ part }), {
+                                ticks,
+                                preferredSystem: "gs",
+                                port: devicePort
+                            })
+                          : []),
+                      MIDIMessage.systemExclusive(
+                          ticks,
+                          MIDIUtils.gsToneNumber(
+                              part,
+                              devicePort,
+                              patch.bankMSB,
+                              patch.program
+                          )
+                      )
+                  ]
                 : undefined
     };
 }
@@ -623,14 +693,10 @@ function findPlace(
     firstNote: boolean
 ) {
     const { messages, hasChannelForm, sysEx } = form;
-    const drumPitchStep =
-        form.drumPitchStep ??
-        MIDIUtils.DEFAULT_MIDI_ENCODE_OPTIONS.drumPitchStep;
     const channelForm = (midiChannel: number, ticks: number) =>
         messages.flatMap((m) =>
             MIDIUtils.fromAnalyzedMessage(m({ channel: midiChannel }), {
                 ticks,
-                drumPitchStep,
                 port: 0
             })
         );
@@ -645,13 +711,7 @@ function findPlace(
                     !partSysExReaches(sysEx, part, devicePort)
                 )
                     return undefined;
-                if (form.partSysEx)
-                    return [
-                        MIDIMessage.systemExclusive(
-                            ticks,
-                            form.partSysEx(devicePort)
-                        )
-                    ];
+                if (form.partSysEx) return form.partSysEx(devicePort, ticks);
                 return messages.flatMap((m) =>
                     MIDIUtils.fromAnalyzedMessage(m({ part }), {
                         ticks,
@@ -707,8 +767,6 @@ function put(
 /**
  * Checks that every locked value fits its message, once when the options are parsed. Each unit is encoded for the
  * part's own channel, or as part System Exclusives from the part's own port when it has no channel message.
- * Without a requested system the file decides it, so the drum pitch gets the widest range here (XG).
- * A value only GS can't take still throws when it is written.
  * @param options The edit options.
  * @throws Error if a locked value does not fit its message.
  * @internal
@@ -719,9 +777,7 @@ export function checkLockedValues(options: EditOptions) {
         for (const unit of unitsOf(options, part)) {
             const system =
                 requested === undefined || requested === "clear"
-                    ? unit === "drums"
-                        ? "xg"
-                        : "gs"
+                    ? "gs"
                     : requested;
             const rx = change.midiParams?.rxChannel;
             // A receive channel outside the part's group is not written, it only warns
@@ -731,34 +787,42 @@ export function checkLockedValues(options: EditOptions) {
                 !canWriteRxLock(part, rx)
             )
                 continue;
-            let form: UnitForm | undefined;
+            const forms = new Array<UnitForm | undefined>();
             if (unit === "patch") {
-                if (!change.patch || change.patch === "clear") continue;
-                const { bankMSB, bankLSB, program } = patchSelection(
-                    change.patch,
-                    system
-                );
-                form = patchForm(part, bankMSB, bankLSB, program, undefined);
+                const patch = lockedPatch(change);
+                if (patch)
+                    forms.push(
+                        patchForm(
+                            part,
+                            { ...patch, ...patchSelection(patch, system) },
+                            "gs",
+                            true
+                        )
+                    );
+                const drumMap = change.midiParams?.drumMap;
+                if (drumMap !== undefined && drumMap !== "clear")
+                    forms.push(parameterForm(part, "drumMap", drumMap, system));
             } else if (unit === "fineTune" || unit === "keyShift") {
                 // The fine tune always fits, a locked key shift must. The difference to the lead is clamped
                 const keyShift = change.midiParams?.keyShift;
                 if (unit === "fineTune" || typeof keyShift !== "number")
                     continue;
-                form = tuningForm(unit, keyShift, system, false);
-            } else form = unitForm(change, part, unit, system);
-            if (!form) continue;
-            const { drumPitchStep, sysEx } = form;
-            for (const message of form.messages)
-                MIDIUtils.fromAnalyzedMessage(
-                    message(
-                        form.hasChannelForm ? { channel: part % 16 } : { part }
-                    ),
-                    {
-                        drumPitchStep,
-                        preferredSystem: sysEx,
-                        port: form.hasChannelForm ? 0 : part >> 4
-                    }
-                );
+                forms.push(tuningForm(unit, keyShift, system, false));
+            } else forms.push(unitForm(change, part, unit, system));
+            for (const form of forms) {
+                if (!form) continue;
+                const { messages, hasChannelForm, sysEx } = form;
+                for (const message of messages)
+                    MIDIUtils.fromAnalyzedMessage(
+                        message(
+                            hasChannelForm ? { channel: part % 16 } : { part }
+                        ),
+                        {
+                            preferredSystem: sysEx,
+                            port: hasChannelForm ? 0 : part >> 4
+                        }
+                    );
+            }
         }
 }
 
@@ -907,8 +971,7 @@ export function writeOpenUnits(
  * its replacement, the editor's restores and the locks.
  * An event written for a lock unit opens neither that unit nor the part's units before it in the order of unitsOf:
  * the locks of a part go in in that order, each on top of the ones before it. A later lock that writes an earlier
- * one's parameter (a part mode selects the program again) is that order working as meant. The part's units after it
- * that it overwrote (the drum map after the patch's drum mode) open as usual.
+ * one's parameter is that order working as meant. The part's units after it that it overwrote (the drum values after the patch's program change) open as usual.
  * The walk tries them right before the current event when writes before it opened them, and right after it
  * otherwise (see {@link writeOpenedUnits}). Each one is tried once per pass, except a unit that the part's earlier
  * lock overwrote again after its try. That can't go on forever, it only moves on to later units of the part.
@@ -946,11 +1009,13 @@ export function openWrittenUnits(
         const part = Math.floor(written / PART_PARAMETER_COUNT);
         const unit = ctx.locks.writeBackUnits[written];
         if (unit !== undefined) openUnit(ctx, part, unit, owner);
-        // A melodic part has no drum parameters to reset, and the first note writes every drum lock
+        // A melodic part has no drum parameters to reset, and the first note writes every drum lock.
+        // After the last voice message (a program change can be a System Exclusive) they would make the song longer
         if (
             parameter === PROGRAM_PARAMETER &&
             ctx.locks.unitOrder[part]?.has("drums") === true &&
             !ctx.parts[part].isFirstNoteOn &&
+            ctx.cursor.ticks <= ctx.scan.lastVoiceTick &&
             isDrumPart(ctx, part)
         )
             openUnit(ctx, part, "drums", owner);
@@ -1092,12 +1157,20 @@ export function writeOpenedUnits(
 }
 
 /**
- * Warns once for every lock unit still open at the end of the file.
+ * Warns once for every lock unit that is still open at the end of the file, or at a reset, which starts the locks
+ * over.
  * @param ctx The edit context.
+ * @param resetTicks The tick of the reset, undefined for the end of the file.
  * @internal
  */
-export function warnOpenUnits(ctx: EditContext) {
+export function warnOpenUnits(ctx: EditContext, resetTicks?: number) {
+    const ends =
+        resetTicks === undefined
+            ? "ends"
+            : `gets to the reset at tick ${resetTicks}`;
     for (const part of ctx.locks.openParts) {
+        // A part that played nothing since the last reset lost nothing (a key shift can wait for its first note)
+        if (ctx.parts[part].isFirstNoteOn) continue;
         const units = ctx.parts[part].openUnits;
         const change = ctx.options.channelChanges.get(part);
         for (const [unit, open] of units) {
@@ -1106,28 +1179,33 @@ export function warnOpenUnits(ctx: EditContext) {
             // The tuning units also run without an option, for the part's own tuning from the file
             // (or the key shift difference to the lead of its channel)
             let hasOption = true;
-            if (unit === "fineTune")
-                hasOption =
-                    change !== undefined && fineTuneOf(change, 0) !== undefined;
+            if (unit === "fineTune") hasOption = setsFineTune(change);
             else if (unit === "keyShift")
                 hasOption = typeof change?.midiParams?.keyShift === "number";
             // A drum key lock is open only after a map's drum setup or a step (see mapDrumWriteBacks and writeStep)
             const drumKey = /^drumKey(\d+):(\w+)$/.exec(unit);
             if (drumKey) {
-                SpessaLog.warn(
-                    `Part ${part} ends without its drum lock of key ${drumKey[1]} (${drumKey[2]}): a map's drum ` +
+                warnOnce(
+                    ctx,
+                    `open ${part} ${unit}`,
+                    `Part ${part} ${ends} without its drum lock of key ${drumKey[1]} (${drumKey[2]}): a map's drum ` +
                         "setup changed it or it changed during the song, and the part had no channel of its own " +
                         "after it to get its value."
                 );
                 continue;
             }
+            // The patch unit has the drum map too
+            const option =
+                unit === "patch" && !lockedPatch(change) ? "drumMap" : unit;
             const what = hasOption
-                ? `its ${unit} lock`
+                ? `its ${option} lock`
                 : unit === "fineTune"
                   ? "the fine tune of its file"
                   : "its key shift difference to the lead of its channel";
-            SpessaLog.warn(
-                `Part ${part} ends without ${what}: no message could reach the part alone ` +
+            warnOnce(
+                ctx,
+                `open ${part} ${unit}`,
+                `Part ${part} ${ends} without ${what}: no message could reach the part alone ` +
                     "before its first note or after the file or a modification changed it."
             );
         }

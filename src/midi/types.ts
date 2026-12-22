@@ -299,9 +299,9 @@ export interface MIDIEncodeOptions {
      */
     ticks: number;
     /**
-     * The drum pitch coarse resolution in semitones, for the drum NRPNs (`Channel Drum Setup` pitch coarse).
-     * 0.5 for GS (SC-88 and above), 1 for XG and the SC-55 drum map (bank LSB 1).
-     * The GS `Map Drum Setup` message always uses 0.5, like the analysis assumes.
+     * How many semitones a step of the drum pitch coarse counts as, for the drum NRPNs (`Channel Drum Setup`).
+     * XG and the SC-55 drum map (bank LSB 1) play a semitone per step, the GS maps from the SC-88 on half a semitone.
+     * `Map Drum Setup` messages always use 1, like the analysis.
      */
     drumPitchStep: number;
     /**

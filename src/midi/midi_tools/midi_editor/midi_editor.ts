@@ -9,14 +9,16 @@ import type { EditContext, MIDIModification } from "./types";
 import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { generateSetup, setupPlacement } from "./generate_setup";
-import { type EditStep, parseModifications, setupOptions } from "./edit_steps";
-import { lastStepTick, startSteps } from "./start_steps";
+import { type EditStep, optionsAt, parseModifications } from "./edit_steps";
+import { lateXGWarning } from "./reset";
+import { finishSteps, lastStepTick, startSteps } from "./start_steps";
 import { createPartStatus } from "./part_status";
-import { createSourceTracker, outputSystem } from "./edit_rules";
+import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
 import {
     openMovedKeyShifts,
+    openMovedKits,
     openRxUnits,
     openWrittenUnits,
     warnOpenUnits,
@@ -42,15 +44,21 @@ import type { MIDIMessage } from "../../midi_message";
  *   option at the part's first note, otherwise it waits for a channel of its own (the end warning reports it).
  *   A drum part has no key shift for the difference, it plays the lead's shift with a warning. A difference beyond
  *   the -24 to 24 semitones a part takes is limited to it, with a warning.
+ * - A note off gets the shift that the last note on of its key got. The shift can still change while keys are held, when
+ *   the file's own fine tune moves a relative one to another whole semitone, or when the file or a change turns a part
+ *   with a fine tune of a semitone or more into a drum part or back. The held notes keep their key and only get the
+ *   new cents, and a key that is held twice over that change, or a note that lands on the pitch of another held key,
+ *   can end at the wrong time.
  * - A cleared parameter (not a cleared part) of a part that shares a channel: the channel's messages for it stay for
  *   the other parts, so the part hears them. The same for a drum setup data entry that only some of the parts
  *   lock or clear (the editor doesn't follow drum setups, so there is nothing to write back). Both warn once per
  *   part and parameter.
- * - A lock with no part System Exclusive (pitch wheel, pressure, XG fine tune, and a GS patch unless its bank LSB
- *   and the part's are 0, as the GS tone number has no bank LSB) goes on a shared channel only at the part's first
- *   note, with a warning. After a file's message or a Reset All Controllers on that channel it
+ * - A lock with no part System Exclusive (pitch wheel, pressure, XG fine tune) goes on a shared channel only at the
+ *   part's first note, with a warning. After a file's message or a Reset All Controllers on that channel it
  *   waits for a place of its own, the end warning reports it when there is none. The lead part's first note goes
  *   last, so where the lead has a value of its own the channel keeps it, and the other part's lock waits too.
+ *   We don't keep it for a part that starts to receive the channel after the lead's first note: its own first note
+ *   writes its value over the lead's there, and the lead's lock waits.
  *   The pitch wheel and the pressure come back after a Reset All Controllers the same way, only at the next place
  *   that reaches the part alone.
  * - A message for one part waits for a later event when nothing can carry it (see findPlaceForPart). That happens on
@@ -58,11 +66,25 @@ import type { MIDIMessage } from "../../midi_message";
  *   D in a file that routes its ports by track name), and for a GS part on a device port that no port of the file
  *   names while another part receives its channel too. The end warning reports what never found a place.
  * - A change in the middle of the song goes in right before the next event, on the track of that event, which can be
- *   another track than the channel's own. When that place can't reach the part, the change waits like the ones above
- *   and has the tick of the place it gets. That is also what happens to a later value of a lock with no part System
- *   Exclusive on a shared channel, since the part's first note is over.
- * - A change after the last event of the song is not written.
+ *   another track than the channel's own. The change has its own tick there, or the next one when it would play before
+ *   a System Exclusive of the file at its tick otherwise. When that place can't reach the part, the change waits like
+ *   the ones above and has the tick of the place it gets. That is also what happens to a later value of a lock with no
+ *   part System Exclusive on a shared channel, since the part's first note is over.
+ * - A change after the last voice message and System Exclusive of the song is not written. A part's change is not
+ *   written after the last voice message, it would make the song longer.
+ * - The notes before the first meaningful reset play without the global options of tick 0, those go in after it.
+ *   A later change of a global option goes in at its tick when notes play before that reset.
+ * - The reset is picked once for the whole song. Without one for them in the file, XG effects that start later in the
+ *   song still switch it to XG from the start (or from its GM reset), with a warning.
  * - A User Drum Set change is heard from the next program change that selects the set, like on a Sound Canvas.
+ *   Only a locked patch that selects it is written again.
+ * - A program change that the edit writes resets the part's drum values and takes the User Drum Set edits that wait for
+ *   one, like any program change. Only the locked drum values go in again after it, the file's own are lost from there
+ *   on (the editor doesn't follow them). With a locked drum kit that is about one in ten files with drums.
+ * - A program change or drum map of the file that a lock removes doesn't reset the drum values unless the edit writes
+ *   the part's kit there, and the User Drum Set edits before it aren't heard.
+ * - A step of a drum pitch counts as a semitone on every map. The GS maps from the SC-88 on play half a semitone per
+ *   step, so a locked drum pitch moves half as far there.
  * - A GS receive channel lock on another port of the part's group is written as RX PORT first, then Rx CHANNEL.
  *   XG counts the receive channel in the group and needs no port.
  * @internal
@@ -116,7 +138,7 @@ export class MIDIEditor {
         );
         const noteShifts = Array.from(
             { length: parts.length },
-            () => new Int16Array(128)
+            () => new Map<number, number>()
         );
         const ports = new PortTracker(midi);
         // The options the source tracker reads are the same in every step
@@ -191,7 +213,8 @@ export class MIDIEditor {
             steps,
             stepIndex: 0,
             pendingStep: undefined,
-            setupWritten: false,
+            pendingSysExTrack: -1,
+            setupWritten: scan.playsBeforeReset,
             parts,
             noteShifts,
             warnings: new Set(),
@@ -238,7 +261,9 @@ export class MIDIEditor {
             )
                 clearedSetup = undefined;
             startSteps(ctx, e);
-            handleEvent(ctx, e, track);
+            // The source tracker gets the event before the editor changes anything
+            const result = processSource(ctx.options, source, ports, e, track);
+            handleEvent(ctx, e, track, result);
             if (
                 clearedSetup?.track === track &&
                 placeClearedSetupAtEnd(ctx, clearedSetup, portBefore)
@@ -248,7 +273,9 @@ export class MIDIEditor {
             // Then the output tracker gets the event, and the locks it wrote go right after it
             writeOpenedUnits(ctx, "before");
             cursor.passEvent();
+            openMovedKits(ctx, result.written);
             writeOpenedUnits(ctx, "after");
+            if (e === scan.lastEvent) finishSteps(ctx);
             cursor.finishStep();
         });
         warnOpenUnits(ctx);
@@ -283,6 +310,9 @@ export class MIDIEditor {
                 ? options.gmReplacement
                 : requested;
         // It goes after the meta events at the start, before the first voice message or SysEx
+        const warning =
+            requested === undefined ? lateXGWarning(steps, system) : undefined;
+        if (warning !== undefined) SpessaLog.warn(warning);
         const events = midi.tracks[0].events;
         const index = events.findIndex(
             (e) => e.ticks > 0 || e.statusByte >= MIDIMessageTypes.noteOff
@@ -377,7 +407,7 @@ function clearedSystemSetup(
     const { track, ticks } = setup;
     const output = generateSetup(
         // The options up to its tick, the walk can reach the track after a later step started
-        setupOptions(ctx.steps, ticks),
+        optionsAt(ctx.steps, ticks),
         ticks,
         outputSystem(ctx),
         setupPlacement(ctx, track, trackPort)

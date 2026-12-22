@@ -1,3 +1,4 @@
+import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import * as DrumParameterUtils from "../../drum_parameter_utils";
 import * as MIDIPatchTools from "../../../soundbank/basic_soundbank/midi_patch_tools";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
@@ -13,7 +14,9 @@ import type {
 import { parseEditOptions } from "./edit_options";
 import {
     drumKeyUnit,
+    lockedPatch,
     type LockUnit,
+    splitTune,
     unitsOf,
     type UnitWrite
 } from "./lock_units";
@@ -61,38 +64,6 @@ const EFFECT_OPTIONS = [
     "xgChorusParams",
     "xgVariationParams"
 ] as const satisfies (keyof GlobalOptions)[];
-
-/**
- * The entries of a map that aren't cleared.
- * @param values The map.
- */
-function mapValues<K, V>(values: ReadonlyMap<K, ClearableParameter<V>>) {
-    return [...values].filter(
-        (entry): entry is [K, Exclude<V, "clear">] => entry[1] !== "clear"
-    );
-}
-
-/**
- * An object without its undefined and cleared values.
- * @param values The object.
- */
-function objectValues<T extends object>(values: T | undefined) {
-    return Object.fromEntries(
-        Object.entries(defined(values)).filter(([, v]) => v !== "clear")
-    ) as Partial<T>;
-}
-
-/**
- * Drum options without the cleared keys and parameters.
- * @param drums The drum options.
- */
-function drumValues<P>(drums: DrumChange<P> | undefined) {
-    if (drums === undefined || drums === "clear") return undefined;
-    const kept = new Map<number, DrumKeyChange<P>>();
-    for (const [key, values] of drums)
-        if (values !== "clear") kept.set(key, objectValues(values));
-    return kept;
-}
 
 /**
  * An object without its undefined values, they change nothing.
@@ -181,65 +152,15 @@ function joinChannel(before: ChannelModification, change: ChannelModification) {
 }
 
 /**
- * The options of a part without the cleared values.
- * @param change The part's options.
- */
-function channelValues(change: ChannelModification): ChannelModification {
-    return {
-        ...objectValues(change),
-        controllers:
-            change.controllers && new Map(mapValues(change.controllers)),
-        midiParams: objectValues(change.midiParams),
-        drumParams: drumValues(change.drumParams)
-    };
-}
-
-/**
- * The options of a part in a later step, with the last value of everything that they clear, since a clear leaves it
- * there. A clear with no value before it stays.
- * @param before The part's options so far.
- * @param after The part's options in the later step.
- * @internal
- */
-export function holdChannel(
-    before: ChannelModification,
-    after: ChannelModification
-) {
-    return joinChannel(
-        joinChannel(after, channelValues(before)),
-        channelValues(after)
-    );
-}
-
-/**
- * The global options of a setup that goes in at a tick without a reset before it: the last values up to it,
- * also of what a step cleared since.
+ * The options in effect at a tick.
  * @param steps The steps.
  * @param ticks The tick.
  * @internal
  */
-export function setupOptions(steps: readonly EditStep[], ticks: number) {
-    let held: GlobalOptions = {};
-    for (const { ticks: start, options } of steps) {
-        if (start > ticks) break;
-        const { userDrumParams, xgInsertionParams } = options;
-        held = joinOptions(held, {
-            ...objectValues<GlobalOptions>(options),
-            channels: undefined,
-            midiParams: objectValues(options.midiParams),
-            userDrumParams:
-                userDrumParams &&
-                new Map(
-                    mapValues(userDrumParams).map(([drumSet, drums]) => [
-                        drumSet,
-                        drumValues(drums) ?? new Map()
-                    ])
-                ),
-            xgInsertionParams:
-                xgInsertionParams && new Map(mapValues(xgInsertionParams))
-        });
-    }
-    return held;
+export function optionsAt(steps: readonly EditStep[], ticks: number) {
+    let { options } = steps[0];
+    for (const step of steps) if (step.ticks <= ticks) options = step.options;
+    return options;
 }
 
 /**
@@ -300,7 +221,30 @@ export function joinOptions(
 }
 
 /**
- * Checks a change after tick 0 for the options that the editor decides once for the whole song.
+ * Finds the first cleared option.
+ * @param value The options, or a part of them.
+ * @returns The names on the way to it, undefined if nothing is cleared.
+ */
+function clearedOption(value: unknown): string[] | undefined {
+    if (value === "clear") return [];
+    if (typeof value !== "object" || value === null) return undefined;
+    const entries =
+        value instanceof Map
+            ? [...(value as Map<unknown, unknown>)]
+            : Object.entries(value as Record<string, unknown>);
+    for (const [key, inner] of entries) {
+        // It can be a preset, which has its whole sound bank with it
+        if (key === "patch" && inner !== "clear") continue;
+        const names = clearedOption(inner);
+        if (names) return [String(key), ...names];
+    }
+    return undefined;
+}
+
+/**
+ * Checks a change after tick 0 for the options that only work for the whole song: the ones the editor decides once,
+ * and every `"clear"`. A clear only removes messages, so in the middle of the song it would leave whatever value the
+ * part has there by then.
  * @param change The change.
  * @param ticks Its tick.
  * @throws Error if it has one of them.
@@ -312,14 +256,16 @@ function checkWholeSongOptions(change: ModifyMIDIOptions, ticks: number) {
                 `${option} can only be set at tick 0, got it at tick ${ticks}.`
             );
     };
+    const cleared = clearedOption(change);
+    if (cleared)
+        throw new Error(
+            `"clear" can only be used at tick 0, got it at tick ${ticks} for ${cleared.join(".")}.`
+        );
     refuse("The system", change.midiParams?.system);
     refuse("The fallback reset", change.fallbackReset);
     const channels = change.channels ?? [];
     for (const [channel, options] of channels) {
-        if (options === "clear") {
-            refuse(`The clear of channel ${channel}`, options);
-            continue;
-        }
+        if (options === "clear") continue;
         refuse(
             `The relative key shift of channel ${channel}`,
             options.keyShift
@@ -332,6 +278,46 @@ function checkWholeSongOptions(change: ModifyMIDIOptions, ticks: number) {
             `The receive channel of channel ${channel}`,
             options.midiParams?.rxChannel
         );
+    }
+}
+
+/**
+ * Checks that a change after tick 0 keeps the whole semitones of every fine tune. They go into the note numbers, and
+ * with other ones there a note that is held over the change could lose its note off to another note.
+ * A later drum patch can still take them away (see the limits of MIDIEditor), only the walk knows which parts are drums.
+ * @param before The options before the change.
+ * @param change The change.
+ * @param ticks Its tick.
+ * @throws Error if a fine tune moves by whole semitones.
+ */
+function checkFineTunes(
+    before: ModifyMIDIOptions,
+    change: ModifyMIDIOptions,
+    ticks: number
+) {
+    const channels = change.channels ?? [];
+    for (const [channel, options] of channels) {
+        const fineTune =
+            options === "clear" ? undefined : options.midiParams?.fineTune;
+        if (typeof fineTune !== "number") continue;
+        const old = before.channels?.get(channel);
+        const start = old === "clear" ? undefined : old;
+        const relative = start?.fineTune ?? 0;
+        const locked = start?.midiParams?.fineTune;
+        // The file's own fine tune counts until then, and with the relative one the notes have its whole semitones
+        if (relative !== 0 && locked === undefined)
+            throw new Error(
+                `The fine tune of channel ${channel} has a relative one, so midiParams.fineTune can only start at ` +
+                    `tick 0 (with a value or "clear"), got it at tick ${ticks} first.`
+            );
+        const { semitones } = splitTune(
+            relative + (typeof locked === "number" ? locked : 0)
+        );
+        if (splitTune(relative + fineTune).semitones !== semitones)
+            throw new Error(
+                `The fine tune of channel ${channel} can't change by whole semitones after tick 0, ` +
+                    `got ${fineTune} cents at tick ${ticks}. Use midiParams.keyShift for the semitones.`
+            );
     }
 }
 
@@ -406,7 +392,7 @@ function isUnitChanged(
             // Only a pan turns random pan off, and unitsOf leaves out the random pan when the pan is locked
             (cc === MIDIControllers.pan &&
                 after.midiParams?.randomPan === false &&
-                before?.midiParams?.randomPan === true)
+                before?.midiParams?.randomPan !== false)
         );
     }
     const parameter = unit as keyof ChannelMIDIParameter;
@@ -420,7 +406,7 @@ function isUnitChanged(
 }
 
 /**
- * The lock units whose value a step changes. A clear has no value to write, it is never one of them.
+ * The lock units whose value a step changes.
  * @param before The options before the step.
  * @param after The options in the step.
  */
@@ -429,19 +415,29 @@ function changedUnits(before: EditOptions, after: EditOptions) {
     for (const [part, change] of after.channelChanges) {
         const old = before.channelChanges.get(part);
         if (change === old) continue;
-        const { patch } = change;
-        const oldPatch = old?.patch;
+        const patch = lockedPatch(change);
+        const oldPatch = lockedPatch(old);
+        const drumMap = change.midiParams?.drumMap;
+        const mapChanged =
+            drumMap !== undefined && drumMap !== old?.midiParams?.drumMap;
+        // The system isn't known here, so a GS melodic patch on an XG drum bank counts too. Its drum locks only go in
+        // Once more
+        const isDrumPatch =
+            patch !== undefined &&
+            (patch.isGMGSDrum ||
+                BankSelectHacks.selectsXGDrumKit(patch.bankMSB));
+        // A new drum map puts the part back to the first drum kit, so a drum patch goes in again with it
         const patchChanged =
             patch !== undefined &&
-            patch !== "clear" &&
             (oldPatch === undefined ||
-                oldPatch === "clear" ||
-                !MIDIPatchTools.matches(oldPatch, patch));
+                !MIDIPatchTools.matches(oldPatch, patch) ||
+                (isDrumPatch && mapChanged));
         const units = unitsOf(after, part);
         for (const unit of units) {
             if (unit === "patch" || unit === "drums") {
                 // The synthesizer resets the drum parameters on a program change, so a new patch needs all of them
-                if (patchChanged) changed.push({ part, unit });
+                if (patchChanged || (unit === "patch" && mapChanged))
+                    changed.push({ part, unit });
                 else if (unit === "drums")
                     changed.push(
                         ...changedDrumUnits(
@@ -504,7 +500,11 @@ function changedSetup(before: EditOptions, after: EditOptions) {
         const old = before.userDrumParams?.get(drumSet);
         const keys: Exclude<typeof drums, "clear"> = new Map();
         for (const [key, values] of drums) {
-            const changed = changedDrumValues(drumKeyOf(old, key), values);
+            // GS has no fine pitch for them (see generateSetup)
+            const changed = changedDrumValues(
+                drumKeyOf(old, key),
+                values
+            ).filter((parameter) => parameter !== "pitchFine");
             if (values === "clear" || changed.length === 0) continue;
             keys.set(
                 key,
@@ -524,7 +524,8 @@ function changedSetup(before: EditOptions, after: EditOptions) {
  * @param lastTick The last tick where a step can go in. The changes after it are checked, but make no step.
  * @returns The steps.
  * @throws Error for a tick that isn't a whole number of 0 or more, for an option after tick 0 that only works for the
- * whole song, and for everything {@link parseEditOptions} throws for.
+ * whole song, for a fine tune that changes by whole semitones there, and for everything {@link parseEditOptions}
+ * throws for.
  * @internal
  */
 export function parseModifications(
@@ -559,6 +560,7 @@ export function parseModifications(
                     )
                 )
             };
+        if (ticks > 0) checkFineTunes(options, next, ticks);
         next = joinOptions(options, next);
         options = next;
         const nextText = textOf(next);
@@ -581,11 +583,12 @@ export function parseModifications(
         const parsed = parseEditOptions(step.options, all);
         if (!isReached(step)) continue;
         const before = steps.at(-1)?.options;
+        const setup = before && changedSetup(before, parsed);
         steps.push({
             ticks: step.ticks,
             options: parsed,
             units: before ? changedUnits(before, parsed) : [],
-            setup: before ? changedSetup(before, parsed) : undefined
+            setup
         });
     }
     return steps;

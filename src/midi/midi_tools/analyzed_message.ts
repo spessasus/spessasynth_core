@@ -617,7 +617,7 @@ export type MapDrumSetup = {
          */
         drumMap: number;
         /**
-         * The system the message came from. It decides the GS `pitchCoarse` steps, see `value`.
+         * The system the message came from. The GS map numbers and the XG setup numbers overlap.
          */
         system: "gs" | "xg";
         /**
@@ -630,8 +630,8 @@ export type MapDrumSetup = {
         parameter: K;
         /**
          * The value for the drum parameter.
-         * GS `pitchCoarse` is converted to semitones assuming the SC-88 resolution (50 cents per step).
-         * A part on the SC-55 map (bank LSB 1) plays twice that, as its steps are 100 cents.
+         * A step of `pitchCoarse` counts as a semitone. In GS, only a part on the SC-55 map (bank LSB 1) plays it like
+         * that, the other maps play half a semitone per step.
          */
         value: DrumParameter[K];
     };

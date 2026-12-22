@@ -11,9 +11,10 @@ import type { DrumParameter } from "../../types";
 /**
  * One lock the options put on a part. It is always written as a whole (see writeUnit), worked out from the options
  * and the file when it is written:
- * - `patch`: the locked patch, with the GS drum mode it needs.
+ * - `patch`: the locked patch and the locked drum map, one unit since they change each other (see `wantedKit`).
  * - `controller<number>`: a locked controller. Not `cc<number>`, the channel MIDI parameters `cc1` and `cc2` have that name.
- * - A channel MIDI parameter name: a locked parameter, other than the receive channel, the fine tune and the key shift.
+ * - A channel MIDI parameter name: a locked parameter, other than the drum map, the receive channel, the fine tune and
+ *   the key shift.
  * - `fineTune`: the locked fine tune plus the relative fine tune, or the file's fine tune plus the relative one.
  *   Without a fine tune option, the file's fine tune of the part.
  * - `keyShift`: the locked key shift, or the file's, plus the difference between the part's note shift and the one of
@@ -27,7 +28,7 @@ import type { DrumParameter } from "../../types";
 export type LockUnit =
     | "patch"
     | `controller${number}`
-    | Exclude<keyof ChannelMIDIParameter, "rxChannel" | "fineTune">
+    | Exclude<keyof ChannelMIDIParameter, "drumMap" | "rxChannel" | "fineTune">
     | "fineTune"
     | "drums"
     | `drumKey${number}:${keyof DrumParameter}`
@@ -54,8 +55,9 @@ export interface UnitWrite {
 
 /**
  * The lock units of a part, in the order they are written before its first note:
- * the patch, the controllers, the MIDI parameters, the fine tune, the key shift (it needs the fine tune's whole
- * semitones), the drums, then the receive channel.
+ * the patch (with the drum map), the controllers, the MIDI parameters (a locked drum map without a patch at its place
+ * among them), the fine tune, the key shift (it needs the fine tune's whole semitones), the drums, then the receive
+ * channel.
  * With `EditOptions.tuningUnits`, every part that isn't cleared has the fine tune and the key shift units, also without
  * options. Parts that receive one channel play its notes with its lead part's note shift, so each
  * one gets the difference as its key shift (decision 3). Those units write nothing where the part has its own value
@@ -73,7 +75,7 @@ export function unitsOf(options: EditOptions, part: number) {
         return units;
     }
     let rx = false;
-    if (change.patch && change.patch !== "clear") units.push("patch");
+    if (lockedPatch(change)) units.push("patch");
     if (change.controllers)
         for (const [cc, value] of change.controllers)
             if (value !== "clear") units.push(`controller${cc}`);
@@ -94,10 +96,10 @@ export function unitsOf(options: EditOptions, part: number) {
             )
                 continue;
             if (param === "rxChannel") rx = true;
-            else units.push(param);
+            else if (param !== "drumMap") units.push(param);
+            else if (!units.includes("patch")) units.push("patch");
         }
-    if (fineTuneOf(change, 0) !== undefined || options.tuningUnits)
-        units.push("fineTune");
+    if (setsFineTune(change) || options.tuningUnits) units.push("fineTune");
     if (typeof change.midiParams?.keyShift === "number" || options.tuningUnits)
         units.push("keyShift");
     if (change.drumParams && change.drumParams !== "clear") units.push("drums");
@@ -109,28 +111,34 @@ export function unitsOf(options: EditOptions, part: number) {
 }
 
 /**
- * The fine tune a part's `fineTune` unit sets, in cents: the locked fine tune plus the relative fine tune,
- * or without a locked one, the file's fine tune plus the relative fine tune.
- * A cleared fine tune stays at its last value (see fileFineTune), the edit deletes the file's fine tunes of the part.
- * The whole semitones of it go into the key shift of the part's notes, the rest is written as the fine tune.
- * @param change The part's options.
- * @param fileFineTune The file's current fine tune of the part in cents, or the last value of a cleared one.
- * @returns The fine tune, undefined if the part has no `fineTune` unit.
+ * Splits a fine tune that an option sets: the whole semitones go into the key shift of the part's notes, the cents into
+ * the fine tune message. The file's own one is never split, its message holds -100 cents too.
+ * @param tune The fine tune in cents.
  * @internal
  */
-export function fineTuneOf(change: ChannelModification, fileFineTune: number) {
-    const absolute = change.midiParams?.fineTune;
-    const relative = change.fineTune ?? 0;
-    if (absolute !== undefined && absolute !== "clear")
-        return relative + absolute;
-    // The whole semitones of a cleared lock stay in the part's notes. A file's own fine tune is not in the notes,
-    // But it only reaches a whole semitone at exactly -100 cents, so we don't tell the two apart
-    if (
-        relative === 0 &&
-        (absolute !== "clear" || Math.abs(fileFineTune) < 100)
-    )
-        return undefined;
-    return relative + fileFineTune;
+export function splitTune(tune: number) {
+    return { semitones: Math.trunc(tune / 100), cents: tune % 100 };
+}
+
+/**
+ * The patch that the options lock a part to, undefined for none. A cleared patch is not a lock.
+ * @param change The part's options.
+ * @internal
+ */
+export function lockedPatch(change: ChannelModification | undefined) {
+    return change?.patch === "clear" ? undefined : change?.patch;
+}
+
+/**
+ * Checks if the options set a part's fine tune, with a lock or a relative one.
+ * @param change The part's options.
+ * @internal
+ */
+export function setsFineTune(change: ChannelModification | undefined) {
+    return (
+        typeof change?.midiParams?.fineTune === "number" ||
+        (change?.fineTune ?? 0) !== 0
+    );
 }
 
 /**
@@ -251,8 +259,11 @@ export function setLockOptions(
             order.set(unit, order.size);
             switch (unit) {
                 case "patch": {
-                    // A bank select changes nothing until the next program change
-                    set(PROGRAM_PARAMETER, unit);
+                    // A bank select changes nothing until the next program change.
+                    // With a locked drum map alone, the part plays the file's program changes.
+                    // An XG one that switches the drum map reports that too
+                    if (lockedPatch(change)) set(PROGRAM_PARAMETER, unit);
+                    set(channelParameterId("drumMap"), unit);
                     break;
                 }
 
@@ -310,7 +321,6 @@ export function setLockOptions(
                         ] === undefined
                     )
                         break;
-                    // The drum map is also written by a program change that switches the XG drum setup
                     set(channelParameterId(unit), unit);
                 }
             }

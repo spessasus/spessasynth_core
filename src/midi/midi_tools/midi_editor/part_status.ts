@@ -1,11 +1,20 @@
-import { MIDIControllers } from "../../enums";
+import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
+import type { MIDISystem } from "../../../soundbank/types";
+import { type MIDIController, MIDIControllers } from "../../enums";
 import { MELODIC_MAP } from "../sysex_data";
 import type { MIDIMessage } from "../../midi_message";
 import type { ParameterCC } from "../state_tracker/controller_rules";
+import {
+    acceptsBankLSB,
+    acceptsBankMSB,
+    isProtectedDrumPart,
+    takesToneMap
+} from "../state_tracker/part_rules";
 import type { EditContext, PartStatus } from "./types";
 import { leadPart, outputSystem, parameterMeaning } from "./edit_rules";
 import { SpessaLog } from "../../../utils/loggin";
-import { fineTuneOf } from "./lock_units";
+import { lockedPatch, setsFineTune, splitTune } from "./lock_units";
 
 /**
  * Creates the edit state of a part at the start of the file.
@@ -16,10 +25,178 @@ export function createPartStatus(): PartStatus {
         isFirstNoteOn: true,
         openUnits: new Map(),
         fineTuneWritten: false,
-        clearedFineTune: 0,
-        clearedKeyShift: 0,
-        heldChange: undefined
+        rewritesPatch: false
     };
+}
+
+/**
+ * The drum map, bank and program that a part with a locked patch or drum map has to play (see `wantedKit`).
+ * @internal
+ */
+export interface PartKit {
+    /**
+     * The drum map (`drumMap` MIDI parameter), undefined for any.
+     */
+    readonly drumMap: number | undefined;
+    /**
+     * The patch, undefined when nothing decides it: the file has no program for the drum or melodic part that the
+     * locked drum map makes, or the options delete it.
+     */
+    readonly patch: MIDIPatch | undefined;
+    /**
+     * If the options lock the patch, otherwise it is the file's.
+     */
+    readonly isPatchLocked: boolean;
+    /**
+     * The bank selects that wait for the file's next program change, undefined without a {@link patch} of the file.
+     * With a locked patch the edit deletes those program changes.
+     */
+    readonly nextBank:
+        { readonly bankMSB: number; readonly bankLSB: number } | undefined;
+}
+
+/**
+ * The kit the options and the file give a part, like {@link wantedTune} for the tuning. Nothing else decides it.
+ * The drum map and the patch change each other in the synthesizer, so they are always worked out together:
+ * - A locked patch decides if the part plays drums. A locked drum map only picks the map of a drum patch, and without
+ *   one the patch stays on the map the file gives the part.
+ * - With a locked drum map alone, the part plays the kit it has in the file. The edit deletes the file's own drum map
+ *   messages, which would select the first kit, so only the source tracker knows that kit.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @returns The kit, undefined for a part that locks neither.
+ */
+export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
+    const change = ctx.options.channelChanges.get(part);
+    const patch = lockedPatch(change);
+    const system = outputSystem(ctx);
+    const isXG = BankSelectHacks.isSystemXG(system);
+    const source = ctx.source.parts[part];
+    let drumMap = change?.midiParams?.drumMap;
+    if (
+        drumMap === "clear" ||
+        // The part always plays drums
+        (drumMap === MELODIC_MAP && isProtectedDrumPart(system, part))
+    )
+        drumMap = undefined;
+    if (patch) {
+        // XG and GM2 have no drum flag, the bank selects the drum kit there
+        const isDrum =
+            patch.isGMGSDrum ||
+            (isXG && BankSelectHacks.selectsXGDrumKit(patch.bankMSB));
+        if (drumMap === undefined || (drumMap !== MELODIC_MAP) !== isDrum) {
+            // In XG and GM2 the bank alone makes it a drum part. XG picks a map with it when the file has none
+            if (isDrum)
+                drumMap =
+                    source.drumMap ||
+                    (isXG ? undefined : ctx.output.parts[part].drumMap || 1);
+            else
+                drumMap =
+                    system === "gm2" || isProtectedDrumPart(system, part)
+                        ? undefined
+                        : MELODIC_MAP;
+        }
+        return {
+            drumMap,
+            patch: { ...patchSelection(patch, system), isGMGSDrum: isDrum },
+            isPatchLocked: true,
+            nextBank: undefined
+        };
+    }
+    if (drumMap === undefined) return undefined;
+    const isDrum = isXG
+        ? source.drumFlag ||
+          BankSelectHacks.selectsXGDrumKit(source.programBankMSB)
+        : source.patch.isGMGSDrum;
+    // The file has no kit for the other kind of part, and its bank would turn an XG part back at the next program
+    // Change. With a cleared patch the edit deletes the bank selects and program changes
+    if (change?.patch === "clear" || isDrum !== (drumMap !== MELODIC_MAP))
+        return {
+            drumMap,
+            patch: undefined,
+            isPatchLocked: false,
+            nextBank: undefined
+        };
+    // A locked bank select wins over the file's.
+    // A damaged file can hold values above 127, which no message takes
+    const bankValue = (cc: MIDIController, file: number) => {
+        const lock = change?.controllers?.get(cc);
+        return lock === "clear" ? 0 : (lock ?? file & 0x7f);
+    };
+    const bank = (bankMSB: number, bankLSB: number) => ({
+        bankMSB: bankValue(MIDIControllers.bankSelect, bankMSB),
+        bankLSB: bankValue(MIDIControllers.bankSelectLSB, bankLSB)
+    });
+    return {
+        drumMap,
+        patch: {
+            ...bank(source.programBankMSB, source.programBankLSB),
+            program: source.patch.program & 0x7f,
+            isGMGSDrum: isDrum
+        },
+        isPatchLocked: false,
+        nextBank: bank(source.patch.bankMSB, source.patch.bankLSB)
+    };
+}
+
+/**
+ * What a part doesn't have from its kit in the output.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @param kit The kit, see {@link wantedKit}.
+ */
+export function missingFromKit(ctx: EditContext, part: number, kit: PartKit) {
+    const { system } = ctx.output;
+    const has = ctx.output.parts[part];
+    const isXG = BankSelectHacks.isSystemXG(system);
+    const { drumMap, patch, isPatchLocked, nextBank } = kit;
+    // A bank the part doesn't receive (any in GM, a melodic one on XG part 10) is not missing, it would be written
+    // Again and again
+    const isMSBMissing = (value: number, wanted: number) =>
+        value !== wanted && acceptsBankMSB(false, system, part, wanted);
+    const isLSBMissing = (value: number, wanted: number) =>
+        value !== wanted && acceptsBankLSB(false, system);
+    // GS drum parts ignore the bank MSB
+    const ignoresMSB = patch?.isGMGSDrum === true && !isXG;
+    return {
+        drumMap: drumMap !== undefined && has.drumMap !== drumMap,
+        patch:
+            patch !== undefined &&
+            (has.patch.program !== patch.program ||
+                isLSBMissing(has.programBankLSB, patch.bankLSB) ||
+                (!ignoresMSB &&
+                    isMSBMissing(has.programBankMSB, patch.bankMSB)) ||
+                // The file's TONE MAP-0 NUMBER picks the map of bank LSB 0 there
+                (isPatchLocked &&
+                    !isXG &&
+                    takesToneMap(patch) &&
+                    patch.bankLSB === 0 &&
+                    has.activeToneMap !== 0)),
+        nextBank:
+            nextBank !== undefined &&
+            (isMSBMissing(has.patch.bankMSB, nextBank.bankMSB) ||
+                isLSBMissing(has.patch.bankLSB, nextBank.bankLSB))
+    };
+}
+
+/**
+ * The bank and program a locked patch selects in a system. XG gets the XG drum bank for a drum patch.
+ * @param patch The patch.
+ * @param system The system.
+ */
+export function patchSelection(patch: MIDIPatch, system: MIDISystem) {
+    // Best I can do is XG drums
+    return BankSelectHacks.isSystemXG(system) && patch.isGMGSDrum
+        ? {
+              bankMSB: BankSelectHacks.getDrumBank(system),
+              bankLSB: 0,
+              program: patch.program
+          }
+        : {
+              bankMSB: patch.bankMSB,
+              bankLSB: patch.bankLSB,
+              program: patch.program
+          };
 }
 
 /**
@@ -40,21 +217,37 @@ export function isDrumPart(ctx: EditContext, part: number) {
 
 /**
  * The key shift of a part's next note on in semitones: the relative key shift,
- * plus the whole semitones of the fine tune the part gets (see fineTuneOf).
+ * plus the whole semitones of the fine tune the part gets (see wantedTune).
  * The semitones count only once the fine tune unit went in, not while it waits for a place since the first note.
+ * A drum part ignores its fine tune, the semitones would only play other drums.
  * @param ctx The edit context.
  * @param part The part, -1 for none (no shift).
  */
 export function noteShiftOf(ctx: EditContext, part: number) {
     const change = ctx.options.channelChanges.get(part);
     if (!change) return 0;
-    const tune = fineTuneOf(change, fileFineTune(ctx, part));
+    const hasTune = ctx.parts[part].fineTuneWritten && !isDrumPart(ctx, part);
     return (
-        (change.keyShift ?? 0) +
-        (tune === undefined || !ctx.parts[part].fineTuneWritten
-            ? 0
-            : Math.trunc(tune / 100))
+        (change.keyShift ?? 0) + (hasTune ? wantedTune(ctx, part).semitones : 0)
     );
+}
+
+/**
+ * The fine tune the options and the file give a part: the locked one or the file's, with the relative one added.
+ * @param ctx The edit context.
+ * @param part The part.
+ */
+export function wantedTune(ctx: EditContext, part: number) {
+    const change = ctx.options.channelChanges.get(part);
+    const lock = change?.midiParams?.fineTune;
+    const relative = change?.fineTune ?? 0;
+    // The edit deletes the file's fine tunes for a clear, so the relative one goes on top of 0
+    if (lock === "clear") return splitTune(relative);
+    if (lock !== undefined) return splitTune(relative + lock);
+    const file = fileFineTune(ctx, part);
+    return relative === 0
+        ? { semitones: 0, cents: file }
+        : splitTune(relative + file);
 }
 
 /**
@@ -62,7 +255,7 @@ export function noteShiftOf(ctx: EditContext, part: number) {
  * (decision 3, see unitsOf):
  * - `fineTune`: with a fine tune option the part's tune without its whole semitones (they go into the note shifts),
  *   otherwise the file's fine tune of the part.
- * - `keyShift`: the locked key shift (the last one when cleared, otherwise the file's), plus the part's note shift
+ * - `keyShift`: the locked key shift (0 when cleared, otherwise the file's), plus the part's note shift
  *   minus the note shift of the lead part of the channel it receives. The notes there get the lead's shift
  *   (see leadPart).
  * A value the options don't lock is written only where the part has another one in the output, compared at the
@@ -81,13 +274,12 @@ export function tuningUnitValue(
     const change = ctx.options.channelChanges.get(part);
     const output = ctx.output.parts[part];
     if (unit === "fineTune") {
-        const file = fileFineTune(ctx, part);
-        const tune = change && fineTuneOf(change, file);
-        if (tune !== undefined) return { value: tune % 100, locked: true };
+        const { cents } = wantedTune(ctx, part);
+        if (setsFineTune(change)) return { value: cents, locked: true };
         // The RPN and the GS part fine tune both have 8192 steps over 200 cents
-        return Math.round(file * 81.92) === Math.round(output.fineTune * 81.92)
+        return Math.round(cents * 81.92) === Math.round(output.fineTune * 81.92)
             ? undefined
-            : { value: file, locked: false };
+            : { value: cents, locked: false };
     }
     const locked = change?.midiParams?.keyShift;
     const source = ctx.source.parts[part];
@@ -95,7 +287,7 @@ export function tuningUnitValue(
         typeof locked === "number"
             ? locked
             : locked === "clear"
-              ? ctx.parts[part].clearedKeyShift
+              ? 0
               : source.keyShift;
     // The notes of the channel get the lead part's note shift, the part needs the difference to its own.
     // A drum part has no key shift for it (GS ignores it, XG turns it into a pitch change), it plays the lead's
@@ -142,13 +334,10 @@ export function tuningUnitValue(
  * The file's current fine tune of a part in cents, which its relative fine tune is added to:
  * the source tracker's, or the complete value while the current event is the first half of a fine tune whose
  * second half follows (see `EditScan.completedHalves`), since the tracker has only that half.
- * The last one when the options clear the part's fine tune, the edit deletes the file's fine tunes then.
  * @param ctx The edit context.
  * @param part The part.
  */
 export function fileFineTune(ctx: EditContext, part: number) {
-    if (ctx.options.channelChanges.get(part)?.midiParams?.fineTune === "clear")
-        return ctx.parts[part].clearedFineTune;
     const tracked = ctx.source.parts[part];
     const e = ctx.cursor.fileEvent;
     const half = e && ctx.scan.completedHalves.get(e);

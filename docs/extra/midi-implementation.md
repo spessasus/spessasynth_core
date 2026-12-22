@@ -983,6 +983,11 @@ For GS: It depends on the bank LSB number (MSB and drum map are ignored for this
 >
 > NRPN drum pitch uses base 64 (`pitch = data - 64`), while GS SysEx `PLAY NOTE NUMBER` uses base 60.
 
+> **Note**
+>
+> The MIDI analysis (`MIDIUtils`) and `BasicMIDI.modify` count every step as a semitone, since a message doesn't tell
+> the bank LSB of its part. For a part with 50 cent steps, a pitch of 4 there plays as 2 semitones.
+
 ## GS Effects
 
 SpessaSynth's GS effects are modeled after the Sound Canvas line.

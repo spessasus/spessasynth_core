@@ -223,15 +223,16 @@ export function analyzeRPN(
  * @param channel The MIDI channel number.
  * @param nrpn The 14-bit NRPN number.
  * @param value The 14-bit value for that number.
- * @param drumPitchStep The drum pitch coarse resolution in semitones.
- * 0.5 for GS (SC-88 and above), 1 for XG and the SC-55 drum map (bank LSB 1).
+ * @param drumPitchStep How many semitones a step of the drum pitch coarse counts as.
+ * The message doesn't tell the drum map of its channel. XG and the SC-55 map (bank LSB 1) play a semitone per step,
+ * the GS maps from the SC-88 on half a semitone.
  * @returns The analysis result of the message.
  */
 export function analyzeNRPN(
     channel: number,
     nrpn: number,
     value: number,
-    drumPitchStep = 0.5
+    drumPitchStep = 1
 ): AnalyzedMessage.Parameter {
     const msb = nrpn >> 7;
     const lsb = nrpn & 0x7f;
@@ -272,7 +273,7 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
     preferredSystem: "gs",
     deviceID: undefined,
     ticks: 0,
-    drumPitchStep: 0.5,
+    drumPitchStep: 1,
     port: 0
 };
 
@@ -452,7 +453,7 @@ function check7Bit(name: string, value: number) {
  * Encodes an analyzed message that has a standard channel message form.
  * @param msg The analyzed message.
  * @param ticks The tick time of the messages.
- * @param drumPitchStep The drum pitch coarse resolution in semitones, for the drum NRPN.
+ * @param drumPitchStep How many semitones a step of the drum pitch coarse counts as, for the drum NRPN.
  * @returns The messages, or undefined if the message has no channel message form.
  * @internal
  */
@@ -1234,10 +1235,10 @@ function encodeSysEx(
                             `${name} has no GS System Exclusive message.`
                         );
                     }
-                    // PLAY NOTE is relative to 60, in SC-88 steps (50 cents), like the analysis assumes
+                    // PLAY NOTE is relative to 60, a step counts as a semitone like in the analysis
                     const v =
                         parameter === "pitchCoarse"
-                            ? 60 + Math.round(value / 0.5)
+                            ? 60 + Math.round(value)
                             : typeof value === "boolean"
                               ? value
                                   ? 1
@@ -2984,8 +2985,8 @@ function analyzeGS(
                 parameter,
                 value:
                     parameter === "pitchCoarse"
-                        ? // Semitones, assuming the SC-88 resolution (50 cents per step)
-                          (value - 60) * 0.5
+                        ? // A step counts as a semitone, the message doesn't tell the drum map of the parts
+                          value - 60
                         : parameter === "rxNoteOff" || parameter === "rxNoteOn"
                           ? value === 1
                           : value

@@ -4,38 +4,28 @@ import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
 import { firstNoteOn } from "./first_note_on";
-import {
-    decideEvent,
-    leadPart,
-    playingParts,
-    processSource
-} from "./edit_rules";
+import type { TrackerResult } from "../state_tracker/midi_state_tracker";
+import { decideEvent, leadPart, playingParts } from "./edit_rules";
 import { openMovedKeyShifts, writeOpenUnits } from "./write_for_part";
 import { isDrumPart, noteShiftOf, warnOnce } from "./part_status";
 
 /**
- * Handles one event of the file, called by `BasicMIDI.iterate` for every event after the cursor moved to it.
- * Passes it to the source tracker first, then deletes or rewrites what the options lock or clear (see decideEvent),
+ * Handles one event of the file, called for every event after the cursor moved to it and the source tracker got it.
+ * Deletes or rewrites what the options lock or clear (see decideEvent),
  * tracks the system, channel and parameter state, and inserts the locked state at each part's first note on.
  * The locks that are still open go in before the next event that reaches their part in the output.
  * It never edits an event behind the current one.
  * @param ctx The edit context.
  * @param e The event.
  * @param trackNum The index of the track the event is on.
+ * @param result The source tracker's result for the event (see processSource).
  */
 export function handleEvent(
     ctx: EditContext,
     e: MIDIMessage,
-    trackNum: number
+    trackNum: number,
+    result: TrackerResult
 ) {
-    // The source tracker gets the event before the editor changes anything
-    const result = processSource(
-        ctx.options,
-        ctx.source,
-        ctx.ports,
-        e,
-        trackNum
-    );
     if (result.kind === "sysex") {
         // The open locks of the parts it reaches in the output go before it. A reset empties them.
         // The output tracker's reach rule decides, the message isn't in the output yet.
@@ -102,10 +92,7 @@ export function handleEvent(
             // Check velocity 0
             if (!noteOn) {
                 // That is a note off
-                e.data[0] = Math.max(
-                    0,
-                    Math.min(127, e.data[0] + noteShifts[e.data[0]])
-                );
+                shiftHeldKey(ctx, channel, e);
                 break;
             }
             // The lead part's first note goes last, so on a shared channel its values win over what the other parts'
@@ -131,8 +118,9 @@ export function handleEvent(
                             `(${shift} semitones instead of ${own}).`
                     );
             }
+
             // Remember it for this note's note off
-            noteShifts[e.data[0]] = shift;
+            noteShifts.set(e.data[0], shift);
             e.data[0] = Math.max(0, Math.min(127, e.data[0] + shift));
             break;
         }
@@ -140,11 +128,7 @@ export function handleEvent(
         case MIDIMessageTypes.noteOff:
         // Poly pressure is also transposed
         case MIDIMessageTypes.polyPressure: {
-            // Use the shift of the held note, not the current one
-            e.data[0] = Math.max(
-                0,
-                Math.min(127, e.data[0] + noteShifts[e.data[0]])
-            );
+            shiftHeldKey(ctx, channel, e);
             break;
         }
 
@@ -167,4 +151,19 @@ function startPart(ctx: EditContext, part: number) {
     firstNoteOn(ctx, part);
     status.isFirstNoteOn = false;
     return true;
+}
+
+/**
+ * Moves the key of a note off or a poly pressure with its note, by the shift the note got and not the current one.
+ * A key that didn't play yet gets the current shift, otherwise its note off could end another note that moved onto
+ * its pitch.
+ * @param ctx The edit context.
+ * @param channel The channel with the port offset.
+ * @param e The note off or the poly pressure.
+ */
+function shiftHeldKey(ctx: EditContext, channel: number, e: MIDIMessage) {
+    const shift =
+        ctx.noteShifts[channel].get(e.data[0]) ??
+        noteShiftOf(ctx, leadPart(ctx.options, ctx.source, channel));
+    e.data[0] = Math.max(0, Math.min(127, e.data[0] + shift));
 }

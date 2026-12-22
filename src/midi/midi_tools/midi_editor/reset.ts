@@ -4,9 +4,26 @@ import type { MIDIMessage } from "../../midi_message";
 import type { MIDISystem } from "../../../soundbank/types";
 import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
+import type { EditStep } from "./edit_steps";
+import { setsXGEffects } from "./edit_options";
 import type { decideReset } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
-import { openRxUnits } from "./write_for_part";
+import { openRxUnits, warnOpenUnits } from "./write_for_part";
+import { warnOnce } from "./part_status";
+
+/**
+ * The warning for a reset that the edit adds or puts in place of a GM one, when it is XG only because of XG effects
+ * that start later in the song.
+ * @param steps The steps of the edit.
+ * @param system The system of the reset.
+ * @returns The warning, undefined if there is nothing to warn about.
+ */
+export function lateXGWarning(steps: readonly EditStep[], system: MIDISystem) {
+    if (system !== "xg" || steps[0].options.fallbackReset !== undefined) return;
+    const first = steps.find((step) => setsXGEffects(step.options));
+    if (first === undefined || first.ticks === 0) return;
+    return `The XG effects at tick ${first.ticks} need an XG reset, so the song plays in XG before them too.`;
+}
 
 /**
  * Handles a system reset in the file: deletes it when the system is cleared,
@@ -53,6 +70,8 @@ export function handleReset(
             `%cReplacing meaningful GM reset with ${written.toUpperCase()}!`,
             ConsoleColors.info
         );
+        const warning = lateXGWarning(ctx.steps, written);
+        if (warning !== undefined) warnOnce(ctx, "late XG", warning);
         ctx.cursor.replaceCurrent(MIDIUtils.reset(e.ticks, written));
     }
     const track = ctx.cursor.track;
@@ -90,11 +109,10 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
         ConsoleColors.info
     );
 
+    warnOpenUnits(ctx, ctx.cursor.ticks);
     for (const ch of ctx.parts) {
         ch.fineTuneWritten = false;
-        ch.clearedFineTune = 0;
-        ch.clearedKeyShift = 0;
-        ch.heldChange = undefined;
+        ch.rewritesPatch = false;
         // The first note after it writes every lock again
         ch.openUnits.clear();
         // Do not reset noteShifts here, as they will be overwritten by note on when needed

@@ -58,6 +58,11 @@ export class TrackedPart {
      */
     public isRegistered = true;
     /**
+     * The bank select of the last program change. {@link patch} has the received one, which the next program change uses.
+     */
+    public programBankMSB = 0;
+    public programBankLSB = 0;
+    /**
      * The pitch wheel (0-16,383).
      */
     public pitchWheel = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchWheel;
@@ -144,6 +149,8 @@ export class TrackedPart {
         this.patch.bankLSB = 0;
         this.patch.program = 0;
         this.patch.isGMGSDrum = drums;
+        this.programBankMSB = 0;
+        this.programBankLSB = 0;
         this.preset = undefined;
         this.hasPreset = false;
         this.drumFlag = drums;

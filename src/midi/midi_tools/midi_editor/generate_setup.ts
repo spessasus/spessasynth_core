@@ -65,6 +65,41 @@ const GS_DELAY_SETUP = {
 } satisfies Record<keyof GSDelayParameter, true>;
 
 /**
+ * Where a setup goes: the file, the port the track is on there, and if a port event may be written on the track
+ * (not on a track with notes and no port event).
+ */
+interface SetupPlacement {
+    readonly midi: Pick<BasicMIDI, "getPortOffset" | "portChannelOffsetMap">;
+    readonly trackPort: number;
+    readonly canWrap: boolean;
+}
+
+/**
+ * Checks if every value of the global options fits its message, so a wrong one throws before the file is changed.
+ * The systems all take the same values, and each one has its own effects.
+ * @param options The global options.
+ * @throws Error for a value that doesn't fit.
+ */
+export function checkSetupValues(options: Omit<ModifyMIDIOptions, "channels">) {
+    for (const system of ["gs", "xg"] as const)
+        generateSetup(
+            {
+                ...options,
+                // The part channels only decide the port, that needs the file
+                xgVariationPartChannel: undefined,
+                xgInsertionPartChannels: undefined
+            },
+            0,
+            system,
+            {
+                midi: { getPortOffset: () => 0, portChannelOffsetMap: [0] },
+                trackPort: 0,
+                canWrap: false
+            }
+        );
+}
+
+/**
  * Where a setup goes, see {@link generateSetup}.
  * @param ctx The edit context.
  * @param track The track number.
@@ -74,7 +109,7 @@ export function setupPlacement(
     ctx: EditContext,
     track: number,
     trackPort: number
-) {
+): SetupPlacement {
     // A first port event on a track with notes would change the port routing of the whole file
     const canWrap = !ctx.scan.fixedPortTracks.has(track);
     return { midi: ctx.midi, trackPort, canWrap };
@@ -85,15 +120,14 @@ export function setupPlacement(
  * @param options The global options (MIDI parameters, effects, User Drum Sets).
  * @param targetTicks The tick of the reset the setup goes after.
  * @param system The system the setup is written for.
- * @param placement Where the setup goes: the file, the port the track is on there,
- * and if a port event may be written on the track (not on a track with notes and no port event).
+ * @param placement Where the setup goes.
  * @returns The setup messages.
  */
 export function generateSetup(
     options: Omit<ModifyMIDIOptions, "channels">,
     targetTicks: number,
     system: MIDISystem,
-    placement: { midi: BasicMIDI; trackPort: number; canWrap: boolean }
+    placement: SetupPlacement
 ) {
     /*
     ---

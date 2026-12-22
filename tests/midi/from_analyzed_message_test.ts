@@ -711,6 +711,60 @@ throws("GS receive channel 17 (GS reads it as off too)", () =>
         relative: true
     })
 );
+// A drum pitch step counts as a semitone everywhere. GS SysEx counts from 60, XG SysEx and the NRPN from 64
+for (const [name, message, data] of [
+    [
+        "GS",
+        {
+            type: "Map Drum Setup",
+            system: "gs",
+            drumMap: 1,
+            key: 38,
+            parameter: "pitchCoarse",
+            value: 4
+        },
+        64
+    ],
+    [
+        "XG",
+        {
+            type: "Map Drum Setup",
+            system: "xg",
+            drumMap: 2,
+            key: 38,
+            parameter: "pitchCoarse",
+            value: 4
+        },
+        68
+    ],
+    [
+        "NRPN",
+        {
+            type: "Channel Drum Setup",
+            channel: 9,
+            key: 38,
+            parameter: "pitchCoarse",
+            value: 4
+        },
+        68
+    ]
+] as [string, Parameters<typeof MIDIUtils.fromAnalyzedMessage>[0], number][]) {
+    checked++;
+    const messages = MIDIUtils.fromAnalyzedMessage(message);
+    const written =
+        messages.length === 1
+            ? messages[0].data.at(name === "GS" ? -3 : -2)
+            : messages[2].data[1];
+    const back =
+        messages.length === 1
+            ? MIDIUtils.analyzeSysEx(messages[0].data)[0]
+            : MIDIUtils.analyzeNRPN(9, (0x18 << 7) | 38, data << 7);
+    if (written === data && "value" in back && back.value === 4) continue;
+    failed++;
+    console.info(
+        `FAIL ${name} drum pitch: wrote ${written}, read back ${JSON.stringify(back)}`
+    );
+}
 throws("drum key 128", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "Channel Drum Setup",

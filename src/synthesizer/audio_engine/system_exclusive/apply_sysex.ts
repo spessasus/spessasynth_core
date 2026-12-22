@@ -369,12 +369,12 @@ function applyAnalyzed(
             for (const ch of this.midiChannels) {
                 if (!drumSetupReaches(ch.midiParameters.drumMap, drumMap))
                     continue;
-                // The GS value assumes the SC-88 steps of 50 cents, the SC-55 map (bank LSB 1) has 100 cent steps
+                // The value is in steps. They are 50 cents in GS, except on the SC-55 map (bank LSB 1) with 100 cents
                 ch.drumParams[key][parameter] = (
                     parameter === "pitchCoarse" &&
                     message.system === "gs" &&
-                    ch.patch.bankLSB === 1
-                        ? value * 2
+                    ch.patch.bankLSB !== 1
+                        ? value * 0.5
                         : value
                 ) as never;
             }

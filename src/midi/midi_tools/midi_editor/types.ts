@@ -77,7 +77,9 @@ export interface ChannelModification {
      * > Program changes include bank selects.
      * > A {@link MIDIPatch} also replaces the file's drum mode changes
      * > (the `drumMap` MIDI parameter, like GS Use For Rhythm Part).
-     * > Set `midiParams.drumMap` to choose a specific drum map.
+     * > A drum patch stays on the drum map that the file gives the channel.
+     * > Set `midiParams.drumMap` to choose a specific one. The patch decides if the channel plays drums,
+     * > so a `drumMap` that doesn't fit the patch (0 for drums, another one for a melodic patch) is ignored.
      */
     patch?: ClearableParameter<MIDIPatch>;
 
@@ -119,6 +121,7 @@ export interface ChannelModification {
      * > Values outside the RPN range [-100; 99.986] get added to the key shift,
      * > so e.g. 150 cents is applied as
      * > +1 semitone + 50 cents.
+     * > Drum parts ignore their fine tune, so the semitones don't move their notes.
      *
      *
      * This differs from the `fineTune` MIDI Parameter
@@ -147,6 +150,11 @@ export interface ChannelModification {
      * > `assignGroup`, `rxNoteOn` and `rxNoteOff` are SysEx-only:
      * > `"clear"` removes them from the file, but they can not be set
      * > and will throw an error if a value is provided.
+     *
+     * > **Note**
+     * >
+     * > A step of `pitchCoarse` counts as a semitone. The GS drum maps play half a semitone per step (except the SC-55
+     * > map, bank LSB 1), so a value of 4 plays as 2 semitones there.
      */
     drumParams?: ClearableParameter<ChannelDrumModification>;
 }
@@ -364,8 +372,7 @@ export interface ModifyMIDIOptions {
  * A change to a MIDI sequence from a tick on, for {@link BasicMIDI.modify}.
  * - A value replaces the file's messages for that option from the tick on, until a later change sets another one.
  * Nothing gives the option back to the file.
- * - `"clear"` removes the file's messages for that option from the tick on and writes nothing.
- * The last value stays until the next system reset.
+ * - `"clear"` removes the file's messages for that option from the whole song, so it only works at tick 0.
  *
  * @group MIDI.Editing
  */
@@ -373,6 +380,12 @@ export interface MIDIModification {
     /**
      * The absolute MIDI tick the change starts at. The song plays as written before the first change to an option.
      * A note that is already playing keeps its key.
+     *
+     * > **Warning**
+     * >
+     * > The system reset is the exception. Global options need one, so a file without a reset gets it at the start,
+     * > and a GM reset is replaced. If the only effects are XG ones, that is an XG reset, and the whole song plays in XG.
+     * > Set `fallbackReset` at tick 0 to choose it.
      */
     ticks: number;
     /**
@@ -381,8 +394,10 @@ export interface MIDIModification {
      * > **Warning**
      * >
      * > These only work at tick 0 and throw later, as the editor decides them once for the whole song:
-     * > `"clear"` for a whole channel, a channel's relative `keyShift` and `fineTune`, a channel's `rxChannel`,
-     * > the `system` and `fallbackReset`.
+     * > every `"clear"`, a channel's relative `keyShift` and `fineTune`, a channel's `rxChannel`, the `system` and
+     * > `fallbackReset`. A channel's `midiParams.fineTune` can change by cents later, but not to another whole
+     * > semitone (from 50 to 150 cents, for example). Use `midiParams.keyShift` for the semitones. With a relative
+     * > `fineTune` on the channel, it needs a value or `"clear"` at tick 0 to change later.
      */
     change: ModifyMIDIOptions;
 }
@@ -393,8 +408,8 @@ export interface MIDIModification {
  */
 export interface PartStatus {
     /**
-     * True while the part has not yet had its first note on after a reset.
-     * Its lock units are all written right before that note.
+     * True while the part has not yet had its first note on after a reset. Its lock units are all written right before
+     * that note (see firstNoteOn).
      */
     isFirstNoteOn: boolean;
 
@@ -411,17 +426,10 @@ export interface PartStatus {
     fineTuneWritten: boolean;
 
     /**
-     * The fine tune in cents and the key shift in semitones that the part had when a step cleared them.
-     * They stay until the next reset, which sets both to 0.
+     * If the locked patch goes in again although the part has it: the synthesizer reads a User Drum Set only at a
+     * program change (see writeStep).
      */
-    clearedFineTune: number;
-    clearedKeyShift: number;
-
-    /**
-     * While the part waits for its first note after a step changed its options: the options with the last value of
-     * everything that a step cleared since the last reset. The first note writes them.
-     */
-    heldChange: ChannelModification | undefined;
+    rewritesPatch: boolean;
 }
 
 /**
@@ -487,8 +495,12 @@ export interface EditContext {
      */
     pendingStep: EditStep | undefined;
     /**
-     * If the setup went in after the last reset. The global options of a step are written on their own only then,
-     * the setup has them otherwise.
+     * The track of the last System Exclusive at the tick of {@link pendingStep}, -1 for none.
+     */
+    pendingSysExTrack: number;
+    /**
+     * If the setup went in after the last reset, or notes play before the first reset, where no setup goes in.
+     * The global options of a step are written on their own only then, the setup has them otherwise.
      */
     setupWritten: boolean;
     /**
@@ -496,12 +508,13 @@ export interface EditContext {
      */
     readonly parts: PartStatus[];
     /**
-     * The key shift applied to each held note, by the channel (with the port offset) and the file's key number.
+     * The key shift of each key's last note, by the channel (with the port offset) and the file's key number.
      * The current shift may change while a note is held (like relative fine tune crossing 100 cents),
-     * So note offs and poly pressure must use the shift that their corresponding note on had.
+     * So note offs and poly pressure must use the shift that the note on had.
      * Testcase: midi_editor_rpn_fine_tuning.ts (Tuning change while a note is held)
+     * A key without a note so far has none.
      */
-    readonly noteShifts: Int16Array[];
+    readonly noteShifts: Map<number, number>[];
     /**
      * The keys of the warnings the edit gave, each one goes out once (see warnOnce).
      */
@@ -533,7 +546,7 @@ export interface EditContext {
      * The event and its inserts after it pass when the step is over (see {@link EventCursor.finishStep}),
      * so a handler sees everything before its own event and nothing of it.
      * A GM reset that stays in the file is GM here (see `outputSystem` in `edit_rules.ts` for the system to write for).
-     * The parts' drum maps the editor reads come from it (a locked patch's GS drum mode, the drum setups of a map),
+     * The parts' drum maps the editor reads come from it (what a part has from its kit, the drum setups of a map),
      * since the options can delete the file's program changes, bank selects and drum map messages of a part.
      */
     readonly output: MIDIStateTracker;

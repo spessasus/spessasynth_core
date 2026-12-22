@@ -5,8 +5,7 @@ import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
 import { type EventDecision, outputSystem, playingParts } from "./edit_rules";
-import { fineTuneOf } from "./lock_units";
-import { fileFineTune, warnOnce } from "./part_status";
+import { fileFineTune, wantedTune, warnOnce } from "./part_status";
 
 /**
  * The fine tune that replaces a file's fine tune (the current event, an RPN or a SysEx): the file's value with the
@@ -26,21 +25,18 @@ export function retunedFineTune(ctx: EditContext, part: number) {
     const e = ctx.cursor.event;
     // The complete value of a split data entry, the source tracker has only its first half here
     const fileTune = fileFineTune(ctx, part);
-    // A retune means the fine tune is not locked, only the relative one is set
-    const change = ctx.options.channelChanges.get(part);
-    const waiting = !status.isFirstNoteOn && !status.fineTuneWritten;
-    const tune =
-        (change && !waiting ? fineTuneOf(change, fileTune) : undefined) ??
-        fileTune;
+    // A retune means the fine tune is not locked, only the relative one is set.
     // The notes get the whole semitones of the tune, none while the unit waits (see noteShiftOf).
-    // So the file's tune goes in whole then, -100 cents included
-    const keyShift = waiting ? 0 : Math.trunc(tune / 100);
-    const fineTune = tune - keyShift * 100;
+    // So the file's tune goes in whole then
+    const waiting = !status.isFirstNoteOn && !status.fineTuneWritten;
+    const { semitones, cents } = waiting
+        ? { semitones: 0, cents: fileTune }
+        : wantedTune(ctx, part);
 
     SpessaLog.info(
         `%cFine tuning already present on ${part}%c (${fileTune})%c, ` +
-            `new relative tune: %c${tune}%c cents. Key shift: %c${keyShift}%c semitones. ` +
-            `Actual RPN value to set: %c${fineTune} cents.`,
+            `new relative tune: %c${semitones * 100 + cents}%c cents. Key shift: %c${semitones}%c semitones. ` +
+            `Actual RPN value to set: %c${cents} cents.`,
         ConsoleColors.info,
         ConsoleColors.recognized,
         ConsoleColors.info,
@@ -62,7 +58,7 @@ export function retunedFineTune(ctx: EditContext, part: number) {
         );
         return undefined;
     }
-    return fineTune;
+    return cents;
 }
 
 /**
