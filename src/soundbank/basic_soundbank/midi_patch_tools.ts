@@ -68,30 +68,6 @@ export function toFullMIDIString(patch: MIDIPatchFull) {
     return `${toMIDIString(patch)} ${patch.isDrum ? "D" : "M"} ${patch.name}`;
 }
 
-// noinspection JSUnusedGlobalSymbols
-/**
- * Gets {@link MIDIPatchFull} from a given string.
- * @param string The string in the {@link toFullMIDIString} format.
- */
-export function fromFullMIDIString(string: string): MIDIPatchFull {
-    const firstSpace = string.indexOf(" ");
-    const secondSpace = string.indexOf(" ", firstSpace + 1);
-
-    if (firstSpace === -1 || secondSpace === -1)
-        throw new Error(`Invalid named MIDI string: ${string}`);
-
-    const midiPart = string.slice(0, firstSpace);
-    const drumMode = string.slice(firstSpace + 1, secondSpace);
-    const name = string.slice(Math.max(0, secondSpace + 1));
-    const patch = fromMIDIString(midiPart);
-
-    return {
-        ...patch,
-        isDrum: drumMode === "D",
-        name
-    };
-}
-
 /**
  * Checks if two MIDI patches represent the same one.
  * @param patch1 The first patch.

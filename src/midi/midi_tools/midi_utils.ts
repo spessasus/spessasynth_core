@@ -1857,26 +1857,6 @@ export function deviceControl(subID: number, data: number[], deviceID = 0x7f) {
 }
 
 /**
- * Gets a Device Control System Exclusive MIDI message.
- * @param ticks The tick time of the message.
- * @param subID The sub ID.
- * @param data Data, can be multiple bytes.
- * @param deviceID The device ID, 127 (broadcast) by default.
- * @returns The system exclusive MIDI message.
- */
-export function deviceControlMessage(
-    ticks: number,
-    subID: number,
-    data: number[],
-    deviceID = 0x7f
-) {
-    return MIDIMessage.systemExclusive(
-        ticks,
-        deviceControl(subID, data, deviceID)
-    );
-}
-
-/**
  * Gets a selected reset System Exclusive MIDI message.
  * @param ticks The tick time of the message.
  * @param system The system to reset into.
