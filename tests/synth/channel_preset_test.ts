@@ -8,6 +8,7 @@ import {
     BasicSoundBank,
     EmptySample,
     MIDIBuilder,
+    type MIDIController,
     MIDIControllers,
     MIDIUtils,
     SpessaLog,
@@ -271,6 +272,115 @@ for (const locked of ["xg", "gm2"] as const)
         synth.midiChannels[9].preset?.isDrum === true &&
             presetOf(synth, 9) === before,
         `${before} became ${presetOf(synth, 9)}`
+    );
+}
+
+// 6. A locked bank select stays over a reset and a GS part mode, which select a bank of their own.
+// The exported file plays the same preset, with and without a program change of the song
+{
+    const bank = makeBank([
+        ...MELODIC,
+        ...GS_KITS,
+        ...XG_KITS,
+        [8, 0, 0, false],
+        [0, 3, 0, false],
+        [0, 3, 5, false],
+        [126, 0, 0, false]
+    ]);
+    const locked = (
+        part: number,
+        cc: MIDIController,
+        value: number,
+        system: "gs" | "xg" | "gm" = "gs"
+    ) => {
+        const synth = newSynth(bank);
+        synth.systemExclusive([...MIDIUtils.reset(0, system).data]);
+        synth.controllerChange(part, cc, value);
+        synth.midiChannels[part].lockController(cc, true);
+        return synth;
+    };
+    const MSB = MIDIControllers.bankSelect;
+    const LSB = MIDIControllers.bankSelectLSB;
+    for (const [system, part, cc, value, program, wanted] of [
+        ["gs", 0, MSB, 8, 5, "8:0:5"],
+        ["gs", 0, LSB, 3, 5, "0:3:5"],
+        ["gs", 0, MSB, 8, undefined, "8:0:0"],
+        ["gs", 0, LSB, 3, undefined, "0:3:0"],
+        ["xg", 0, MSB, 8, 5, "8:0:5"],
+        ["xg", 0, MSB, 127, undefined, "127:0:0"],
+        // Channel 10 of XG takes only drum banks
+        ["xg", 9, MSB, 126, undefined, "126:0:0"],
+        ["xg", 9, MSB, 8, undefined, "127:0:0"],
+        // GM ignores the bank selects of the song only
+        ["gm", 0, MSB, 8, 5, "8:0:5"],
+        ["gm", 0, LSB, 3, undefined, "0:3:0"]
+    ] as const) {
+        const file = () =>
+            makeFile(system, (midi) => {
+                midi.controllerChange(5, 1, part, cc, 0);
+                if (program !== undefined)
+                    midi.programChange(10, 1, part, program);
+                midi.noteOn(20, 1, part, 60, 100);
+                midi.noteOff(1900, 1, part, 60);
+            });
+        const name = `CC ${cc} locked to ${value} on ${system} channel ${part}, program ${program ?? "of the reset"}`;
+        // The lock comes from a GS song. An XG channel takes the bank only in XG
+        const synth = locked(part, cc, value, part === 9 ? "xg" : "gs");
+        const snapshot = synth.getSnapshot();
+        playTo(file(), 100, bank, synth);
+        check(
+            `${name}: the synth plays ${wanted}`,
+            presetOf(synth, part) === wanted,
+            presetOf(synth, part)
+        );
+        const exported = file();
+        exported.applySnapshot(snapshot);
+        const played = presetOf(playTo(exported, 100, bank).synth, part);
+        check(`${name}: the exported file too`, played === wanted, played);
+    }
+    // A part mode message selects a kit or program 0 with a bank of its own, before the first note and later
+    for (const [system, cc, value, wanted] of [
+        ["gs", LSB, 3, "0:3:0"],
+        ["gs", MSB, 8, "8:0:0"],
+        ["xg", LSB, 3, "0:3:0"],
+        ["xg", MSB, 8, "8:0:0"]
+    ] as const)
+        for (const ticks of [10, 480]) {
+            const file = () =>
+                makeFile(system, (midi) => {
+                    midi.programChange(5, 1, 0, 0);
+                    for (const mode of [1, 0])
+                        midi.systemExclusive(
+                            ticks,
+                            1,
+                            system === "gs"
+                                ? MIDIUtils.gs(0x40, 0x11, 0x15, [mode])
+                                : MIDIUtils.xg(0x08, 0x00, 0x07, [mode])
+                        );
+                    midi.noteOn(20, 1, 0, 60, 100);
+                    midi.noteOff(400, 1, 0, 60);
+                    midi.noteOn(960, 1, 0, 60, 100);
+                    midi.noteOff(1900, 1, 0, 60);
+                });
+            const synth = locked(0, cc, value);
+            const exported = file();
+            exported.applySnapshot(synth.getSnapshot());
+            playTo(file(), 1000, bank, synth);
+            const played = presetOf(playTo(exported, 1000, bank).synth, 0);
+            check(
+                `CC ${cc} locked to ${value} stays over an ${system} part mode at ${ticks}`,
+                presetOf(synth, 0) === wanted && played === wanted,
+                `${presetOf(synth, 0)}, exported ${played}`
+            );
+        }
+    const synth = locked(0, LSB, 3);
+    for (const value of [1, 0])
+        synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x15, [value]));
+    synth.programChange(0, 5);
+    check(
+        "CC 32 locked to 3 stays over a GS part mode",
+        presetOf(synth, 0) === "0:3:5",
+        presetOf(synth, 0)
     );
 }
 

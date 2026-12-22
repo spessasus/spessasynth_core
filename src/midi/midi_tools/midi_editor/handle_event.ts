@@ -6,7 +6,11 @@ import { handleControllerChange } from "./controller_change";
 import { firstNoteOn } from "./first_note_on";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
 import { decideEvent, leadPart, playingParts } from "./edit_rules";
-import { openMovedKeyShifts, writeOpenUnits } from "./write_for_part";
+import {
+    openMovedKeyShifts,
+    writeBankLocks,
+    writeOpenUnits
+} from "./write_for_part";
 import { isDrumPart, noteShiftOf, warnOnce } from "./part_status";
 
 /**
@@ -37,6 +41,10 @@ export function handleEvent(
                 ctx.output.addReachedParts(entry, reached);
             writeOpenUnits(ctx, reached);
         }
+        if (result.sysExAction === "apply")
+            for (const entry of result.analyzed)
+                if (entry.type === "Program Change" && "part" in entry)
+                    writeBankLocks(ctx, entry.part, "before");
         handleSysEx(ctx, e, ctx.ports.devicePort(trackNum), result.analyzed);
         return;
     }
@@ -60,6 +68,9 @@ export function handleEvent(
             firstNote: noteOn && kept,
             kept
         });
+    if (kept && (e.statusByte & 0xf0) === MIDIMessageTypes.programChange)
+        for (const part of ctx.output.receiversOf(channel))
+            writeBankLocks(ctx, part, "before");
     // A cleared channel's message, or a locked controller, program change, pitch wheel or pressure.
     // It reads and selects nothing, so there is nothing to track
     if (decision.kind === "delete") {

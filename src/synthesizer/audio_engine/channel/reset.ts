@@ -122,6 +122,8 @@ export function resetChannelInternal(
     this.setBankLSB(0);
     this.programChange(0);
     this.setDrums(isDefaultDrumPart(this.channel));
+    // The drums above select a bank too in XG and GM2, so a locked bank goes in last
+    if (this.restoreLockedBank()) this.programChange(0);
 }
 
 /**

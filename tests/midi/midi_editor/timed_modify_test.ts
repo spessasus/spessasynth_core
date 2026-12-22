@@ -3094,5 +3094,154 @@ for (const [name, system, before, lone, wanted] of [
     );
 }
 
+/**
+ * The bank and program a part plays at a tick.
+ */
+const patchAt = (midi: BasicMIDI, part: number, ticks: number) => {
+    const tracker = new MIDIStateTracker(midi);
+    midi.iterate((e, trackNum) => {
+        if (e.ticks <= ticks) tracker.process(e, trackNum);
+    });
+    const { programBankMSB, programBankLSB, patch } = tracker.parts[part];
+    return `${programBankMSB}:${programBankLSB}:${patch.program}`;
+};
+const bankLock = (
+    bankMSB: number | undefined,
+    bankLSB: number | undefined,
+    part = 0
+) =>
+    channel(
+        {
+            controllers: new Map([
+                ...(bankMSB === undefined
+                    ? []
+                    : ([[MIDIControllers.bankSelect, bankMSB]] as const)),
+                ...(bankLSB === undefined
+                    ? []
+                    : ([[MIDIControllers.bankSelectLSB, bankLSB]] as const))
+            ])
+        },
+        part
+    );
+
+// 108. A locked bank select is there for every program change of the file, also the one before the first note
+for (const system of ["gs", "xg"] as const) {
+    const midi = newFile([], system);
+    midi.controllerChange(5, 1, 0, MIDIControllers.bankSelect, 3);
+    midi.programChange(5, 1, 0, 5);
+    midi.programChange(600, 1, 0, 6);
+    midi.tracks[1].pushEvents(MIDIUtils.reset(1000, system));
+    midi.programChange(1010, 1, 0, 7);
+    addNotes(midi, 0, [480, 700, 1100]);
+    midi.modify([at(0, bankLock(8, 2))]);
+    const patches = [480, 700, 1100].map((t) => patchAt(midi, 0, t)).join(", ");
+    check(
+        `108. ${system}: a bank locked from tick 0 is heard with every program of the file`,
+        patches === "8:2:5, 8:2:6, 8:2:7",
+        patches
+    );
+}
+
+// 108b. The program change comes as a GS tone number, which has the file's bank too
+{
+    const midi = newFile([]);
+    midi.tracks[1].pushEvents(
+        MIDIMessage.systemExclusive(5, MIDIUtils.gsToneNumber(0, 0, 3, 5))
+    );
+    addNotes(midi, 0, [480]);
+    midi.modify([at(0, bankLock(8, undefined))]);
+    check(
+        "108b. the locked bank replaces the one of a GS tone number",
+        patchAt(midi, 0, 480) === "8:0:5",
+        patchAt(midi, 0, 480)
+    );
+}
+
+// 108c. Only one part of a shared channel locks its bank
+{
+    const midi = newFile([]);
+    midi.tracks[1].pushEvents(partOneOnChannelZero());
+    midi.programChange(5, 1, 0, 5);
+    addNotes(midi, 0, [480]);
+    midi.modify([at(0, bankLock(8, undefined, 1))]);
+    const patches = `${patchAt(midi, 0, 480)}, ${patchAt(midi, 1, 480)}`;
+    check(
+        "108c. the locked bank reaches only its part on a shared channel",
+        patches === "0:0:5, 8:0:5",
+        patches
+    );
+}
+
+// 109. A reset selects program 0. The synthesizer does that with the locked bank, so a part without a program change
+// Gets one at its first note
+for (const [system, part, wanted] of [
+    ["gs", 0, "8:0:0"],
+    ["xg", 0, "8:0:0"],
+    // Channel 10 of XG takes only drum banks, a GS drum part ignores the bank MSB
+    ["xg", 9, "127:0:0"],
+    ["gs", 9, "8:0:0"]
+] as const) {
+    const midi = newFile([], system);
+    addNotes(midi, part, [480]);
+    midi.modify([at(0, bankLock(8, undefined, part))]);
+    const programs = midi.tracks[1].events.filter(
+        (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.programChange
+    ).length;
+    check(
+        `109. ${system} part ${part}: the locked bank is heard without a program change in the file`,
+        part === 9
+            ? programs === 0
+            : programs === 1 && patchAt(midi, part, 480) === wanted,
+        `${patchAt(midi, part, 480)}, ${programs} program changes`
+    );
+}
+
+// 109b. A lock that starts after the reset waits for the next program change, also before the part's first note.
+// The same for a bank that the part has already
+for (const [name, ticks, bank] of [
+    ["a later lock", 240, 8],
+    ["a lock to the part's own bank", 0, 0]
+] as const) {
+    const midi = newFile([]);
+    addNotes(midi, 3, [10]);
+    addNotes(midi, 0, [480]);
+    midi.programChange(600, 1, 0, 5);
+    addNotes(midi, 0, [700]);
+    midi.modify([at(ticks, bankLock(bank, undefined))]);
+    const patches = `${patchAt(midi, 0, 480)}, ${patchAt(midi, 0, 700)}`;
+    const programs = midi.tracks[1].events.filter(
+        (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.programChange
+    ).length;
+    check(
+        `109b. ${name} adds no program change`,
+        patches === `0:0:0, ${bank}:0:5` && programs === 1,
+        `${patches}, ${programs} program changes`
+    );
+}
+
+// 109c. GM ignores bank selects, so nothing is written for them again and again
+{
+    const midi = new MIDIBuilder({ name: "timed", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    for (const t of [5, 200, 400]) midi.programChange(t, 1, 0, 5);
+    addNotes(midi, 0, [480]);
+    midi.modify([at(0, bankLock(8, 3))]);
+    const tracker = new MIDIStateTracker(midi);
+    midi.iterate((e, trackNum) => {
+        tracker.process(e, trackNum);
+    });
+    const banks = midi.tracks[1].events.filter(
+        (e) =>
+            isCC(e, MIDIControllers.bankSelect) ||
+            isCC(e, MIDIControllers.bankSelectLSB)
+    ).length;
+    check(
+        "109c. a bank lock in GM is written once at most",
+        tracker.system !== "gm" || banks <= 2,
+        `${tracker.system}, ${banks} bank selects`
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

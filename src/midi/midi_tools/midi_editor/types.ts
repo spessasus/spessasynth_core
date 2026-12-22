@@ -55,6 +55,8 @@ export interface ChannelModification {
      *     effectively locking it to the set value.
      *
      * A bank select (0 and 32) can be locked, it forces the bank and keeps the file's own program changes.
+     * It is heard from the next program change on. A reset and a part mode (drum map) message count as one,
+     * since they select a program too.
      * Controllers that write parameters or are channel mode messages can't be locked or cleared,
      * the edit throws for them. Use the option that sets the same thing instead:
      * - 6, 38, 96, 97, 98, 99, 100 and 101 (data entry, data increment and decrement, NRPN and RPN select):
@@ -434,6 +436,13 @@ export interface PartStatus {
      * although the part has that patch. Any program change in the output ends it.
      */
     rewritesPatch: boolean;
+
+    /**
+     * If something that selects a bank of its own gave the part its program while a bank select is locked: the start of
+     * the file, a reset or a part mode. The synthesizer keeps the locked bank there, so the edit writes that program
+     * again (see writeProgramAgain). Any program change in the output ends it.
+     */
+    needsLockedBank: boolean;
 }
 
 /**

@@ -11,7 +11,7 @@ import {
     isProtectedDrumPart,
     takesToneMap
 } from "../state_tracker/part_rules";
-import type { EditContext, PartStatus } from "./types";
+import type { ChannelModification, EditContext, PartStatus } from "./types";
 import {
     decideChannelParam,
     leadPart,
@@ -19,18 +19,22 @@ import {
     parameterMeaning
 } from "./edit_rules";
 import { SpessaLog } from "../../../utils/loggin";
-import { lockedPatch, setsFineTune, splitTune } from "./lock_units";
+import { lockedPatch, locksBank, setsFineTune, splitTune } from "./lock_units";
 
 /**
  * Creates the edit state of a part at the start of the file.
+ * @param change The part's options.
  * @returns The new state.
  */
-export function createPartStatus(): PartStatus {
+export function createPartStatus(
+    change: ChannelModification | undefined
+): PartStatus {
     return {
         isFirstNoteOn: true,
         openUnits: new Map(),
         fineTuneWritten: false,
-        rewritesPatch: false
+        rewritesPatch: false,
+        needsLockedBank: locksBank(change)
     };
 }
 
@@ -204,6 +208,50 @@ export function missingFromKit(ctx: EditContext, part: number, kit: PartKit) {
         nextToneMap:
             !isXG && nextToneMap !== undefined && has.toneMap0 !== nextToneMap
     };
+}
+
+/**
+ * The locked bank selects that a program change of a part would not play in the output, or that its last one didn't.
+ * A bank the part doesn't receive (any in GM, a melodic one on XG part 10) is not missing, like in
+ * {@link missingFromKit}.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @param at The bank selects that wait for the next program change, or the ones of the last one.
+ */
+export function missingBankLocks(
+    ctx: EditContext,
+    part: number,
+    at: "next program" | "last program"
+) {
+    const missing = new Array<MIDIController>();
+    const change = ctx.options.channelChanges.get(part);
+    if (!locksBank(change)) return missing;
+    const { system } = ctx.output;
+    const has = ctx.output.parts[part];
+    const isXG = BankSelectHacks.isSystemXG(system);
+    const [bankMSB, bankLSB, toneMap] =
+        at === "next program"
+            ? [has.patch.bankMSB, has.patch.bankLSB, has.toneMap0]
+            : [has.programBankMSB, has.programBankLSB, has.activeToneMap];
+    const msb = change?.controllers?.get(MIDIControllers.bankSelect);
+    if (
+        typeof msb === "number" &&
+        msb !== bankMSB &&
+        acceptsBankMSB(false, system, part, msb) &&
+        // GS drum parts ignore the bank MSB
+        (isXG || !has.patch.isGMGSDrum)
+    )
+        missing.push(MIDIControllers.bankSelect);
+    const lsb = change?.controllers?.get(MIDIControllers.bankSelectLSB);
+    if (
+        typeof lsb === "number" &&
+        acceptsBankLSB(false, system) &&
+        (lsb !== bankLSB ||
+            // The TONE MAP-0 NUMBER would pick another map (see writeUnit)
+            (!isXG && lsb === 0 && toneMap !== 0 && takesToneMap(has.patch)))
+    )
+        missing.push(MIDIControllers.bankSelectLSB);
+    return missing;
 }
 
 /**

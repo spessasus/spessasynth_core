@@ -1,7 +1,7 @@
 import type { BasicMIDI } from "../basic_midi";
 import type { SynthesizerSnapshot } from "../../synthesizer/audio_engine/synthesizer_snapshot";
 import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
-import { type MIDIController, MIDIControllers } from "../enums";
+import type { MIDIController } from "../enums";
 import { SpessaLog } from "../../utils/loggin";
 import { BLOCKED_CONTROLLERS } from "./midi_editor/blocked_controllers";
 import { CONTROLLER_TABLE_SIZE } from "../../synthesizer/audio_engine/synth_constants";
@@ -70,12 +70,7 @@ export function applySnapshotInternal(
         const controllers = new Map<MIDIController, number>();
         const refused = new Array<number>();
         for (let ccNumber = 0; ccNumber < CONTROLLER_TABLE_SIZE; ccNumber++) {
-            if (
-                !channelSnapshot.lockedControllers[ccNumber] ||
-                ccNumber === MIDIControllers.bankSelect
-            ) {
-                continue;
-            }
+            if (!channelSnapshot.lockedControllers[ccNumber]) continue;
             if (BLOCKED_CONTROLLERS.has(ccNumber as MIDIController)) {
                 refused.push(ccNumber);
                 continue;

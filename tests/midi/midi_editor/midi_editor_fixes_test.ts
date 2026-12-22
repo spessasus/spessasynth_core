@@ -1312,8 +1312,9 @@ const wrapSummary = (midi: BasicMIDI) =>
         .join(", ");
 
 // 33. The same on block B (channel 16), which a channel message on this track can't reach.
-// The program change goes back as a GS tone number from port A with part 16's bank in the output (0, the lock goes
-// In at the first note), and the bank lock right after it. No MIDI Port event, track 0 has none and stays on port A
+// The locked bank goes in before the program change, which goes back as a GS tone number from port A with part 16's bank
+// In the output. That writes the bank too, so the lock comes again after it.
+// No MIDI Port event, track 0 has none and stays on port A
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -1359,7 +1360,7 @@ const wrapSummary = (midi: BasicMIDI) =>
     check(
         "33. a block B tone number with a locked bank select keeps its program as a tone number from port A",
         error === "" &&
-            at10 === "bank 16 0 + program 16 33, bank 16 8" &&
+            at10 === "bank 16 8, bank 16 8 + program 16 33, bank 16 8" &&
             programs.length === 0 &&
             !midi.tracks[0].events.some((e) => isPort(e)) &&
             midi.tracks[0].port === 0 &&
@@ -1403,7 +1404,8 @@ const wrapSummary = (midi: BasicMIDI) =>
 }
 
 // 35. A GS tone number with a single data byte only sets the bank, its next byte is the checksum.
-// With the bank select locked, nothing is left, no program change is made up from the checksum.
+// With the bank select locked, nothing is left of it, no program change is made up from the checksum.
+// The part gets program 0 with the locked bank at its first note, since the file has no program change
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(MIDIUtils.gsMessage(10, 0x40, 0x11, 0x00, [5]));
@@ -1420,8 +1422,8 @@ const wrapSummary = (midi: BasicMIDI) =>
     );
     check(
         "35. a one-byte tone number does not turn its checksum into a program change",
-        programs.length === 0,
-        programs.map((e) => e.data[0]).join(",")
+        programs.map((e) => `${e.data[0]}@${e.ticks}`).join(",") === "0@480",
+        programs.map((e) => `${e.data[0]}@${e.ticks}`).join(",")
     );
 }
 
@@ -3011,8 +3013,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
 }
 
 // 65. A GS tone number (bank select and program change) for a part that locks its bank select:
-// The file's bank goes, the program change stays, and the locked bank select is not written again after it
-// (the tone number writes no bank select in the edited file). The lock goes in once, at the first note
+// The file's bank goes, the program change stays with the locked bank select right before it, which is not written again
+// After it (the tone number writes no bank select in the edited file). The first note writes every lock
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -3034,8 +3036,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
                 isCC(e, MIDIControllers.bankSelect)
         );
     check(
-        "65. the locked bank select is written once, at the first note",
-        banks.length === 1 && banks[0].ticks === 480 && banks[0].data[1] === 8,
+        "65. the locked bank select is written before the program change and at the first note",
+        banks.map((e) => `${e.data[1]}@${e.ticks}`).join(",") === "8@10,8@480",
         `banks ${banks.map((e) => `${e.data[1]}@${e.ticks}`).join(",")}`
     );
 }

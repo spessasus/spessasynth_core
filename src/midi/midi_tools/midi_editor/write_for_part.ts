@@ -49,6 +49,7 @@ import {
 } from "./lock_units";
 import {
     isDrumPart,
+    missingBankLocks,
     missingFromKit,
     patchSelection,
     tuningUnitValue,
@@ -574,6 +575,60 @@ function writeKit(ctx: EditContext, part: number, firstNote: boolean) {
             sysEx
         })
     );
+}
+
+/**
+ * Writes the locked bank selects of a part that it doesn't have in the output, for the program change that comes next.
+ * A bank select works only with the program change after it, and the edit deletes the file's own.
+ * @param ctx The edit context.
+ * @param part The part that the program change reaches.
+ * @param attempt Right before or right after the current event.
+ * @internal
+ */
+export function writeBankLocks(
+    ctx: EditContext,
+    part: number,
+    attempt: "before" | "after"
+) {
+    if (
+        part < 0 ||
+        part >= ctx.parts.length ||
+        ctx.options.clearedChannels.has(part)
+    )
+        return;
+    for (const cc of missingBankLocks(ctx, part, "next program"))
+        tryUnit(ctx, part, `controller${cc}`, attempt);
+}
+
+/**
+ * Selects the program of a part again, with its locked bank selects (see `PartStatus.needsLockedBank`).
+ * Called at the part's first note, and right after a part mode message later.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @param attempt Right before or right after the current event.
+ * @internal
+ */
+export function writeProgramAgain(
+    ctx: EditContext,
+    part: number,
+    attempt: "before" | "after"
+) {
+    if (missingBankLocks(ctx, part, "last program").length === 0) return;
+    writeBankLocks(ctx, part, attempt);
+    // Without a place for the bank selects the program change would do nothing
+    if (missingBankLocks(ctx, part, "next program").length > 0) return;
+    const { patch } = ctx.output.parts[part];
+    const sysEx = BankSelectHacks.isSystemXG(outputSystem(ctx)) ? "xg" : "gs";
+    const form = patchForm(part, patch, sysEx, false);
+    const placement = findPlace(
+        ctx,
+        part,
+        // The bank selects are there already
+        { ...form, messages: form.messages.slice(-1) },
+        "patch",
+        true
+    );
+    if (placement) put(ctx, placement, part, "patch");
 }
 
 /**

@@ -12,6 +12,7 @@ import {
     SPESSASYNTH_GAIN_FACTOR
 } from "../synth_constants";
 import {
+    acceptsBankMSB,
     applyGSPartMode,
     applySetDrums,
     defaultDrumMap,
@@ -61,7 +62,7 @@ import {
     setSystemParameterInternal
 } from "./parameters/system";
 import type { MIDISystem } from "../../../soundbank/types";
-import type { MIDIController } from "../../../midi/enums";
+import { type MIDIController, MIDIControllers } from "../../../midi/enums";
 
 import type { SynthesizerPatch } from "../../types";
 import * as DrumParameterUtilities from "../../../midi/drum_parameter_utils";
@@ -725,6 +726,8 @@ export class MIDIChannel {
     /**
      * Locks or unlocks a given MIDI controller.
      * This prevents any changes to it until it's unlocked.
+     * A locked bank select (0 and 32) also stays over a reset and a part mode message,
+     * and every program change after it uses that bank.
      * @param controller The MIDI controller number (0-127).
      * @param isLocked If the controller should be locked.
      */
@@ -799,7 +802,9 @@ export class MIDIChannel {
             }
             this.setMIDIParameter("drumMap", value);
             this.setDrums(isDrum);
+            const isRestored = this.restoreLockedBank();
             if (action === PART_MODE_SET_DRUMS_PROGRAM_0) this.programChange(0);
+            else if (isRestored) this.programChange(this.patch.program);
             return;
         }
         const previous = this._midiParameters.drumMap;
@@ -810,6 +815,7 @@ export class MIDIChannel {
         ) {
             return;
         }
+        this.restoreLockedBank();
         this.programChange(0);
         // Without any preset the drum channel state takes the request, like setDrums
         if (!this.preset) this.setDrumFlag(isDrum);
@@ -1219,6 +1225,28 @@ export class MIDIChannel {
     protected setBankLSB(bankLSB: number) {
         if (this._systemParameters.presetLock) return;
         this.patch.bankLSB = bankLSB;
+    }
+
+    /**
+     * Puts the locked bank selects (CC 0 and CC 32) back after something else selected a bank.
+     * XG channel 10 still takes only drum banks. GM ignores the bank selects of a song, but not a locked one:
+     * a file exported with the lock plays it too, since the editor replaces its GM reset.
+     * @returns If the bank changed. It takes a program change to hear it.
+     * @internal
+     */
+    protected restoreLockedBank() {
+        const { bankMSB, bankLSB } = this.patch;
+        const msb = this._midiControllers[MIDIControllers.bankSelect] >> 7;
+        if (
+            this.lockedControllers[MIDIControllers.bankSelect] &&
+            acceptsBankMSB(true, this.channelSystem, this.channel, msb)
+        )
+            this.setBankMSB(msb);
+        if (this.lockedControllers[MIDIControllers.bankSelectLSB])
+            this.setBankLSB(
+                this._midiControllers[MIDIControllers.bankSelectLSB] >> 7
+            );
+        return this.patch.bankMSB !== bankMSB || this.patch.bankLSB !== bankLSB;
     }
 
     /**

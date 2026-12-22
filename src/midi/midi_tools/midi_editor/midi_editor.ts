@@ -19,14 +19,15 @@ import {
 } from "../state_tracker/part_parameters";
 import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
-import { createLockState, type UnitWrite } from "./lock_units";
+import { createLockState, locksBank, type UnitWrite } from "./lock_units";
 import {
     openMovedKeyShifts,
     openMovedKits,
     openRxUnits,
     openWrittenUnits,
     warnOpenUnits,
-    writeOpenedUnits
+    writeOpenedUnits,
+    writeProgramAgain
 } from "./write_for_part";
 import type { PartPlacer } from "../place_for_part";
 import type { MIDIMessage } from "../../midi_message";
@@ -139,8 +140,8 @@ export class MIDIEditor {
 
         // The channels the file needs (BasicMIDI.midiChannelCount), like in the sequencer, one part on each.
         // Always at least 16 channels, even if the file has no notes
-        const parts = Array.from({ length: midi.midiChannelCount }, () =>
-            createPartStatus()
+        const parts = Array.from({ length: midi.midiChannelCount }, (_, part) =>
+            createPartStatus(options.channelChanges.get(part))
         );
         const noteShifts = Array.from(
             { length: parts.length },
@@ -162,13 +163,19 @@ export class MIDIEditor {
             owner: UnitWrite | undefined
         ) => {
             const result = output.process(e, track);
-            // A program change reads the User Drum Set change that waited for it
-            for (const written of result.written)
-                if (written % PART_PARAMETER_COUNT === PROGRAM_PARAMETER)
-                    parts[
-                        Math.floor(written / PART_PARAMETER_COUNT)
-                    ].rewritesPatch = false;
             const action = result.sysExAction;
+            // A program change reads the User Drum Set change and the locked bank that waited for it.
+            // A reset selects programs too, trackReset has set these for it already
+            if (action === undefined || action === "apply")
+                for (const written of result.written)
+                    if (written % PART_PARAMETER_COUNT === PROGRAM_PARAMETER) {
+                        const part = Math.floor(written / PART_PARAMETER_COUNT);
+                        parts[part].rewritesPatch = false;
+                        // A part mode selects the program with a bank of its own
+                        parts[part].needsLockedBank =
+                            result.partModeParts.includes(part) &&
+                            locksBank(ctx.options.channelChanges.get(part));
+                    }
             if (
                 result.routingChanged ||
                 result.kind === "port" ||
@@ -286,6 +293,14 @@ export class MIDIEditor {
             writeOpenedUnits(ctx, "before");
             cursor.passEvent();
             openMovedKits(ctx, result.written);
+            for (const part of result.partModeParts)
+                if (
+                    parts[part].needsLockedBank &&
+                    !parts[part].isFirstNoteOn &&
+                    // Another message after the last voice message would make the song longer
+                    e.ticks <= scan.lastVoiceTick
+                )
+                    writeProgramAgain(ctx, part, "after");
             writeOpenedUnits(ctx, "after");
             if (e === scan.lastEvent) finishSteps(ctx);
             cursor.finishStep();

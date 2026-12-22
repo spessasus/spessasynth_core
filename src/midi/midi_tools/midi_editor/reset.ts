@@ -8,6 +8,7 @@ import type { EditStep } from "./edit_steps";
 import { setsXGEffects } from "./edit_options";
 import type { decideReset } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
+import { locksBank } from "./lock_units";
 import { openRxUnits, warnOpenUnits } from "./write_for_part";
 import { warnOnce } from "./part_status";
 
@@ -110,9 +111,10 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
     );
 
     warnOpenUnits(ctx, ctx.cursor.ticks);
-    for (const ch of ctx.parts) {
+    for (const [part, ch] of ctx.parts.entries()) {
         ch.fineTuneWritten = false;
         ch.rewritesPatch = false;
+        ch.needsLockedBank = locksBank(ctx.options.channelChanges.get(part));
         // The first note after it writes every lock again
         ch.openUnits.clear();
         // Do not reset noteShifts here, as they will be overwritten by note on when needed

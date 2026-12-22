@@ -130,6 +130,21 @@ export function lockedPatch(change: ChannelModification | undefined) {
 }
 
 /**
+ * Checks if the options lock a bank select of a part to a value. A patch option decides the bank on its own.
+ * @param change The part's options.
+ * @internal
+ */
+export function locksBank(change: ChannelModification | undefined) {
+    return (
+        !change?.patch &&
+        (typeof change?.controllers?.get(MIDIControllers.bankSelect) ===
+            "number" ||
+            typeof change?.controllers?.get(MIDIControllers.bankSelectLSB) ===
+                "number")
+    );
+}
+
+/**
  * Checks if the options set a part's fine tune, with a lock or a relative one.
  * @param change The part's options.
  * @internal
