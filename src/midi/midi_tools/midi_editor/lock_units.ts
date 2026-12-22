@@ -20,7 +20,7 @@ import type { DrumParameter } from "../../types";
  *   the lead part of its channel (see `tuningUnitValue`).
  * - `drums`: the locked drum parameters.
  * - `drumKey<number>:<parameter>`: one locked drum parameter of a key. Only a write back after a map's drum setup
- *   (see drumKeyUnit), never one of the part's units in unitsOf. The `drums` unit writes it at the first note.
+ *   or a later value from a step (see drumKeyUnit), never one of the part's units in unitsOf. The `drums` unit writes it at the first note.
  * - `rx`: the locked receive channel.
  * @internal
  */
@@ -141,7 +141,7 @@ export interface OpenUnit {
     /**
      * {@link LockState.routing} right before the unit's last try, which failed.
      * It is tried again once that or the track changed, nothing else decides where it can go.
-     * -1 for an Rx lock that wasn't tried yet, -2 for a key shift that waits for its lead's first note
+     * -1 for an Rx lock that wasn't tried yet and for a unit that just got a new value (see writeStep), -2 for a key shift that waits for its lead's first note
      * (tried again at the next chance, see tuningUnitValue).
      */
     failedRouting: number;

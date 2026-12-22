@@ -1,3 +1,4 @@
+import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIMessage } from "../../midi_message";
 import { MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
@@ -6,6 +7,23 @@ import { outputSystem } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { type LockUnit, setLockOptions } from "./lock_units";
 import { openUnit, writeOpenedUnits } from "./write_for_part";
+
+const isVoiceMessage = (e: MIDIMessage) =>
+    e.statusByte >= MIDIMessageTypes.noteOff &&
+    e.statusByte < MIDIMessageTypes.systemExclusive;
+
+/**
+ * The last tick where a step can still go in: it needs a voice message at its tick or an event after it
+ * (see {@link startSteps}).
+ * @param midi The file.
+ */
+export function lastStepTick(midi: BasicMIDI) {
+    let last = 0;
+    for (const { events } of midi.tracks)
+        for (const e of events)
+            last = Math.max(last, isVoiceMessage(e) ? e.ticks : e.ticks - 1);
+    return last;
+}
 
 /**
  * Starts every step of the edit that is due at an event, right before the walk handles it: from here on the edit
@@ -19,9 +37,7 @@ import { openUnit, writeOpenedUnits } from "./write_for_part";
  */
 export function startSteps(ctx: EditContext, e: MIDIMessage) {
     const { steps } = ctx;
-    const isVoice =
-        e.statusByte >= MIDIMessageTypes.noteOff &&
-        e.statusByte < MIDIMessageTypes.systemExclusive;
+    const isVoice = isVoiceMessage(e);
     for (;;) {
         const next =
             ctx.stepIndex + 1 < steps.length
@@ -100,20 +116,27 @@ function writeStep(ctx: EditContext, step: EditStep) {
         ctx.locks.routing++;
     }
     cursor.withTicks(step.ticks, () => {
-        for (const { part, unit } of step.units)
+        for (const { part, unit } of step.units) {
             // The file may not have the part
             if (
-                part >= 0 &&
-                part < ctx.parts.length &&
-                !ctx.parts[part].isFirstNoteOn
+                part < 0 ||
+                part >= ctx.parts.length ||
+                ctx.parts[part].isFirstNoteOn
             )
-                openUnit(ctx, part, unit, undefined);
+                continue;
+            // The new value can have a place where the one before it had none, so it is tried in any case
+            const open = ctx.parts[part].openUnits.get(unit);
+            if (open) open.failedRouting = -1;
+            openUnit(ctx, part, unit, undefined);
+        }
         writeOpenedUnits(ctx, "before");
     });
 }
 
 /**
  * Takes out the open units that the options don't lock any more, a clear has no value for them to wait with.
+ * A lock that never found a place before its clear is not heard then, and the part keeps the value it had. We don't keep
+ * such a value, because it only happens where no message could reach the part between the two.
  * @param ctx The edit context.
  */
 function closeClearedUnits(ctx: EditContext) {

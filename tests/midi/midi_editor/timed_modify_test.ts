@@ -3,6 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
     BasicMIDI,
+    BasicSoundBank,
     type ChannelModification,
     type ClearableParameter,
     MIDIBuilder,
@@ -10,9 +11,11 @@ import {
     MIDIControllers,
     type MIDIMessage,
     MIDIMessageTypes,
+    MIDIPatchTools,
     MIDIUtils,
     type ModifyMIDIOptions,
     NonRegisteredParameterTypesMSB,
+    SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
@@ -1230,6 +1233,123 @@ for (const notes of [[0, 660], [660]]) {
         "44. changes to a channel that the file doesn't have write nothing",
         error === "" && valuesOf(midi) === "0:1,480:2",
         `${error} ${valuesOf(midi)}`
+    );
+}
+
+// 45. Part 10 starts as a drum part, but a melodic patch or the file can turn its drums off
+{
+    const file = () => {
+        const midi = newFile([]);
+        for (const ticks of [0, 960]) {
+            midi.noteOn(ticks, 1, 9, 40, 100);
+            midi.noteOff(ticks + 60, 1, 9, 40);
+        }
+        return midi;
+    };
+    const drumMapAt = (midi: BasicMIDI, ticks: number) =>
+        playTo(midi, ticks).midiChannels[9].midiParameters.drumMap;
+    const drumsAt480 = at(480, channel({ patch: drumPatch(0) }, 9));
+    const patches = file();
+    patches.flush();
+    patches.modify([
+        at(0, channel({ patch: { ...drumPatch(5), isGMGSDrum: false } }, 9)),
+        drumsAt480
+    ]);
+    check(
+        "45. channel 10 goes back to drums after a melodic patch",
+        drumMapAt(patches, 240) === 0 && drumMapAt(patches, 1000) === 1,
+        `at 240: ${drumMapAt(patches, 240)}, at 1000: ${drumMapAt(patches, 1000)}`
+    );
+    const off = file();
+    off.tracks[0].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 9,
+                parameter: "drumMap",
+                value: 0
+            },
+            { ticks: 0, port: 0, preferredSystem: "gs" }
+        )
+    );
+    off.flush();
+    off.modify([drumsAt480]);
+    check(
+        "45. channel 10 goes back to drums after the file turned them off",
+        drumMapAt(off, 240) === 0 && drumMapAt(off, 1000) === 1,
+        `at 240: ${drumMapAt(off, 240)}, at 1000: ${drumMapAt(off, 1000)}`
+    );
+}
+
+// 46. A preset is a valid patch, and it points back to its sound bank.
+// The first change of the channel, and a change after another patch
+for (const before of [[], [at(0, channel({ patch: drumPatch(5) }))]]) {
+    const preset = SoundBankLoader.fromArrayBuffer(
+        BasicSoundBank.getSampleSoundBankFile()
+    ).presets[0];
+    const written = [
+        preset,
+        MIDIPatchTools.fromMIDIString(preset.toMIDIString())
+    ].map((patch) => {
+        const midi = newFile([0, 960]);
+        midi.flush();
+        const error = errorOf(() => {
+            midi.modify([...before, at(480, channel({ patch }))]);
+        });
+        return error || [...new Uint8Array(midi.writeMIDI())].join(",");
+    });
+    check(
+        `46. a preset works like its bank and program numbers, changes before it: ${before.length}`,
+        written[0] === written[1],
+        written[0].slice(0, 100)
+    );
+}
+
+// 47. A file without a reset. The changes need one, but the song never reaches them
+for (const [name, change] of [
+    ["the master volume", { midiParams: { volume: 0.5 } }],
+    ["a patch", channel({ patch: drumPatch(5) })],
+    ["an effect", { gsReverbParams: reverb }]
+] satisfies [string, ModifyMIDIOptions][]) {
+    const midi = heldFile(960);
+    midi.tracks[0].deleteEvent(
+        midi.tracks[0].events.findIndex(
+            (e) => e.statusByte === MIDIMessageTypes.systemExclusive
+        )
+    );
+    midi.flush();
+    const before = [...new Uint8Array(midi.writeMIDI())].join(",");
+    midi.modify([at(99_999, change)]);
+    check(
+        `47. ${name} after the last event doesn't change the file`,
+        [...new Uint8Array(midi.writeMIDI())].join(",") === before
+    );
+}
+check(
+    "47. a wrong value after the last event still throws",
+    errorOf(() => {
+        heldFile(960).modify([at(99_999, volume(200))]);
+    }) !== ""
+);
+
+// 48. Part 1 shares the channel of part 0. A pan of 0 is random on GS, so it has no part message there
+{
+    const midi = heldFile(1920);
+    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.flush();
+    const pan = (value: number) =>
+        channel({ controllers: new Map([[MIDIControllers.pan, value]]) }, 1);
+    const warnings = warningsOf(() => {
+        midi.modify([at(480, pan(0)), at(720, pan(90))]);
+    });
+    const played =
+        playTo(midi, 1200).midiChannels[1].midiControllers[
+            MIDIControllers.pan
+        ] >> 7;
+    check(
+        "48. a later value goes in where the one before it had no place",
+        played === 90 && warnings.length === 0,
+        `${played}, warnings: ${warnings.join(" | ")}`
     );
 }
 

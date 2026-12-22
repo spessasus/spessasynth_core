@@ -458,7 +458,13 @@ function writePatch(
     if (!patch || patch === "clear") return true;
     const isXG = BankSelectHacks.isSystemXG(system);
     let drumMode: number | undefined;
-    if (patch.isGMGSDrum && !isXG && part % 16 !== MIDI_DRUM_CHANNEL)
+    // Part 10 is a drum part already, unless an earlier melodic patch or the file turned its drums off
+    if (
+        patch.isGMGSDrum &&
+        !isXG &&
+        (part % 16 !== MIDI_DRUM_CHANNEL ||
+            ctx.output.parts[part].drumMap === MELODIC_MAP)
+    )
         drumMode = 1;
     // A melodic patch on a drum part turns the drums off, the drum map the part has in the edited file so far.
     // The source tracker can't tell, the options delete the file's drum map messages and program changes of the part
@@ -765,7 +771,8 @@ export function checkLockedValues(options: EditOptions) {
  * - `after`: right after the current event, which wrote the parameter in the output (a write back).
  *
  * An open unit is not tried again while the routing and the track are the same as at its last failed try,
- * nothing else decides where it can go. A unit that can't be placed is open after the try, one that goes in is not.
+ * nothing else decides where it can go, except a new value (see writeStep).
+ * A unit that can't be placed is open after the try, one that goes in is not.
  * @param ctx The edit context.
  * @param part The part.
  * @param unit The unit.

@@ -10,7 +10,7 @@ import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { type EditStep, parseModifications, setupOptions } from "./edit_steps";
-import { startSteps } from "./start_steps";
+import { lastStepTick, startSteps } from "./start_steps";
 import { createPartStatus } from "./part_status";
 import { createSourceTracker, outputSystem } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
@@ -85,7 +85,7 @@ export class MIDIEditor {
     ) {
         this.midi = midi;
         // Parsed before the log group opens, invalid options throw
-        this.steps = parseModifications(modifications);
+        this.steps = parseModifications(modifications, lastStepTick(midi));
         SpessaLog.groupCollapsed(
             "%cApplying changes to the MIDI file...",
             ConsoleColors.info

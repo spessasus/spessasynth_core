@@ -159,6 +159,11 @@ function joinDrums<P extends DrumParameter>(
 function joinChannel(before: ChannelModification, change: ChannelModification) {
     const { controllers, midiParams, drumParams, ...replaced } = change;
     const joined: ChannelModification = { ...before, ...defined(replaced) };
+    if (change.patch && change.patch !== "clear") {
+        // It can be a preset, which has its whole sound bank with it
+        const { bankMSB, bankLSB, program, isGMGSDrum } = change.patch;
+        joined.patch = { bankMSB, bankLSB, program, isGMGSDrum };
+    }
     if (controllers)
         joined.controllers = new Map([
             ...(before.controllers ?? []),
@@ -264,9 +269,12 @@ export function joinOptions(
             const old = joined.channels.get(channel);
             joined.channels.set(
                 channel,
-                old === undefined || old === "clear" || options === "clear"
+                options === "clear"
                     ? options
-                    : joinChannel(old, options)
+                    : joinChannel(
+                          old === undefined || old === "clear" ? {} : old,
+                          options
+                      )
             );
         }
     }
@@ -513,13 +521,15 @@ function changedSetup(before: EditOptions, after: EditOptions) {
  * Parses the timed changes of an edit into steps, sorted by tick. The first one is always at tick 0.
  * At one tick the later entry of the list wins. A step that changes nothing is left out.
  * @param modifications The changes, in any order. They are not changed.
+ * @param lastTick The last tick where a step can go in. The changes after it are checked, but make no step.
  * @returns The steps.
  * @throws Error for a tick that isn't a whole number of 0 or more, for an option after tick 0 that only works for the
  * whole song, and for everything {@link parseEditOptions} throws for.
  * @internal
  */
 export function parseModifications(
-    modifications: readonly MIDIModification[]
+    modifications: readonly MIDIModification[],
+    lastTick = Infinity
 ): readonly EditStep[] {
     // What each tick changes, with the entries at one tick joined
     const changes = new Map<number, ModifyMIDIOptions>([[0, {}]]);
@@ -560,10 +570,16 @@ export function parseModifications(
         text = nextText;
         joined.push({ ticks, options });
     }
-    const all = joined.map((step) => step.options);
+    // The song never reaches the steps after the last tick, so they decide nothing. Only their values are checked
+    const isReached = ({ ticks }: { ticks: number }) =>
+        ticks === 0 || ticks <= lastTick;
+    const all = joined
+        .filter((step) => isReached(step))
+        .map((step) => step.options);
     const steps = new Array<EditStep>();
     for (const step of joined) {
         const parsed = parseEditOptions(step.options, all);
+        if (!isReached(step)) continue;
         const before = steps.at(-1)?.options;
         steps.push({
             ticks: step.ticks,
