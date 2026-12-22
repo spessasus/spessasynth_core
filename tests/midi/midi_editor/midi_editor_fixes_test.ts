@@ -2,6 +2,7 @@
 // Usage: npx tsx tests/midi/midi_editor/midi_editor_fixes_test.ts
 import {
     BasicMIDI,
+    BasicSoundBank,
     MIDIBuilder,
     MIDIControllers,
     type MIDIController,
@@ -9,6 +10,7 @@ import {
     MIDIMessageTypes,
     MIDIUtils,
     NonRegisteredParameterTypesMSB,
+    SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer,
@@ -68,10 +70,11 @@ function withPorts(midi: BasicMIDI, track = 0) {
 const isPort = (e: MIDIMessage) => e.statusByte === MIDIMessageTypes.midiPort;
 
 /**
- * Plays the first 0.75 seconds of a file (720 ticks) in the synthesizer, without a sound bank, and returns it.
+ * Plays the first 0.75 seconds of a file (720 ticks) in the synthesizer and returns it, without a sound bank by default.
  */
-function playStart(midi: BasicMIDI) {
+function playStart(midi: BasicMIDI, bank?: BasicSoundBank) {
     const synth = new SpessaSynthProcessor(44_100);
+    if (bank) synth.soundBankManager.addSoundBank(bank, "main");
     const seq = new SpessaSynthSequencer(synth);
     seq.loadNewSongList([midi]);
     seq.play();
@@ -6396,6 +6399,61 @@ for (const system of ["xg", "gs"] as const) {
             `${kept.length} copies`
         );
     }
+}
+
+// 141. The synth resets the drum parameters of a drum part on every program change, so the locked ones go in again right
+// After the file's one. Not before the part's first note, which writes them all, and not for a melodic part
+{
+    const drumFile = (channel: number, programTicks: number[]) => {
+        const midi = newFile();
+        for (const ticks of programTicks)
+            midi.programChange(ticks, 1, channel, 8);
+        midi.noteOn(240, 1, channel, 38, 100);
+        midi.noteOff(300, 1, channel, 38);
+        midi.noteOn(600, 1, channel, 38, 100);
+        midi.noteOff(660, 1, channel, 38);
+        midi.flush();
+        modify(midi, {
+            channels: new Map([
+                [
+                    channel,
+                    { drumParams: new Map([[38, { level: 20, pan: 30 }]]) }
+                ]
+            ])
+        });
+        return midi;
+    };
+    const drumWrites = (midi: BasicMIDI) =>
+        midi.tracks[1].events
+            .filter((e) => isCC(e, MIDIControllers.nonRegisteredParameterMSB))
+            .map((e) => e.ticks)
+            .join(",");
+
+    // The synth resets them only when it finds a drum preset, so this needs a sound bank with one
+    const drums = SoundBankLoader.fromArrayBuffer(
+        BasicSoundBank.getSampleSoundBankFile()
+    );
+    for (const preset of drums.presets) preset.isGMGSDrum = true;
+    const changed = drumFile(9, [480]);
+    const { level, pan } = playStart(changed, drums).midiChannels[9]
+        .drumParams[38];
+    check(
+        "141. locked drum parameters come back after the file's program change",
+        level === 20 && pan === 30 && drumWrites(changed) === "240,240,480,480",
+        `level ${level}, pan ${pan}, written at ${drumWrites(changed)}`
+    );
+    const before = drumWrites(drumFile(9, [0]));
+    check(
+        "141. a program change before the first note writes them only once",
+        before === "240,240",
+        `written at ${before}`
+    );
+    const melodic = drumWrites(drumFile(0, [480]));
+    check(
+        "141. a program change on a melodic part writes nothing again",
+        melodic === "240,240",
+        `written at ${melodic}`
+    );
 }
 
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);

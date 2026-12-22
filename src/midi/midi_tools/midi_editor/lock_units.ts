@@ -258,7 +258,8 @@ export function setLockOptions(
 
                 case "drums": {
                     // The tracker doesn't follow the drum setups.
-                    // A map's drum setup that reaches the part opens its locked key (see openWrittenUnits)
+                    // A map's drum setup that reaches the part opens its locked key, and a program change opens them all
+                    // (see openWrittenUnits)
                     locks.hasWriteBacks = true;
                     break;
                 }

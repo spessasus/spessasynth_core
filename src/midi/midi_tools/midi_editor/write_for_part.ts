@@ -44,7 +44,7 @@ import {
     type UnitWrite,
     unitsOf
 } from "./lock_units";
-import { tuningUnitValue } from "./part_status";
+import { isDrumPart, tuningUnitValue } from "./part_status";
 import { outputSystem } from "./edit_rules";
 
 /**
@@ -917,6 +917,7 @@ export function writeOpenUnits(
  * The tracker doesn't follow drum setups, so a map's drum setup opens the locked parameter of its key itself, for every
  * part it reaches after the part's first note (see shouldClearMapDrum). When the current track can't reach the part's
  * channel, the unit stays open and goes in right before the part's next event.
+ * A program change opens the part's drum locks the same way, the synthesizer resets the drum parameters there.
  * @param ctx The edit context.
  * @param result The output tracker's result for the event.
  * @param owner The lock unit the event was written for (see `EventCursor.markFor`), undefined for none.
@@ -942,9 +943,17 @@ export function openWrittenUnits(
             parameter === FINE_TUNE_PARAMETER ||
             parameter === DRUM_MAP_PARAMETER ||
             parameter === PROGRAM_PARAMETER;
+        const part = Math.floor(written / PART_PARAMETER_COUNT);
         const unit = ctx.locks.writeBackUnits[written];
-        if (unit === undefined) continue;
-        openUnit(ctx, Math.floor(written / PART_PARAMETER_COUNT), unit, owner);
+        if (unit !== undefined) openUnit(ctx, part, unit, owner);
+        // A melodic part has no drum parameters to reset, and the first note writes every drum lock
+        if (
+            parameter === PROGRAM_PARAMETER &&
+            ctx.locks.unitOrder[part]?.has("drums") === true &&
+            !ctx.parts[part].isFirstNoteOn &&
+            isDrumPart(ctx, part)
+        )
+            openUnit(ctx, part, "drums", owner);
     }
     // A fine tune can move a part's whole semitones, and with it the key shift of every part on its channel.
     // A drum part takes no difference (see tuningUnitValue), and a program change can switch the drum flag

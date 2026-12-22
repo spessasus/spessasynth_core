@@ -128,7 +128,8 @@ export interface ChannelModification {
     fineTune?: number;
 
     /**
-     * The channel drum parameter changes, set via NRPN at the channel's first note on.
+     * The channel drum parameter changes, set via NRPN at the channel's first note on,
+     * and again after every program change, which resets them.
      * - `"clear"` - all drum parameter changes for this channel are removed
      *   (both NRPN edits and any drum map SysEx edits affecting this channel).
      * - {@link ChannelDrumModification} - modifies the channel's drum notes.
