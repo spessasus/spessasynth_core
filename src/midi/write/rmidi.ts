@@ -163,7 +163,7 @@ function appliesNRPN(part: TrackedPart, system: MIDISystem) {
 }
 
 /**
- * Writes a bank or program byte. A Roland message with a valid checksum gets it updated.
+ * Writes a bank, program or tone map byte. A Roland message with a valid checksum gets it updated.
  * @param event The event.
  * @param index The index of the byte in the data.
  * @param value The new value.
@@ -424,7 +424,8 @@ function correctBankOffsetInternal(
     };
 
     // The writer corrects bytes in the XG parameter change and GS data set layouts only.
-    // Before both walks, a dump (XG, or a GS packet) that selects a bank or a program becomes its parameter changes.
+    // Before both walks, a dump (XG, or a GS packet) that selects a bank, a program or a tone map becomes its
+    // Parameter changes.
     // Both walks then count the same selections. A dump the walk didn't touch goes back in one piece after it.
     // Its parameter changes never become channel messages, only a bank or program correction changes them
     const splitMessages = new Set<MIDIMessage>();
@@ -444,7 +445,12 @@ function correctBankOffsetInternal(
                     entry.type === "Program Change" ||
                     (entry.type === "Controller Change" &&
                         (entry.controller === MIDIControllers.bankSelect ||
-                            entry.controller === MIDIControllers.bankSelectLSB))
+                            entry.controller ===
+                                MIDIControllers.bankSelectLSB)) ||
+                    // The writer clears the tone map (see below)
+                    (entry.type === "Channel MIDI Param" &&
+                        entry.parameter === "toneMap0" &&
+                        entry.value !== 0)
             );
             if (!selects) continue;
             const messages = split.map((m) =>
@@ -1161,8 +1167,8 @@ function correctBankOffsetInternal(
     mid.flush();
 
     /**
-     * Handles an applied System Exclusive: replaced by channel messages, or kept with its bank and program bytes
-     * corrected.
+     * Handles an applied System Exclusive: replaced by channel messages, or kept with its bank, program and tone map
+     * bytes corrected.
      * @returns True if it was replaced (and the walk goes on after the channel messages).
      */
     function sysExEntries(
@@ -1257,7 +1263,7 @@ function correctBankOffsetInternal(
             return true;
         }
 
-        // Kept: the bank and program bytes are corrected in place.
+        // Kept: the bank, program and tone map bytes are corrected in place.
         // The entries before a program entry set the bank it applies (the GS tone number)
         const local = new Map<number, { msb?: number; lsb?: number }>();
         const registers = (p: number, key: "msb" | "lsb") =>
@@ -1265,6 +1271,15 @@ function correctBankOffsetInternal(
         for (const entry of analyzed) {
             if (!("part" in entry) || entry.part < 0 || entry.part >= partCount)
                 continue;
+            // Every corrected selection has the bank LSB of its preset. With a TONE MAP-0 NUMBER in effect,
+            // Bank LSB 0 would play that map instead, so the message (40 4x 01) selects map 0 in the written file
+            if (
+                entry.type === "Channel MIDI Param" &&
+                entry.parameter === "toneMap0"
+            ) {
+                writeByte(e, 7, 0);
+                continue;
+            }
             const part = entry.part;
             if (entry.type === "Controller Change") {
                 const controller = entry.controller;

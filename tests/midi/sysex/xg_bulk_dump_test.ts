@@ -61,11 +61,12 @@ const MULTI_PART = [
 const multiPartDump = (device = 0, data = MULTI_PART) =>
     dump(device, [0x08, 0x01, 0x00], data);
 
-// The 40 single messages of the same values, the detune (09) takes two bytes
+// The 40 single messages of the same values, the detune (09) takes two bytes.
+// The part mode (07) comes first, because it sets the bank and program again
 function multiPartSingles() {
-    const singles = new Array<number[]>();
+    const singles = [xg(0, 0x08, 0x01, 0x07, MULTI_PART[7])];
     for (let a = 0; a < MULTI_PART.length; a++) {
-        if (a === 0x0a) continue;
+        if (a === 0x07 || a === 0x0a) continue;
         const data =
             a === 0x09 ? [MULTI_PART[9], MULTI_PART[10]] : [MULTI_PART[a]];
         singles.push(xg(0, 0x08, 0x01, a, ...data));
@@ -528,6 +529,34 @@ const joined = (singles: number[][], port: number) =>
         channel.midiControllers[MIDIControllers.mainVolume] >> 7 === 0x50,
         String(channel.midiControllers[MIDIControllers.mainVolume] >> 7)
     );
+}
+
+// 7b. The part mode of a dump doesn't reset the bank and program of the same dump (verified on S-YXG50)
+{
+    const cases: [string, number, number, number, number][] = [
+        ["a voice with a bank, part mode 0", 11, 64, 34, 0],
+        ["a drum kit, part mode 1", 11, 127, 25, 1],
+        ["a drum kit, part mode 2", 11, 127, 25, 2],
+        ["a drum kit, part mode 0", 11, 127, 25, 0],
+        ["a drum kit on part 10, part mode 1", 9, 127, 25, 1],
+        ["a melodic bank, part mode 1", 11, 0, 34, 1]
+    ];
+    for (const [name, part, bankMSB, program, mode] of cases) {
+        const data = [...MULTI_PART];
+        data[0x01] = bankMSB;
+        data[0x03] = program;
+        data[0x04] = part;
+        data[0x07] = mode;
+        const synth = new SpessaSynthProcessor(44_100);
+        synth.systemExclusive(xg(0, 0x00, 0x00, 0x7e, 0x00));
+        synth.systemExclusive(dump(0, [0x08, part, 0x00], data));
+        const { patch } = synth.midiChannels[part];
+        check(
+            `synth: ${name} keeps ${bankMSB}:0:${program}`,
+            patch.bankMSB === bankMSB && patch.program === program,
+            `${patch.bankMSB}:${patch.bankLSB}:${patch.program}`
+        );
+    }
 }
 
 // 8. Device number: a synth with device ID 0x10 ignores the dump of device 1 like a parameter change of device 1.

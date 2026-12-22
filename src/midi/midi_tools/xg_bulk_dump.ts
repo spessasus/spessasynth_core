@@ -199,6 +199,7 @@ export const XG_BULK_BLOCKS: readonly XGBulkBlock[] = [
  * The start may be any parameter of a block. The data fills the parameters from there in address order and stops at the
  * end of the block, the bytes after it are ignored. A parameter of more than one byte that the data cuts off is left
  * out. Parameters of more than one byte stay whole, the unused bytes give no message.
+ * The part mode comes first, S-YXG50 keeps the bank and program of the same dump (verified on S-YXG50).
  * @param syx The dump, without F0.
  * @returns The parameter change messages (`43 1n 4C a1 a2 a3 data... F7`, without F0, `n` is the dump's device
  * number), or undefined if the dump can't be received (the start address isn't a parameter of a block) or gives no
@@ -261,7 +262,9 @@ export function splitXGBulkDump(syx: SysExAcceptedArray) {
             const message = [0x43, device, 0x4c, a1, a2, address];
             for (let j = i; j < i + size; j++) message.push(syx[j]);
             message.push(0xf7);
-            messages.push(message);
+            // The part mode sets the part's bank and program again, so it goes before the ones of the dump
+            if (a1 === 0x08 && address === 0x07) messages.unshift(message);
+            else messages.push(message);
         }
         address += size;
         i += size;

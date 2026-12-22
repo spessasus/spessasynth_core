@@ -1847,6 +1847,80 @@ for (const portLess of [false, true])
     checkPlays("gm span layer", m, out);
 }
 
+// The TONE MAP-0 NUMBER (40 4x 01) picks the map of bank LSB 0. The writer selects the embedded preset by its own bank
+// LSB, so a map left in the file would send that selection to another map of the main bank.
+// The map comes as a single message, between program changes and inside a part dump packet
+{
+    const patches: typeof DEFAULT_PATCHES = [
+        [0, 0, 0, false],
+        [0, 0, 33, false],
+        [0, 0, 0, true]
+    ];
+    const embedded = makeBank("", patches);
+    const embeddedBinary = embedded.writeSF2();
+    const main = makeBank("decoy ", [
+        ...patches,
+        [0, 1, 0, false],
+        [0, 1, 33, false],
+        [1, 1, 33, false],
+        [0, 1, 0, true]
+    ]);
+    const forms: [string, (m: MIDIBuilder) => void][] = [
+        [
+            "single message",
+            (m) => {
+                m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x41, 0x01, [1]));
+                m.programChange(10, 1, 0, 33);
+            }
+        ],
+        [
+            "message before a second program change",
+            (m) => {
+                m.programChange(5, 1, 0, 0);
+                m.systemExclusive(6, 1, MIDIUtils.gs(0x40, 0x41, 0x01, [1]));
+                m.programChange(10, 1, 0, 33);
+            }
+        ],
+        [
+            "message with a bank LSB of the file",
+            (m) => {
+                m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x41, 0x01, [1]));
+                m.controllerChange(6, 1, 0, MIDIControllers.bankSelectLSB, 2);
+                m.programChange(10, 1, 0, 33);
+            }
+        ],
+        [
+            "part extension packet",
+            (m) => {
+                // Part 1's extension record starts at decoded offset 7A8, its second byte is the map
+                const offset = 0x7_a9 * 2;
+                m.systemExclusive(
+                    5,
+                    1,
+                    MIDIUtils.gs(0x48, offset >> 7, offset & 0x7f, [0, 1])
+                );
+                m.programChange(10, 1, 0, 33);
+            }
+        ]
+    ];
+    for (const [name, add] of forms)
+        for (const offset of [0, 1]) {
+            const m = new MIDIBuilder({ name: "tone map", format: 1 });
+            m.addTrack("A", 0);
+            m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
+            add(m);
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(100, 1, 0, 60);
+            const out = writeAndRead(m, offset, embedded, embeddedBinary);
+            const played = playedPresets(out, main);
+            check(
+                `tone map, ${name}, offset ${offset}: plays the embedded preset`,
+                played.join(", ") === "0:0:0:33",
+                `${played.join(", ")} | ${eventsOf(out, 1).join(", ")}`
+            );
+        }
+}
+
 // A leading GS reset goes before a track name that comes after tick 0, so it stays at tick 0 first
 {
     const m = new MIDIBuilder({ name: "late name", format: 0 });

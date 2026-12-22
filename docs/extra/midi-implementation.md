@@ -767,6 +767,7 @@ The dump is received like S-YXG50 receives it (verified on S-YXG50):
 - The dump may start at any parameter of a block. The data fills the parameters from there and stops at the end of
   the block. Bytes after the block's last parameter are ignored and never reach the next block.
 - A parameter of more than one byte that the data cuts off is left out, the parameters before it are kept.
+- The PART MODE of a MULTI PART dump applies first, so the dump's bank and program stay as they are.
 - A dump that starts on no block, past the block's last address or on the second byte of a parameter (such as
   `02 01 41`, the variation type LSB) is ignored as a whole.
 
