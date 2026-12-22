@@ -13,6 +13,10 @@ import { type EditStep, optionsAt, parseModifications } from "./edit_steps";
 import { lateXGWarning } from "./reset";
 import { finishSteps, lastStepTick, startSteps } from "./start_steps";
 import { createPartStatus } from "./part_status";
+import {
+    PART_PARAMETER_COUNT,
+    PROGRAM_PARAMETER
+} from "../state_tracker/part_parameters";
 import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
@@ -83,6 +87,8 @@ import type { MIDIMessage } from "../../midi_message";
  *   on (the editor doesn't follow them). With a locked drum kit that is about one in ten files with drums.
  * - A program change or drum map of the file that a lock removes doesn't reset the drum values unless the edit writes
  *   the part's kit there, and the User Drum Set edits before it aren't heard.
+ * - A part with a locked patch and locked drum values stays on its drum map on a channel it shares in GS, with a warning,
+ *   when the file only changes the map: the map message would reset the values and nothing could write them again.
  * - A step of a drum pitch counts as a semitone on every map. The GS maps from the SC-88 on play half a semitone per
  *   step, so a locked drum pitch moves half as far there.
  * - A GS receive channel lock on another port of the part's group is written as RX PORT first, then Rx CHANNEL.
@@ -156,6 +162,12 @@ export class MIDIEditor {
             owner: UnitWrite | undefined
         ) => {
             const result = output.process(e, track);
+            // A program change reads the User Drum Set change that waited for it
+            for (const written of result.written)
+                if (written % PART_PARAMETER_COUNT === PROGRAM_PARAMETER)
+                    parts[
+                        Math.floor(written / PART_PARAMETER_COUNT)
+                    ].rewritesPatch = false;
             const action = result.sysExAction;
             if (
                 result.routingChanged ||

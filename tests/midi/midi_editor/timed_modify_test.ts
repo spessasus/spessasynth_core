@@ -3,10 +3,13 @@
 import { isDeepStrictEqual } from "node:util";
 import {
     type AnalyzedMessage,
+    BasicInstrument,
     BasicMIDI,
+    BasicPreset,
     BasicSoundBank,
     type ChannelModification,
     type ClearableParameter,
+    EmptySample,
     IndexedByteArray,
     MIDIBuilder,
     type MIDIController,
@@ -576,10 +579,11 @@ function heldFile(until: number) {
 }
 
 /**
- * Plays a file in the synthesizer up to a tick and returns it, without a sound bank.
+ * Plays a file in the synthesizer up to a tick and returns it, without a sound bank by default.
  */
-function playTo(midi: BasicMIDI, ticks: number) {
+function playTo(midi: BasicMIDI, ticks: number, bank?: BasicSoundBank) {
     const synth = new SpessaSynthProcessor(44_100);
+    if (bank) synth.soundBankManager.addSoundBank(bank, "bank");
     const seq = new SpessaSynthSequencer(synth);
     seq.loadNewSongList([midi]);
     seq.play();
@@ -2678,6 +2682,415 @@ for (const part of [3, 9]) {
             bank.levels === flag.levels &&
             bank.bytes === flag.bytes,
         `maps ${bank.maps} and levels ${bank.levels}, with the flag ${flag.maps} and ${flag.levels}`
+    );
+}
+
+// 100. XG: a part with a drum map that plays a melodic bank is a melodic part, its fine tune moves the notes
+for (const [bank, fineTune, wanted] of [
+    [0, 100, 39],
+    [0, -250, 36],
+    [126, 100, 38],
+    [127, 100, 38]
+]) {
+    const midi = newFile([], "xg");
+    midi.tracks[1].pushEvents(...partParam(1, 1, "drumMap", 2, "xg"));
+    midi.controllerChange(5, 1, 1, MIDIControllers.bankSelect, bank);
+    midi.programChange(5, 1, 1, 0);
+    addNotes(midi, 1, [10, 960]);
+    midi.modify([at(0, channel({ fineTune }, 1))]);
+    check(
+        `100. XG part on drum map 2 with bank ${bank} and a fine tune of ${fineTune} plays key ${wanted}`,
+        keysOf(midi).startsWith(`10:${wanted},960:${wanted}/`),
+        keysOf(midi)
+    );
+}
+
+/**
+ * The bank LSB and the tone map part 0 looks its preset up with at a tick.
+ */
+const toneMapAt = (midi: BasicMIDI, ticks: number) => {
+    const tracker = new MIDIStateTracker(midi);
+    midi.iterate((e, trackNum) => {
+        if (e.ticks <= ticks) tracker.process(e, trackNum);
+    });
+    const { programBankLSB, activeToneMap, toneMap0 } = tracker.parts[0];
+    return `LSB ${programBankLSB}, map ${activeToneMap}, next ${toneMap0}`;
+};
+
+// 101. A locked bank LSB of 0 plays bank LSB 0 and not the file's TONE MAP-0 NUMBER, like in the synthesizer
+for (const ticks of [0, 480]) {
+    const midi = newFile([]);
+    midi.tracks[1].pushEvents(...partParam(1, 0, "toneMap0", 1));
+    midi.programChange(5, 1, 0, 16);
+    midi.programChange(600, 1, 0, 17);
+    midi.tracks[1].pushEvents(...partParam(700, 0, "toneMap0", 2));
+    midi.programChange(800, 1, 0, 18);
+    addNotes(midi, 0, [10, 650, 960]);
+    midi.modify([
+        at(
+            ticks,
+            channel({
+                controllers: new Map([[MIDIControllers.bankSelectLSB, 0]])
+            })
+        )
+    ]);
+    const maps = [10, 650, 960].map((t) => toneMapAt(midi, t));
+    check(
+        `101. bank LSB 0 locked from tick ${ticks} wins over the file's tone map`,
+        maps[1] === "LSB 0, map 0, next 0" &&
+            maps[2] === "LSB 0, map 0, next 0" &&
+            maps[0] === (ticks === 0 ? maps[1] : "LSB 0, map 1, next 1"),
+        maps.join(" | ")
+    );
+}
+
+// 101b. A locked drum map alone: the part gets the tone map that the file has in effect, and the received one that waits
+// For the next program change stays
+{
+    const midi = newFile([]);
+    midi.programChange(5, 1, 0, 5);
+    midi.tracks[1].pushEvents(...partParam(300, 0, "toneMap0", 3));
+    addNotes(midi, 0, [10, 960]);
+    midi.modify([
+        at(0, channel({ midiParams: { drumMap: 1 } })),
+        at(450, channel({ midiParams: { drumMap: 0 } }))
+    ]);
+    check(
+        "101b. a part that is melodic again plays the tone map its program change had",
+        toneMapAt(midi, 960) === "LSB 0, map 0, next 3" &&
+            kitAt(midi, 0, 960) === "map 0, program 5, LSB 0",
+        `${toneMapAt(midi, 960)}, ${kitAt(midi, 0, 960)}`
+    );
+}
+
+// 101c. The same when the tone map was in effect already, and when the options delete it
+for (const isCleared of [false, true]) {
+    const midi = newFile([]);
+    midi.tracks[1].pushEvents(...partParam(1, 0, "toneMap0", 3));
+    midi.programChange(5, 1, 0, 5);
+    midi.tracks[1].pushEvents(...partParam(300, 0, "toneMap0", 0));
+    addNotes(midi, 0, [10, 960]);
+    midi.modify([
+        at(
+            0,
+            channel({
+                midiParams: {
+                    drumMap: 1,
+                    ...(isCleared && { toneMap0: "clear" })
+                }
+            })
+        ),
+        at(450, channel({ midiParams: { drumMap: 0 } }))
+    ]);
+    const wanted = `LSB 0, map ${isCleared ? 0 : 3}, next 0`;
+    check(
+        `101c. the part gets the file's tone map${isCleared ? " only when it isn't cleared" : ""}`,
+        toneMapAt(midi, 960) === wanted &&
+            kitAt(midi, 0, 960) === "map 0, program 5, LSB 0",
+        `${toneMapAt(midi, 960)}, ${kitAt(midi, 0, 960)}`
+    );
+}
+
+// 102. A cleared bank select with a locked drum map: the part keeps the bank it has without any bank select
+for (const [system, part, drumMap, wanted] of [
+    ["gm2", 9, 1, 120],
+    ["gm2", 0, 0, 121],
+    ["xg", 1, 2, 127],
+    ["xg", 0, 0, 0],
+    ["gs", 9, 1, 0]
+] as const) {
+    const midi = new MIDIBuilder({ name: "timed", format: 1 });
+    midi.addTrack("track 1");
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, system));
+    if (part === 1)
+        midi.tracks[1].pushEvents(
+            ...partParam(1, part, "drumMap", drumMap, "xg")
+        );
+    midi.programChange(5, 1, part, 8);
+    addNotes(midi, part, [10, 960]);
+    midi.modify([
+        at(
+            0,
+            channel(
+                {
+                    controllers: new Map([
+                        [MIDIControllers.bankSelect, "clear"]
+                    ]),
+                    midiParams: { drumMap }
+                },
+                part
+            )
+        )
+    ]);
+    const tracker = new MIDIStateTracker(midi);
+    midi.iterate((e, trackNum) => {
+        tracker.process(e, trackNum);
+    });
+    const { programBankMSB } = tracker.parts[part];
+    check(
+        `102. ${system} part ${part} plays bank ${wanted} with a cleared bank select`,
+        programBankMSB === wanted,
+        `bank ${programBankMSB}`
+    );
+}
+
+// 103. A value of 0 for CC 2 or CC 4 that the edit writes is not a Touhou loop point when the channel has other values too
+for (const cc of [
+    MIDIControllers.breathController,
+    MIDIControllers.footController
+]) {
+    const midi = newFile([0, 480, 1440, 3840]);
+    midi.flush();
+    const before = JSON.stringify(midi.loop);
+    midi.modify([
+        at(0, channel({ controllers: new Map([[cc, 100]]) })),
+        at(960, channel({ controllers: new Map([[cc, 0]]) }))
+    ]);
+    check(
+        `103. CC ${cc} = 0 in the middle of the song keeps the loop`,
+        JSON.stringify(midi.loop) === before,
+        `${before} became ${JSON.stringify(midi.loop)}`
+    );
+}
+{
+    const midi = newFile([0, 480, 1440, 3840]);
+    // Channel 0 marks the loop, channel 1 uses CC 4 as a controller
+    midi.controllerChange(480, 1, 0, MIDIControllers.breathController, 0);
+    midi.controllerChange(1000, 1, 1, MIDIControllers.footController, 90);
+    midi.controllerChange(1200, 1, 1, MIDIControllers.footController, 0);
+    midi.controllerChange(1440, 1, 0, MIDIControllers.footController, 0);
+    midi.flush();
+    check(
+        "103b. the Touhou loop points of a channel that has no other values are still found",
+        midi.loop.start === 480 &&
+            midi.loop.end === 1440 &&
+            midi.loop.type === "soft",
+        JSON.stringify(midi.loop)
+    );
+}
+
+/**
+ * A sound bank with one drum kit. The synthesizer resets the drum values and reads the User Drum Sets only when a
+ * program change finds a preset.
+ */
+function drumBank() {
+    const bank = new BasicSoundBank();
+    const sample = new EmptySample();
+    bank.addSamples([sample]);
+    const instrument = new BasicInstrument();
+    instrument.createZone(sample);
+    bank.addInstruments([instrument]);
+    const preset = new BasicPreset(bank);
+    preset.isGMGSDrum = true;
+    preset.createZone(instrument);
+    bank.addPresets([preset]);
+    bank.flush();
+    return bank;
+}
+
+// 104. A User Drum Set change waits for the part's next program change. When the patch gets locked before that one,
+// The locked patch goes in for it, although the part has the same kit already
+for (const isPlayedBefore of [true, false]) {
+    const midi = newFile([]);
+    midi.programChange(10, 1, 9, 64);
+    // The file's own program change reads the set, then nothing waits
+    if (isPlayedBefore) midi.programChange(150, 1, 9, 64);
+    midi.programChange(250, 1, 9, 64);
+    addNotes(midi, 9, [20, 300]);
+    midi.modify([
+        at(100, {
+            userDrumParams: new Map([[0, new Map([[38, { level: 20 }]])]])
+        }),
+        at(200, channel({ patch: drumPatch(64) }, 9))
+    ]);
+    const { level } = playTo(midi, 300, drumBank()).midiChannels[9]
+        .drumParams[38];
+    const programs = midi.tracks[1].events
+        .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.programChange)
+        .map((e) => e.ticks)
+        .join(",");
+    check(
+        `104. a later patch lock brings the User Drum Set change${isPlayedBefore ? ", which was read already" : ""}`,
+        level === 20 && programs === (isPlayedBefore ? "10,150" : "10,200"),
+        `level ${level}, program changes at ${programs}`
+    );
+}
+
+// 105. A locked random pan waits for a place while a later change turns it off again: the part keeps its locked pan.
+// Part 32 is on port C by the track's name, so nothing on the first track can reach it. Part 33 receives its channel
+// Too, so the pan has no channel message for it
+{
+    const midi = new MIDIBuilder({ name: "names", format: 1 });
+    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    for (const [i, name] of ["A1 piano", "C1 bass"].entries()) {
+        midi.addTrack(name, i * 2);
+        const { events } = midi.tracks[i + 1];
+        midi.tracks[i + 1].deleteEvent(
+            events.findIndex((e) => e.statusByte === MIDIMessageTypes.midiPort)
+        );
+    }
+    midi.tracks[2].pushEvents(
+        ...MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 33,
+                parameter: "rxChannel",
+                value: 0,
+                relative: true
+            },
+            { ticks: 0, preferredSystem: "gs", port: 2 }
+        )
+    );
+    midi.noteOn(0, 1, 0, 60, 100);
+    for (let t = 500; t <= 700; t += 20)
+        midi.controllerChange(t, 1, 0, MIDIControllers.expression, 1);
+    midi.noteOff(1920, 1, 0, 60);
+    for (const [ticks, key] of [
+        [0, 60],
+        [960, 62]
+    ]) {
+        midi.noteOn(ticks, 2, 0, key, 100);
+        midi.noteOff(ticks + 960, 2, 0, key);
+    }
+    midi.flush();
+    const warnings = warningsOf(() => {
+        midi.modify([
+            at(
+                0,
+                channel(
+                    { controllers: new Map([[MIDIControllers.pan, 0]]) },
+                    32
+                )
+            ),
+            at(480, channel({ midiParams: { randomPan: true } }, 32)),
+            at(600, channel({ midiParams: { randomPan: false } }, 32))
+        ]);
+    });
+    const part = playTo(midi, 1100).midiChannels[32];
+    const pan = part.midiControllers[MIDIControllers.pan] >> 7;
+    check(
+        "105. a random pan that never went in doesn't take the locked pan away",
+        pan === 0 &&
+            !part.midiParameters.randomPan &&
+            warnings.every((w) => !w.includes("randomPan")),
+        `pan ${pan}, warnings: ${warnings.join(" | ")}`
+    );
+}
+
+// 106. The file changes the drum map of a part with locked drum values on a shared channel. The map message resets the
+// Values and nothing can write them again for that part alone, so the part stays on its map
+{
+    const midi = newFile([]);
+    midi.tracks[0].pushEvents(partOneOn(9, 0));
+    addNotes(midi, 9, [10, 600]);
+    midi.tracks[1].pushEvents(...partParam(1200, 9, "drumMap", 2));
+    addNotes(midi, 9, [1300, 1800]);
+    const warnings = warningsOf(() => {
+        midi.modify([
+            at(
+                0,
+                channel(
+                    {
+                        patch: drumPatch(0),
+                        drumParams: new Map([[38, { level: 30 }]])
+                    },
+                    9
+                )
+            )
+        ]);
+    });
+    const levels = [610, 1310, 1810].map(
+        (ticks) =>
+            playTo(midi, ticks, drumBank()).midiChannels[9].drumParams[38].level
+    );
+    check(
+        "106. locked drum values on a shared channel stay when the file changes the drum map",
+        levels.join(",") === "30,30,30" &&
+            warnings.some((w) => w.includes("stays on its drum map")) &&
+            warnings.every((w) => !w.includes("ends without")),
+        `levels ${levels.join(",")}, warnings: ${warnings.join(" | ")}`
+    );
+}
+
+// 107. A dump that the edit writes in single messages, then one half of a data entry of the file.
+// The part joins it with the other half it had in the file, not with the one of the dump's bend range
+for (const [name, system, before, lone, wanted] of [
+    ["CC 38 alone", "gs", [], [38, 68], 0.68],
+    ["CC 38 after CC 6 = 2", "gs", [[6, 2]], [38, 50], 2.5],
+    [
+        "CC 6 after CC 6 = 2 and CC 38 = 50",
+        "gs",
+        [
+            [6, 2],
+            [38, 50]
+        ],
+        [6, 3],
+        3.5
+    ],
+    ["XG, CC 38 after CC 6 = 2", "xg", [[6, 2]], [38, 50], 2.5]
+] as [string, "gs" | "xg", [number, number][], [number, number], number][]) {
+    const make = () => {
+        const midi = newFile([], system);
+        for (const [cc, value] of [[101, 0], [100, 0], ...before])
+            midi.controllerChange(60, 1, 0, cc as MIDIController, value);
+        // A bend range of 15 semitones. GS: the bytes from the modulation depth to the bend range of part 1 in the
+        // Patch dump, as nibbles. XG: the parameters from the cutoff to the bend range
+        const body =
+            system === "gs"
+                ? [
+                      0x48,
+                      0x03,
+                      0x4a,
+                      ...[
+                          0x0a, 0x40, 0x40, 0x40, 0x40, 0x40, 0x40, 0x4f
+                      ].flatMap((b) => [b >> 4, b & 0xf])
+                  ]
+                : [
+                      0,
+                      12,
+                      0x08,
+                      0,
+                      0x18,
+                      ...new Array<number>(11).fill(0x40),
+                      0x4f
+                  ];
+        const sum = body.reduce((a, b) => a + b, 0);
+        midi.tracks[1].pushEvents(
+            MIDIMessage.systemExclusive(160, [
+                ...(system === "gs"
+                    ? [0x41, 0x10, 0x42, 0x12]
+                    : [0x43, 0x00, 0x4c]),
+                ...body,
+                (128 - (sum % 128)) % 128,
+                0xf7
+            ])
+        );
+        midi.controllerChange(170, 1, 0, lone[0] as MIDIController, lone[1]);
+        addNotes(midi, 0, [200]);
+        return midi;
+    };
+    const edited = make();
+    edited.modify([
+        at(
+            0,
+            channel(
+                system === "gs"
+                    ? { midiParams: { modulationDepth: "clear" } }
+                    : { controllers: new Map([[74, 100]]) }
+            )
+        )
+    ]);
+    const [inFile, inEdit] = [make(), edited].map(
+        (midi) =>
+            Math.round(
+                playTo(midi, 200).midiChannels[0].midiParameters
+                    .pitchWheelRange * 100
+            ) / 100
+    );
+    check(
+        `107. the bend range after a dump: ${name}`,
+        inFile === wanted && inEdit === wanted,
+        `${inFile} in the file, ${inEdit} after the edit`
     );
 }
 

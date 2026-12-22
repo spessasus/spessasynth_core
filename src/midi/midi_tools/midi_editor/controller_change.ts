@@ -3,6 +3,7 @@ import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
+import type { TrackedPart } from "../state_tracker/tracked_part";
 import type { EditContext } from "./types";
 import { type EventDecision, outputSystem, playingParts } from "./edit_rules";
 import { fileFineTune, wantedTune, warnOnce } from "./part_status";
@@ -215,8 +216,8 @@ function handleDataEntry(
         )
             restoreLSB = true;
     }
-    if (!restoreMSB && !restoreLSB) return;
-    if (!sameSelection) {
+    const restoresSelection = restoreMSB || restoreLSB;
+    if (restoresSelection && !sameSelection) {
         warnOnce(
             ctx,
             `selection ${channel}`,
@@ -240,18 +241,32 @@ function handleDataEntry(
             )
         );
     }
-    // A selection resets the data MSB, so the LSB would apply to a zeroed MSB
-    const dataMSB = reader.controllers[MIDIControllers.dataEntryMSB] >> 7;
-    if (e.data[0] === MIDIControllers.dataEntryLSB && dataMSB !== 0) {
+    // The event has one half of the data entry and the part joins it with the other half it has. A selection clears both,
+    // And a parameter that the edit wrote (a lock, a dump in single messages) leaves its own there.
+    // So the half that the part has in the file goes in before it
+    const isLSB = e.data[0] === MIDIControllers.dataEntryLSB;
+    const otherHalf = ({ controllers }: TrackedPart) => {
+        const value = controllers[MIDIControllers.dataEntryMSB];
+        return isLSB ? value >> 7 : value & 0x7f;
+    };
+    const half = otherHalf(reader);
+    if (
+        // One message sets it for all of them
+        (restoresSelection ||
+            readers.every((part) => otherHalf(source.parts[part]) === half)) &&
+        readers.some((part) => otherHalf(output.parts[part]) !== half)
+    )
         ctx.cursor.insertBefore(
             MIDIMessage.controllerChange(
                 e.ticks,
                 midiChannel,
-                MIDIControllers.dataEntryMSB,
-                dataMSB
+                isLSB
+                    ? MIDIControllers.dataEntryMSB
+                    : MIDIControllers.dataEntryLSB,
+                half
             )
         );
-    }
+    if (!restoresSelection) return;
     SpessaLog.info(
         `%cRestoring Non/Registered Parameter selection on %c${channel}%c. (Used by a kept data entry)`,
         ConsoleColors.info,

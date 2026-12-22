@@ -1226,6 +1226,21 @@ export class BasicMIDI {
         let loopStart = null;
         let loopEnd = null;
         let loopType = "hard" as "hard" | "soft";
+        // Touhou marks the loop with a single 0 of CC 2 and CC 4.
+        // A channel that also has other values of one uses it as a regular controller
+        const regularControllers = new Set<number>();
+        for (const { events } of this.tracks)
+            for (const { statusByte, data } of events)
+                if (
+                    (statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
+                    (data[0] === MIDIControllers.breathController ||
+                        data[0] === MIDIControllers.footController) &&
+                    data[1] !== 0
+                )
+                    regularControllers.add((statusByte << 8) | data[0]);
+        const isTouhouLoopPoint = ({ statusByte, data }: MIDIMessage) =>
+            data[1] === 0 &&
+            !regularControllers.has((statusByte << 8) | data[0]);
 
         for (
             let trackIndex = 0;
@@ -1253,8 +1268,8 @@ export class BasicMIDI {
                             switch (e.data[0]) {
                                 // Touhou
                                 case MIDIControllers.breathController: {
-                                    // For Touhou, the data value must be 0.
-                                    if (e.data[1] === 0) loopStart = e.ticks;
+                                    if (isTouhouLoopPoint(e))
+                                        loopStart = e.ticks;
                                     break;
                                 }
                                 // RPG Maker
@@ -1277,9 +1292,7 @@ export class BasicMIDI {
 
                                 // Touhou
                                 case MIDIControllers.footController: {
-                                    // For Touhou loops, the data value must be 0.
-                                    // Otherwise, it is a regular foot controller.
-                                    if (e.data[1] !== 0) break;
+                                    if (!isTouhouLoopPoint(e)) break;
                                     if (loopEnd === null) {
                                         loopType = "soft";
                                         loopEnd = e.ticks;

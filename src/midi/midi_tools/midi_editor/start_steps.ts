@@ -65,6 +65,18 @@ export function startSteps(ctx: EditContext, e: MIDIMessage) {
         ctx.pendingStep = next;
         ctx.pendingSysExTrack = -1;
         setLockOptions(ctx.locks, next.options, ctx.parts.length);
+        // A random pan that still waits for a place is no unit anymore once a locked pan turns it off.
+        // Every other lock can only change its value, a clear works for the whole song only
+        const { openParts, unitOrder } = ctx.locks;
+        for (const part of openParts) {
+            const { openUnits } = ctx.parts[part];
+            if (
+                unitOrder[part]?.has("randomPan") !== true &&
+                openUnits.delete("randomPan") &&
+                openUnits.size === 0
+            )
+                openParts.delete(part);
+        }
     }
 }
 
@@ -110,20 +122,20 @@ function writeStep(ctx: EditContext, step: EditStep) {
         ctx.locks.routing++;
     }
     const units = [...step.units];
-    // The synthesizer reads a User Drum Set at a program change, and the file has none left for a locked patch
+    // The synthesizer reads a User Drum Set at a program change, and the file has none left for a locked patch.
+    // Without one the change waits for the file's next program change, or for a patch that gets locked before it
     if (step.setup?.userDrumParams && hasSetup)
-        for (const [part, change] of ctx.options.channelChanges)
+        for (const [part, status] of ctx.parts.entries()) {
             if (
-                lockedPatch(change) &&
-                part >= 0 &&
-                part < ctx.parts.length &&
-                step.setup.userDrumParams.has(
+                !step.setup.userDrumParams.has(
                     ctx.output.parts[part].userDrumSet
                 )
-            ) {
-                ctx.parts[part].rewritesPatch = true;
+            )
+                continue;
+            status.rewritesPatch = true;
+            if (lockedPatch(ctx.options.channelChanges.get(part)))
                 units.push({ part, unit: "patch" });
-            }
+        }
     cursor.withTicks(ticks, () => {
         for (const { part, unit } of units) {
             // The file may not have the part

@@ -62,6 +62,10 @@ export interface ChannelModification {
      * - 120 to 125 (all sound off, reset all controllers, local control, all notes off, omni off and on):
      *   channel mode messages, they can't be locked.
      * - 126 and 127 (mono on and poly on): `midiParams.polyMode`. Clearing it also removes the file's 126 and 127.
+     *
+     * Some controllers mark the loop of a song, so a value that is set here can move it (see {@link BasicMIDI.loop}):
+     * 111 with a value of 0, 116 to 119 with any value, and 2 or 4 with a value of 0 when the channel has no other
+     * value for it.
      */
     controllers?: Map<MIDIController, ClearableParameter<number>>;
 
@@ -426,8 +430,8 @@ export interface PartStatus {
     fineTuneWritten: boolean;
 
     /**
-     * If the locked patch goes in again although the part has it: the synthesizer reads a User Drum Set only at a
-     * program change (see writeStep).
+     * If a User Drum Set change waits for the part's next program change (see writeStep). A locked patch goes in for it
+     * although the part has that patch. Any program change in the output ends it.
      */
     rewritesPatch: boolean;
 }

@@ -241,6 +241,22 @@ function writeUnit(
               )
             : unitForm(change, part, unit, system);
     if (!form) return true;
+    // The TONE MAP-0 NUMBER that the part got before the lock would still pick the map of a locked bank LSB of 0
+    if (
+        unit === `controller${MIDIControllers.bankSelectLSB}` &&
+        !BankSelectHacks.isSystemXG(system) &&
+        ctx.output.parts[part].toneMap0 !== 0
+    ) {
+        const toneMap = findPlace(
+            ctx,
+            part,
+            parameterForm(part, "toneMap0", 0, system),
+            unit,
+            firstNote
+        );
+        if (!toneMap) return false;
+        put(ctx, toneMap, part, unit);
+    }
     const placement = findPlace(
         ctx,
         part,
@@ -471,7 +487,8 @@ function unitForm(
  * - The XG drum bank switches a melodic part to Drum Setup 2, so the patch goes in first there. That often leaves no
  *   drum map to write.
  * - A program change takes the bank selects that wait for one, they go in again after it.
- * - A melodic GS program change takes the TONE MAP-0 NUMBER of the file, so a locked patch puts it back to 0 before.
+ * - A melodic GS program change takes the TONE MAP-0 NUMBER, so the one of the kit goes in before it (0 for a locked
+ *   patch) and the file's that waits for the next program change after it.
  * - A program change resets the drum values and takes the User Drum Set edits that wait for one. Only the locked drum
  *   values go in again (see openWrittenUnits and the limits of MIDIEditor).
  *
@@ -484,7 +501,8 @@ function unitForm(
 function writeKit(ctx: EditContext, part: number, firstNote: boolean) {
     const kit = wantedKit(ctx, part);
     if (!kit) return true;
-    const { drumMap, patch, isPatchLocked, nextBank } = kit;
+    const { drumMap, patch, isPatchLocked, nextBank, toneMap, nextToneMap } =
+        kit;
     const status = ctx.parts[part];
     const output = ctx.output.parts[part];
     const system = outputSystem(ctx);
@@ -500,11 +518,10 @@ function writeKit(ctx: EditContext, part: number, firstNote: boolean) {
         if (!patch || !(isForced || missingFromKit(ctx, part, kit).patch))
             return true;
         if (
-            isPatchLocked &&
             !isXG &&
             takesToneMap(patch) &&
-            output.toneMap0 !== 0 &&
-            !write(parameterForm(part, "toneMap0", 0, system))
+            output.toneMap0 !== toneMap &&
+            !write(parameterForm(part, "toneMap0", toneMap, system))
         )
             return false;
         SpessaLog.info(
@@ -542,7 +559,12 @@ function writeKit(ctx: EditContext, part: number, firstNote: boolean) {
             return false;
     }
     if (!writePatch()) return false;
-    status.rewritesPatch = false;
+    if (
+        nextToneMap !== undefined &&
+        missingFromKit(ctx, part, kit).nextToneMap &&
+        !write(parameterForm(part, "toneMap0", nextToneMap, system))
+    )
+        return false;
     return (
         nextBank === undefined ||
         !missingFromKit(ctx, part, kit).nextBank ||
@@ -575,7 +597,27 @@ export function openMovedKits(ctx: EditContext, written: readonly number[]) {
         const kit = wantedKit(ctx, part);
         if (!kit) continue;
         const missing = missingFromKit(ctx, part, kit);
-        if (missing.drumMap || missing.patch || missing.nextBank)
+        // On a channel the part shares, no message can write its drum values again after the drum map reset them
+        if (
+            missing.drumMap &&
+            !missing.patch &&
+            !missing.nextBank &&
+            !missing.nextToneMap &&
+            !BankSelectHacks.isSystemXG(outputSystem(ctx)) &&
+            ctx.locks.unitOrder[part]?.has("drums") === true &&
+            !ctx.parts[part].openUnits.has("drums") &&
+            ctx.output.parts[part].rxChannel >= 0 &&
+            ctx.output.soleChannelOf(part) === undefined
+        ) {
+            warnOnce(
+                ctx,
+                `drum map ${part}`,
+                `Part ${part} stays on its drum map: the file's drum map ${kit.drumMap} would reset the locked drum ` +
+                    "values, and the part has no channel of its own to get them again."
+            );
+            continue;
+        }
+        if (Object.values(missing).includes(true))
             openUnit(ctx, part, "patch", undefined);
     }
 }

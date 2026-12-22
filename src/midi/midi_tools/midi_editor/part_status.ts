@@ -12,7 +12,12 @@ import {
     takesToneMap
 } from "../state_tracker/part_rules";
 import type { EditContext, PartStatus } from "./types";
-import { leadPart, outputSystem, parameterMeaning } from "./edit_rules";
+import {
+    decideChannelParam,
+    leadPart,
+    outputSystem,
+    parameterMeaning
+} from "./edit_rules";
 import { SpessaLog } from "../../../utils/loggin";
 import { lockedPatch, setsFineTune, splitTune } from "./lock_units";
 
@@ -53,6 +58,14 @@ export interface PartKit {
      */
     readonly nextBank:
         { readonly bankMSB: number; readonly bankLSB: number } | undefined;
+    /**
+     * The TONE MAP-0 NUMBER in effect with the patch, 0 when the edit deletes the file's.
+     */
+    readonly toneMap: number;
+    /**
+     * The TONE MAP-0 NUMBER that waits for the file's next program change, undefined like {@link nextBank}.
+     */
+    readonly nextToneMap: number | undefined;
 }
 
 /**
@@ -100,7 +113,9 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
             drumMap,
             patch: { ...patchSelection(patch, system), isGMGSDrum: isDrum },
             isPatchLocked: true,
-            nextBank: undefined
+            nextBank: undefined,
+            toneMap: 0,
+            nextToneMap: undefined
         };
     }
     if (drumMap === undefined) return undefined;
@@ -115,18 +130,27 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
             drumMap,
             patch: undefined,
             isPatchLocked: false,
-            nextBank: undefined
+            nextBank: undefined,
+            toneMap: 0,
+            nextToneMap: undefined
         };
-    // A locked bank select wins over the file's.
+    // A locked bank select wins over the file's, and a cleared one leaves the bank of a part without bank selects.
     // A damaged file can hold values above 127, which no message takes
-    const bankValue = (cc: MIDIController, file: number) => {
+    const bankValue = (cc: MIDIController, file: number, cleared: number) => {
         const lock = change?.controllers?.get(cc);
-        return lock === "clear" ? 0 : (lock ?? file & 0x7f);
+        return lock === "clear" ? cleared : (lock ?? file & 0x7f);
     };
+    const clearedMSB =
+        isXG && isDrum
+            ? BankSelectHacks.getDrumBank(system)
+            : BankSelectHacks.getDefaultBank(system);
     const bank = (bankMSB: number, bankLSB: number) => ({
-        bankMSB: bankValue(MIDIControllers.bankSelect, bankMSB),
-        bankLSB: bankValue(MIDIControllers.bankSelectLSB, bankLSB)
+        bankMSB: bankValue(MIDIControllers.bankSelect, bankMSB, clearedMSB),
+        bankLSB: bankValue(MIDIControllers.bankSelectLSB, bankLSB, 0)
     });
+    const keepsToneMap =
+        decideChannelParam(ctx.options, part, { parameter: "toneMap0" }) ===
+        "keep";
     return {
         drumMap,
         patch: {
@@ -135,7 +159,9 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
             isGMGSDrum: isDrum
         },
         isPatchLocked: false,
-        nextBank: bank(source.patch.bankMSB, source.patch.bankLSB)
+        nextBank: bank(source.patch.bankMSB, source.patch.bankLSB),
+        toneMap: keepsToneMap ? source.activeToneMap : 0,
+        nextToneMap: keepsToneMap ? source.toneMap0 : 0
     };
 }
 
@@ -149,7 +175,7 @@ export function missingFromKit(ctx: EditContext, part: number, kit: PartKit) {
     const { system } = ctx.output;
     const has = ctx.output.parts[part];
     const isXG = BankSelectHacks.isSystemXG(system);
-    const { drumMap, patch, isPatchLocked, nextBank } = kit;
+    const { drumMap, patch, nextBank, toneMap, nextToneMap } = kit;
     // A bank the part doesn't receive (any in GM, a melodic one on XG part 10) is not missing, it would be written
     // Again and again
     const isMSBMissing = (value: number, wanted: number) =>
@@ -166,16 +192,17 @@ export function missingFromKit(ctx: EditContext, part: number, kit: PartKit) {
                 isLSBMissing(has.programBankLSB, patch.bankLSB) ||
                 (!ignoresMSB &&
                     isMSBMissing(has.programBankMSB, patch.bankMSB)) ||
-                // The file's TONE MAP-0 NUMBER picks the map of bank LSB 0 there
-                (isPatchLocked &&
-                    !isXG &&
+                // The TONE MAP-0 NUMBER picks the map of bank LSB 0 there
+                (!isXG &&
                     takesToneMap(patch) &&
                     patch.bankLSB === 0 &&
-                    has.activeToneMap !== 0)),
+                    has.activeToneMap !== toneMap)),
         nextBank:
             nextBank !== undefined &&
             (isMSBMissing(has.patch.bankMSB, nextBank.bankMSB) ||
-                isLSBMissing(has.patch.bankLSB, nextBank.bankLSB))
+                isLSBMissing(has.patch.bankLSB, nextBank.bankLSB)),
+        nextToneMap:
+            !isXG && nextToneMap !== undefined && has.toneMap0 !== nextToneMap
     };
 }
 
@@ -200,10 +227,11 @@ export function patchSelection(patch: MIDIPatch, system: MIDISystem) {
 }
 
 /**
- * Checks if a part plays drums for the key shift: its drum flag is set, or on XG its drum map is not melodic.
+ * Checks if a part plays drums for the key shift: its drum flag is set, or on XG its bank selects a drum kit.
  * The output tracker has no sound bank lookup. The XG SFX kit (bank 126) off channel 10 leaves the flag off, but it
- * counts as drums here the way XG devices play it (it has Drum Setup 2). The synth plays it melodic only with a sound
- * bank that has no SFX kit at bank 126.
+ * counts as drums here the way XG devices play it. The synth plays it melodic only with a sound bank that has no SFX
+ * kit at bank 126.
+ * An XG part on a drum map can still play a melodic bank, so the map doesn't decide it.
  * @param ctx The edit context.
  * @param part The part.
  */
@@ -211,7 +239,9 @@ export function isDrumPart(ctx: EditContext, part: number) {
     return (
         ctx.output.parts[part].drumFlag ||
         (outputSystem(ctx) === "xg" &&
-            ctx.output.parts[part].drumMap !== MELODIC_MAP)
+            BankSelectHacks.selectsXGDrumKit(
+                ctx.output.parts[part].programBankMSB
+            ))
     );
 }
 
