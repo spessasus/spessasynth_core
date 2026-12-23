@@ -39,7 +39,7 @@ function run(midi: BasicMIDI) {
 const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     m.addEvent(ticks, track, MIDIMessageTypes.midiPort, [p]);
 
-// 1. MuseScore: the channel setup is on a track without notes, its port event comes after the setup.
+// MuseScore: the channel setup is on a track without notes, its port event comes after the setup.
 // Testcase: musescore/Undertale_Yellow_OST.mid ("Harpsichord" setup track for port B)
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -63,7 +63,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const { parsed, synths } = run(m);
     check(
         parsed.tracks[2].port === 1,
-        "1. the setup track starts on its first port",
+        "the setup track starts on its first port",
         `port ${parsed.tracks[2].port}`
     );
     for (const [i, s] of synths.entries()) {
@@ -71,13 +71,13 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         check(
             s.midiChannels[16 + 3].patch.program === 6 &&
                 s.midiChannels[3].patch.program === 0,
-            `1. the setup reaches port B (${label})`,
+            `the setup reaches port B (${label})`,
             `B ${s.midiChannels[16 + 3].patch.program}, A ${s.midiChannels[3].patch.program}`
         );
     }
 }
 
-// 2. A port without notes gets no channels: its voice messages and part SysEx are dropped,
+// A port without notes gets no channels: its voice messages and part SysEx are dropped.
 // But a reset there resets the whole device, like on real hardware (verified on 88emu).
 // Testcase: KYCMID/43551.KYC.mid (a reset and part setup for an unused port B after port A's)
 {
@@ -123,7 +123,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             parsed.getPortOffset(1) === 16 &&
             parsed.getPortOffset(12) === 64 &&
             parsed.midiChannelCount === 16,
-        "2. silent ports keep their position, port 12's empty group goes after group 0, only 16 channels",
+        "silent ports keep their position, port 12's empty group goes after group 0, only 16 channels",
         `${parsed.getPortOffset(0)} ${parsed.getPortOffset(1)} ${parsed.getPortOffset(12)}`
     );
     for (const [i, s] of synths.entries()) {
@@ -132,13 +132,13 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             s.midiChannels.length === 16 &&
                 s.midiChannels[10].midiParameters.drumMap === 0 &&
                 s.midiChannels[0].patch.program === 0,
-            `2. port B's reset clears port A's drum part, port B's part SysEx and port 12 don't reach it (${label})`,
+            `port B's reset clears port A's drum part, port B's part SysEx and port 12 don't reach it (${label})`,
             `channels ${s.midiChannels.length}, map ${s.midiChannels[10].midiParameters.drumMap}, program ${s.midiChannels[0].patch.program}`
         );
     }
 }
 
-// 3. A track switching ports: the lower port gets the first offset, the switch is followed.
+// A track switching ports: the lower port gets the first offset, the switch is followed.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("switch", 0);
@@ -155,7 +155,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         parsed.tracks[1].port === 0 &&
             parsed.getPortOffset(0) === 0 &&
             parsed.getPortOffset(1) === 16,
-        "3. the first port gets channels 0 to 15",
+        "the first port gets channels 0 to 15",
         `port ${parsed.tracks[1].port}, offsets ${parsed.getPortOffset(0)} ${parsed.getPortOffset(1)}`
     );
     for (const [i, s] of synths.entries()) {
@@ -163,13 +163,13 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         check(
             s.midiChannels[2].patch.program === 10 &&
                 s.midiChannels[18].patch.program === 20,
-            `3. each port gets its own program (${label})`,
+            `each port gets its own program (${label})`,
             `${s.midiChannels[2].patch.program} ${s.midiChannels[18].patch.program}`
         );
     }
 }
 
-// 4. A MIDI Port event without data is ignored, it does not mute the rest of its track.
+// A MIDI Port event without data is ignored, it does not mute the rest of its track.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("notes", 0);
@@ -185,13 +185,13 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         const label = i === 0 ? "playback" : "seek";
         check(
             s.midiChannels[0].patch.program === 30,
-            `4. the program change after an empty port event still plays (${label})`,
+            `the program change after an empty port event still plays (${label})`,
             String(s.midiChannels[0].patch.program)
         );
     }
 }
 
-// 5. External playback: a port without notes only sends fully global SysEx (like a reset), nothing else.
+// External playback: a port without notes only sends fully global SysEx (like a reset), nothing else.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     port(m, 0, 0, 1);
@@ -232,12 +232,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const program = sent.some((msg) => (msg[0] & 0xf0) === 0xc0);
     check(
         sysEx.length > 0 && sysEx.every((msg) => isReset(msg)) && !program,
-        "5. only the reset goes out from port B, no part SysEx and no program change",
+        "only the reset goes out from port B, no part SysEx and no program change",
         `SysEx ${sysEx.length}, all resets ${sysEx.every((msg) => isReset(msg))}, program ${program}`
     );
 }
 
-// 6. No track with notes names a port: a setup track's port says nothing about routing, its setup reaches the notes.
+// No track with notes names a port: a setup track's port says nothing about routing, its setup reaches the notes.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("setup", 1);
@@ -256,7 +256,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const { parsed, synths } = run(m);
     check(
         !parsed.isMultiPort,
-        "6. the file is not multi-port",
+        "the file is not multi-port",
         `isMultiPort ${parsed.isMultiPort}`
     );
     for (const [i, s] of synths.entries()) {
@@ -264,14 +264,14 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         check(
             s.midiChannels.length === 16 &&
                 s.midiChannels[0].patch.program === 40,
-            `6. the setup reaches the notes (${label})`,
+            `the setup reaches the notes (${label})`,
             `channels ${s.midiChannels.length}, program ${s.midiChannels[0].patch.program}`
         );
     }
 }
 
-// 7. A track without a port event uses the lowest port that plays notes,
-// Not a starting port that a track switched away from before its notes.
+// A track without a port event uses the lowest port that plays notes.
+// It doesn't use a starting port that a track switched away from before its notes.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("starts on 0, plays on 1", 0);
@@ -297,12 +297,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             parsed.getPortOffset(0) === 0 &&
             parsed.getPortOffset(1) === 16 &&
             parsed.midiChannelCount === 48,
-        "7. the track without a port uses port 1, port 0 keeps its position",
+        "the track without a port uses port 1, port 0 keeps its position",
         `port ${parsed.tracks[3].port}, offsets ${parsed.getPortOffset(0)} ${parsed.getPortOffset(1)} ${parsed.getPortOffset(2)}`
     );
 }
 
-// 8. A stray port event after the last note reserves no channels.
+// A stray port event after the last note reserves no channels.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("notes", 0);
@@ -316,12 +316,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             parsed.midiChannelCount === 16 &&
             !parsed.isMultiPort &&
             synths.every((s) => s.midiChannels.length === 16),
-        "8. the stray port gets no channels, the file is not multi-port",
+        "the stray port gets no channels, the file is not multi-port",
         `offset ${parsed.getPortOffset(1)}, multi-port ${parsed.isMultiPort}`
     );
 }
 
-// 9. usedParts routes like the sequencer: a track starting on a port without notes counts where it plays.
+// The used parts route like the sequencer: a track starting on a port without notes counts where it plays.
 // Testcase: GEOCITIES_MIDI_ARCHIVE/5/5x.MID (starts on port 9, plays on ports 0 to 3)
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -340,23 +340,24 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             used.has(0) &&
             used.has(18) &&
             parsed.getPortOffset(9) === 80,
-        "9. the used channels are port 0 channel 1 and port 1 channel 3",
+        "the used channels are port 0 channel 1 and port 1 channel 3",
         `used ${[...used].join(",")}, port 9 offset ${parsed.getPortOffset(9)}`
     );
 
-    // 10. A copy keeps the routing
+    // A copy keeps the routing
     const copy = BasicMIDI.copyFrom(parsed);
     check(
         [0, 1, 9].every(
             (p) => copy.getPortOffset(p) === parsed.getPortOffset(p)
         ),
-        "10. a copy routes like the original",
+        "a copy routes like the original",
         [0, 1, 9].map((p) => `${p}:${copy.getPortOffset(p)}`).join(" ")
     );
 }
 
-// 11. The editor follows the ports too: clearing port B's channel 4 removes the MuseScore-style setup track's
-// Program change (port event after it) and port B's notes, port A's channel 4 stays.
+// The editor follows the ports too.
+// Clearing port B's channel 4 removes port B's notes and the program change of the MuseScore-style setup track.
+// That one has its port event after it. Port A's channel 4 stays.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("A notes", 0);
@@ -386,14 +387,15 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         ).length;
     check(
         voice(2) === 0 && voice(3) === 0 && voice(1) === 3,
-        "11. port B's channel is cleared everywhere, port A's channel stays",
+        "port B's channel is cleared everywhere, port A's channel stays",
         `A ${voice(1)}, B setup ${voice(2)}, B notes ${voice(3)}`
     );
 }
 
-// 11b. Port wraps the editor writes on a track without a port event keep the track's start port: the conductor
-// Track's block A setup still reaches port A after the random pan locks of parts 32 and 33 (port C, listening to
-// Port A through RX PORT) come back right after the conductor's pans, wrapped for port C
+// Port wraps the editor writes on a track without a port event keep the track's start port.
+// Parts 32 and 33 (port C) listen to port A through RX PORT and lock random pan on.
+// Their locks come back right after the conductor's pans, wrapped for port C.
+// The conductor track's block A setup still reaches port A after them
 {
     const m = new MIDIBuilder({ name: "wraps", format: 1 });
     const conductor = m.tracks[0];
@@ -456,17 +458,16 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         parsed.tracks[0].port === 0 &&
             ports.includes("600:2") &&
             ports.includes("700:2"),
-        "11b. port wraps on the conductor track keep it on port A",
+        "port wraps on the conductor track keep it on port A",
         `port ${parsed.tracks[0].port}, port events ${ports}`
     );
 }
 
-// 12. A soft loop jump puts the tracks back on the ports they have at the loop start.
+// A soft loop jump puts the tracks back on the ports they have at the loop start.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
     m.addTrack("switching", 0);
-    // RPG Maker loop start (CC 111 = 0), a soft loop. After the track's port event,
-    // So the jump does not replay it
+    // RPG Maker loop start (CC 111 = 0), a soft loop. After the track's port event, so the jump does not replay it
     m.controllerChange(5, 1, 0, 111, 0);
     m.programChange(10, 1, 0, 10);
     m.noteOn(20, 1, 0, 60, 100);
@@ -494,12 +495,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         parsed.loop.type === "soft" &&
             synth.midiChannels[0].patch.program === 10 &&
             synth.midiChannels[16].patch.program === 30,
-        "12. after the loop jump the program change goes to port 0 again, port 1 keeps its program",
+        "after the loop jump the program change goes to port 0 again, port 1 keeps its program",
         `loop ${parsed.loop.type}, port 0 ${synth.midiChannels[0].patch.program}, port 1 ${synth.midiChannels[16].patch.program}`
     );
 }
 
-// 13. The used channels survive a metadata-only copy (spessasynth_lib's MIDIData has no timeline).
+// The used channels survive a metadata-only copy (spessasynth_lib's MIDIData has no timeline).
 // Port 1 is device port B, so channel 3 there is channel 18
 {
     class MetadataOnly extends BasicMIDI {
@@ -518,12 +519,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     const used = copy.usedParts;
     check(
         copy.timeline.length === 0 && used.size === 1 && used.has(18),
-        "13. the copy reports the used channel without a timeline",
+        "the copy reports the used channel without a timeline",
         `timeline ${copy.timeline.length}, used ${[...used].join(",")}`
     );
 }
 
-// 14. A track whose only notes have velocity 0 does not count as playing:
+// A track whose only notes have velocity 0 does not count as playing:
 // The setup track's port still says nothing about routing, its setup reaches the notes.
 {
     const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -546,13 +547,13 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         const label = i === 0 ? "playback" : "seek";
         check(
             s.midiChannels[0].patch.program === 40,
-            `14. the setup reaches the notes (${label})`,
+            `the setup reaches the notes (${label})`,
             `program ${s.midiChannels[0].patch.program}`
         );
     }
 }
 
-// 15. Ports are device ports, whole empty groups of 4 are packed away
+// Ports are device ports, whole empty groups of 4 are packed away
 {
     const offsets = (order: number[]) => {
         const m = new MIDIBuilder({ name: "ports", format: 1 });
@@ -567,58 +568,58 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     };
     check(
         offsets([1, 0]) === "16,0",
-        "15. port 1 before port 0 still gives A and B",
+        "port 1 before port 0 still gives A and B",
         offsets([1, 0])
     );
     check(
         offsets([0, 2]) === "0,32",
-        "15. ports 0 and 2 stay A and C",
+        "ports 0 and 2 stay A and C",
         offsets([0, 2])
     );
     check(
         offsets([2, 0]) === "32,0",
-        "15. ports 2 and 0 stay C and A",
+        "ports 2 and 0 stay C and A",
         offsets([2, 0])
     );
     check(
         offsets([1, 2]) === "16,32",
-        "15. ports 1 and 2 stay B and C",
+        "ports 1 and 2 stay B and C",
         offsets([1, 2])
     );
     check(
         offsets([0, 15]) === "0,112",
-        "15. port 15 keeps position D in the second group",
+        "port 15 keeps position D in the second group",
         offsets([0, 15])
     );
     check(
         offsets([9, 7]) === "80,48",
-        "15. group 1 (port 7) comes before group 2 (port 9), positions stay",
+        "group 1 (port 7) comes before group 2 (port 9), positions stay",
         offsets([9, 7])
     );
     check(
         offsets([0, 3]) === "0,48",
-        "15. ports 0 and 3 stay A and D",
+        "ports 0 and 3 stay A and D",
         offsets([0, 3])
     );
     check(
         offsets([0, 3, 4]) === "0,48,64",
-        "15. port 4 starts the second group",
+        "port 4 starts the second group",
         offsets([0, 3, 4])
     );
     check(
         offsets([1, 3]) === "16,48",
-        "15. ports 1 and 3 stay B and D",
+        "ports 1 and 3 stay B and D",
         offsets([1, 3])
     );
-    check(offsets([2]) === "32", "15. port 2 alone stays C", offsets([2]));
+    check(offsets([2]) === "32", "port 2 alone stays C", offsets([2]));
     check(
         offsets([1, 5]) === "16,80",
-        "15. port 5 is the second group's B",
+        "port 5 is the second group's B",
         offsets([1, 5])
     );
 }
 
-// 16. The analyzer resolves part channels from the port the message arrives on, like the synth
+// The analyzer resolves part channels from the port the message arrives on, like the synth
 {
     // GS part 1 (channel 0) volume 100
     const gs = [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19, 0x64, 0x32, 0xf7];
@@ -628,12 +629,12 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
     };
     check(
         channelOf(0) === 0 && channelOf(1) === 16 && channelOf(-1) === -1,
-        "16. a GS part message from port B reaches channel 16, from a port without channels none",
+        "a GS part message from port B reaches channel 16, from a port without channels none",
         `${channelOf(0)} ${channelOf(1)} ${channelOf(-1)}`
     );
 }
 
-// 17. Seeking sends part SysEx controllers to the part, not to the channel number the part receives.
+// Seeking sends part SysEx controllers to the part, not to the channel number the part receives.
 // Part 16 (channel 15) receives channel 2 and gets its own pan, part 3 (channel 2) another pan.
 // Testcase: GEORGY.MID
 {
@@ -668,14 +669,14 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
         const pan = (c: number) => s.midiChannels[c].midiControllers[10] >> 7;
         check(
             pan(15) === 100 && pan(2) === 70,
-            `17. a part SysEx pan stays with its part (${label})`,
+            `a part SysEx pan stays with its part (${label})`,
             `channel 15 ${pan(15)}, channel 2 ${pan(2)}`
         );
     }
 }
 
-// 18. Seeking matches playback when the routing or the state changes on the way:
-// A controller sent before a part starts receiving its channel doesn't reach that part,
+// Seeking matches playback when the routing or the state changes on the way:
+// A controller sent before a part starts receiving its channel doesn't reach that part.
 // A reset clears the controllers sent before it, and a part with Rx OFF misses what is sent meanwhile
 {
     const gs = (addr: number[], value: number) =>
@@ -736,13 +737,13 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             cc(15, MIDIControllers.pan) === 64 &&
                 cc(4, MIDIControllers.mainVolume) === 100 &&
                 cc(4, MIDIControllers.pan) === 20,
-            `18. routing and resets on the way are followed (${label})`,
+            `routing and resets on the way are followed (${label})`,
             `ch15 pan ${cc(15, MIDIControllers.pan)}, ch4 volume ${cc(4, MIDIControllers.mainVolume)}, ch4 pan ${cc(4, MIDIControllers.pan)}`
         );
     }
 }
 
-// 19. A reset message the synth ignores (GS reset with data 01) doesn't make the seek drop the saved controllers
+// A reset message the synth ignores (GS reset with data 01) doesn't make the seek drop the saved controllers
 {
     const m = new MIDIBuilder({ name: "ignored reset", format: 1 });
     m.addTrack("notes", 0);
@@ -763,14 +764,14 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             s.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >> 7;
         check(
             volume === 30,
-            `19. an ignored reset keeps the controllers (${label})`,
+            `an ignored reset keeps the controllers (${label})`,
             `volume ${volume}`
         );
     }
 }
 
-// 22. After an internal seek, the events end like playback's: a value set before a reset comes before the reset's
-// Event, so a listener that follows them in order ends with the reset's value like the synth.
+// After an internal seek, the events end like playback's: a value set before a reset comes before the reset's event.
+// So a listener that follows them in order ends with the reset's value like the synth.
 // And a note held at the seek point isn't struck when playback resumes
 {
     const m = new MIDIBuilder({ name: "seek events", format: 1 });
@@ -825,7 +826,7 @@ const port = (m: MIDIBuilder, track: number, ticks: number, p: number) =>
             synth.midiChannels[0].midiControllers[MIDIControllers.pan] >> 7 ===
                 64 &&
             !struck,
-        "22. seek events end like playback (a value before a reset comes before it) and held notes are not struck again",
+        "seek events end like playback (a value before a reset comes before it) and held notes are not struck again",
         `last pan event ${lastPan}, last reset event ${lastReset}, synth pan ${synth.midiChannels[0].midiControllers[MIDIControllers.pan] >> 7}, note struck ${struck}`
     );
 }
@@ -844,7 +845,7 @@ const playFor = (
     }
 };
 
-// 23. Playing to the end and seeking to the end (time or ticks) play every event of the last tick and nothing after it.
+// Playing to the end and seeking to the end (time or ticks) play every event of the last tick and nothing after it.
 // The stop's sustain off comes last. 23b. The same when a loop end marker after the last note sets the end
 for (const loopEnd of [false, true]) {
     const name = loopEnd ? "23b" : "23";
@@ -933,7 +934,7 @@ for (const loopEnd of [false, true]) {
     );
 }
 
-// 23c. With looping on, the tick after a seek to the end loops like playback, with looping off it ends the song once.
+// With looping on, the tick after a seek to the end loops like playback, with looping off it ends the song once.
 // The tempo change makes the summed seek time come out one float rounding step short of the duration
 {
     const m = new MIDIBuilder({
@@ -984,13 +985,13 @@ for (const loopEnd of [false, true]) {
                           lastTick < jump &&
                           seq.currentTime < parsed.duration / 2
                     : ended === 1,
-                `23c. loop count ${loopCount}, ${external ? "external" : "internal"}: the next tick ${loopCount ? "plays the last tick and loops" : "ends the song"}`,
+                `loop count ${loopCount}, ${external ? "external" : "internal"}: the next tick ${loopCount ? "plays the last tick and loops" : "ends the song"}`,
                 `${events.join(", ")}, time ${seq.currentTime}`
             );
         }
 }
 
-// 23d. The loop end is exclusive: nothing at its tick plays before the jump (that tick repeats the loop start).
+// The loop end is exclusive: nothing at its tick plays before the jump (that tick repeats the loop start).
 // The jump's all-off ends the held note on channel 3
 {
     const m = new MIDIBuilder({ name: "loop end tick", format: 1 });
@@ -1037,12 +1038,12 @@ for (const loopEnd of [false, true]) {
             !before.includes("146 67 100") &&
             !before.includes("144 62 100") &&
             log.slice(jump).includes("179 123 0"),
-        "23d. nothing at the loop end tick plays before the jump, the all-off ends the held note",
+        "nothing at the loop end tick plays before the jump, the all-off ends the held note",
         before.slice(-4).join(", ")
     );
 }
 
-// 23e. A loop end set past the last event loops once its time comes, a loop that starts at or after its end doesn't loop
+// A loop end set past the last event loops once its time comes, a loop that starts at or after its end doesn't loop
 for (const valid of [true, false]) {
     const m = new MIDIBuilder({ name: "loop past end", format: 1 });
     m.addTrack("notes", 0);
@@ -1069,11 +1070,13 @@ for (const valid of [true, false]) {
             ? events.includes("loopCountChange")
             : !events.includes("loopCountChange") &&
                   events.includes("songEnded"),
-        `23e. ${valid ? "a loop end past the last event loops" : "a loop starting after its end plays to the end"}`,
+        valid
+            ? "a loop end past the last event loops"
+            : "a loop starting after its end plays to the end",
         events.filter((e) => e !== "timeChange").join(", ")
     );
 }
-// 23f. A seek to the end (or anywhere after the loop end) with an active loop stops before the loop end's tick.
+// A seek to the end (or anywhere after the loop end) with an active loop stops before the loop end's tick.
 // A fade after the loop end doesn't carry into the loop
 for (const target of [
     "end",
@@ -1106,12 +1109,12 @@ for (const target of [
         synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
     check(
         volume === 100,
-        `23f. the seek to ${target} stops at the loop end, the later fade doesn't apply`,
+        `the seek to ${target} stops at the loop end, the later fade doesn't apply`,
         String(volume)
     );
 }
 
-// 23g. Paused with looping on, a seek to the end then play gives the same result on both sides of the duration.
+// Paused with looping on, a seek to the end then play gives the same result on both sides of the duration.
 // The summed time lands below it with the tempo change and above it in the other shape.
 // A loop that ends at the song end restarts the song like a finished one, a loop end marker before the last event loops
 for (const [tempo, step, tempoChange, marker] of [
@@ -1157,12 +1160,12 @@ for (const [tempo, step, tempoChange, marker] of [
     check(
         counts.join(",") === (marker ? "1" : "") &&
             seq.currentTime < parsed.duration / 2,
-        `23g. tempo ${tempo}${marker ? " with a loop end marker" : ""}, play after a paused seek to the end ${marker ? "loops" : "restarts"}`,
+        `tempo ${tempo}${marker ? " with a loop end marker" : ""}, play after a paused seek to the end ${marker ? "loops" : "restarts"}`,
         `loop counts ${counts.join(",")}, time ${seq.currentTime}`
     );
 }
 
-// 23g2. A song that finished with looping off restarts from the beginning when looping is turned on before play
+// A song that finished with looping off restarts from the beginning when looping is turned on before play
 {
     const m = new MIDIBuilder({ name: "finished then loop", format: 1 });
     m.addTrack("notes", 0);
@@ -1196,12 +1199,12 @@ for (const [tempo, step, tempoChange, marker] of [
         ended &&
             counts.length === 0 &&
             seq.currentTime < parsed.midiTicksToSeconds(480),
-        "23g2. a finished song restarts from the beginning after looping is turned on",
+        "a finished song restarts from the beginning after looping is turned on",
         `ended ${ended}, loop counts ${counts.join(",")}, time ${seq.currentTime}`
     );
 }
 
-// 23h. A callback that switches songs, or pauses, in the middle of a tick: nothing more of the old song plays in that tick.
+// A callback that switches songs, or pauses, in the middle of a tick: nothing more of the old song plays in that tick.
 // The new song keeps its own timing
 for (const action of ["switch", "pause", "seek"] as const) {
     const song = (name: string, volume: number, marker: boolean) => {
@@ -1258,7 +1261,7 @@ for (const action of ["switch", "pause", "seek"] as const) {
         const at = before[before.length - 1];
         check(
             volume() === 20 && Math.abs(at - 1) < 0.01,
-            "23h. a seek in a callback that lands on the same event keeps the timing",
+            "a seek in a callback that lands on the same event keeps the timing",
             `volume ${volume()} at ${at}`
         );
         continue;
@@ -1270,7 +1273,7 @@ for (const action of ["switch", "pause", "seek"] as const) {
     if (action === "pause") {
         check(
             afterTick === 100,
-            "23h. a pause in a callback stops the rest of the tick",
+            "a pause in a callback stops the rest of the tick",
             String(afterTick)
         );
         continue;
@@ -1282,12 +1285,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
     const late = volume();
     check(
         afterTick === 100 && early === 100 && late === 90,
-        "23h. a song switch in a callback stops the old song's tick, the new song keeps its timing",
+        "a song switch in a callback stops the old song's tick, the new song keeps its timing",
         `after the tick ${afterTick}, at 0.06 s ${early}, at 0.17 s ${late}`
     );
 }
 
-// 23i. Turning the loop off while waiting at a loop end with no event on its tick keeps the later events on time.
+// Turning the loop off while waiting at a loop end with no event on its tick keeps the later events on time.
 // A seek past an active loop end reports the loop end's time
 {
     const m = new MIDIBuilder({ name: "loop off", format: 1 });
@@ -1324,7 +1327,7 @@ for (const action of ["switch", "pause", "seek"] as const) {
     }
     check(
         Math.abs(at - 1) < 0.01,
-        "23i. the volume at tick 960 comes at 1 s after the loop is turned off",
+        "the volume at tick 960 comes at 1 s after the loop is turned off",
         `at ${at}`
     );
     const times = new Array<number>();
@@ -1344,12 +1347,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
         tickTime === loopEnd &&
             times[0] === loopEnd &&
             seek.currentTime === loopEnd,
-        "23i. a seek past an active loop end reports the loop end's time",
+        "a seek past an active loop end reports the loop end's time",
         `ticks seek ${tickTime}, time seek ${times[0]}, current ${seek.currentTime}, loop end ${loopEnd}`
     );
 }
 
-// 23h2. A callback that seeks back to the start: the rest of that tick doesn't replay the song at once
+// A callback that seeks back to the start: the rest of that tick doesn't replay the song at once
 {
     const m = new MIDIBuilder({ name: "seek back", format: 1 });
     m.addTrack("notes", 0);
@@ -1390,12 +1393,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
         synth.midiChannels[0].midiControllers[MIDIControllers.mainVolume] >> 7;
     check(
         seeked && volume === 100,
-        "23h2. a seek back from a callback waits for the next tick",
+        "a seek back from a callback waits for the next tick",
         `seeked ${seeked}, volume ${volume}`
     );
 }
 
-// 23j. A pause from an event callback, then play: the next event still comes at its own time
+// A pause from an event callback, then play: the next event still comes at its own time
 {
     const m = new MIDIBuilder({ name: "pause in callback", format: 1 });
     m.addTrack("notes", 0);
@@ -1443,13 +1446,13 @@ for (const action of ["switch", "pause", "seek"] as const) {
     }
     check(
         paused && Math.abs(at - 0.5) < 0.01,
-        "23j. after a pause from a callback, the volume at tick 480 comes at 0.5 s",
+        "after a pause from a callback, the volume at tick 480 comes at 0.5 s",
         `paused ${paused}, at ${at}`
     );
 }
 
-// 23k. With looping on, a seek to the end never applies the loop end tick.
-// That also holds when the summed event times come out a tiny bit short of the loop end's time (the shape of 23c)
+// With looping on, a seek to the end never applies the loop end tick.
+// That also holds when the summed event times come out a tiny bit short of the loop end's time
 {
     const m = new MIDIBuilder({
         name: "seek short of the loop end",
@@ -1477,12 +1480,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
         synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >> 7;
     check(
         volume === 100,
-        "23k. the seek stops before the loop end tick",
+        "the seek stops before the loop end tick",
         String(volume)
     );
 }
 
-// 23l. A soft loop whose start has no event: the loop's events keep their times after the jump
+// A soft loop whose start has no event: the loop's events keep their times after the jump
 {
     const m = new MIDIBuilder({ name: "soft loop gap", format: 1 });
     m.addTrack("notes", 0);
@@ -1520,12 +1523,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
     }
     check(
         jumped && Math.abs(at - 0.3125) < 0.01,
-        "23l. after a soft loop jump to a tick with no event, the next event comes at its own time",
+        "after a soft loop jump to a tick with no event, the next event comes at its own time",
         `jumped ${jumped}, at ${at}`
     );
 }
 
-// 23e2. A loop end past the last event: pausing after the last event and playing continues to the loop.
+// A loop end past the last event: pausing after the last event and playing continues to the loop.
 // A seek past the last event stays there
 {
     const m = new MIDIBuilder({ name: "late loop end", format: 1 });
@@ -1561,12 +1564,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
         resumed >= 0.7 &&
             counts[0] === 1 &&
             Math.abs(seq.currentTime - afterLast) < 0.01,
-        "23e2. pausing after the last event resumes there and loops, a seek past the last event stays",
+        "pausing after the last event resumes there and loops, a seek past the last event stays",
         `resumed at ${resumed}, loop counts ${counts.join(",")}, after the seek ${seq.currentTime}`
     );
 }
 
-// 23l2. After a soft loop jump, the notes whose note offs sit on the skipped loop end tick aren't held.
+// After a soft loop jump, the notes whose note offs sit on the skipped loop end tick aren't held.
 // Pause and play don't strike them again
 {
     const m = new MIDIBuilder({ name: "soft loop held", format: 1 });
@@ -1612,12 +1615,12 @@ for (const action of ["switch", "pause", "seek"] as const) {
     ).playingNotes.reduce((n, notes) => n + notes.size, 0);
     check(
         jumped && held === 0,
-        "23l2. after a soft loop jump no stale notes are held for play to strike",
+        "after a soft loop jump no stale notes are held for play to strike",
         `jumped ${jumped}, held ${held}`
     );
 }
 
-// 23m. Editing the playing song: playback follows the new timeline and doesn't read past its end
+// Editing the playing song: playback follows the new timeline and doesn't read past its end
 {
     const m = new MIDIBuilder({ name: "edited", format: 1 });
     m.addTrack("notes", 0);
@@ -1658,7 +1661,7 @@ for (const action of ["switch", "pause", "seek"] as const) {
     }
     check(
         error === "" && ended,
-        "23m. after an edit that shortens the playing song, playback ends without errors",
+        "after an edit that shortens the playing song, playback ends without errors",
         `${error}, ended ${ended}`
     );
 }
@@ -1670,7 +1673,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     return channels.join(",");
 };
 
-// 30. Port-less tracks follow port names when every one with messages has one, else the lowest note port.
+// Port-less tracks follow port names when every one with messages has one, else the lowest note port.
 // A port event above 127 is ignored. Without a note on a named port everything shares channels 0-15.
 // A silent port gets channels when XG Rx makes one of its parts receive a played channel
 {
@@ -1728,17 +1731,17 @@ const sortedChannels = (midi: BasicMIDI) => {
     })();
     check(
         sortedChannels(named) === "0,1,16,17",
-        "30. port names place the port-less tracks",
+        "port names place the port-less tracks",
         [...named.usedParts].join(",")
     );
     check(
         sortedChannels(unnamed) === "16,17",
-        "30. one unnamed port-less track: all of them use the lowest note port",
+        "one unnamed port-less track: all of them use the lowest note port",
         [...unnamed.usedParts].join(",")
     );
     check(
         sortedChannels(withSetup) === "0,16" && withSetup.tracks[1].port === 0,
-        "30. an unnamed port-less track without notes doesn't stop the names",
+        "an unnamed port-less track without notes doesn't stop the names",
         [...withSetup.usedParts].join(",")
     );
 
@@ -1756,12 +1759,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     const { parsed: startParsed, synths: startSynths } = run(startPort);
     check(
         startParsed.tracks[0].port === 0,
-        "30. a track starts on the last port event at its first one's tick"
+        "a track starts on the last port event at its first one's tick"
     );
     for (const [i, s] of startSynths.entries())
         check(
             s.midiChannels[0].patch.program === 40,
-            `30. the setup before the port events reaches the notes (${i === 0 ? "playback" : "seek"})`
+            `the setup before the port events reaches the notes (${i === 0 ? "playback" : "seek"})`
         );
 
     const high = new MIDIBuilder({ name: "port 200", format: 1 });
@@ -1779,7 +1782,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         highParsed.midiChannelCount === 16 &&
             highParsed.usedParts.has(3) &&
             highParsed.getPortOffset(200) === undefined,
-        "30. a port event above 127 is ignored"
+        "a port event above 127 is ignored"
     );
 
     const collapse = new MIDIBuilder({ name: "collapse", format: 1 });
@@ -1792,7 +1795,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     const collapsed = parse(collapse);
     check(
         collapsed.getPortOffset(1) === 0 && collapsed.midiChannelCount === 16,
-        "30. without a note on a named port every port shares channels 0-15"
+        "without a note on a named port every port shares channels 0-15"
     );
 
     const rx = new MIDIBuilder({ name: "xg rx layer", format: 1 });
@@ -1812,7 +1815,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     const { parsed: rxParsed, synths } = run(rx);
     check(
         rxParsed.midiChannelCount === 32 && rxParsed.usedParts.has(16),
-        "30. XG Rx makes the silent port B need channels, the layered part plays",
+        "XG Rx makes the silent port B need channels, the layered part plays",
         `${rxParsed.midiChannelCount} ${sortedChannels(rxParsed)}`
     );
     for (const [i, s] of synths.entries())
@@ -1820,11 +1823,11 @@ const sortedChannels = (midi: BasicMIDI) => {
             s.midiChannels.length === 32 &&
                 s.midiChannels[16].midiParameters.rxChannel === 0 &&
                 s.midiChannels[16].patch.program === 33,
-            `30. the layered part plays the program (${i === 0 ? "playback" : "seek"})`,
+            `the layered part plays the program (${i === 0 ? "playback" : "seek"})`,
             `channels ${s.midiChannels.length}`
         );
 }
-// 32. Yamaha's port event (FF 7F 04 43 00 01 pp, written by XGworks) works like FF 21.
+// Yamaha's port event (FF 7F 04 43 00 01 pp, written by XGworks) works like FF 21.
 // FF means no port. In a track the later port event wins, whichever kind it is.
 // Testcase: R-loveLM.mid (the MU2000 Light Mix demo, it has no FF 21 and no port names)
 {
@@ -1881,14 +1884,14 @@ const sortedChannels = (midi: BasicMIDI) => {
         parsed.getPortOffset(1) === 16 &&
             parsed.getPortOffset(2) === 32 &&
             parsed.midiChannelCount === 48,
-        "32. Yamaha port events place the tracks",
+        "Yamaha port events place the tracks",
         `${parsed.getPortOffset(1)} ${parsed.getPortOffset(2)} ${parsed.midiChannelCount}`
     );
     check(
         parsed.usedParts.has(5) &&
             parsed.usedParts.has(39) &&
             !parsed.usedParts.has(23),
-        "32. FF is no port and the later port event in a track wins",
+        "FF is no port and the later port event in a track wins",
         [...parsed.usedParts].join(",")
     );
     check(
@@ -1896,18 +1899,18 @@ const sortedChannels = (midi: BasicMIDI) => {
             parsed.usedParts.has(24) &&
             !parsed.usedParts.has(40) &&
             !parsed.usedParts.has(8),
-        "32. a 5-byte Yamaha event is no port event, a later value above 127 keeps the port",
+        "a 5-byte Yamaha event is no port event, a later value above 127 keeps the port",
         [...parsed.usedParts].join(",")
     );
     for (const [i, s] of synths.entries())
         check(
             s.midiChannels[39].patch.program === 40 &&
                 s.midiChannels[23].patch.program === 0,
-            `32. the sequencer follows Yamaha's port event (${i === 0 ? "playback" : "seek"})`
+            `the sequencer follows Yamaha's port event (${i === 0 ? "playback" : "seek"})`
         );
 }
-// 31. External playback decides with the song's own channel count: after a two-port song, a one-port song
-// Doesn't send its silent port B part messages and voice messages
+// External playback decides with the song's own channel count.
+// After a two-port song, a one-port song doesn't send its silent port B part messages and voice messages
 {
     const twoPorts = new MIDIBuilder({ name: "two ports", format: 1 });
     for (const p of [0, 1]) {
@@ -1966,7 +1969,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         fromB.length === 0 &&
             sent.some((s) => s.message[0] === 0x90) &&
             sent.some((s) => s.port === 0 && gsReset(s)),
-        "31. song 2 doesn't send port B's part SysEx or program change, its GS reset goes out on port A",
+        "song 2 doesn't send port B's part SysEx or program change, its GS reset goes out on port A",
         fromB.map((s) => s.message.join(" ")).join(" | ")
     );
     // The external seek decides with the same count, not with the 32 channels the first song left
@@ -1981,13 +1984,13 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         seekFromB.length === 0,
-        "31. the external seek doesn't send port B's part values either",
+        "the external seek doesn't send port B's part values either",
         seekFromB.map((s) => s.message.join(" ")).join(" | ")
     );
 }
 
-// 31b. A silent port's SysEx whose meaning depends on the port keeps it: an unrecognized SysEx,
-// An XG part and an XG variation part
+// A silent port's SysEx whose meaning depends on the port keeps it.
+// Here an unrecognized SysEx, an XG part and an XG variation part
 {
     const m = new MIDIBuilder({ name: "send ports", format: 1 });
     for (const p of [0, 2]) {
@@ -2047,13 +2050,14 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         unknown?.port === 1 && xgPart?.port === 1 && variation?.port === 4,
-        "31b. an unrecognized SysEx, an XG part and an XG variation part keep the silent port",
+        "an unrecognized SysEx, an XG part and an XG variation part keep the silent port",
         `unknown on ${unknown?.port}, XG part on ${xgPart?.port}, variation on ${variation?.port}`
     );
 }
 
-// 31c. Editing the loaded song in place: after notes are added on port B and the song is flushed,
-// The next seek sees port B playing, so its global SysEx stays on port B
+// Editing the loaded song in place.
+// After notes are added on port B and the song is flushed, the next seek sees port B playing.
+// So its global SysEx stays on port B
 {
     const m = new MIDIBuilder({ name: "edited ports", format: 1 });
     m.addTrack("A", 0);
@@ -2096,12 +2100,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         parsed.usedParts.has(16) && volume?.port === 1,
-        "31c. after an in-place edit, port B's SysEx stays on the now played port B",
+        "after an in-place edit, port B's SysEx stays on the now played port B",
         `used ${[...parsed.usedParts].join(",")}, volume on ${volume?.port}`
     );
 }
 
-// 25. A silent port in a played group keeps its position: XG part SysEx and GS 50 from it reach their parts,
+// A silent port in a played group keeps its position: XG part SysEx and GS 50 from it reach their parts,
 // GS 40 from it reaches its own (missing) parts, and from a packed-away group only global SysEx applies
 // (synth, seek, external playback and external seek)
 {
@@ -2152,7 +2156,7 @@ const sortedChannels = (midi: BasicMIDI) => {
                 vol(2) === 100 &&
                 s.midiChannels.length === 16 &&
                 s.midiParameters.volume === 64 / 127,
-            `25. silent B reaches A's parts, port 12 only applies its global message (${i === 0 ? "playback" : "seek"})`,
+            `silent B reaches A's parts, port 12 only applies its global message (${i === 0 ? "playback" : "seek"})`,
             `ch0 ${vol(0)}, ch1 ${vol(1)}, ch2 ${vol(2)}, channels ${s.midiChannels.length}`
         );
     }
@@ -2195,11 +2199,11 @@ const sortedChannels = (midi: BasicMIDI) => {
                 !has([0xb1, 7, 34]) &&
                 !has([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x02, 0x0b]) &&
                 !has([0xb2, 7, 35]),
-            `25. external ${seekOnLoad ? "seek" : "playback"} sends what reaches a channel or is global`
+            `external ${seekOnLoad ? "seek" : "playback"} sends what reaches a channel or is global`
         );
     }
 }
-// 26. The editor writes XG part messages with the full part number (channel 20 is part 20 from any port)
+// The editor writes XG part messages with the full part number (channel 20 is part 20 from any port)
 {
     const m = new MIDIBuilder({ name: "xg parts", format: 1 });
     m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -2227,10 +2231,10 @@ const sortedChannels = (midi: BasicMIDI) => {
         sysEx.some((d) =>
             starts(d, [0x43, 0x10, 0x4c, 0x08, 0x14, 0x11, 0x32])
         ) && sysEx.every((d) => !starts(d, [0x43, 0x10, 0x4c, 0x08, 0x04])),
-        "26. the dry level lock is XG part 20, not part 4"
+        "the dry level lock is XG part 20, not part 4"
     );
 }
-// 27. The encoder writes part messages for the port they are sent on, per group of 4
+// The encoder writes part messages for the port they are sent on, per group of 4
 {
     const vsd = (channel: number, port: number) => [
         ...MIDIUtils.fromAnalyzedMessage(
@@ -2324,12 +2328,13 @@ const sortedChannels = (midi: BasicMIDI) => {
             threwXG &&
             gsG1[4] === 0x50 &&
             gsG1[5] === 0x11,
-        "27. GS 40/50 from the port, XG part numbers per group, channel messages relative to the port"
+        "GS 40/50 from the port, XG part numbers per group, channel messages relative to the port"
     );
 }
 
-// 25b. The channel count counts an XG Rcv CHANNEL from port B once: part 16 of group 0 receiving channel 1
-// Needs port B only (a double port offset would also count channel 17 and miss the layer)
+// The channel count counts an XG Rcv CHANNEL from port B once.
+// Part 16 of group 0 receiving channel 1 needs port B only.
+// A double port offset would also count channel 17 and miss the layer
 {
     const m = new MIDIBuilder({ name: "xg rx from B", format: 1 });
     m.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -2348,12 +2353,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
         parsed.midiChannelCount === 48 && parsed.usedParts.has(32),
-        "25b. XG Rx from port B layers part 32 onto channel 1, the file needs ports A to C",
+        "XG Rx from port B layers part 32 onto channel 1, the file needs ports A to C",
         `${parsed.midiChannelCount} ${sortedChannels(parsed)}`
     );
 }
 
-// 26b. An XG insertion part of the second group of ports is written on that group's port by the editor
+// An XG insertion part of the second group of ports is written on that group's port by the editor
 {
     const synth = new SpessaSynthProcessor(44_100);
     synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
@@ -2387,12 +2392,12 @@ const sortedChannels = (midi: BasicMIDI) => {
             after?.statusByte === MIDIMessageTypes.midiPort &&
             after.data[0] === 0 &&
             events[part].data[6] === 2,
-        "26b. the insertion part of channel 66 is written on port E, then the track's port again",
+        "the insertion part of channel 66 is written on port E, then the track's port again",
         `part at ${part}, before ${before?.statusByte}:${before?.data[0]}, after ${after?.statusByte}:${after?.data[0]}`
     );
 }
 
-// 31d. A silent port's global block B SysEx only moves to a played port that reads it the same way:
+// A silent port's global block B SysEx only moves to a played port that reads it the same way:
 // Notes play only on port C, which ignores 5x, so a 50 00 04 from port A keeps port A
 {
     const m = new MIDIBuilder({ name: "block B send port", format: 1 });
@@ -2424,12 +2429,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         volume?.port === 0,
-        "31d. a block B volume from silent port A isn't moved to port C",
+        "a block B volume from silent port A isn't moved to port C",
         `sent on ${volume?.port}`
     );
 }
 
-// 31e. A silent port's PARTIAL RESERVE reaches that port's parts, so it stays on its port
+// A silent port's PARTIAL RESERVE reaches that port's parts, so it stays on its port
 {
     const m = new MIDIBuilder({ name: "partial reserve send port", format: 1 });
     m.addTrack("A", 0);
@@ -2469,12 +2474,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         reserve?.port === 1,
-        "31e. a partial reserve from silent port B isn't moved to port A",
+        "a partial reserve from silent port B isn't moved to port A",
         `sent on ${reserve?.port}`
     );
 }
 
-// 26c. A locked XG insertion part that reached no part (sent from port -1) is written as no part
+// A locked XG insertion part that reached no part (sent from port -1) is written as no part
 {
     const synth = new SpessaSynthProcessor(44_100);
     synth.systemExclusive(MIDIUtils.reset(0, "xg").data);
@@ -2497,12 +2502,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     );
     check(
         snapshot.xgInsertionPartChannels[0] === -1 && part?.data[6] === 0x7f,
-        "26c. the insertion part from port -1 is written as 127 (no part)",
+        "the insertion part from port -1 is written as 127 (no part)",
         `written ${part?.data[6]}`
     );
 }
 
-// 29. RX PORT makes a silent port's part need channels, and external playback sends it because it reaches a channel
+// RX PORT makes a silent port's part need channels, and external playback sends it because it reaches a channel
 {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -2523,7 +2528,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         parsed.midiChannelCount === 32 &&
             parsed.usedParts.has(16) &&
             parsed.usedParts.has(0),
-        "29. RX PORT makes port B need channels, B01 and A01 both play the notes",
+        "RX PORT makes port B need channels, B01 and A01 both play the notes",
         `${parsed.midiChannelCount} ${sortedChannels(parsed)}`
     );
     for (const [i, s] of synths.entries())
@@ -2532,7 +2537,7 @@ const sortedChannels = (midi: BasicMIDI) => {
                 s.midiChannels[16].rxPort === 0 &&
                 s.midiChannels[16].midiParameters.rxChannel === 0 &&
                 s.midiChannels[16].patch.program === 21,
-            `29. B01 listens to port A and takes its program (${i === 0 ? "playback" : "seek"})`
+            `B01 listens to port A and takes its program (${i === 0 ? "playback" : "seek"})`
         );
     const synth = new SpessaSynthProcessor(44_100);
     const seq = new SpessaSynthSequencer(synth);
@@ -2551,11 +2556,11 @@ const sortedChannels = (midi: BasicMIDI) => {
                 (b, j) => s[j] === b
             )
         ),
-        "29. external playback sends the RX PORT message"
+        "external playback sends the RX PORT message"
     );
 }
 
-// 28. A file's F5 port select does nothing in the sequencer, internal or external
+// A file's F5 port select does nothing in the sequencer, internal or external
 {
     const m = new MIDIBuilder({ name: "f5 file", format: 1 });
     m.addTrack("notes", 0);
@@ -2576,7 +2581,7 @@ const sortedChannels = (midi: BasicMIDI) => {
         check(
             s.midiChannels.length === 16 &&
                 s.midiChannels[3].patch.program === 6,
-            `28. the file's F5 is ignored (${i === 0 ? "playback" : "seek"})`,
+            `the file's F5 is ignored (${i === 0 ? "playback" : "seek"})`,
             `channels ${s.midiChannels.length}`
         );
     const extSynth = new SpessaSynthProcessor(44_100);
@@ -2594,11 +2599,11 @@ const sortedChannels = (midi: BasicMIDI) => {
     check(
         sent.every((s) => !(s[0] === 0xf0 && s[1] === 0xf5)) &&
             sent.some((s) => s[0] === 0xc3 && s[1] === 6),
-        "28. external playback and seek don't send the file's F5"
+        "external playback and seek don't send the file's F5"
     );
 }
 
-// 33. A part with Rx OFF plays nothing: no used channels, and the first note on falls back to the first note event
+// A part with Rx OFF plays nothing: no used channels, and the first note on falls back to the first note event
 {
     const m = new MIDIBuilder({ name: "rx off", format: 1 });
     m.addTrack("A", 0);
@@ -2610,12 +2615,12 @@ const sortedChannels = (midi: BasicMIDI) => {
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
         parsed.usedParts.size === 0 && parsed.firstNoteOn === 30,
-        "33. Rx OFF: no used channels, first note on from the note events",
+        "Rx OFF: no used channels, first note on from the note events",
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn}`
     );
 }
 
-// 34. A note on with velocity 0 is a note off: the first note on and the default loop start are the real note
+// A note on with velocity 0 is a note off: the first note on and the default loop start are the real note
 {
     const m = new MIDIBuilder({ name: "velocity 0", format: 1 });
     m.addTrack("A", 0);
@@ -2626,13 +2631,13 @@ const sortedChannels = (midi: BasicMIDI) => {
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
         parsed.firstNoteOn === 20 && parsed.loop.start === 20,
-        "34. velocity 0 is not the first note on",
+        "velocity 0 is not the first note on",
         `${parsed.firstNoteOn} / ${parsed.loop.start}`
     );
 }
 
-// 34b. A file without Rx or RX PORT messages: every part gets its own channel's notes, a velocity 0 note on
-// Is no first note on, and a port change moves the later notes to the other port
+// A file without Rx or RX PORT messages: every part gets its own channel's notes.
+// A velocity 0 note on is no first note on, and a port change moves the later notes to the other port
 {
     const m = new MIDIBuilder({ name: "no rx", format: 1 });
     m.addTrack("A", 0);
@@ -2648,12 +2653,12 @@ const sortedChannels = (midi: BasicMIDI) => {
         sortedChannels(parsed) === "3,21" &&
             parsed.firstNoteOn === 15 &&
             parsed.midiChannelCount === 32,
-        "34b. without Rx the used channels are the note channels, the first note on is the first real note",
+        "without Rx the used channels are the note channels, the first note on is the first real note",
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn} / ${parsed.midiChannelCount}`
     );
 }
 
-// 35. A reset restores Rx: part 1 receives channel 1 only until the GS reset, the note before it reaches nobody
+// A reset restores Rx: part 1 receives channel 1 only until the GS reset, the note before it reaches nobody
 {
     const m = new MIDIBuilder({ name: "rx reset", format: 1 });
     m.addTrack("A", 0);
@@ -2667,13 +2672,13 @@ const sortedChannels = (midi: BasicMIDI) => {
     const parsed = BasicMIDI.fromArrayBuffer(m.writeMIDI());
     check(
         sortedChannels(parsed) === "0" && parsed.firstNoteOn === 20,
-        "35. after a reset the part receives its own channel again",
+        "after a reset the part receives its own channel again",
         `${sortedChannels(parsed)} / ${parsed.firstNoteOn}`
     );
 }
 
-// 36. External playback decides the silent ports from the note events, not from the parts that play:
-// Check 29's file with a global SysEx on port B, which moves to port A because no note is sent on port B
+// External playback decides the silent ports from the note events, not from the parts that play:
+// Port B has an RX PORT message and a global SysEx, which moves to port A because no note is sent on port B
 {
     const m = new MIDIBuilder({ name: "rx port layer", format: 1 });
     m.addTrack("A", 0);
@@ -2703,7 +2708,7 @@ const sortedChannels = (midi: BasicMIDI) => {
     const volume = portOf([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04]);
     check(
         rxPort === 1 && volume === 0,
-        "36. the RX PORT message stays on port B, the master volume goes out on port A",
+        "the RX PORT message stays on port B, the master volume goes out on port A",
         `${rxPort} / ${volume}`
     );
 }
@@ -2749,7 +2754,7 @@ const seekSong = (name: string) => {
     return m;
 };
 
-// 44. External seek: a value kept before a routing change goes out before it.
+// External seek: a value kept before a routing change goes out before it.
 // Part 2 starts receiving channel 1 after the volume, so it must not get it
 {
     const m = seekSong("kept before routing");
@@ -2760,12 +2765,12 @@ const seekSong = (name: string) => {
     const rx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x02]);
     check(
         cc !== -1 && rx !== -1 && cc < rx,
-        "44. a kept controller goes out before the Rx change after it",
+        "a kept controller goes out before the Rx change after it",
         `${cc} / ${rx}: ${r.dump()}`
     );
 }
 
-// 45. External seek: a reset drops the values kept before it
+// External seek: a reset drops the values kept before it
 {
     const m = seekSong("reset drops");
     m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 50);
@@ -2774,12 +2779,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb0, 7, 50]) === 0 && r.count([0xb0, 10, 20]) === 1,
-        "45. the volume before the file's reset isn't sent, the pan after it is",
+        "the volume before the file's reset isn't sent, the pan after it is",
         r.dump()
     );
 }
 
-// 46. External seek: the last written value wins across the controller and the part SysEx forms
+// External seek: the last written value wins across the controller and the part SysEx forms
 {
     const sysEx = [0xf0, ...MIDIUtils.gs(0x40, 0x11, 0x19, [60])];
     const ccFirst = seekSong("cc then sysex");
@@ -2794,19 +2799,19 @@ const seekSong = (name: string) => {
         a.position(sysEx) !== -1 &&
             a.position([0xb0, 7, 50]) < a.position(sysEx) &&
             a.count([0xb0, 7, 60]) === 0,
-        "46. the part SysEx goes out as itself after the earlier controller",
+        "the part SysEx goes out as itself after the earlier controller",
         a.dump()
     );
     check(
         b.position(sysEx) !== -1 &&
             b.position(sysEx) < b.position([0xb0, 7, 50]) &&
             b.count([0xb0, 7, 60]) === 0,
-        "46. the controller goes out after the earlier part SysEx",
+        "the controller goes out after the earlier part SysEx",
         b.dump()
     );
 }
 
-// 47. External seek: GM mode receives GS part SysEx like GS does, so the part level is a kept value there too:
+// External seek: GM mode receives GS part SysEx like GS does, so the part level is a kept value there too:
 // One copy goes out after the GM System On, after the kept volume it replaces, and no controller replaces it
 {
     const m = seekSong("gm sysex");
@@ -2823,12 +2828,12 @@ const seekSong = (name: string) => {
             r.position([0xb0, 7, 50]) < sysEx &&
             r.count([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x19]) === 1 &&
             r.count([0xb0, 7, 60]) === 0,
-        "47. the GS part SysEx in GM mode goes out once, after the GM System On and the kept volume",
+        "the GS part SysEx in GM mode goes out once, after the GM System On and the kept volume",
         r.dump()
     );
 }
 
-// 48. External seek: thousands of changes of one controller are sent once
+// External seek: thousands of changes of one controller are sent once
 {
     const m = seekSong("budget");
     for (let i = 0; i < 2000; i++)
@@ -2836,12 +2841,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb0, 7]) === 1,
-        "48. 2000 volume changes go out as one",
+        "2000 volume changes go out as one",
         String(r.count([0xb0, 7]))
     );
 }
 
-// 49. External seek: Reset All Controllers drops the kept values it resets
+// External seek: Reset All Controllers drops the kept values it resets
 {
     const m = seekSong("cc 121 drops");
     m.controllerChange(0, 1, 0, MIDIControllers.modulationWheel, 100);
@@ -2852,12 +2857,12 @@ const seekSong = (name: string) => {
         r.count([0xb0, 1, 100]) === 0 &&
             r.count([0xe0, 1000 & 0x7f, 1000 >> 7]) === 0 &&
             r.count([0xb0, 121]) === 1,
-        "49. the modulation and pitch wheel before CC 121 aren't sent",
+        "the modulation and pitch wheel before CC 121 aren't sent",
         r.dump()
     );
 }
 
-// 50. External seek: a drum setup SysEx keeps its place before the program change after it
+// External seek: a drum setup SysEx keeps its place before the program change after it
 {
     const m = seekSong("drum setup order");
     m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -2869,13 +2874,13 @@ const seekSong = (name: string) => {
     const program = r.position([0xc9, 25]);
     check(
         drum !== -1 && program !== -1 && drum < program,
-        "50. the drum setup comes before the program change",
+        "the drum setup comes before the program change",
         r.dump()
     );
 }
 
-// 51. External seek: a part SysEx from a port above the song's channels that reaches one of them is sent
-// As itself, like playback sends it. The voice messages from that port are dropped
+// External seek: a part SysEx from a port above the song's channels is sent as itself if it reaches one of them.
+// Playback does the same. The voice messages from that port are dropped
 {
     const m = seekSong("above the count");
     m.addTrack("B", 1);
@@ -2885,12 +2890,12 @@ const seekSong = (name: string) => {
     check(
         r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x03, 0x0b, 70], 1) !== -1 &&
             r.count([0xb3, 7]) === 0,
-        "51. the XG part SysEx from port B goes out on port B, the controller from port B doesn't",
+        "the XG part SysEx from port B goes out on port B, the controller from port B doesn't",
         r.dump()
     );
 }
 
-// 52. External seek: a kept part SysEx goes out before a later Reset All Controllers that resets its value
+// External seek: a kept part SysEx goes out before a later Reset All Controllers that resets its value
 {
     const m = seekSong("cc 121 after sysex");
     m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -2902,12 +2907,12 @@ const seekSong = (name: string) => {
     const reset = r.lastPosition([0xb0, 121]);
     check(
         reset !== -1 && sysEx < reset && r.count([0xb0, 65]) === 0,
-        "52. the portamento switch SysEx isn't sent after CC 121",
+        "the portamento switch SysEx isn't sent after CC 121",
         r.dump()
     );
 }
 
-// 53. External seek: a kept part SysEx goes out before a later NRPN that writes the same controller
+// External seek: a kept part SysEx goes out before a later NRPN that writes the same controller
 {
     const m = seekSong("nrpn after sysex");
     // Part 1 vibrato rate, then the NRPN vibrato rate (CC 76) on channel 0
@@ -2921,13 +2926,13 @@ const seekSong = (name: string) => {
             data !== -1 &&
             sysEx < data &&
             r.count([0xb0, 76]) === 0,
-        "53. the vibrato rate SysEx goes out before the NRPN data entry",
+        "the vibrato rate SysEx goes out before the NRPN data entry",
         r.dump()
     );
 }
 
-// 54. External seek: the last note goes out as CC 84 only where portamento is on at the end,
-// Also when portamento is turned on after the note. With portamento off it would glide the next note
+// External seek: the last note goes out as CC 84 only where portamento is on at the end.
+// It also does when portamento is turned on after the note. With portamento off it would glide the next note
 {
     const on = seekSong("portamento on after the note");
     on.controllerChange(600, 1, 0, MIDIControllers.portamentoOnOff, 127);
@@ -2937,23 +2942,26 @@ const seekSong = (name: string) => {
         a.count([0xb0, 65, 127]) === 1 &&
             a.count([0xb0, 84, 60]) === 1 &&
             off.count([0xb0, 84]) === 0,
-        "54. CC 84 = 60 after portamento on, none with portamento off",
+        "CC 84 = 60 after portamento on, none with portamento off",
         `${a.dump()} || ${off.dump()}`
     );
 }
 
-// 55. External seek: a routing change in the middle doesn't send the CC 84 of a note,
-// Portamento is off again at the end
+// External seek: a routing change in the middle doesn't send the CC 84 of a note, portamento is off again at the end
 {
     const m = seekSong("portamento note before routing");
     m.controllerChange(0, 1, 0, MIDIControllers.portamentoOnOff, 127);
     m.systemExclusive(600, 1, MIDIUtils.gs(0x40, 0x16, 0x02, [0x05]));
     m.controllerChange(700, 1, 0, MIDIControllers.portamentoOnOff, 0);
     const r = externalSeek(m);
-    check(r.count([0xb0, 84]) === 0, "55. no CC 84 is sent", r.dump());
+    check(
+        r.count([0xb0, 84]) === 0,
+        "a routing change in the middle sends no CC 84 for the note before it",
+        r.dump()
+    );
 }
 
-// 58. External seek: a global value written in two forms, the later one comes last.
+// External seek: a global value written in two forms, the later one comes last.
 // GS master volume, then the universal master volume
 {
     const m = seekSong("global forms");
@@ -2964,12 +2972,12 @@ const seekSong = (name: string) => {
     const universal = r.position([0xf0, 0x7f, 0x7f, 0x04, 0x01]);
     check(
         gs !== -1 && gs < universal,
-        "58. the universal master volume comes after the GS one",
+        "the universal master volume comes after the GS one",
         r.dump()
     );
 }
 
-// 59. External seek: CC 121 resets a controller whose older value came as a part SysEx.
+// External seek: CC 121 resets a controller whose older value came as a part SysEx.
 // The SysEx portamento switch, then CC 65 on channel 0, then CC 121: portamento ends off like in the file
 {
     const m = seekSong("cc 121 after two forms");
@@ -2982,12 +2990,12 @@ const seekSong = (name: string) => {
     const reset = r.lastPosition([0xb0, 121]);
     check(
         reset !== -1 && sysEx < reset && r.count([0xb0, 65]) === 0,
-        "59. the portamento switch SysEx goes out before CC 121",
+        "the portamento switch SysEx goes out before CC 121",
         r.dump()
     );
 }
 
-// 60. External seek: an NRPN writes a controller whose older values came as a SysEx and a controller.
+// External seek: an NRPN writes a controller whose older values came as a SysEx and a controller.
 // XG cutoff SysEx, CC 74 on channel 0, then the NRPN cutoff on channel 0
 {
     const m = seekSong("nrpn after two forms");
@@ -3003,12 +3011,12 @@ const seekSong = (name: string) => {
             data !== -1 &&
             sysEx < data &&
             r.count([0xb0, 74]) === 0,
-        "60. the cutoff SysEx goes out before the NRPN data entry, the replaced CC 74 not at all",
+        "the cutoff SysEx goes out before the NRPN data entry, the replaced CC 74 not at all",
         r.dump()
     );
 }
 
-// 61. External seek: GM2 Global Parameter Control messages for different parameters are all sent
+// External seek: GM2 Global Parameter Control messages for different parameters are all sent
 {
     const m = seekSong("gm2 global parameters");
     const gm2 = (slot: number, parameter: number, value: number) =>
@@ -3021,20 +3029,24 @@ const seekSong = (name: string) => {
         r.position([0xf0, 0x7f, 0x7f, 0x04, 0x05, 1, 1, 1, 1, slot, parameter]);
     check(
         at(1, 0) !== -1 && at(2, 0) !== -1 && at(1, 0) < at(1, 1),
-        "61. reverb type, chorus type and reverb time all go out, the reverb time after the reverb type",
+        "reverb type, chorus type and reverb time all go out, the reverb time after the reverb type",
         r.dump()
     );
 }
 
-// 62. External seek: a CC 84 from the file is used up by the next note, so it isn't sent again
+// External seek: a CC 84 from the file is used up by the next note, so it isn't sent again
 {
     const m = seekSong("cc 84 used by a note");
     m.controllerChange(0, 1, 0, MIDIControllers.portamentoControl, 50);
     const r = externalSeek(m);
-    check(r.count([0xb0, 84, 50]) === 0, "62. no CC 84 = 50", r.dump());
+    check(
+        r.count([0xb0, 84, 50]) === 0,
+        "a CC 84 that the next note used up isn't sent again",
+        r.dump()
+    );
 }
 
-// 63. External seek: an unknown SysEx may change how the kept values apply, so they go out before it.
+// External seek: an unknown SysEx may change how the kept values apply, so they go out before it.
 // CC 7 on channel 1, then GS Rx. Volume OFF for part 2 (40 12 0C, unknown to the analyzer)
 {
     const m = seekSong("unknown sysex");
@@ -3045,12 +3057,12 @@ const seekSong = (name: string) => {
     const sysEx = r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x12, 0x0c]);
     check(
         cc !== -1 && sysEx !== -1 && cc < sysEx,
-        "63. the volume goes out before the Rx. Volume SysEx",
+        "the volume goes out before the Rx. Volume SysEx",
         r.dump()
     );
 }
 
-// 64. External seek: GM2 Global Parameter Control messages with several parameters keep their place.
+// External seek: GM2 Global Parameter Control messages with several parameters keep their place.
 // Both start with the chorus mod rate and differ in their second parameter, both are sent
 {
     const m = seekSong("gm2 several parameters");
@@ -3071,12 +3083,12 @@ const seekSong = (name: string) => {
             r.count([
                 0xf0, 0x7f, 0x7f, 0x04, 0x05, 1, 1, 1, 1, 2, 1, 10, 3, 30
             ]) === 1,
-        "64. both GM2 messages go out",
+        "both GM2 messages go out",
         r.dump()
     );
 }
 
-// 65. External seek: a SysEx escape carrying a GS reset drops the values kept before it
+// External seek: a SysEx escape carrying a GS reset drops the values kept before it
 {
     const m = seekSong("escaped reset");
     m.controllerChange(0, 1, 0, MIDIControllers.modulationWheel, 100);
@@ -3087,12 +3099,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb0, 1, 100]) === 0,
-        "65. the modulation before the escaped reset isn't sent",
+        "the modulation before the escaped reset isn't sent",
         r.dump()
     );
 }
 
-// 66. External seek: a data increment changes the selected parameter from its current value,
+// External seek: a data increment changes the selected parameter from its current value.
 // So a kept SysEx of that parameter goes out before it. XG bend pitch control, then RPN 0 and CC 96
 {
     const m = seekSong("data increment");
@@ -3106,12 +3118,12 @@ const seekSong = (name: string) => {
     const increment = r.position([0xb0, 96]);
     check(
         sysEx !== -1 && increment !== -1 && sysEx < increment,
-        "66. the bend pitch control SysEx goes out before the data increment",
+        "the bend pitch control SysEx goes out before the data increment",
         r.dump()
     );
 }
 
-// 67. External seek: CC 121 writes every RP-15 controller, also one already back at its default.
+// External seek: CC 121 writes every RP-15 controller, also one already back at its default.
 // The SysEx portamento switch ON, then CC 65 = 0 and CC 121 on channel 0: portamento ends off
 {
     const m = seekSong("cc 121 at the default");
@@ -3124,12 +3136,12 @@ const seekSong = (name: string) => {
     const reset = r.lastPosition([0xb0, 121]);
     check(
         reset !== -1 && sysEx < reset,
-        "67. the portamento switch SysEx isn't sent after CC 121",
+        "the portamento switch SysEx isn't sent after CC 121",
         r.dump()
     );
 }
 
-// 68. External seek: a mono part playing a held key again after a note off uses up the CC 84 from the file
+// External seek: a mono part playing a held key again after a note off uses up the CC 84 from the file
 {
     const m = new MIDIBuilder({ name: "mono restore", format: 1 });
     m.addTrack("A", 0);
@@ -3142,10 +3154,14 @@ const seekSong = (name: string) => {
     m.noteOn(480, 1, 0, 67, 100);
     m.noteOff(960, 1, 0, 67);
     const r = externalSeek(m, 400);
-    check(r.count([0xb0, 84, 50]) === 0, "68. no CC 84 = 50", r.dump());
+    check(
+        r.count([0xb0, 84, 50]) === 0,
+        "a held key that a mono part plays again uses up the CC 84",
+        r.dump()
+    );
 }
 
-// 69. External seek: a SysEx escape carrying a GS reset resets the tracked parts too,
+// External seek: a SysEx escape carrying a GS reset resets the tracked parts too.
 // So the note played with portamento on before it isn't sent as CC 84
 {
     const m = new MIDIBuilder({
@@ -3163,21 +3179,29 @@ const seekSong = (name: string) => {
     m.noteOn(480, 1, 1, 60, 100);
     m.noteOff(960, 1, 1, 60);
     const r = externalSeek(m, 400);
-    check(r.count([0xb0, 84, 60]) === 0, "69. no CC 84 = 60", r.dump());
+    check(
+        r.count([0xb0, 84, 60]) === 0,
+        "a GS reset in a SysEx escape drops the CC 84 of the note before it",
+        r.dump()
+    );
 }
 
-// 70. External seek: a CC 84 the next note used up by gliding isn't sent, also when a data increment
-// Sends everything kept before the note
+// External seek: a CC 84 the next note used up by gliding isn't sent.
+// That is also the case when a data increment sends everything kept before the note
 {
     const m = seekSong("cc 84 used by a glide");
     m.controllerChange(0, 1, 0, MIDIControllers.portamentoTime, 10);
     m.controllerChange(5, 1, 0, MIDIControllers.portamentoControl, 50);
     m.controllerChange(10, 1, 0, MIDIControllers.dataIncrement, 0);
     const r = externalSeek(m);
-    check(r.count([0xb0, 84]) === 0, "70. no CC 84 is sent", r.dump());
+    check(
+        r.count([0xb0, 84]) === 0,
+        "a CC 84 that the next note used up by gliding isn't sent",
+        r.dump()
+    );
 }
 
-// 72. External seek: a pending CC 84 (the next note didn't glide, portamento time 0) is sent with the last note
+// External seek: a pending CC 84 (the next note didn't glide, portamento time 0) is sent with the last note
 {
     const m = seekSong("pending cc 84");
     m.controllerChange(0, 1, 0, MIDIControllers.portamentoControl, 50);
@@ -3185,12 +3209,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb0, 84, 60]) === 1 && r.count([0xb0, 84, 50]) === 0,
-        "72. CC 84 = 60 at the end, not 50",
+        "the CC 84 at the end has the last note, not the older one from the file",
         r.dump()
     );
 }
 
-// 73. External seek: Reset All Controllers resets the poly pressure, a kept poly pressure isn't sent after it
+// External seek: Reset All Controllers resets the poly pressure, a kept poly pressure isn't sent after it
 {
     const m = seekSong("poly pressure and cc 121");
     m.polyPressure(0, 1, 0, 60, 90);
@@ -3199,12 +3223,12 @@ const seekSong = (name: string) => {
     const pressure = r.lastPosition([0xa0, 60, 90]);
     check(
         pressure < r.lastPosition([0xb0, 121]),
-        "73. no poly pressure after CC 121",
+        "a kept poly pressure isn't sent after CC 121",
         r.dump()
     );
 }
 
-// 74. External seek: a SysEx escape with raw bytes goes out after the kept values written before it
+// External seek: a SysEx escape with raw bytes goes out after the kept values written before it
 {
     const m = seekSong("raw escape");
     m.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 0);
@@ -3219,13 +3243,13 @@ const seekSong = (name: string) => {
     const escape = r.position([0xb0, 7, 0x7f]);
     check(
         cc !== -1 && escape !== -1 && cc < escape,
-        "74. CC 7 = 0 goes out before the escape",
+        "CC 7 = 0 goes out before the escape",
         r.dump()
     );
 }
 
-// 75. External seek: a GS SysEx in GM mode from a silent port above the song's channels
-// Is decided like playback decides it: the GS master volume is global, so it goes out on the played port A
+// External seek: a GS SysEx in GM mode from a silent port above the song's channels goes where playback sends it.
+// The GS master volume is global, so it goes out on the played port A
 {
     const m = seekSong("global from port B in GM");
     m.tracks[1].pushEvents(MIDIUtils.reset(0, "gm"));
@@ -3234,12 +3258,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.position([0xf0, 0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04], 0) !== -1,
-        "75. the GS master volume goes out on port A",
+        "the GS master volume goes out on port A",
         r.dump()
     );
 }
 
-// 76. External seek: a SysEx escape on a port above the song's channels is dropped like playback drops it,
+// External seek: a SysEx escape on a port above the song's channels is dropped like playback drops it.
 // So the escaped reset in it doesn't drop the values kept before it
 {
     const m = seekSong("escaped reset from port B");
@@ -3253,33 +3277,37 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb0, 7, 50]) === 1 && r.count([0xb0, 10, 20]) === 1,
-        "76. CC 7 and CC 10 still go out",
+        "an escape above the song's channels is dropped, CC 7 and CC 10 still go out",
         r.dump()
     );
 }
 
-// 77. External seek: the High Resolution Velocity Prefix (CC 88) belongs to the next note, it isn't sent
+// External seek: the High Resolution Velocity Prefix (CC 88) belongs to the next note, it isn't sent
 {
     const m = seekSong("velocity prefix");
     m.controllerChange(0, 1, 0, MIDIControllers.undefinedCC88, 5);
     const r = externalSeek(m);
-    check(r.count([0xb0, 88]) === 0, "77. no CC 88", r.dump());
+    check(
+        r.count([0xb0, 88]) === 0,
+        "the High Resolution Velocity Prefix (CC 88) isn't sent",
+        r.dump()
+    );
 }
 
-// 78. External seek: a poly pressure with a key of 128 or more (a damaged file) goes out as it is, like playback
-// Sends it, and isn't kept in another channel's slots
+// External seek: a poly pressure with a key of 128 or more (a damaged file) goes out as it is.
+// Playback sends it like that too. It isn't kept in another channel's slots
 {
     const m = seekSong("poly pressure key above 127");
     m.addEvent(0, 1, MIDIMessageTypes.polyPressure, [0x85, 0x40]);
     const r = externalSeek(m);
     check(
         r.count([0xa0, 0x85, 0x40]) === 1 && r.count([0xb1, 0x05, 0x40]) === 0,
-        "78. A0 85 40 goes out as it is, no B1 05 40",
+        "a poly pressure with a key above 127 goes out as it is, not as a controller",
         r.dump()
     );
 }
 
-// 79. External seek: a controller number of 128 or more (a damaged file) writes nothing the tracker follows,
+// External seek: a controller number of 128 or more (a damaged file) writes nothing the tracker follows.
 // So it doesn't replace a kept controller of another part
 {
     const m = seekSong("controller above 127");
@@ -3288,13 +3316,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb1, 3, 77]) === 1 && r.count([0xb0, 0x96, 0x10]) === 1,
-        "79. CC 3 on channel 1 still goes out, B0 96 10 too",
+        "a controller number above 127 goes out as it is, the kept CC 3 of channel 1 too",
         r.dump()
     );
 }
 
-// 80. External seek: a SysEx split into packets keeps its place. The first packet has no F7,
-// An escape continues it
+// External seek: a SysEx split into packets keeps its place. The first packet has no F7, an escape continues it
 {
     const m = seekSong("split sysex");
     m.systemExclusive(0, 1, [0x43, 0x10, 0x4c, 0x08, 0x00, 0x0b]);
@@ -3317,12 +3344,12 @@ const seekSong = (name: string) => {
             packet !== -1 &&
             packet < program &&
             program < escape,
-        "80. the packets go out in file order",
+        "the packets go out in file order",
         valued.dump()
     );
 }
 
-// 81. External seek: a system reset (FF) isn't sent, on the song's port or above its channels.
+// External seek: a system reset (FF) isn't sent, on the song's port or above its channels.
 // Playback ignores it, so it doesn't drop the kept values
 {
     const m = seekSong("reset from port B");
@@ -3334,13 +3361,14 @@ const seekSong = (name: string) => {
     const r = externalSeek(m, undefined, true);
     check(
         r.count([0xb0, 7, 50]) === 1 && r.count([0xff]) === 0,
-        "81. CC 7 = 50 still goes out, the FF doesn't",
+        "a system reset (FF) isn't sent and doesn't drop the kept volume",
         r.dump()
     );
 }
 
-// 82. External seek: CC 10 also turns random pan off, so a kept CC 10 goes out before a message sent at once
-// That turns random pan on. The XG pan 0 (random) is a first packet without F7, so it isn't kept
+// External seek: CC 10 also turns random pan off.
+// So a kept CC 10 goes out before a message sent at once that turns random pan on.
+// The XG pan 0 (random) is a first packet without F7, so it isn't kept
 {
     const m = seekSong("random pan");
     m.controllerChange(0, 1, 0, MIDIControllers.pan, 64);
@@ -3350,12 +3378,12 @@ const seekSong = (name: string) => {
     const random = r.position([0xf0, 0x43, 0x10, 0x4c, 0x08, 0x00, 0x0e]);
     check(
         pan !== -1 && random !== -1 && pan < random,
-        "82. CC 10 goes out before the random pan",
+        "CC 10 goes out before the random pan",
         r.dump()
     );
 }
 
-// 83. External seek: a damaged note (a velocity of 128 or more) is still a note, the seek never sends it
+// External seek: a damaged note (a velocity of 128 or more) is still a note, the seek never sends it
 {
     const m = seekSong("damaged note");
     m.addEvent(0, 1, MIDIMessageTypes.noteOn, [0x40, 0x85]);
@@ -3363,12 +3391,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.sent.every((s) => (s.message[0] & 0xf0) !== 0x90),
-        "83. no note on is sent",
+        "a note on with a velocity above 127 isn't sent",
         r.dump()
     );
 }
 
-// 84. External seek: nothing goes out between the packets of a split SysEx, a voice message would end it.
+// External seek: nothing goes out between the packets of a split SysEx, a voice message would end it.
 // A kept CC 10, then a GS part volume packet without F7 that the analyzer still reads, then its continuation
 {
     const m = seekSong("split sysex with a kept value");
@@ -3385,12 +3413,12 @@ const seekSong = (name: string) => {
     const continuation = r.position([0x0c, 0xf7]);
     check(
         packet !== -1 && continuation === packet + 1,
-        "84. the continuation comes right after the packet",
+        "nothing goes out between the packets of a split SysEx",
         r.dump()
     );
 }
 
-// 85. External seek: a damaged poly pressure doesn't replace the kept poly pressure of another key
+// External seek: a damaged poly pressure doesn't replace the kept poly pressure of another key
 {
     const m = seekSong("damaged poly pressure");
     m.polyPressure(0, 1, 0, 0x3e, 0x40);
@@ -3398,23 +3426,28 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xa0, 0x3e, 0x40]) === 1,
-        "85. A0 3E 40 is still sent",
+        "a damaged poly pressure doesn't replace the kept one of another key",
         r.dump()
     );
 }
 
-// 86. External seek: a damaged CC 84 (a value of 128 or more) is pending at the seek point,
+// External seek: a damaged CC 84 (a value of 128 or more) is pending at the seek point.
 // But its value can't be sent as a CC 84
 {
     const m = seekSong("damaged cc 84");
     m.addEvent(0, 1, MIDIMessageTypes.controllerChange, [0x54, 0x85]);
     const r = externalSeek(m, 400);
-    check(r.count([0xb0, 84]) === 0, "86. no CC 84 is sent", r.dump());
+    check(
+        r.count([0xb0, 84]) === 0,
+        "a damaged CC 84 at the seek point isn't sent",
+        r.dump()
+    );
 }
 
-// 89. The seek follows Rx: part 2 listens to channel 0 alone (part 0 has Rx OFF), portamento on, one note on channel 0.
-// The synthesizer seek leaves the portamento note on part 2 only (the test synthesizer has no sound bank, so
-// Playback never plays the note and can't be compared), the external seek sends CC 84 for part 2 on channel 0
+// The seek follows Rx: part 2 listens to channel 0 alone (part 0 has Rx OFF), portamento on, one note on channel 0.
+// The synthesizer seek leaves the portamento note on part 2 only.
+// The test synthesizer has no sound bank, so playback never plays the note and can't be compared.
+// The external seek sends CC 84 for part 2 on channel 0
 {
     const build = (ticks: number[]) => {
         const m = new MIDIBuilder({
@@ -3452,18 +3485,18 @@ const seekSong = (name: string) => {
         .join(",");
     check(
         notes === "-1,-1,60,-1",
-        "89. the synthesizer seek leaves the portamento note on part 2 only",
+        "the synthesizer seek leaves the portamento note on part 2 only",
         notes
     );
     const e = externalSeek(build([0, 10]));
     check(
         e.count([0xb0, 84, 60]) === 1 && e.count([0xb2, 84]) === 0,
-        "89. the external seek sends CC 84 = 60 on channel 0 for part 2",
+        "the external seek sends CC 84 = 60 on channel 0 for part 2",
         e.dump()
     );
 }
 
-// 90. External seek: the CC 84 of a part's note goes on the channel the part receives at the end.
+// External seek: the CC 84 of a part's note goes on the channel the part receives at the end.
 // Parts 1 and 2 swap their channels after the note on channel 0
 {
     const m = seekSong("portamento note after an rx swap");
@@ -3473,12 +3506,12 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb1, 84, 60]) === 1 && r.count([0xb0, 84]) === 0,
-        "90. CC 84 = 60 goes on channel 1, nothing on channel 0",
+        "CC 84 = 60 goes on channel 1, nothing on channel 0",
         r.dump()
     );
 }
 
-// 91. External seek: two parts that receive one channel and want the same note get one CC 84 on that channel.
+// External seek: two parts that receive one channel and want the same note get one CC 84 on that channel.
 // When only one has portamento on, neither gets it, it would make the other glide
 {
     const same = seekSong("portamento note on a layer");
@@ -3494,12 +3527,12 @@ const seekSong = (name: string) => {
             a.count([0xb1, 84]) === 0 &&
             b.count([0xb0, 84]) === 0 &&
             b.count([0xb1, 84]) === 0,
-        "91. one CC 84 for the layered parts with the same note, none when one has portamento off",
+        "one CC 84 for the layered parts with the same note, none when one has portamento off",
         `${a.dump()} || ${b.dump()}`
     );
 }
 
-// 91b. External seek: two layered parts with portamento on that played different notes get no CC 84.
+// External seek: two layered parts with portamento on that played different notes get no CC 84.
 // Part 2 plays note 64 on channel 1, then moves to channel 0 where part 1 played note 60
 {
     const m = new MIDIBuilder({ name: "layer with two notes", format: 1 });
@@ -3518,18 +3551,19 @@ const seekSong = (name: string) => {
     check(
         before.count([0xb0, 84, 60]) === 1 &&
             before.count([0xb1, 84, 64]) === 1,
-        "91b. before the move each part gets its CC 84",
+        "before the move each part gets its CC 84",
         before.dump()
     );
     check(
         r.count([0xb0, 84]) === 0 && r.count([0xb1, 84]) === 0,
-        "91b. no CC 84 for layered parts that want different notes",
+        "no CC 84 for layered parts that want different notes",
         r.dump()
     );
 }
 
-// 92. External seek: a data entry that writes a controller on only one of two parts on a channel doesn't
-// Replace the kept controller for the other part. Part 1 selects the NRPN vibrato rate before part 2 joins channel 0
+// External seek: a data entry can write a controller on only one of two parts on a channel.
+// It doesn't replace the kept controller for the other part.
+// Part 1 selects the NRPN vibrato rate before part 2 joins channel 0
 {
     const m = seekSong("data entry on one layered part");
     m.controllerChange(
@@ -3554,13 +3588,14 @@ const seekSong = (name: string) => {
     const data = r.lastPosition([0xb0, 6, 0x30]);
     check(
         cc !== -1 && data !== -1 && cc < data,
-        "92. CC 76 goes out before the data entry",
+        "CC 76 goes out before the data entry",
         r.dump()
     );
 }
 
-// 93. External seek: the NRPN is selected while both parts receive the channel, so the data entry writes the
-// Controller on both and replaces the kept one. Nothing is sent that the data entry overwrites
+// External seek: the NRPN is selected while both parts receive the channel.
+// So the data entry writes the controller on both and replaces the kept one.
+// Nothing is sent that the data entry overwrites
 {
     const m = seekSong("data entry on a layer");
     m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0x00]));
@@ -3583,13 +3618,14 @@ const seekSong = (name: string) => {
     const r = externalSeek(m);
     check(
         r.count([0xb0, 76]) === 0 && r.lastPosition([0xb0, 6, 0x30]) !== -1,
-        "93. the replaced CC 76 is not sent",
+        "the replaced CC 76 is not sent",
         r.dump()
     );
 }
 
-// 94. External seek: a value kept before a SysEx the synth has no sound for goes out before it, as the device may
-// Apply that SysEx. Here XG Rcv VOLUME OFF on part 3 after its volume, the device must get the volume first
+// External seek: a value kept before a SysEx the synth has no sound for goes out before it.
+// The device may apply that SysEx.
+// Here XG Rcv VOLUME OFF on part 3 after its volume, the device must get the volume first
 {
     const m = seekSong("kept before an ignored parameter");
     m.tracks[1].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -3601,12 +3637,12 @@ const seekSong = (name: string) => {
     const rx = r.position([0xf0, ...rcvVolumeOff.slice(0, -1)]);
     check(
         cc !== -1 && rx !== -1 && cc < rx,
-        "94. the kept volume goes out before the XG Rcv VOLUME OFF after it",
+        "the kept volume goes out before the XG Rcv VOLUME OFF after it",
         `${cc} / ${rx}: ${r.dump()}`
     );
 }
 
-// 95. XG bulk dumps on a port without notes: a dump with part entries stays on its port as one message.
+// XG bulk dumps on a port without notes: a dump with part entries stays on its port as one message.
 // A SYSTEM dump moves to a played port like a single master volume. Playback and the external seek agree
 {
     const bulk = (address: number[], data: number[]) => {
@@ -3669,7 +3705,7 @@ const seekSong = (name: string) => {
             playedPart.every((p) => p === 1) &&
             playedSystem.length > 0 &&
             playedSystem.every((p) => p === 0),
-        "95. playback: the part dump goes out whole on port B, the SYSTEM dump on port A",
+        "playback: the part dump goes out whole on port B, the SYSTEM dump on port A",
         `${playedPart.join(",")} / ${playedSystem.join(",")}`
     );
     const r = externalSeek(song(), 200);
@@ -3680,7 +3716,7 @@ const seekSong = (name: string) => {
             seekPart[0] === 1 &&
             seekSystem.length === 1 &&
             seekSystem[0] === 0,
-        "95. external seek: the part dump goes out whole on port B, the SYSTEM dump on port A",
+        "external seek: the part dump goes out whole on port B, the SYSTEM dump on port A",
         `${seekPart.join(",")} / ${seekSystem.join(",")}: ${r.dump()}`
     );
 }

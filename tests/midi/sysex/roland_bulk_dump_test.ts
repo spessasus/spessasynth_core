@@ -319,8 +319,9 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
             !otherWithData(MIDIUtils.analyzeSysEx(good)),
         "bad checksum: same results as the good packet"
     );
-    // Without the checksum test, a packet cut off with no F7 reads like a shorter packet: its last byte is taken as
-    // The checksum, the bytes before it are data. Here 32 nibbles stay, the first 16 bytes of the record
+    // Without the checksum test, a packet cut off with no F7 reads like a shorter packet.
+    // Its last byte is taken as the checksum, the bytes before it are data.
+    // Here 32 nibbles stay, the first 16 bytes of the record
     const cut = MIDIUtils.analyzeSysEx(good.slice(0, 40));
     check(
         !otherWithData(cut) &&
@@ -362,8 +363,8 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     );
 }
 
-// 3b. A real common packet (48 00 00, sent by an SC-88Pro, verified on 88emu): every byte decodes,
-// Among them the SC-55 reverb send to chorus as an Ignored Param of the sender's port
+// 3b. A real common packet (48 00 00, sent by an SC-88Pro, verified on 88emu).
+// Every byte decodes, among them the SC-55 reverb send to chorus as an Ignored Param of the sender's port
 {
     const common = [
         0x41, 0x10, 0x42, 0x12, 0x48, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x07,

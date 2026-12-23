@@ -1,7 +1,8 @@
 // Assertion tests for the GS TONE MAP-0 NUMBER (40 4x 01).
-// It waits for the part's next program change like CC 32, which puts it in effect. Bank LSB 0 on a melodic GS or GM
-// Part then selects the map in effect, the patch keeps its own bank LSB. A MIDI reset keeps the map in effect and drops
-// A received value no program change used, a reset from the API clears both (verified on 88emu).
+// It waits for the part's next program change like CC 32, which puts it in effect.
+// Bank LSB 0 on a melodic GS or GM part then selects the map in effect, the patch keeps its own bank LSB.
+// A MIDI reset keeps the map in effect and drops a received value no program change used.
+// A reset from the API clears both (verified on 88emu).
 // Usage: npx tsx tests/midi/sysex/tone_map_test.ts
 import {
     BasicInstrument,
@@ -246,7 +247,7 @@ checkMap(
     );
     check(r.toneMap0 === 1, "no program change: the value is stored");
 }
-// Review Focus: both program changes pick the map, the GS reset keeps it and its own program 0 already uses it
+// Both program changes pick the map, the GS reset keeps it and its own program 0 already uses it
 checkMap(
     "TONE MAP-0 1, program change, GS reset",
     [sysEx(GS_RESET), sysEx(toneMap0(1, 1)), program(5), sysEx(GS_RESET)],
@@ -354,8 +355,8 @@ checkMap(
     check(r.synthDrum === true, "melodic part turned to drums plays a kit");
 }
 {
-    // Part 10 made melodic gets map 1 in effect. The GS reset plays program 0 on it while it is still melodic,
-    // Then turns it to drums, which must not take the map
+    // Part 10 made melodic gets map 1 in effect.
+    // The GS reset plays program 0 on it while it is still melodic, then turns it to drums, which must not take the map
     const r = checkMap(
         "part 10 melodic with a map, then a GS reset",
         [

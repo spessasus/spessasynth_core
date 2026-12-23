@@ -55,7 +55,7 @@ try {
 }
 checkEqual(error.includes("Meta Event"), true, "a Meta Event throws");
 
-// The synth ignored Meta Events before toBytes() existed, so it still has to
+// The synth ignores Meta Events, so it must not call toBytes() for them
 let synthError = "";
 try {
     new SpessaSynthProcessor(44_100).processMessage(

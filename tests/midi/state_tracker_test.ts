@@ -288,14 +288,14 @@ function rxPortLayerFile() {
     );
 }
 
-// Sole: undefined for both parts of a layer, the moved channel for a moved part,
-// And undefined for a part that listens to a device port that no port of the file addresses
+// Sole: undefined for both parts of a layer, the moved channel for a moved part.
+// It is also undefined for a part that listens to a device port that no port of the file addresses
 {
     const m = new MIDIBuilder({ name: "sole moved", format: 1 });
     m.addTrack("A", 0);
     m.addTrack("C", 2);
-    // Part 2 listens to channel 0 (layer with part 1), part 3 to channel 7 (part 8 is OFF),
-    // Part 4 to port B, which no port of the file addresses
+    // Part 2 listens to channel 0 (layer with part 1), part 3 to channel 7 (part 8 is OFF).
+    // Part 4 listens to port B, which no port of the file addresses
     sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
     sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [7]));
     sysex(m, 0, 1, MIDIUtils.gs(0x40, 0x18, 0x02, [0x10]));
@@ -434,8 +434,8 @@ function rxPortLayerFile() {
     );
 }
 
-// Part mode messages report the parts they made select a preset again: a GS map change does,
-// The same map again doesn't, an XG part mode refused on the protected drum part doesn't
+// Part mode messages report the parts they made select a preset again.
+// A GS map change does, the same map again doesn't. An XG part mode refused on the protected drum part doesn't
 {
     const m = new MIDIBuilder({ name: "part mode parts", format: 1 });
     m.addTrack("A", 0);
@@ -465,8 +465,9 @@ function rxPortLayerFile() {
     );
 }
 
-// A drum setup message reaches the parts that use its map: the GS map 1 is drum part 10 (and part 11 after it
-// Turns into a drum part on map 1), the XG drum setup 1 of parts 10 and 11 after the part mode
+// A drum setup message reaches the parts that use its map.
+// The GS map 1 is drum part 10 (and part 11 after it turns into a drum part on map 1).
+// The XG drum setup 1 of parts 10 and 11 after the part mode
 {
     const m = new MIDIBuilder({ name: "drum setup parts", format: 1 });
     m.addTrack("A", 0);
@@ -632,8 +633,9 @@ function rxPortLayerFile() {
     );
 }
 
-// Locked Rx: part 2 locked to channel 0 and part 16 to channel 3 (port A) start there, ignore the file's Rx CHANNEL
-// And RX PORT (nothing noted as written, no routing change) and keep both through a reset. Part 5 is unlocked
+// Locked Rx: part 2 locked to channel 0 and part 16 to channel 3 (port A) start there.
+// They ignore the file's Rx CHANNEL and RX PORT (nothing noted as written, no routing change).
+// A reset leaves both as they are. Part 5 is unlocked
 {
     const m = new MIDIBuilder({ name: "locked rx", format: 1 });
     m.addTrack("A", 0);
@@ -736,8 +738,8 @@ interface ProtectedChannel {
     lastMonoNote: number;
 }
 
-// Plays every event of the file into a synth through the sequencer's playback dispatch, up to where a seek to the end
-// Stops, walks the tracker to the same index and returns the differences.
+// Plays every event of the file into a synth through the sequencer's playback dispatch.
+// It stops where a seek to the end stops. Then it walks the tracker to the same index and returns the differences.
 // Not a seek: a seek takes the note state from its own tracker, so it couldn't show a tracker mistake
 function synthDiffs(
     midi: BasicMIDI,
@@ -1276,8 +1278,8 @@ const cases: [string, () => BasicMIDI][] = [
                 );
                 m.programChange(4, 1, channel, 16);
             }
-            // The bank SysEx are written in GM: XG bank select MSB and LSB on part 7,
-            // The GS tone number and tone map on part 8, a program change keeps the stored bank
+            // The bank SysEx are written in GM: XG bank select MSB and LSB on part 7.
+            // The GS tone number and tone map go on part 8, a program change keeps the stored bank
             sysex(m, 5, 1, MIDIUtils.xg(0x08, 0x06, 0x01, [8]));
             sysex(m, 5, 1, MIDIUtils.xg(0x08, 0x06, 0x02, [1]));
             m.programChange(6, 1, 6, 16);
@@ -1526,8 +1528,9 @@ for (const [name, make] of cases) {
     );
 }
 
-// Locked Rx against the synth with the same locks: part 2 locked to channel 0, part 16 to channel 3 of port A,
-// Part 17 to OFF. The file moves them with Rx and RX PORT and resets in between
+// Locked Rx against the synth with the same locks.
+// Part 2 is locked to channel 0, part 16 to channel 3 of port A, part 17 to OFF.
+// The file moves them with Rx and RX PORT and resets in between
 {
     const m = new MIDIBuilder({ name: "locked rx synth", format: 1 });
     m.addTrack("A", 0);

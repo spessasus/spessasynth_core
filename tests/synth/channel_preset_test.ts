@@ -562,8 +562,9 @@ for (const [name, system, part, partMode] of [
     }
 }
 
-// 10. A kit that is locked in XG or GM2 gets the drum bank of the file's system. The XG specification has 127 for
-// Drums, the GM2 one 78H (120), so another player may not find the kit on the other bank
+// 10. A kit that is locked in XG or GM2 gets the drum bank of the file's system.
+// The XG specification has 127 for drums, the GM2 one 78H (120).
+// So another player may not find the kit on the other bank
 for (const [from, to, wanted] of [
     ["gm2", "xg", 127],
     ["xg", "gm2", 120],

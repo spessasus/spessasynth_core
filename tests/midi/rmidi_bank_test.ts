@@ -1,6 +1,7 @@
 // Assertion tests for the RMIDI bank offset correction (BasicMIDI.writeRMIDI with correctBankOffset).
-// Each file is written with a bank offset of 1 and read back. The written file is then played with the embedded
-// Bank at that offset and a decoy main bank, so a part that misses the embedded bank plays a decoy preset.
+// Each file is written with a bank offset of 1 and read back.
+// The written file is then played with the embedded bank at that offset and a decoy main bank.
+// So a part that misses the embedded bank plays a decoy preset.
 // Usage: npx tsx tests/midi/rmidi_bank_test.ts
 import {
     BasicInstrument,
@@ -81,7 +82,7 @@ function writeAndRead(
     return BasicMIDI.fromArrayBuffer(bytes);
 }
 
-// Takes the MIDI Port events out of track A (track 1). A track with notes and no port event can't get one,
+// Takes the MIDI Port events out of track A (track 1). A track with notes and no port event can't get one.
 // The RMIDI writer can't put a selection for another port on it then
 function dropPortEvents(m: MIDIBuilder) {
     const events = m.tracks[1].events;
@@ -91,8 +92,8 @@ function dropPortEvents(m: MIDIBuilder) {
 }
 
 // The presets the notes play, as "part:preset" in playing order.
-// With the state, also the part's drum flag, MIDI parameters, the sound controllers (70-79, where the NRPN part
-// Parameters land) and the drum parameters of the key.
+// With the state, also the part's drum flag, MIDI parameters and the drum parameters of the key.
+// The sound controllers are in it too (70-79, where the NRPN part parameters land).
 function playedPresets(
     mid: BasicMIDI,
     main: BasicSoundBank,
@@ -252,8 +253,8 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
 }
 
-// XG SysEx bank: an XG bank select for part 0 from port B (not on the part's port, so it stays a SysEx),
-// Then a program change on channel 0. The SysEx keeps its place with the corrected bank
+// XG SysEx bank: an XG bank select for part 0 from port B, then a program change on channel 0.
+// Port B isn't the part's port, so the bank select stays a SysEx. It keeps its place with the corrected bank
 {
     const m = new MIDIBuilder({ name: "xg sysex bank", format: 1 });
     m.addTrack("A", 0);
@@ -330,9 +331,10 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
 }
 
-// A one-port XG file with a MULTI PART dump for part 1 on the track of its notes. Part 1 is the only part on
-// Channel 1, but the dump's messages never become channel messages. At offset 0 nothing needs a correction and the
-// Dump is written back byte for byte. At offset 1 part 1's bank moves, so the dump is written as parameter changes
+// A one-port XG file with a MULTI PART dump for part 1 on the track of its notes.
+// Part 1 is the only part on channel 1, but the dump's messages never become channel messages.
+// At offset 0 nothing needs a correction and the dump is written back byte for byte.
+// At offset 1 part 1's bank moves, so the dump is written as parameter changes
 {
     const data = [
         0x02, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x40, 0x08, 0x00, 0x64,
@@ -376,9 +378,9 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("xg bulk dump one port", m, out);
 }
 
-// One-port XG files with dumps that hold part of the MULTI PART block, received like S-YXG50: one from 08 01 01
-// (bank MSB to program) and a short one from 08 01 00 with a wrong byte count and checksum. At offset 0 each stays
-// One event, at offset 1 it is split with the corrected bank
+// One-port XG files with dumps that hold part of the MULTI PART block, received like S-YXG50.
+// One starts at 08 01 01 (bank MSB to program). The other is short, from 08 01 00 with a wrong byte count and checksum.
+// At offset 0 each stays one event, at offset 1 it is split with the corrected bank
 {
     const partial = (address: number, data: number[]) => [
         0x43,
@@ -482,8 +484,8 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
     checkPlays("gs bulk dump one port", m, out);
 
-    // The same packet with a wrong checksum, which a device drops. Its real time messages get wrong checksums too,
-    // And the synth, which checks none, still plays the corrected bank
+    // The same packet with a wrong checksum, which a device drops.
+    // Its real time messages get wrong checksums too, and the synth, which checks none, still plays the corrected bank
     const bad = [...packet];
     bad[bad.length - 2] = (bad[bad.length - 2] + 5) & 0x7f;
     const badMIDI = new MIDIBuilder({ name: "gs bad checksum", format: 1 });
@@ -511,8 +513,8 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("gs bulk dump with a wrong checksum", badMIDI, badOut);
 }
 
-// GS tone number on a part with its own channel (40 11 is part 1, channel 0): bank and program as one message,
-// The corrected bank goes either in the kept SysEx or in a channel pair, never both
+// GS tone number on a part with its own channel (40 11 is part 1, channel 0).
+// Bank and program are one message, the corrected bank goes either in the kept SysEx or in a channel pair, never both
 {
     const m = new MIDIBuilder({ name: "tone number", format: 1 });
     m.addTrack("A", 0);
@@ -535,8 +537,9 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("tone number", m, out);
 }
 
-// Multi-entry: the GS tone number (bank and program in one message, the analyzer's multi-entry part message)
-// For a part without a channel on the track's port: block B from port B reaches parts 1 and 2 of port A.
+// Multi-entry: a GS tone number for a part without a channel on the track's port.
+// It has bank and program in one message, which the analyzer reads as a multi-entry part message.
+// Block B from port B reaches parts 1 and 2 of port A.
 // Both entries stay in the SysEx, each corrected, and the checksum follows (no channel program 16)
 {
     const m = new MIDIBuilder({ name: "multi-entry", format: 1 });
@@ -568,8 +571,8 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     checkPlays("multi-entry", m, out);
 }
 
-// GM file: the GM System On becomes a GS reset, so the banks work. GM ignores the bank select,
-// So the written file selects what GM picked, at the offset
+// GM file: the GM System On becomes a GS reset, so the banks work.
+// GM ignores the bank select, so the written file selects what GM picked, at the offset
 {
     const m = new MIDIBuilder({ name: "gm file", format: 1 });
     m.addTrack("A", 0);
@@ -685,7 +688,7 @@ for (const variant of ["two F7", "bad checksum"]) {
     );
 }
 
-// A GM span before a GS reset: with a bank offset every GM System On becomes a GS reset,
+// A GM span before a GS reset: with a bank offset every GM System On becomes a GS reset.
 // So the program changes in the GM span reach the embedded bank too
 {
     const m = new MIDIBuilder({ name: "gm span", format: 1 });
@@ -861,8 +864,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     checkPlays("gm span sysex", m, out);
 }
 
-// GM ignores NRPN data entries, the GS file would read them. So they go and the RPN ones stay,
-// No receive switch message goes in
+// GM ignores NRPN data entries, the GS file would read them.
+// So they go and the RPN ones stay, no receive switch message goes in
 {
     const m = new MIDIBuilder({ name: "gm span nrpn", format: 1 });
     m.addTrack("A", 0);
@@ -947,8 +950,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     );
 }
 
-// Part System Exclusives that go in use the file's own GS device ID: a part mode change from port B (block B)
-// For part 2 of port A, whose selection then goes in from port B
+// Part System Exclusives that go in use the file's own GS device ID.
+// Here a part mode change from port B (block B) is for part 2 of port A, whose selection then goes in from port B
 {
     const m = new MIDIBuilder({ name: "device id", format: 1 });
     m.addTrack("A", 0);
@@ -973,8 +976,9 @@ for (const variant of ["two F7", "bad checksum"]) {
     checkPlays("device id", m, out);
 }
 
-// An XG part mode change keeps the program the written file holds: drums to melodic after the program change
-// Became a fallback kit's program 0, so the melodic part needs its own program again
+// An XG part mode change keeps the program the written file holds.
+// The part goes from drums to melodic after its program change became a fallback kit's program 0.
+// So the melodic part needs its own program again
 {
     const patches: [number, number, number, boolean][] = [
         [0, 0, 0, false],
@@ -1026,7 +1030,7 @@ for (const variant of ["two F7", "bad checksum"]) {
     checkPlays("voice before reset", m, out);
 }
 
-// A drum edit right after a reset: the corrected selection goes right after the reset, before the edit,
+// A drum edit right after a reset: the corrected selection goes right after the reset, before the edit.
 // So the program change doesn't reset the drum parameters
 {
     const m = new MIDIBuilder({ name: "drum edit after reset", format: 1 });
@@ -1058,8 +1062,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     checkPlays("drum setup after reset", m, writeAndRead(m));
 }
 
-// XG: a melodic part asks for the SFX kit bank (126), which makes it a drum setup part. The bank has no such kit,
-// The melodic fallback's bank must not take the part out of its drum setup
+// XG: a melodic part asks for the SFX kit bank (126), which makes it a drum setup part.
+// The bank has no such kit, the melodic fallback's bank must not take the part out of its drum setup
 {
     const m = new MIDIBuilder({ name: "xg kit class", format: 1 });
     m.addTrack("A", 0);
@@ -1095,8 +1099,9 @@ for (const variant of ["two F7", "bad checksum"]) {
     checkPlays("unaddressable drum setup", m, writeAndRead(m));
 }
 
-// The note scan follows the same selections as the main walk: an XG part on a drum bank whose kit falls back
-// To a melodic preset is not a drum part, so its part mode change selects program 0 (a selection point)
+// The note scan follows the same selections as the main walk.
+// An XG part on a drum bank whose kit falls back to a melodic preset is not a drum part.
+// So its part mode change selects program 0 (a selection point)
 {
     const patches: [number, number, number, boolean][] = [
         [0, 0, 0, false],
@@ -1121,8 +1126,9 @@ for (const variant of ["two F7", "bad checksum"]) {
     );
 }
 
-// Rx moves part 2 (channel 1) to channel 0: a program change on channel 1 reaches no part, so it stays as the file
-// Has it. A program change on channel 0 reaches parts 1 and 2, which need the same bank here, so it is corrected in place
+// Rx moves part 2 (channel 1) to channel 0: a program change on channel 1 reaches no part.
+// So it stays as the file has it.
+// A program change on channel 0 reaches parts 1 and 2, which need the same bank here, so it is corrected in place
 {
     const m = new MIDIBuilder({ name: "follows rx", format: 1 });
     m.addTrack("A", 0);
@@ -1171,8 +1177,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     checkPlays("rx off", m, out);
 }
 
-// A file that moves parts with Rx keeps its part System Exclusives: the reverb send of part 2 (channel 1, now
-// Listening to channel 0) as CC 91 on channel 1 would reach no part
+// A file that moves parts with Rx keeps its part System Exclusives.
+// The reverb send of part 2 (channel 1, now listening to channel 0) as CC 91 on channel 1 would reach no part
 {
     const m = new MIDIBuilder({ name: "rx keeps sysex", format: 1 });
     m.addTrack("A", 0);
@@ -1191,11 +1197,12 @@ for (const variant of ["two F7", "bad checksum"]) {
     );
 }
 
-// The reset comes from port A, part 64 (channel 0 of port E, another group of 4 ports) is only reached later,
-// When track B switches to port E. Its selection goes in right after the reset, between MIDI Port events for port E.
-// When track A has notes and no port event, nothing can carry it there, so it waits for the first event that reaches
-// The part and goes in on channel 0 right before that note. Track B plays a note on port A first, so track A
-// Gets port A
+// The reset comes from port A.
+// Part 64 (channel 0 of port E, another group of 4 ports) is only reached later, when track B switches to port E.
+// Its selection goes in right after the reset, between MIDI Port events for port E.
+// When track A has notes and no port event, nothing can carry it there.
+// So it waits for the first event that reaches the part and goes in on channel 0 right before that note.
+// Track B plays a note on port A first, so track A gets port A
 for (const portLess of [false, true]) {
     const m = new MIDIBuilder({ name: "pending selection", format: 1 });
     m.addTrack("A", 0);
@@ -1232,14 +1239,14 @@ for (const portLess of [false, true]) {
             "pending selection: the corrected bank goes in on track A right after the reset, on port E",
             `${out.midiChannelCount} channels: ${a} | ${b.join(", ")}`
         );
-    checkPlays(`pending selection ${portLess}`, m, out);
+    checkPlays(`pending selection${portLess ? " port-less" : ""}`, m, out);
 }
 
-// The same with Rx and a track A without port events. Part 65 (channel 1 of port E) listens to its own channel 1,
-// Or to channel 0 of port E as a drum part, which makes a layer with part 64. Part 65 gets its selection on channel 1
-// Before the Rx message, where only it receives channel 1. Part 64 still waits at the note, and no channel reaches only
-// It there, so its selection goes in as part System Exclusives from port E.
-// Without the layer the channel selection stays
+// The same with Rx and a track A without port events. Part 65 (channel 1 of port E) listens to its own channel 1.
+// In the other case it listens to channel 0 of port E as a drum part, which makes a layer with part 64.
+// Part 65 gets its selection on channel 1 before the Rx message, where only it receives channel 1.
+// Part 64 still waits at the note, and no channel reaches only it there.
+// So its selection goes in as part System Exclusives from port E. Without the layer the channel selection stays
 for (const layer of [false, true]) {
     const m = new MIDIBuilder({ name: "pending selection rx", format: 1 });
     m.addTrack("A", 0);
@@ -1282,7 +1289,7 @@ for (const layer of [false, true]) {
             "pending selection rx: the channel selection goes in on track B before the note",
             events.join(", ")
         );
-    checkPlays(`pending selection rx ${layer}`, m, out);
+    checkPlays(`pending selection rx${layer ? " layer" : ""}`, m, out);
 }
 
 // Rx layer: part 16 listens to channel 0 by RX PORT, a GS volume for part 16 has no channel of its own
@@ -1337,8 +1344,8 @@ for (const layer of [false, true]) {
     checkPlays("layer conflict", m, out);
 }
 
-// Once part 16 has gone back to port B, part 0's program change without a bank select must not rewrite the
-// Selections the layered one got
+// Once part 16 has gone back to port B it keeps the selections it got in the layer.
+// Part 0's program change without a bank select must not rewrite them
 {
     const m = new MIDIBuilder({ name: "layer then alone", format: 1 });
     m.addTrack("A", 0);
@@ -1397,8 +1404,9 @@ for (const layer of [false, true]) {
     checkPlays("note conflict", m, writeAndRead(m));
 }
 
-// An XG layer: part 2 (channel 1) listens to channel 0 on the drum bank and part 1 is melodic. The program change
-// On channel 0 needs a different bank for each, so the part that needs a new one gets it as part System Exclusives
+// An XG layer: part 2 (channel 1) listens to channel 0 on the drum bank and part 1 is melodic.
+// The program change on channel 0 needs a different bank for each.
+// So the part that needs a new one gets it as part System Exclusives
 {
     const m = new MIDIBuilder({ name: "xg layer conflict", format: 1 });
     m.addTrack("A", 0);
@@ -1422,8 +1430,9 @@ for (const layer of [false, true]) {
     checkPlays("xg layer conflict", m, out);
 }
 
-// A part on a port with no track that plays only through Rx: XG part 16 (port B) listens to channel 0 where part 0 is
-// A drum part, so part 16 needs the bank. It is addressed from port A by its XG part number
+// A part on a port with no track that plays only through Rx.
+// XG part 16 (port B) listens to channel 0 where part 0 is a drum part, so part 16 needs the bank.
+// It is addressed from port A by its XG part number
 {
     const m = new MIDIBuilder({ name: "silent port layer", format: 1 });
     m.addTrack("A", 0);
@@ -1448,9 +1457,10 @@ for (const layer of [false, true]) {
     checkPlays("silent port layer", m, out);
 }
 
-// The layered part can't be addressed from the port of the program change: part 32 (port C) listens to port A by
-// RX PORT and is a drum part, port A has no block for port C. Its selection goes in right after the program change,
-// As part System Exclusives from port C between two MIDI Port events
+// The layered part can't be addressed from the port of the program change.
+// Part 32 (port C) listens to port A by RX PORT and is a drum part, port A has no block for port C.
+// Its selection goes in right after the program change.
+// It goes in as part System Exclusives from port C between two MIDI Port events
 {
     const m = new MIDIBuilder({ name: "layer other port", format: 1 });
     m.addTrack("A", 0);
@@ -1506,9 +1516,9 @@ for (const layer of [false, true]) {
     checkPlays("layer other port drum hit", m, out);
 }
 
-// Track B (port A) sends a program change at the same tick that reaches part 32 too. Part 32 gets its selection right
-// After the program change of track A, on track A, and the later program change corrects it again.
-// Nothing goes in on track C
+// Track B (port A) sends a program change at the same tick that reaches part 32 too.
+// Part 32 gets its selection right after the program change of track A, on track A.
+// The later program change corrects it again. Nothing goes in on track C
 {
     const m = new MIDIBuilder({
         name: "layer other port two changes",
@@ -1543,9 +1553,10 @@ for (const layer of [false, true]) {
     checkPlays("layer other port two changes", m, out);
 }
 
-// Track B (port A) changes part 2 at the same tick as the second reset of track A: it listens to channel 0 of port C
-// After that. The selection of part 32 (channel 0 of port C) goes in on track A right after each reset, by channel
-// Between MIDI Port events, before track B's messages make that channel reach part 2 too
+// Track B (port A) changes part 2 at the same tick as the second reset of track A.
+// It listens to channel 0 of port C after that.
+// The selection of part 32 (channel 0 of port C) goes in on track A right after each reset.
+// It is written by channel between MIDI Port events, before track B's messages make that channel reach part 2 too
 {
     const m = new MIDIBuilder({ name: "inserted channel checked", format: 1 });
     m.addTrack("A", 0);
@@ -1571,8 +1582,9 @@ for (const layer of [false, true]) {
     checkPlays("inserted channel checked", m, out);
 }
 
-// A waiting selection whose part a System Exclusive moves with Rx: part 32 (port C) waits at the reset, as track A has
-// Notes and no port event. Part 33 turns Rx OFF, then track C (now on port C) sets the Rx of part 32 to channel 1.
+// A waiting selection whose part a System Exclusive moves with Rx.
+// Part 32 (port C) waits at the reset, as track A has notes and no port event.
+// Part 33 turns Rx OFF, then track C (now on port C) sets the Rx of part 32 to channel 1.
 // The selection goes in right before that message on channel 0, which reaches only part 32 there, not on channel 1.
 // Track C plays a note on port A first, so track A gets port A
 {
@@ -1605,10 +1617,11 @@ for (const layer of [false, true]) {
     checkPlays("waiting selection moved", m, out);
 }
 
-// A layered part that port A can't address: part 32 (port C) listens to port A, and a note on channel 0 at the same
-// Tick as the program change (or later) reaches it. Its selection goes in on track A between the program change and
-// That note, wrapped in MIDI Port events. When track A has notes and no port event, nothing can carry it there, so it
-// Waits and goes in before the first later event of port C that reaches the part (a part volume at tick 100).
+// A layered part that port A can't address. Part 32 (port C) listens to port A.
+// A note on channel 0 at the same tick as the program change (or later) reaches it.
+// Its selection goes in on track A between the program change and that note, wrapped in MIDI Port events.
+// When track A has notes and no port event, nothing can carry it there.
+// So it waits and goes in before the first later event of port C that reaches the part (a part volume at tick 100).
 // Track D plays a note on port A, so track A gets port A then
 for (const portLess of [false, true])
     for (const sameTick of [true, false]) {
@@ -1632,7 +1645,7 @@ for (const portLess of [false, true])
         m.noteOff(5, 3, 3, 60);
         if (portLess) dropPortEvents(m);
         const out = writeAndRead(m);
-        const name = `waiting layer ${portLess ? "port-less " : ""}${sameTick}`;
+        const name = `waiting layer${portLess ? " port-less" : ""}${sameTick ? " at one tick" : ""}`;
         if (portLess) {
             const tone = out.tracks[2].events.find(
                 (e) =>
@@ -1660,10 +1673,10 @@ for (const portLess of [false, true])
         }
     }
 
-// Track B (port B, between tracks A and C) switches to port A at the tick of the layered program change and plays a
-// Note on channel 0 there, which reaches part 32 (listening to port A by RX PORT). The selection of part 32 must come
-// Before that note, so it goes in on track A right after the program change, as part System Exclusives from port C
-// Between two MIDI Port events
+// Track B (port B, between tracks A and C) switches to port A at the tick of the layered program change.
+// It plays a note on channel 0 there, which reaches part 32 (listening to port A by RX PORT).
+// The selection of part 32 must come before that note, so it goes in on track A right after the program change.
+// It goes in as part System Exclusives from port C between two MIDI Port events
 {
     const m = new MIDIBuilder({ name: "layer port change between", format: 1 });
     m.addTrack("A", 0);
@@ -1732,8 +1745,8 @@ for (const portLess of [false, true])
     );
 }
 
-// A drum setup at the tick of the layered program change that doesn't reach part 32 (map 2, part 32 uses map 1)
-// Doesn't hold its selection back, so the next notes of port A play part 32 with its kit
+// A drum setup at the tick of the layered program change for map 2. Part 32 uses map 1.
+// It doesn't hold the selection of part 32 back, so the next notes of port A play part 32 with its kit
 {
     const m = new MIDIBuilder({ name: "layer other map setup", format: 1 });
     m.addTrack("A", 0);
@@ -1751,8 +1764,9 @@ for (const portLess of [false, true])
     checkPlays("layer other map setup", m, writeAndRead(m));
 }
 
-// In a GM span that becomes GS the data entry is ignored by every part, also by a part that only has the default
-// Null RPN selected. Part 0 selected an NRPN, Rx makes part 2 listen to channel 0
+// In a GM span that becomes GS the data entry is ignored by every part.
+// That includes a part that only has the default null RPN selected.
+// Part 0 selected an NRPN, Rx makes part 2 listen to channel 0
 {
     const m = new MIDIBuilder({ name: "gm span null rpn", format: 1 });
     m.addTrack("A", 0);
@@ -1773,8 +1787,8 @@ for (const portLess of [false, true])
     checkPlays("gm span null rpn", m, out);
 }
 
-// A shared bank select: channel 0 reaches parts 0 and 16 (RX PORT), then part 16 goes back to port B
-// And a program change on channel 0 reaches only part 0. The bank select stays for part 16, part 0 gets its own.
+// A shared bank select: channel 0 reaches parts 0 and 16 (RX PORT), then part 16 goes back to port B.
+// Then a program change on channel 0 reaches only part 0. The bank select stays for part 16, part 0 gets its own.
 // Part 16 then edits the shared one (it holds it alone now) and needs no bank select of its own on track B
 {
     const m = new MIDIBuilder({ name: "shared bank select", format: 1 });
@@ -1912,8 +1926,9 @@ for (const portLess of [false, true])
         }
 }
 
-// A TONE MAP-0 NUMBER in a GM section that is followed by another reset. GM ignores the bank selects of a corrected
-// Selection, so the section becomes GS at offset 0 too. A reset keeps the map in effect
+// A TONE MAP-0 NUMBER in a GM section that is followed by another reset.
+// GM ignores the bank selects of a corrected selection, so the section becomes GS at offset 0 too.
+// A reset keeps the map in effect
 {
     type Patches = typeof DEFAULT_PATCHES;
     const patches: Patches = [

@@ -113,7 +113,7 @@ check(
         sysExResetSystem([0x7f, 0x7f, 0x09, 0x01, 0xf7]) === undefined &&
         sysExResetSystem([0x41, 0x10]) === undefined &&
         sysExResetSystem(gsVolume) === undefined,
-    "system resets"
+    "which SysEx is a reset, and to which system"
 );
 check(
     sysExResetSystem([
@@ -121,14 +121,14 @@ check(
     ]) === undefined &&
         sysExResetSystem([0x41, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7]) ===
             undefined,
-    "manufacturer"
+    "a reset with another manufacturer's ID is not a reset"
 );
 check(
     sysExDeviceMatches(gsVolume, -1) &&
         sysExDeviceMatches(gsVolume, 0x10) &&
         !sysExDeviceMatches(gsVolume, 0x11) &&
         sysExDeviceMatches([0x7e, 0x7f, 0x09, 0x01, 0xf7], 0x11),
-    "device ID"
+    "a SysEx reaches the device ID it names, or every device"
 );
 
 const patch = (
@@ -174,7 +174,7 @@ check(
         isProtectedDrumPart("xg", 41) &&
         !isProtectedDrumPart("gm2", 9) &&
         !isProtectedDrumPart("xg", 3),
-    "drum parts"
+    "which parts are drum parts by default and which stay drums in XG"
 );
 const p1 = patch(0, 5, 0, true);
 const p3 = patch(0, 0, 0, true);
@@ -195,7 +195,7 @@ check(
         applyProgramChange(patch(0, 0, 0, true), "gs", 3, 1, 7) === 1 &&
         applyProgramChange(g, "gm2", 3, 0, 0) === 0 &&
         g.bankMSB === 120,
-    "program change"
+    "a program change picks the bank and the drum map of the system"
 );
 check(
     selectsUserDrumSet(patch(0, 0, 64, true), "gs", undefined) &&
@@ -210,7 +210,7 @@ check(
             patch(0, 0, 64, true)
         ) &&
         selectsUserDrumSet(patch(0, 0, 64, true), "gs", patch(0, 0, 0, true)),
-    "user drum sets"
+    "programs 64 and 65 select a User Drum Set only as a new GS or GM drum patch"
 );
 const d1 = patch(0, 0, 5, true);
 const d2 = patch(127, 0, 5, false);
@@ -234,7 +234,7 @@ check(
         applySetDrums(d4, "gs", 3, true) === 1 &&
         d4.isGMGSDrum &&
         applySetDrums(d4, "gs", 3, true) === 0,
-    "set drums"
+    "turning drums on or off picks the bank of the system"
 );
 check(
     xgPartModeAction("xg", 9, 0, true) === -1 &&
@@ -242,7 +242,7 @@ check(
         xgPartModeAction("xg", 3, 2, true) === 0 &&
         xgPartModeAction("xg", 3, 0, true) === 0 &&
         xgPartModeAction("gm2", 9, 0, true) === 0,
-    "XG part mode"
+    "the XG part mode only turns drums on or off where it is allowed"
 );
 const m1 = patch(8, 3, 20, false);
 check(
@@ -252,7 +252,7 @@ check(
         m1.isGMGSDrum &&
         !applyGSPartMode(patch(0, 0, 0, true), 1, 1) &&
         applyGSPartMode(patch(0, 0, 0, true), 1, 2),
-    "GS part mode"
+    "the GS part mode resets the bank and only reports a change"
 );
 check(
     defaultDrumMap("gs", 9) === 1 &&
@@ -262,7 +262,7 @@ check(
         defaultPortamentoNote("xg") === 60 &&
         defaultPortamentoNote("gs") === -1 &&
         defaultRxChannel(20) === 20,
-    "channel defaults"
+    "the default drum map, portamento note and receive channel"
 );
 const c = new Int16Array(CONTROLLER_TABLE_SIZE);
 writeControllerTable(c, 6, 12);
@@ -271,7 +271,7 @@ writeControllerTable(c, 38, 34);
 const b = c[6] === ((12 << 7) | 34) && c[38] === 34 << 7;
 writeControllerTable(c, 6, 13);
 const d = c[6] === ((13 << 7) | 34);
-check(a && b && d, "14-bit table");
+check(a && b && d, "the controller table joins the MSB and the LSB");
 const kept = c[6];
 const keepsDataEntry = !parameterSelectChange(c, 7, false) && c[6] === kept;
 check(
@@ -282,7 +282,7 @@ check(
         !parameterSelectChange(c, 99, true) &&
         !parameterSelectChange(c, 98, true) &&
         parameterSelectChange(c, 7, true),
-    "parameter select"
+    "selecting a parameter clears the data entry only when it changes"
 );
 const table = new Array<number[]>();
 const rx = [0, 0, -1, 5, 17];
@@ -293,12 +293,12 @@ check(
         table[5].join(",") === "3" &&
         table[17].join(",") === "4" &&
         Object.values(table).every((l) => !l.includes(2)),
-    "receive table"
+    "the receive table lists the parts of each channel"
 );
 buildReceiveTable([0, 1], (p) => rx[p], table);
 check(
     table[0] !== oldList && oldList.join(",") === "0,1" && table.length === 1,
-    "receive table rebuild"
+    "a rebuilt receive table leaves the old lists alone"
 );
 writeControllerTable(c, 101, 0);
 writeControllerTable(c, 100, 5);
@@ -306,7 +306,7 @@ writeControllerTable(c, 99, 0x7f);
 writeControllerTable(c, 98, 0x7f);
 check(
     selectedParameter(c, true) === 5 && selectedParameter(c, false) === 0x3f_ff,
-    "selected parameter"
+    "the selected parameter joins the MSB and the LSB"
 );
 const t = new Int16Array(CONTROLLER_TABLE_SIZE).fill(5 << 7);
 check(
@@ -328,7 +328,7 @@ check(
         RP_15_RESET_CC_NUMS.includes(64) &&
         !RP_15_RESET_CC_NUMS.includes(7) &&
         DEFAULT_MIDI_CONTROLLERS[11] === 127 << 7,
-    "channel reset"
+    "which controllers a channel reset skips, sends again or writes"
 );
 
 check(
@@ -336,7 +336,7 @@ check(
         drumFlagFollowsRequest("gm") &&
         !drumFlagFollowsRequest("xg") &&
         !drumFlagFollowsRequest("gm2"),
-    "drum flag without a preset"
+    "only GS and GM keep the requested drum flag without a preset"
 );
 
 check(
@@ -345,7 +345,7 @@ check(
         gsRxAddress(5, 1) === 21 &&
         gsRxAddress(0x10, 1) === -1 &&
         gsRxAddress(0x7f, 0) === -1,
-    "rx port defaults"
+    "the default receive port and the GS receive channel per port"
 );
 
 check(
@@ -362,7 +362,7 @@ check(
         gsPartAddress(0x50, 1, 5) === 64 &&
         gsPartAddress(0x50, 1, 6) === -1 &&
         gsPartAddress(0x40, 1, 6) === 96,
-    "GS part address"
+    "the part of a GS address on each port"
 );
 check(
     xgPartAddress(20, 0) === 20 &&
@@ -380,7 +380,7 @@ check(
         xgPartAddress(0x40, 0) === -1 &&
         xgPartAddress(0x7f, 0) === -1 &&
         xgPartAddress(0x02, -1) === -1,
-    "XG address"
+    "the part of an XG address on each port"
 );
 check(
     gsBlockFor(0, 0) === 0x40 &&
@@ -397,7 +397,7 @@ check(
         gsBlockFor(16, 4) === -1 &&
         gsBlockFor(112, 6) === -1 &&
         gsBlockFor(96, 6) === 0x40,
-    "GS block for"
+    "the GS block that reaches a part from each port"
 );
 const gs50Volume = [0x41, 0x10, 0x42, 0x12, 0x50, 0x00, 0x04, 0x00, 0x2c, 0xf7];
 check(
@@ -425,7 +425,7 @@ check(
         !gsIgnoredFromPort(gs50Volume, 5) &&
         gsIgnoredFromPort(gs50Volume, 6) &&
         gsIgnoredFromPort(gs50Volume, 7),
-    "50 from C/D"
+    "a GS 50 message from port C or D is ignored"
 );
 // A global message has no channel check of its own, so only the port validation can throw here
 check(
@@ -460,7 +460,7 @@ check(
         }
         return threw === 4;
     })(),
-    "encoder port"
+    "the encoder throws for a port that isn't a whole number"
 );
 
 // The analyzer decides the GS mode set like the synth (shared rule), block B included
@@ -484,7 +484,7 @@ check(
         systemOf(MIDIUtils.gs(0x00, 0x00, 0x7f, [0x7f]), 0) === undefined &&
         systemOf(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x01]), 0) === undefined &&
         volumeOf(MIDIUtils.gs(0x50, 0x00, 0x04, [127]), 1) === 1,
-    "GS 50 analysis"
+    "the analyzer reads GS 50 messages by port like the synth"
 );
 
 check(
@@ -521,13 +521,13 @@ check(
         sysExAction(partVolume, 0, -1) === "apply" &&
         sysExAction(xgPart, 0, -1) === "apply" &&
         sysExAction(modeSet(0x81), 0, -1) === "apply",
-    "sysExAction"
+    "what a SysEx does: ignored, a reset or applied"
 );
 check(
     drumFlagAfterPreset(true, undefined) &&
         !drumFlagAfterPreset(true, false) &&
         drumFlagAfterPreset(false, true),
-    "drum flag after preset"
+    "the drum flag follows the preset that was found"
 );
 check(
     !acceptsNRPNDataEntry("gm", 0x01_08) &&
@@ -542,7 +542,7 @@ check(
     rxPortFromSender(0, 3) === 3 &&
         rxPortFromSender(5, 1) === 5 &&
         rxPortFromSender(7, 3) === 7,
-    "RX PORT value"
+    "the RX PORT value names a port in the sender's group"
 );
 check(
     resetBankMSB("xg") === 0 &&
@@ -551,15 +551,18 @@ check(
         PART_RESET_PARAMETERS.includes("rxChannel") &&
         PART_RESET_PARAMETERS.includes("keyShift") &&
         PART_RESET_PARAMETERS.includes("drumMap"),
-    "reset values"
+    "the bank MSB and the parameters that a reset puts back"
 );
 check(
     partMIDIKeyShift(false, 2, 3) === 5 &&
         partMIDIKeyShift(true, 2, 3) === 0 &&
         partMIDIKeyShift(false, -12, 0) === -12,
-    "part MIDI key shift"
+    "a part's key shifts add up, a drum part has none"
 );
-check(RP_15_PITCH_WHEEL === 8192 && RP_15_PRESSURE === 0, "RP-15 values");
+check(
+    RP_15_PITCH_WHEEL === 8192 && RP_15_PRESSURE === 0,
+    "the pitch wheel and pressure after Reset All Controllers"
+);
 {
     const held = new Array<boolean>(128).fill(false);
     held[50] = true;
@@ -571,7 +574,7 @@ check(RP_15_PITCH_WHEEL === 8192 && RP_15_PRESSURE === 0, "RP-15 values");
             monoRestoreNote(held, 60, 60) === 70 &&
             monoRestoreNote(held, 70, 60) === -1 &&
             monoRestoreNote(new Array<boolean>(128).fill(false), 60, 60) === -1,
-        "mono rules"
+        "when a part is mono, and which held key plays again"
     );
 }
 check(
@@ -610,7 +613,7 @@ check(
             "gm2",
             true
         ),
-    "drum request"
+    "which patch asks for drums in each system"
 );
 // The XG poly/mono part parameter is the mode only (the synth does not release keys or write CC 126/127), like GS
 {

@@ -100,7 +100,7 @@ function run(
     return { visited, output, portEvents };
 }
 
-// 1. Inserted events land around the current one and are not visited
+// Inserted events land around the current one and are not visited
 {
     const midi = newFile([0, 1, 2, 3]);
     const { visited, output } = run(midi, (cursor, v) => {
@@ -108,17 +108,21 @@ function run(
         cursor.insertBefore(marker(20, 100), marker(20, 101));
         cursor.insertAfter(marker(20, 102), marker(20, 103));
     });
-    checkEqual(visited, [0, 1, 2, 3], "1. visited");
-    checkEqual(values(midi), [0, 100, 101, 1, 102, 103, 2, 3], "1. order");
+    checkEqual(visited, [0, 1, 2, 3], "inserted events are not visited");
+    checkEqual(
+        values(midi),
+        [0, 100, 101, 1, 102, 103, 2, 3],
+        "events go in right before and after the current one"
+    );
     // The cursor passes on every event in file order, the inserted ones and the file's own
     checkEqual(
         output.map(([v]) => v),
         [0, 100, 101, 1, 102, 103, 2, 3],
-        "1. output"
+        "inserted events are passed on in file order"
     );
 }
 
-// 2. After deleting the current event, the cursor points at the event before it.
+// After deleting the current event, the cursor points at the event before it.
 // A second delete does nothing, and inserting before goes where the deleted event was.
 {
     const midi = newFile([0, 1, 2, 3]);
@@ -129,18 +133,34 @@ function run(
         cursor.deleteCurrent();
         cursor.deleteCurrent();
         afterDelete = value(midi.tracks[0].events[cursor.index]);
-        checkEqual(cursor.deleted, true, "2. deleted flag");
-        checkEqual(cursor.index, index - 1, "2. index moved back");
+        checkEqual(cursor.deleted, true, "a deleted event counts as deleted");
+        checkEqual(
+            cursor.index,
+            index - 1,
+            "deleting twice moves the index back once"
+        );
         cursor.insertBefore(marker(30, 100));
     });
-    checkEqual(visited, [0, 1, 2, 3], "2. visited");
-    checkEqual(afterDelete, 1, "2. points at the previous event");
+    checkEqual(
+        visited,
+        [0, 1, 2, 3],
+        "every event is visited after a deletion"
+    );
+    checkEqual(
+        afterDelete,
+        1,
+        "after a deletion the cursor points at the event before"
+    );
     // One delete: the event before the deleted one stays
-    checkEqual(values(midi), [0, 1, 100, 3], "2. order");
+    checkEqual(
+        values(midi),
+        [0, 1, 100, 3],
+        "an insert goes where the deleted event was"
+    );
 }
 
-// 3. The events written for the current event start at groupStart and end at the index,
-// Inserting among them puts the events there and they are not visited.
+// The events written for the current event start at groupStart and end at the index.
+// Events inserted among them go in there and are not visited.
 // An event inserted before the current one is passed on at once, nothing can go in before it after that
 {
     const midi = newFile([0, 1, 2, 3]);
@@ -151,11 +171,15 @@ function run(
         cursor.insertInGroup(cursor.groupStart, 0, marker(20, 102));
         cursor.insertBefore(marker(20, 100));
         cursor.insertAfter(marker(20, 101));
-        checkEqual(cursor.groupStart, start, "3. group start stays");
+        checkEqual(
+            cursor.groupStart,
+            start,
+            "writing before the event keeps the start of its group"
+        );
         checkEqual(
             cursor.index,
             start + 3,
-            "3. index at the last written event"
+            "the index is at the last event written for the current one"
         );
         try {
             cursor.insertInGroup(cursor.groupStart, 0, marker(20, 104));
@@ -166,22 +190,34 @@ function run(
         checkEqual(
             value(cursor.event),
             103,
-            "3. still at the last written event"
+            "an insert at the end of the group moves the index to it"
         );
     });
-    checkEqual(errors, ["before a passed event"], "3. throws");
-    checkEqual(visited, [0, 1, 2, 3], "3. visited");
-    checkEqual(values(midi), [0, 102, 100, 1, 101, 103, 2, 3], "3. order");
+    checkEqual(
+        errors,
+        ["before a passed event"],
+        "an insert before a passed event throws"
+    );
+    checkEqual(
+        visited,
+        [0, 1, 2, 3],
+        "events inserted in the group are not visited"
+    );
+    checkEqual(
+        values(midi),
+        [0, 102, 100, 1, 101, 103, 2, 3],
+        "events go in where they are put in the group"
+    );
     // The events inserted among the group are passed on in file order too
     checkEqual(
         output.map(([v]) => v),
         [0, 102, 100, 1, 101, 103, 2, 3],
-        "3. output"
+        "events inserted in the group are passed on in file order"
     );
 }
 
-// 4. Nothing goes in before the current event's events. A deleted event with nothing written leaves
-// An empty group, inserting there puts the events where it was
+// Nothing goes in before the current event's events.
+// A deleted event with nothing written leaves an empty group, inserting there puts the events where it was
 {
     const midi = newFile([0, 1, 2, 3]);
     const errors = new Array<string>();
@@ -193,37 +229,65 @@ function run(
             errors.push("before the group");
         }
         cursor.deleteCurrent();
-        checkEqual(cursor.groupStart, cursor.index + 1, "4. empty group");
+        checkEqual(
+            cursor.groupStart,
+            cursor.index + 1,
+            "a deleted event with nothing written leaves an empty group"
+        );
         cursor.insertInGroup(cursor.groupStart, 0, marker(30, 101));
     });
-    checkEqual(errors, ["before the group"], "4. throws");
-    checkEqual(visited, [0, 1, 2, 3], "4. visited");
-    checkEqual(values(midi), [0, 1, 101, 3], "4. order");
+    checkEqual(
+        errors,
+        ["before the group"],
+        "an insert before the group throws"
+    );
+    checkEqual(
+        visited,
+        [0, 1, 2, 3],
+        "every event is visited after an insert in an empty group"
+    );
+    checkEqual(
+        values(midi),
+        [0, 1, 101, 3],
+        "an insert in an empty group goes where the event was"
+    );
 }
 
-// 5. Replacing the current event
+// Replacing the current event
 {
     const midi = newFile([0, 1, 2]);
     const { visited } = run(midi, (cursor, v) => {
         if (v === 1) cursor.replaceCurrent(marker(20, 50));
     });
-    checkEqual(visited, [0, 1, 2], "5. visited");
-    checkEqual(values(midi), [0, 50, 2], "5. order");
+    checkEqual(
+        visited,
+        [0, 1, 2],
+        "every event is visited after a replacement"
+    );
+    checkEqual(
+        values(midi),
+        [0, 50, 2],
+        "the replacement takes the place of the event"
+    );
 }
 
-// 6. Edits on one track do not move another track's position
+// Edits on one track do not move another track's position
 {
     const midi = newFile([0, 1, 2], [10, 11, 12]);
     const { visited } = run(midi, (cursor, v) => {
         if (v === 0) cursor.insertAfter(marker(10, 100));
         else if (v === 11) cursor.deleteCurrent();
     });
-    checkEqual(visited, [0, 10, 1, 11, 2, 12], "6. visited");
-    checkEqual(values(midi, 0), [0, 100, 1, 2], "6. track 0");
-    checkEqual(values(midi, 1), [10, 12], "6. track 1");
+    checkEqual(
+        visited,
+        [0, 10, 1, 11, 2, 12],
+        "edits on one track don't change what is visited on another"
+    );
+    checkEqual(values(midi, 0), [0, 100, 1, 2], "the insert is on track 0");
+    checkEqual(values(midi, 1), [10, 12], "the deletion is on track 1");
 }
 
-// 7. Each event starts fresh: not deleted
+// Each event starts fresh: not deleted
 {
     const midi = newFile([0, 1]);
     const states = new Array<boolean>();
@@ -232,10 +296,14 @@ function run(
         if (v !== 0) return;
         cursor.deleteCurrent();
     });
-    checkEqual(states, [false, false], "7. reset per event");
+    checkEqual(
+        states,
+        [false, false],
+        "the next event doesn't count as deleted"
+    );
 }
 
-// 8. The current event can not be read or replaced after it was deleted
+// The current event can not be read or replaced after it was deleted
 {
     const midi = newFile([0]);
     const errors = new Array<string>();
@@ -252,10 +320,14 @@ function run(
             errors.push("replaceCurrent");
         }
     });
-    checkEqual(errors, ["event", "replaceCurrent"], "8. throws");
+    checkEqual(
+        errors,
+        ["event", "replaceCurrent"],
+        "reading or replacing a deleted event throws"
+    );
 }
 
-// 9. A deleted event is not passed on, a replaced one is passed on as its replacement
+// A deleted event is not passed on, a replaced one is passed on as its replacement
 {
     const midi = newFile([0, 1, 2, 3]);
     const { output } = run(midi, (cursor, v) => {
@@ -267,17 +339,20 @@ function run(
             cursor.replaceCurrent(marker(30, 102));
         }
     });
-    checkEqual(values(midi), [0, 100, 101, 102, 3], "9. order");
+    checkEqual(
+        values(midi),
+        [0, 100, 101, 102, 3],
+        "a deletion and a replacement are both in the file"
+    );
     checkEqual(
         output.map(([v]) => v),
         [0, 100, 101, 102, 3],
-        "9. output"
+        "a deleted event is not passed on, a replacement is"
     );
 }
 
-// 10. A port wrap passes on its messages with their port, without the wrap's MIDI Port events.
-// A wrap that joins the one before takes its closing MIDI Port event away,
-// So the cursor never passes that one on
+// A port wrap passes on its messages with their port, without the wrap's MIDI Port events.
+// A wrap that joins the one before takes its closing MIDI Port event away, so the cursor never passes that one on
 {
     const midi = newFile([0, 1, 2, 3]);
     const isPort = (e: MIDIMessage) => PortTracker.portOf(e) !== undefined;
@@ -294,7 +369,11 @@ function run(
         }
     });
     // Only the file's own MIDI Port events come through
-    checkEqual(portEvents, filePorts, "10. no wrap port events");
+    checkEqual(
+        portEvents,
+        filePorts,
+        "the MIDI Port events of a wrap are not passed on"
+    );
     checkEqual(
         output,
         [
@@ -304,14 +383,14 @@ function run(
             [2, 0, undefined],
             [3, 0, undefined]
         ],
-        "10. output"
+        "wrapped messages are passed on with their port"
     );
     // One wrap: the first message's closing MIDI Port event is gone
     const ports = midi.tracks[0].events.filter((e) => isPort(e)).length;
-    checkEqual(ports, trackPorts + 2, "10. one wrap in the file");
+    checkEqual(ports, trackPorts + 2, "two wraps for one port join");
 }
 
-// 11. Events with MIDI Port events of their own inserted inside a port wrap (a setup with a wrap for another port):
+// Events with MIDI Port events of their own inserted inside a port wrap (a setup with a wrap for another port):
 // Their MIDI Port events are not passed on, and the messages come with the port they are on
 {
     const midi = newFile([0, 1, 2]);
@@ -334,7 +413,11 @@ function run(
             marker(20, 102)
         );
     });
-    checkEqual(portEvents, filePorts, "11. no inner port events");
+    checkEqual(
+        portEvents,
+        filePorts,
+        "MIDI Port events inside a wrap are not passed on"
+    );
     checkEqual(
         output,
         [
@@ -344,11 +427,11 @@ function run(
             [102, 0, 1],
             [2, 0, undefined]
         ],
-        "11. output"
+        "messages inside a wrap are passed on with the port they are on"
     );
 }
 
-// 12. An event written right after the passed event is passed on at once, like one written before it,
+// An event written right after the passed event is passed on at once, like one written before it.
 // So the next write after the event sees it. An event inserted for the end waits for finishStep, it comes after them
 {
     const midi = newFile([0, 1, 2]);
@@ -360,16 +443,24 @@ function run(
         cursor.insertForPart(cursor.afterIndex, [marker(20, 100)]);
         passedAtOnce = passed.filter(([, t]) => t === track).map(([p]) => p);
     });
-    checkEqual(passedAtOnce, [0, 1, 100], "12. passed at once");
-    checkEqual(values(midi), [0, 1, 100, 101, 2], "12. order");
+    checkEqual(
+        passedAtOnce,
+        [0, 1, 100],
+        "an event written right after the passed event is passed on at once"
+    );
+    checkEqual(
+        values(midi),
+        [0, 1, 100, 101, 2],
+        "it goes before the events inserted for the end"
+    );
     checkEqual(
         output.map(([v]) => v),
         [0, 1, 100, 101, 2],
-        "12. output"
+        "events after the passed event are passed on in file order"
     );
 }
 
-// 13. A change writes at its own tick, which can be before the current event
+// A change writes at its own tick, which can be before the current event
 {
     const midi = newFile([0, 1]);
     const ticks = new Array<number>();
@@ -397,12 +488,12 @@ function run(
             later = String(error);
         }
     });
-    checkEqual(ticks, [15, 20, 20], "13. the ticks change only for the writes");
-    checkEqual(thrown, "Error: stop", "13. an error in the writes gets out");
+    checkEqual(ticks, [15, 20, 20], "the ticks change only for the writes");
+    checkEqual(thrown, "Error: stop", "an error in the writes gets out");
     checkEqual(
         later.includes("after the current event"),
         true,
-        "13. a tick after the current event throws"
+        "a tick after the current event throws"
     );
 }
 

@@ -1,6 +1,7 @@
 // Checks the System Exclusive address tables that the analyzer and the encoder share:
-// No two entries of a table share an address, and every address the analyzer looks up in a table
-// Is read as that table says (a switch case with its own rule must not take it first).
+// No two entries of a table share an address.
+// Every address the analyzer looks up in a table is read as that table says.
+// A switch case with its own rule must not take it first.
 // Usage: npx tsx tests/midi/sysex_tables_test.ts
 import { MIDIUtils, SpessaLog } from "../../src";
 import { check, finish } from "../synth/sfe/sfe_test_utils";

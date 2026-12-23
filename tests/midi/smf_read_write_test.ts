@@ -12,8 +12,9 @@ const u32 = (n: number) => [
     n & 0xff
 ];
 
-// A file from track bodies. A declared size overrides the real length (a truncated file),
-// And the header can promise more tracks than there are. 96 ticks per quarter note
+// A file from track bodies.
+// A declared size overrides the real length (a truncated file), and the header can promise more tracks than there are.
+// 96 ticks per quarter note
 function smf(
     tracks: { body: number[]; declared?: number }[],
     trackCount = tracks.length,
@@ -121,7 +122,7 @@ const END = [0x00, 0xff, 0x2f, 0x00];
     // A cut pitch bend would bend everything down
     const bend = smf([{ body: [0x00, 0x90, 0x3c, 0x64, 0x60, 0xe0, 0x00] }]);
     check(events(bend).length === 1, "a cut pitch bend is dropped");
-    // Junk after the last track, shorter than a chunk header
+    // Junk after the last track, shorter than a chunk header.
     // The declared size leaves the last 3 bytes (a cut "MTr") outside the chunk
     const junk = smf(
         [

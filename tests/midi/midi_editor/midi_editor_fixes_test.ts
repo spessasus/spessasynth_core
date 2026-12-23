@@ -1,4 +1,4 @@
-// Assertion tests for MIDI editor bug fixes, one block per fixed bug.
+// Assertion tests for single cases of the MIDI editor, one block per case.
 // Usage: npx tsx tests/midi/midi_editor/midi_editor_fixes_test.ts
 import {
     BasicMIDI,
@@ -127,7 +127,7 @@ function newFile() {
     return midi;
 }
 
-// 1. A track switching to a port no track starts on.
+// A track switching to a port no track starts on.
 // The track starts on its first port (0), so port 0 gets offset 0 and port 1 gets 16.
 {
     const midi = newFile();
@@ -154,7 +154,7 @@ function newFile() {
     } catch (error_) {
         error = String(error_);
     }
-    check(error === "", "1. mid-track port change does not throw", error);
+    check(error === "", "mid-track port change does not throw", error);
     const events = midi.tracks[1].events;
     const volumeBefore = (ticks: number) => {
         const note = events.findIndex((e) => isNoteOn(e) && e.ticks === ticks);
@@ -165,12 +165,12 @@ function newFile() {
     };
     check(
         volumeBefore(0) === 40 && volumeBefore(960) === 50,
-        "1. each port's locked controller goes before its first note",
+        "each port's locked controller goes before its first note",
         `tick 0: ${volumeBefore(0)}, tick 960: ${volumeBefore(960)}`
     );
 }
 
-// 2. The rewritten relative fine tune goes where the file's RPN was.
+// The rewritten relative fine tune goes where the file's RPN was.
 {
     const midi = newFile();
     midi.noteOn(0, 1, 0, 60, 100);
@@ -188,7 +188,7 @@ function newFile() {
     );
     check(
         note !== -1 && rpn > note,
-        "2. replacement RPN stays after the note on the same tick",
+        "replacement RPN stays after the note on the same tick",
         `note ${note}, rpn ${rpn}`
     );
 }
@@ -219,18 +219,18 @@ function newFile() {
                 MIDIControllers.dataEntryMSB,
                 MIDIControllers.dataEntryLSB
             ].join(","),
-        "2. replacement RPN at the start of a track keeps its order",
+        "replacement RPN at the start of a track keeps its order",
         `got ${ccs.join(",")}`
     );
     const note = midi.tracks[2].events.find((e) => isNoteOn(e));
     check(
         note?.data[0] === 67,
-        "2. the event after it is still processed",
+        "the event after it is still processed",
         `note ${note?.data[0]}`
     );
 }
 
-// 3. A file whose only reset comes after the notes.
+// A file whose only reset comes after the notes.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -253,12 +253,12 @@ function newFile() {
     );
     check(
         reverb.length === 6 && reverb.every((r) => r.e.ticks === 0),
-        "3. requested reverb is written before the notes",
+        "requested reverb is written before the notes",
         `${reverb.length} messages`
     );
 }
 
-// 4. A melodic channel given a GS drum patch tracks the drum map: after its first note a map 1 edit reaches it.
+// A melodic channel given a GS drum patch tracks the drum map: after its first note a map 1 edit reaches it.
 // Part 10 is on map 1 too and keeps the edit, part 4 gets its locked value back after it
 {
     const midi = newFile();
@@ -306,12 +306,12 @@ function newFile() {
     check(
         // The steps are half semitones on the SC-88 maps
         mapEdits.length === 1 && locked === 1 && file === 2.5,
-        "4. a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its lock back",
+        "a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its lock back",
         `${mapEdits.length} map edits, part 4 ${locked}, part 10 ${file}`
     );
 }
 
-// 5. A User Drum Set bulk dump with one locked note.
+// A User Drum Set bulk dump with one locked note.
 {
     const midi = newFile();
     const levels = Array.from({ length: 40 }, (_, i) => 50 + i);
@@ -326,7 +326,7 @@ function newFile() {
     const all = sysExResults(midi);
     check(
         all.every((r) => r.results.length === 1),
-        "5. the bulk dump packet is gone"
+        "the bulk dump packet is gone"
     );
     const levelOf = (note: number) =>
         all
@@ -341,17 +341,17 @@ function newFile() {
             .map((x) => (x as { value: number }).value);
     check(
         levelOf(36).join(",") === "86" && levelOf(0).join(",") === "50",
-        "5. unlocked notes keep their level",
+        "unlocked notes keep their level",
         `36: ${levelOf(36).join(",")}, 0: ${levelOf(0).join(",")}`
     );
     check(
         levelOf(38).join(",") === "100",
-        "5. the locked note only gets the requested level",
+        "the locked note only gets the requested level",
         `38: ${levelOf(38).join(",")}`
     );
 }
 
-// 6. An oversized bulk dump with one locked note.
+// An oversized bulk dump with one locked note.
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -373,14 +373,10 @@ function newFile() {
     } catch (error_) {
         error = String(error_);
     }
-    check(
-        error === "",
-        "6. notes above 127 in a bulk dump do not throw",
-        error
-    );
+    check(error === "", "notes above 127 in a bulk dump do not throw", error);
 }
 
-// 7. A locked drum map is tracked, the deleted file's one is not: the map 1 edit reaches part 3.
+// A locked drum map is tracked, the deleted file's one is not: the map 1 edit reaches part 3.
 // Part 10 is on map 1 too and keeps the edit, part 3 gets its locked value back after it
 {
     const midi = newFile();
@@ -431,12 +427,12 @@ function newFile() {
     const file = synth.midiChannels[9].drumParams[36].level;
     check(
         mapEdits.length === 1 && locked === 120 && file === 20,
-        "7. a map 1 drum edit reaches a part locked to map 1, it gets its lock back",
+        "a map 1 drum edit reaches a part locked to map 1, it gets its lock back",
         `${mapEdits.length} map edits, part 3 ${locked}, part 10 ${file}`
     );
 }
 
-// 8. A file without a reset, with only XG effects requested and a drum patch.
+// A file without a reset, with only XG effects requested and a drum patch.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -466,12 +462,12 @@ function newFile() {
     );
     check(
         bank?.data[1] === 127,
-        "8. channel setup uses XG drums when an XG reset gets added",
+        "channel setup uses XG drums when an XG reset gets added",
         `bank MSB ${bank?.data[1]}`
     );
 }
 
-// 9. The drum channel made melodic by the file, locked to a drum kit.
+// The drum channel made melodic by the file, locked to a drum kit.
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -503,8 +499,7 @@ function newFile() {
             ]
         ])
     });
-    // The locked patch owns the drum mode, so the file's drums off goes away
-    // And the channel keeps its default drum map
+    // The locked patch owns the drum mode, so the file's drums off goes away and the channel keeps its default drum map
     const drumsOff = sysExResults(midi).some((r) =>
         r.results.some(
             (x) =>
@@ -513,10 +508,10 @@ function newFile() {
                 x.value === 0
         )
     );
-    check(!drumsOff, "9. the drum channel stays on drums");
+    check(!drumsOff, "the drum channel stays on drums");
 }
 
-// 10. A setup file: a reset and no notes.
+// A setup file: a reset and no notes.
 {
     const midi = newFile();
     midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
@@ -547,12 +542,12 @@ function newFile() {
     );
     check(
         resets.length === 1 && firstReverb > resetIndex,
-        "10. no extra reset is added, the setup goes after the file's reset",
+        "no extra reset is added, the setup goes after the file's reset",
         `${resets.length} resets, reset ${resetIndex}, reverb ${firstReverb}`
     );
 }
 
-// 11. A drum map edit counts for the channels of every port, like in the synth.
+// A drum map edit counts for the channels of every port, like in the synth.
 // Part 10 keeps port 0's map 1 edit, part 17 on port 1 gets its locked value back after it
 {
     const midi = newFile();
@@ -600,12 +595,12 @@ function newFile() {
     const file = synth.midiChannels[9].drumParams[38].level;
     check(
         mapEdits.length === 1 && locked === 120 && file === 20,
-        "11. port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its value back",
+        "port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its value back",
         `${mapEdits.length} map edits, part 17 ${locked}, part 10 ${file}`
     );
 }
 
-// 12. A GM reset that gets replaced with an XG fallback.
+// A GM reset that gets replaced with an XG fallback.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -634,12 +629,12 @@ function newFile() {
     );
     check(
         bank?.data[1] === 127,
-        "12. setups after a replaced GM reset use the fallback system",
+        "setups after a replaced GM reset use the fallback system",
         `bank MSB ${bank?.data[1]}`
     );
 }
 
-// 13. A locked patch owns the drum mode.
+// A locked patch owns the drum mode.
 {
     const midi = newFile();
     midi.noteOn(0, 1, 2, 36, 100);
@@ -680,12 +675,12 @@ function newFile() {
     );
     check(
         drumMaps.length === 1 && (drumMaps[0] as { value: number }).value === 1,
-        "13. the file's drum mode change is removed, only the setup's stays",
+        "the file's drum mode change is removed, only the setup's stays",
         `${drumMaps.length} drum map messages`
     );
 }
 
-// 14. A file without tracks.
+// A file without tracks.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.tracks.length = 0;
@@ -695,10 +690,10 @@ function newFile() {
     } catch (error_) {
         error = String(error_);
     }
-    check(error === "", "14. a file without tracks does not throw", error);
+    check(error === "", "a file without tracks does not throw", error);
 }
 
-// 15. A GM setup file (a GM reset and no notes) gets its GM reset replaced like a meaningful one.
+// A GM setup file (a GM reset and no notes) gets its GM reset replaced like a meaningful one.
 // The synth ignores GS and XG setups in GM mode.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -724,7 +719,7 @@ function newFile() {
     const reverb = results.findIndex((x) => x.type === "GS Reverb Param");
     check(
         systems.join(",") === "gs" && reverb > 0,
-        "15. the GM reset of a setup file becomes GS, followed by the reverb",
+        "the GM reset of a setup file becomes GS, followed by the reverb",
         `${systems.join(",")}, reverb at ${reverb}`
     );
 }
@@ -744,12 +739,12 @@ function newFile() {
     }
     check(
         error.includes("GM can't be requested"),
-        "15b. GM can't be requested as the system",
+        "GM can't be requested as the system",
         error
     );
 }
 
-// 16. patch: "clear" only removes program changes, not the drum mode.
+// Clearing the patch only removes program changes, not the drum mode.
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -777,7 +772,7 @@ function newFile() {
     );
 }
 
-// 17. A file with its own GS reset after the first note, only XG effects requested.
+// A file with its own GS reset after the first note, only XG effects requested.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -808,12 +803,12 @@ function newFile() {
     );
     check(
         firstBank?.ticks === 0 && firstBank.data[1] === 0,
-        "17. setups before the file's GS reset stay GS",
+        "setups before the file's GS reset stay GS",
         `bank MSB ${firstBank?.data[1]} at ${firstBank?.ticks}`
     );
 }
 
-// 18. Only XG effects, and the file's only reset comes after its notes.
+// Only XG effects, and the file's only reset comes after its notes.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -832,12 +827,12 @@ function newFile() {
         .map((x) => x.value);
     check(
         systems[0] === "xg" && all.some((x) => x.type === "XG Reverb Param"),
-        "18. the added reset is XG and the XG reverb is written",
+        "the added reset is XG and the XG reverb is written",
         systems.join(",")
     );
 }
 
-// 19. Only clearing user drum sets does not add a reset.
+// Only clearing user drum sets does not add a reset.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -847,12 +842,12 @@ function newFile() {
     modify(midi, { userDrumParams: new Map([[0, "clear"]]) });
     check(
         sysExResults(midi).length === 0,
-        "19. no reset is added for a removal",
+        "no reset is added for a removal",
         `${sysExResults(midi).length} SysEx`
     );
 }
 
-// 20. Only XG effects, notes after the reset are all on a cleared channel.
+// Only XG effects, notes after the reset are all on a cleared channel.
 {
     const midi = newFile();
     midi.noteOn(0, 1, 1, 60, 100);
@@ -871,11 +866,11 @@ function newFile() {
     const all = sysExResults(midi).flatMap((r) => r.results);
     check(
         all.some((x) => x.type === "XG Reverb Param"),
-        "20. XG reverb is written when the only notes after the reset get cleared"
+        "XG reverb is written when the only notes after the reset get cleared"
     );
 }
 
-// 21. The flags packet and a dump for another device ID are split too.
+// The flags packet and a dump for another device ID are split too.
 // Every entry but the locked one stays, written with the dump's device ID.
 {
     // 0x11 sets both Rx flags in the flags packet
@@ -916,13 +911,13 @@ function newFile() {
             all.every((r) => r.results.length === 1) &&
                 fromDump.length === expected &&
                 lockedLeft.length === 0,
-            `21. a bulk dump ${name} keeps all but the locked entry`,
+            `a bulk dump ${name} keeps all but the locked entry`,
             `${fromDump.length} entries, ${lockedLeft.length} locked left`
         );
     }
 }
 
-// 22. Only XG effects on a file with a GM reset followed by notes.
+// Only XG effects on a file with a GM reset followed by notes.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -942,12 +937,12 @@ function newFile() {
     check(
         systems.join(",") === "xg" &&
             all.some((x) => x.type === "XG Reverb Param"),
-        "22. the GM reset becomes XG and the XG reverb is written",
+        "the GM reset becomes XG and the XG reverb is written",
         systems.join(",")
     );
 }
 
-// 23. Clearing single user drum notes does not add a reset.
+// Clearing single user drum notes does not add a reset.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -964,12 +959,12 @@ function newFile() {
     modify(midi, { userDrumParams: new Map([[0, notes]]) });
     check(
         sysExResults(midi).length === 0,
-        "23. no reset is added for note level removals",
+        "no reset is added for note level removals",
         `${sysExResults(midi).length} SysEx`
     );
 }
 
-// 24. A setup file with only XG effects keeps its own reset.
+// A setup file with only XG effects keeps its own reset.
 {
     const midi = newFile();
     midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
@@ -985,12 +980,12 @@ function newFile() {
         .map((x) => x.value);
     check(
         systems.join(",") === "gs",
-        "24. no XG reset is added to a GS setup file",
+        "no XG reset is added to a GS setup file",
         systems.join(",")
     );
 }
 
-// 25. A user drum change that only sets pitchFine (not a GS parameter) adds no reset.
+// A user drum change that only sets pitchFine (not a GS parameter) adds no reset.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -1002,12 +997,12 @@ function newFile() {
     });
     check(
         sysExResults(midi).length === 0,
-        "25. no reset is added when nothing can be written",
+        "no reset is added when nothing can be written",
         `${sysExResults(midi).length} SysEx`
     );
 }
 
-// 26. A locked global parameter on a file without a reset adds one, so it is written.
+// A locked global parameter on a file without a reset adds one, so it is written.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -1024,12 +1019,12 @@ function newFile() {
     );
     check(
         reset !== -1 && keyShift > reset,
-        "26. a reset is added and the key shift follows it",
+        "a reset is added and the key shift follows it",
         `reset ${reset}, key shift ${keyShift}`
     );
 }
 
-// 27. Without a reset the synth stays in GS, so a cleared system writes everything for GS.
+// Without a reset the synth stays in GS, so a cleared system writes everything for GS.
 // A locked drum patch uses the GS drum part message, not the XG drum bank, even with only XG effects.
 {
     const midi = newFile();
@@ -1064,12 +1059,12 @@ function newFile() {
     const xgReverb = results.some((x) => x.type === "XG Reverb Param");
     check(
         gsDrumPart && !xgDrumBank && !xgReverb,
-        "27. a cleared system writes a locked drum patch for GS, no XG setup",
+        "a cleared system writes a locked drum patch for GS, no XG setup",
         `GS drum part ${gsDrumPart}, XG drum bank ${xgDrumBank}, XG reverb ${xgReverb}`
     );
 }
 
-// 28. User Drum Set bulk dump decoding (verified on hardware), in the analyzer and the synth.
+// User Drum Set bulk dump decoding (verified on hardware), in the analyzer and the synth.
 {
     // A level dump starting at key 16
     const levels = Array.from({ length: 4 }, (_, i) => 90 + i);
@@ -1079,7 +1074,7 @@ function newFile() {
         .map((x) => `${x.midiNote}:${String(x.value)}`);
     check(
         keys.join(",") === "16:90,17:91,18:92,19:93",
-        "28. a dump starting at key 16 is decoded onto keys 16 and up",
+        "a dump starting at key 16 is decoded onto keys 16 and up",
         keys.join(",")
     );
     // Flags: bit 0 Rx NOTE OFF, bit 4 Rx NOTE ON, bit 3 internal
@@ -1091,7 +1086,7 @@ function newFile() {
     check(
         flags.join(",") ===
             "rxNoteOff=true,rxNoteOn=true,rxNoteOff=false,rxNoteOn=false",
-        "28. flags with the internal bit set decode both Rx flags",
+        "flags with the internal bit set decode both Rx flags",
         flags.join(",")
     );
     const name = MIDIUtils.analyzeSysEx(
@@ -1105,7 +1100,7 @@ function newFile() {
     );
     check(
         name.length === 1 && name[0].type === "Display Data",
-        "28. the name packet is a single message, not per key",
+        "the name packet is a single message, not per key",
         JSON.stringify(name)
     );
 
@@ -1127,12 +1122,12 @@ function newFile() {
             // 0x09: bit 0 set (Rx NOTE OFF on) with the internal bit 3, bit 4 clear
             changes.includes("40:rxNoteOff=true") &&
             changes.includes("40:rxNoteOn=false"),
-        "28. the synth decodes the start key and the flag bits",
+        "the synth decodes the start key and the flag bits",
         changes.join(",")
     );
 }
 
-// 29. XG: a part switched to drums with bank 127 uses Drum Setup 2 (verified on hardware).
+// XG: a part switched to drums with bank 127 uses Drum Setup 2 (verified on hardware).
 // The file's later Drum Setup 2 edits for a key locked on that channel get removed.
 for (const lockPatch of [false, true]) {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -1173,12 +1168,12 @@ for (const lockPatch of [false, true]) {
     );
     check(
         setup2.length === 0,
-        `29. the file's Drum Setup 2 edit is removed (${lockPatch ? "locked patch" : "the file's bank 127"})`,
+        `the file's Drum Setup 2 edit is removed (${lockPatch ? "locked patch" : "the file's bank 127"})`,
         `${setup2.length} left`
     );
 }
 
-// 30. A locked drum map stays locked on XG, even when the file switches the part to a drum bank later.
+// A locked drum map stays locked on XG, even when the file switches the part to a drum bank later.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -1206,12 +1201,12 @@ for (const lockPatch of [false, true]) {
     }
     check(
         synth.midiChannels[3].midiParameters.drumMap === 0,
-        "30. the synth keeps the locked melodic map after the file's bank 127 program change",
+        "the synth keeps the locked melodic map after the file's bank 127 program change",
         `map ${synth.midiChannels[3].midiParameters.drumMap}`
     );
 }
 
-// 31. A locked receive channel on the second port is written relative to the port, like the channel.
+// A locked receive channel on the second port is written relative to the port, like the channel.
 // The synth adds the port offset to the received channel, so channel 20 receiving on 20 is written as 4.
 {
     const midi = newFile();
@@ -1234,12 +1229,12 @@ for (const lockPatch of [false, true]) {
         rx.length === 1 &&
             rx[0].type === "Channel MIDI Param" &&
             rx[0].value === 4,
-        "31. the locked receive channel is written once, relative to the port",
+        "the locked receive channel is written once, relative to the port",
         JSON.stringify(rx)
     );
 }
 
-// 32. A GS tone number (bank select + program change) with only the bank select locked.
+// A GS tone number (bank select + program change) with only the bank select locked.
 // The program change stays, written as a standard one.
 {
     const midi = newFile();
@@ -1270,7 +1265,7 @@ for (const lockPatch of [false, true]) {
             sysExResults(midi).every((r) =>
                 r.results.every((x) => x.type !== "Program Change")
             ),
-        "32. the tone number keeps its program change without the locked bank select",
+        "the tone number keeps its program change without the locked bank select",
         `${program.length} programs at ${program[0]?.ticks}, ${fileBank.length} file banks`
     );
 }
@@ -1302,10 +1297,10 @@ const wrapSummary = (midi: BasicMIDI) =>
         )
         .join(", ");
 
-// 33. The same on block B (channel 16), which a channel message on this track can't reach.
-// The locked bank goes in before the program change, which goes back as a GS tone number from port A with part 16's bank
-// In the output. That writes the bank too, so the lock comes again after it.
-// No MIDI Port event, track 0 has none and stays on port A
+// The same on block B (channel 16), which a channel message on this track can't reach.
+// The locked bank goes in before the program change.
+// The program change goes back as a GS tone number from port A with part 16's bank in the output.
+// That writes the bank too, so the lock comes again after it. No MIDI Port event, track 0 has none and stays on port A
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -1355,15 +1350,15 @@ const wrapSummary = (midi: BasicMIDI) =>
             !midi.tracks[0].events.some((e) => isPort(e)) &&
             midi.tracks[0].port === 0 &&
             midi.getPortOffset(1) === 16,
-        "33. a block B tone number with a locked bank select keeps its program as a tone number from port A",
+        "a block B tone number with a locked bank select keeps its program as a tone number from port A",
         error ||
             `at 10: ${at10}, ${programs.length} program changes, track port ${midi.tracks[0].port}`
     );
 }
 
-// 34. A relative fine tune replaces the file's fine tune RPN with a corrected one.
-// The next data entry uses the same RPN MSB, it must not get a redundant MSB restore,
-// The corrected RPN already put the selection back.
+// A relative fine tune replaces the file's fine tune RPN with a corrected one.
+// The next data entry uses the same RPN MSB.
+// It must not get a redundant MSB restore, the corrected RPN already put the selection back.
 {
     const midi = newFile();
     const cc = (ticks: number, controller: number, value: number) =>
@@ -1389,12 +1384,12 @@ const wrapSummary = (midi: BasicMIDI) =>
     const before = events[range - 1];
     check(
         range > 0 && isCC(before, MIDIControllers.registeredParameterLSB),
-        "34. no redundant RPN MSB before the data entry after a corrected fine tune",
+        "no redundant RPN MSB before the data entry after a corrected fine tune",
         `before the range: CC ${before?.data[0]}`
     );
 }
 
-// 35. A GS tone number with a single data byte only sets the bank, its next byte is the checksum.
+// A GS tone number with a single data byte only sets the bank, its next byte is the checksum.
 // With the bank select locked, nothing is left of it, no program change is made up from the checksum.
 // The part gets program 0 with the locked bank at its first note, since the file has no program change
 {
@@ -1413,12 +1408,12 @@ const wrapSummary = (midi: BasicMIDI) =>
     );
     check(
         programs.map((e) => `${e.data[0]}@${e.ticks}`).join(",") === "0@480",
-        "35. a one-byte tone number does not turn its checksum into a program change",
+        "a one-byte tone number does not turn its checksum into a program change",
         programs.map((e) => `${e.data[0]}@${e.ticks}`).join(",")
     );
 }
 
-// 36. A synth locked to GM counts as not locked when applying its snapshot.
+// A synth locked to GM counts as not locked when applying its snapshot.
 // The editor can't write GM, so the file's GM reset gets the usual GS fallback instead of throwing.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -1445,14 +1440,14 @@ const wrapSummary = (midi: BasicMIDI) =>
         error === "" &&
             synth.midiParameters.system === "gm" &&
             systems.join(",") === "gs",
-        "36. a snapshot locked to GM applies, the GM reset gets the GS fallback",
+        "a snapshot locked to GM applies, the GM reset gets the GS fallback",
         error || `${synth.midiParameters.system}: ${systems.join(",")}`
     );
 }
 
-// 37. A relative fine tune on block B: the file's GS part fine tune is written again with the relative tune added,
-// As a part SysEx from port A like the file's (no RPN on port B), so the channel's NRPN selection stays and the file's
-// Next data entry needs no selection back.
+// A relative fine tune on block B: the file's GS part fine tune is written again with the relative tune added.
+// It is a part SysEx from port A like the file's (no RPN on port B).
+// So the channel's NRPN selection stays and the file's next data entry needs no selection back.
 {
     const midi = newFile();
     midi.addTrack("port B", 1);
@@ -1499,20 +1494,21 @@ const wrapSummary = (midi: BasicMIDI) =>
             fineTunes[0].type === "Channel MIDI Param" &&
             fineTunes[0].part === 16 &&
             Math.round(fineTunes[0].value) === -56,
-        "37. a block B fine tune is written again as a part SysEx with the relative tune",
+        "a block B fine tune is written again as a part SysEx with the relative tune",
         `${at900.length} events at 900, fine tunes ${JSON.stringify(fineTunes)}`
     );
     check(
         data > 0 && isCC(events[data - 1], MIDIControllers.dataEntryMSB),
-        "37. the NRPN data entry after it needs no selection back",
+        "the NRPN data entry after it needs no selection back",
         `before the data entry: CC ${events[data - 1]?.data[0]}`
     );
 }
 
-// 38. Consecutive wraps for the same port join, also across ticks: one MIDI Port pair around both locks.
-// Parts 32 and 33 listen to channels 0 and 1 of port A (RX PORT A) and lock random pan on, port A can't address
-// Them. Part 32's lock comes back right after the file's pan on channel 0 at 10, part 33's goes in right before its
-// First note at 20, both between MIDI Port events for port C. Nothing sits between them, so they share one wrap
+// Consecutive wraps for the same port join, also across ticks: one MIDI Port pair around both locks.
+// Parts 32 and 33 listen to channels 0 and 1 of port A (RX PORT A) and lock random pan on, port A can't address them.
+// Part 32's lock comes back right after the file's pan on channel 0 at 10.
+// Part 33's goes in right before its first note at 20, both between MIDI Port events for port C.
+// Nothing sits between them, so they share one wrap
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(rxPortA(32), rxPortA(33));
@@ -1536,13 +1532,13 @@ const wrapSummary = (midi: BasicMIDI) =>
     check(
         summary ===
             "port 0@0, port 2@5, lock@5, port 0@5, pan@10, port 2@10, lock@10, lock@20, port 0@20",
-        "38. two locks for port C at two ticks share one wrap",
+        "two locks for port C at two ticks share one wrap",
         summary
     );
 }
 
-// 39. A block B part switched to a drum kit by an XG part program change gets its locked drum map back,
-// As a part SysEx that addresses part 17 from this track like the file's message.
+// A block B part switched to a drum kit by an XG part program change gets its locked drum map back.
+// It is a part SysEx that addresses part 17 from this track like the file's message.
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -1570,12 +1566,12 @@ const wrapSummary = (midi: BasicMIDI) =>
             relock[0].type === "Channel MIDI Param" &&
             relock[0].part === 16 &&
             relock[0].value === 2,
-        "39. the locked drum map of a block B part is written again for that part",
+        "the locked drum map of a block B part is written again for that part",
         JSON.stringify(relock)
     );
 }
 
-// 40. A note track without any port event can't get a port wrap.
+// A note track without any port event can't get a port wrap.
 // Its first port event would change how the file's ports get their channels.
 // The kept block B program change needs none, it goes back as a tone number from the track's port A.
 // The routing stays the same.
@@ -1620,12 +1616,12 @@ const wrapSummary = (midi: BasicMIDI) =>
             programs[0].part === 16 &&
             programs[0].value === 33 &&
             offsetsBefore.join(",") === offsetsAfter.join(","),
-        "40. no port wrap on a note track without a port event, the program goes back as a tone number",
+        "no port wrap on a note track without a port event, the program goes back as a tone number",
         `ports ${track1.filter((e) => isPort(e)).length}, ${programs.length} programs, offsets ${offsetsBefore.join(",")} -> ${offsetsAfter.join(",")}`
     );
 }
 
-// 41. Wraps with a kept event between them don't join, the event stays on the track's own port.
+// Wraps with a kept event between them don't join, the event stays on the track's own port.
 // Parts 32 and 33 as in 38, the locks come back right after the file's pans on channels 0 and 1 at 10 and 20
 {
     const midi = newFile();
@@ -1654,14 +1650,14 @@ const wrapSummary = (midi: BasicMIDI) =>
     check(
         summary ===
             "port 0@0, pan@10, port 2@10, lock@10, port 0@10, pan@20, port 2@20, lock@20, port 0@20",
-        "41. an event between two wraps keeps them apart",
+        "an event between two wraps keeps them apart",
         summary
     );
 }
 
-// 42. Format 2: with the system cleared, the setup goes on the track of the first note, not after the first track's end.
-// The tracks play one after another, so a setup on track 0 at the first note's tick would make track 0 longer
-// And move every later track on write
+// Format 2: with the system cleared, the setup goes on the track of the first note, not after the first track's end.
+// The tracks play one after another.
+// So a setup on track 0 at the first note's tick would make track 0 longer and move every later track on write
 {
     const conductor = [
         0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x60, 0xff, 0x2f, 0x00
@@ -1682,12 +1678,12 @@ const wrapSummary = (midi: BasicMIDI) =>
     const back = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
     check(
         conductorEnd === 96 && noteTicks(back) === before && before === "112",
-        "42. a format 2 setup goes on the first note's track and the timing survives a write",
+        "a format 2 setup goes on the first note's track and the timing survives a write",
         `conductor end ${conductorEnd}, notes ${before} -> ${noteTicks(back)}`
     );
 }
 
-// 43. Format 2 with the system cleared: a velocity 0 note on doesn't count as the first note,
+// Format 2 with the system cleared: a velocity 0 note on doesn't count as the first note.
 // The setup still goes on the track of the first sounding note
 {
     // Track 0 has a velocity 0 note on at tick 0 and ends at 96
@@ -1702,12 +1698,12 @@ const wrapSummary = (midi: BasicMIDI) =>
     );
     check(
         setupTrack === 1 && midi.tracks[0].events.at(-1)?.ticks === 96,
-        "43. a velocity 0 note on doesn't decide where a format 2 setup goes",
+        "a velocity 0 note on doesn't decide where a format 2 setup goes",
         `setup on track ${setupTrack}, track 0 ends at ${midi.tracks[0].events.at(-1)?.ticks}`
     );
 }
 
-// 30. A GS 50 reset from port C reaches nothing (the device ignores 5x from positions 2 and 3),
+// A GS 50 reset from port C reaches nothing (the device ignores 5x from positions 2 and 3).
 // So a missing reset is still added
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -1737,11 +1733,11 @@ const wrapSummary = (midi: BasicMIDI) =>
     );
     check(
         reset?.ticks === 0,
-        "30. a GS 50 reset from port C doesn't count, a reset is added to track 0"
+        "a GS 50 reset from port C doesn't count, a reset is added to track 0"
     );
 }
 
-// 30b. A GS 50 reset from port B is a reset (the device takes 5x from positions A and B), no reset is added
+// A GS 50 reset from port B is a reset (the device takes 5x from positions A and B), no reset is added
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     for (const p of [0, 1]) {
@@ -1768,10 +1764,10 @@ const wrapSummary = (midi: BasicMIDI) =>
                     r.type === "Global MIDI Param" && r.parameter === "system"
             )
     );
-    check(!added, "30b. a GS 50 reset from port B counts, no reset is added");
+    check(!added, "a GS 50 reset from port B counts, no reset is added");
 }
 
-// 31. A locked Rx channel of a part in another group than the value can't be written there:
+// A locked Rx channel of a part in another group than the value can't be written there:
 // The file's message stays and the lock reads back as the file's value
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -1794,13 +1790,13 @@ const wrapSummary = (midi: BasicMIDI) =>
         );
     check(
         rx.length === 0,
-        "31. a cross-group Rx lock is not written as another channel",
+        "a cross-group Rx lock is not written as another channel",
         rx.map((r) => JSON.stringify(r)).join(" ")
     );
 }
 
-// 32. A locked Rx channel also freezes the port the part listens to (like the synth): the file's RX PORT for the
-// Part is removed, so the written Rx keeps its meaning
+// A locked Rx channel also freezes the port the part listens to (like the synth).
+// The file's RX PORT for the part is removed, so the written Rx keeps its meaning
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
@@ -1827,7 +1823,7 @@ const wrapSummary = (midi: BasicMIDI) =>
         );
     check(
         rxPorts.length === 0,
-        "32. the RX PORT of a part with a locked Rx channel is removed",
+        "the RX PORT of a part with a locked Rx channel is removed",
         rxPorts.map((r) => JSON.stringify(r)).join(" ")
     );
 }
@@ -1853,9 +1849,10 @@ function entriesFromPorts(midi: BasicMIDI) {
     });
 }
 
-// 32b. A locked Rx channel on another port of the part's group is written as RX PORT, then Rx.
-// GS, part 16 (B01) is locked to channel 2 of port A. The file's RX PORT for it goes, the lock goes in before the
-// First message that reaches part 16, and the synth plays part 16 on channel 2
+// A locked Rx channel on another port of the part's group is written as RX PORT, then Rx.
+// GS, part 16 (B01) is locked to channel 2 of port A.
+// The file's RX PORT for it goes, the lock goes in before the first message that reaches part 16.
+// The synth plays part 16 on channel 2
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
@@ -1892,7 +1889,7 @@ function entriesFromPorts(midi: BasicMIDI) {
     check(
         rx.join(", ") === "rxPort 0, rxChannel 2" &&
             synth.midiChannels[16].midiParameters.rxChannel === 2,
-        "32b. an Rx lock on another port of the group is written as RX PORT, then Rx",
+        "an Rx lock on another port of the group is written as RX PORT, then Rx",
         `${rx.join(", ")}, synth part 16 receives ${synth.midiChannels[16].midiParameters.rxChannel}`
     );
 }
@@ -1907,7 +1904,7 @@ function playHalf(midi: BasicMIDI) {
     seq.currentTime = midi.duration / 2;
     return synth;
 }
-// 44. GM2 receives NRPN, and a GM System On is replaced with GS, which receives it too:
+// GM2 receives NRPN, and a GM System On is replaced with GS, which receives it too:
 // The drum parameters the editor writes with NRPN take effect
 for (const system of ["gm2", "gm"] as const) {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -1922,13 +1919,13 @@ for (const system of ["gm2", "gm"] as const) {
     const level = playHalf(midi).midiChannels[9].drumParams[38].level;
     check(
         level === 50,
-        `44. ${system}: the drum level edit takes effect`,
+        `${system}: the drum level edit takes effect`,
         `level ${level}`
     );
 }
 
-// 46. A locked patch selects its bank: in a GM span (the GM System On becomes GS) and in a GS file that sends
-// Rx.BANK SELECT OFF for the part (the switch is not modeled, the message is ignored).
+// A locked patch selects its bank, also in a GM span (the GM System On becomes GS).
+// The same in a GS file that sends Rx.BANK SELECT OFF for the part (the switch is not modeled, the message is ignored).
 // A locked bank select controller gets it too
 for (const [name, setup] of [
     ["gm span", [MIDIUtils.reset(0, "gm").data]],
@@ -1971,13 +1968,13 @@ for (const [name, setup] of [
         const patch = playHalf(midi).midiChannels[0].patch;
         check(
             patch.bankMSB === 8 && (viaController || patch.program === 25),
-            `46. ${name}: the locked ${viaController ? "bank select controller" : "patch"} selects bank 8`,
+            `${name}: the locked ${viaController ? "bank select controller" : "patch"} selects bank 8`,
             `${patch.bankMSB}:${patch.program}`
         );
     }
 }
 
-// 47. With GS requested, a GS exit (40 00 7F 7F, a GS reset here) becomes a real GS reset (40 00 7F 00):
+// With GS requested, a GS exit (40 00 7F 7F, a GS reset here) becomes a real GS reset (40 00 7F 00):
 // The SC-55, SC-55mkII, SC-8850 and SC-VA ignore GS exit
 {
     const midi = newFile();
@@ -1999,12 +1996,12 @@ for (const [name, setup] of [
         .map((e) => e.data[7]);
     check(
         modeSets.length === 2 && modeSets.every((v) => v === 0x00),
-        "47. GS exit is replaced with a GS reset when GS is requested",
+        "GS exit is replaced with a GS reset when GS is requested",
         modeSets.join(", ")
     );
 }
 
-// 48. A cleared system puts the setup before the first note on of the file, Rx OFF parts included.
+// A cleared system puts the setup before the first note on of the file, Rx OFF parts included.
 // The editor doesn't follow Rx, so notes on a part with Rx OFF still play before the setup otherwise
 {
     const midi = newFile();
@@ -2029,15 +2026,16 @@ for (const [name, setup] of [
         .map(({ e }) => e.ticks);
     check(
         setupTicks.length > 0 && setupTicks.every((t) => t <= 30),
-        "48. the setup goes before the first note on, also a note on a part with Rx OFF",
+        "the setup goes before the first note on, also a note on a part with Rx OFF",
         `master volume at ${setupTicks.join(", ")}`
     );
 }
 
-// 49. The scan finds ahead of the walk the resets that get the setup: a reset followed by a note of a part
-// That is not cleared before the next reset, or the last reset of a file without such notes.
+// The scan finds ahead of the walk the resets that get the setup.
+// That is a reset followed by a note of a part that is not cleared, before the next reset.
+// It is also the last reset of a file without such notes.
 // The walk writes the setup (here the master volume) right after each one, a meaningful GM reset is replaced first.
-// The scan also says where a cleared system's setup goes. A missing reset is added before the scan's last pass,
+// The scan also says where a cleared system's setup goes. A missing reset is added before the scan's last pass.
 // So the scan sees the file without it here and the walk checks the added one
 {
     const isReset = (e: MIDIMessage) =>
@@ -2201,7 +2199,7 @@ for (const [name, setup] of [
             scanned.join(",") === c.meaningful.join(",") &&
                 JSON.stringify(scan.clearedSystemSetup) ===
                     JSON.stringify(c.clearedSetup),
-            `49. ${c.name}: the scan`,
+            `${c.name}: the scan`,
             `meaningful ${scanned.join(",")}, ` +
                 `setup ${JSON.stringify(scan.clearedSystemSetup)}`
         );
@@ -2226,16 +2224,16 @@ for (const [name, setup] of [
                 (c.clearedSetup === undefined ||
                     JSON.stringify(volumes) ===
                         JSON.stringify([c.clearedSetup])),
-            `49. ${c.name}: the walk`,
+            `${c.name}: the walk`,
             `setups after ${walked.join(",")}, systems ${systems.join(",")}, ` +
                 `added ${added && systemOf(added.e)}, volumes ${JSON.stringify(volumes)}`
         );
     }
 }
 
-// 50. N/RPN locks are looked up for the parts that receive the data entry's channel.
-// Part 0 moves to channel 15 and part 1 receives channel 0, so the locks of part 1 delete channel 0's NRPN data
-// Entries and the same locks on part 0 leave them
+// N/RPN locks are looked up for the parts that receive the data entry's channel.
+// Part 0 moves to channel 15 and part 1 receives channel 0.
+// So the locks of part 1 delete channel 0's NRPN data entries and the same locks on part 0 leave them
 for (const part of [1, 0]) {
     const midi = newFile();
     // Part 0 (channel 0) moves to channel 15, part 1 (channel 1) receives channel 0
@@ -2287,13 +2285,13 @@ for (const part of [1, 0]) {
     const deleted = !dataEntries.includes(100) && !dataEntries.includes(70);
     check(
         part === 1 ? deleted : kept,
-        `50. channel 0's NRPN data entries follow the locks of the part that receives it (locks on part ${part})`,
+        `channel 0's NRPN data entries follow the locks of the part that receives it (locks on part ${part})`,
         `data entries ${dataEntries.join(", ")}`
     );
 }
 
-// 51. A cleared system's setup on a track the walk emptied (its only event was the deleted reset)
-// Goes in through the walk, so the walk doesn't handle the setup as the file's own events
+// A cleared system's setup on a track the walk emptied (its only event was the deleted reset) goes in through the walk.
+// So the walk doesn't handle the setup as the file's own events
 {
     const midi = newFile();
     // Track 0 only has the reset, no meta events and no End of Track
@@ -2320,16 +2318,18 @@ for (const part of [1, 0]) {
     );
     check(
         reverbs.length === 1 && reverbs[0].value === 100,
-        "51. the locked reverb is written on a track the walk emptied",
+        "the locked reverb is written on a track the walk emptied",
         `reverb levels ${reverbs.map((r) => r.value).join(", ")}`
     );
 }
 
-// 52. The editor's state tracker follows the output: after the edit its part state equals a new tracker walked
-// Over the written file. The file has a selection the editor writes back before a kept NRPN data entry
-// (after the fine tune RPN at the first note), a CC 11 lock written again after CC 121, two block B program
-// Changes written back as tone numbers from port A, a GM System On that becomes a GS reset,
-// A locked bank select and a drum edit on a part whose Rx.NRPN the file turns off
+// The editor's state tracker follows the output.
+// After the edit its part state equals a new tracker walked over the written file.
+// The file has a selection the editor writes back before a kept NRPN data entry.
+// It comes after the fine tune RPN at the first note.
+// It has a CC 11 lock written again after CC 121 and a GM System On that becomes a GS reset.
+// Two block B program changes are written back as tone numbers from port A.
+// It also has a locked bank select and a drum edit on a part whose Rx.NRPN the file turns off
 {
     const build = () => {
         const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -2425,7 +2425,7 @@ for (const part of [1, 0]) {
                 editorState.length === outputState.length &&
                 differs === -1 &&
                 tracker.system === fresh.system,
-            `52. ${name}: the editor's tracker part state equals a tracker over the output`,
+            `${name}: the editor's tracker part state equals a tracker over the output`,
             tracker === undefined
                 ? "no tracker"
                 : `system ${tracker.system}/${fresh.system}, part ${differs} differs in ${fieldDiff}`
@@ -2444,17 +2444,18 @@ for (const part of [1, 0]) {
                 fresh.parts[17].patch.program === 34 &&
                 fresh.system === "gs" &&
                 wraps === "0@0",
-            "52. the output has the bank lock, the relock, the GS reset and no port wrap",
+            "the output has the bank lock, the relock, the GS reset and no port wrap",
             `wraps ${wraps}, system ${fresh.system}`
         );
     }
 }
 
-// 53. Parts that receive one channel keep their own selections. Part 9 selects the drum level NRPN (MSB 26)
-// On its channel, then Rx moves it to channel 3 where part 3 has NRPN MSB 20. The file selects the LSB only on
-// Channel 3 and has two kept data entries. The part that reads them is part 3, which the edit leaves alone,
-// So nothing is written. Writing MSB 20 would change what part 9 reads, a message can't give layered parts
-// Different values. Both with an unrelated edit and with a cleared drum edit that deletes part 9's selection
+// Parts that receive one channel keep their own selections. Part 9 selects the drum level NRPN (MSB 26) on its channel.
+// Then Rx moves it to channel 3 where part 3 has NRPN MSB 20.
+// The file selects the LSB only on channel 3 and has two kept data entries.
+// The part that reads them is part 3, which the edit leaves alone, so nothing is written.
+// Writing MSB 20 would change what part 9 reads, a message can't give layered parts different values.
+// Both with an unrelated edit and with a cleared drum edit that deletes part 9's selection
 for (const [name, change] of [
     ["an unrelated edit", [0, { keyShift: 1 }]],
     ["a cleared drum edit on the moved part", [9, { drumParams: "clear" }]]
@@ -2499,13 +2500,14 @@ for (const [name, change] of [
         );
     check(
         msbs.length === 0,
-        `53. ${name}: no selection is written for layered parts`,
+        `${name}: no selection is written for layered parts`,
         `${msbs.length} NRPN MSB writes on channel 3`
     );
 }
 
-// 54. The restore follows the Rx of the edited file. A locked Rx moves part 0 to channel 5, so no part reads the
-// Data entries on channel 0 in the output and they need no selection (part 0 holds channel 5's selection there)
+// The restore follows the Rx of the edited file. A locked Rx moves part 0 to channel 5.
+// So no part reads the data entries on channel 0 in the output.
+// They need no selection (part 0 holds channel 5's selection there)
 {
     const midi = new MIDIBuilder({ name: "rx lock", format: 1 });
     midi.addTrack("port A");
@@ -2535,12 +2537,12 @@ for (const [name, change] of [
         );
     check(
         msbs.length === 0,
-        "54. no selection is written for data entries nothing receives",
+        "no selection is written for data entries nothing receives",
         `${msbs.length} NRPN MSB writes on channel 0`
     );
 }
 
-// 55. Clearing a selection controller throws, the editor never writes it back or deletes it
+// Clearing a selection controller throws, the editor never writes it back or deletes it
 {
     const midi = new MIDIBuilder({ name: "cleared cc", format: 1 });
     midi.addTrack("port A");
@@ -2570,14 +2572,14 @@ for (const [name, change] of [
     }
     check(
         error.includes("Controller 99 (NRPN MSB)"),
-        "55. clearing a selection controller throws",
+        "clearing a selection controller throws",
         error || "no error"
     );
 }
 
-// 56. Locked Rx moves part 0 to channel 5 and part 3 to channel 0. Both locks go in before the first message on
-// Channel 0, so part 3 reads channel 0's selection (NRPN MSB 1) in the output like in the file (the file followed
-// With the same locks) and the data entries need no selection written again
+// Locked Rx moves part 0 to channel 5 and part 3 to channel 0. Both locks go in before the first message on channel 0.
+// So part 3 reads channel 0's selection (NRPN MSB 1) in the output like in the file, followed with the same locks.
+// The data entries need no selection written again
 {
     const nrpn = MIDIControllers.nonRegisteredParameterMSB;
     const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
@@ -2618,12 +2620,12 @@ for (const [name, change] of [
     });
     check(
         msbs.length === 0 && part3MSB === 1 && part3Rx === 0,
-        "56. the Rx locks go in before channel 0's selection, part 3 reads it without a restore",
+        "the Rx locks go in before channel 0's selection, part 3 reads it without a restore",
         `NRPN MSB writes on channel 0: ${msbs.map((e) => e.data[1]).join(", ")}, part 3 MSB ${part3MSB} Rx ${part3Rx}`
     );
 }
 
-// 57. The options clear part 3's Rx channel and the file moves part 3 to channel 7: part 3 stays on channel 3,
+// The options clear part 3's Rx channel and the file moves part 3 to channel 7: part 3 stays on channel 3.
 // So the selections of channel 7 are never written on channel 3
 {
     const nrpn = MIDIControllers.nonRegisteredParameterMSB;
@@ -2670,7 +2672,7 @@ for (const [name, change] of [
         );
     check(
         msbs.every((e) => e.data[1] === 20),
-        "57. no selection of another channel is written on the channel",
+        "no selection of another channel is written on the channel",
         `NRPN MSB writes on channel 3: ${msbs.map((e) => e.data[1]).join(", ")}`
     );
 }
@@ -2699,8 +2701,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
                 (e.statusByte & 0x0f) === channel
         );
 
-// 58. A lock that can't be written at the part's first note is tried again.
-// Part 16 listens to channel 0 (RX PORT A) for a while, then goes back to port B where its first note plays,
+// A lock that can't be written at the part's first note is tried again.
+// Part 16 listens to channel 0 (RX PORT A) for a while, then goes back to port B where its first note plays.
 // So its pitch bend range lock lands there.
 {
     const midi = newFile();
@@ -2731,15 +2733,15 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         .midiParameters.pitchWheelRange;
     check(
         range === 7,
-        "58. part 16 ends with its locked pitch bend range",
+        "part 16 ends with its locked pitch bend range",
         `range ${range}`
     );
 }
 
-// 59. Reset All Controllers on a channel two parts receive: part 0 locks expression to 77 and part 16 listens to
-// Channel 0 through RX PORT. Expression has no part SysEx and a lock written again after the file's event never
-// Goes on a channel other parts share, so part 16 keeps the reset the file gave it.
-// Part 0 loses its lock there, the editor warns about it at the end
+// Reset All Controllers on a channel two parts receive.
+// Part 0 locks expression to 77 and part 16 listens to channel 0 through RX PORT. Expression has no part SysEx.
+// A lock written again after the file's event never goes on a channel other parts share.
+// So part 16 keeps the reset the file gave it. Part 0 loses its lock there, the editor warns about it at the end
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -2773,17 +2775,17 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         ] >> 7;
     check(
         expression === 127,
-        "59. the part that shares the channel keeps the file's reset",
+        "the part that shares the channel keeps the file's reset",
         `part 16 expression ${expression}`
     );
 }
 
-// 60. A lock written again after the file's event that can't be placed there is tried again later.
+// A lock written again after the file's event that can't be placed there is tried again later.
 // Part 32 (port C, which the file doesn't name) listens to channel 0 through RX PORT and has a relative fine tune.
 // The file's fine tune on channel 0 reaches parts 0 and 32 while both receive it, so the lock waits.
 // Part 0 then stops receiving (Rx OFF) and part 32's lock goes in before the next note on channel 0.
-// The tune is worked out from the fine tune the file gave channel 32, the file's fine tune that reaches the part
-// Through Rx is not followed yet
+// The tune is worked out from the fine tune the file gave channel 32.
+// The file's fine tune that reaches the part through Rx is not followed yet
 {
     const midi = newFile();
     const rx0 = (value: number, ticks: number) =>
@@ -2832,14 +2834,14 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     );
     check(
         note !== -1 && tune.length === 1,
-        "60. the fine tune lock of part 32 goes in before its next note",
+        "the fine tune lock of part 32 goes in before its next note",
         `${tune.length} fine tune selections`
     );
 }
 
-// 61. A locked patch is written whole: part 0 doesn't receive anything at its first note (Rx OFF),
-// GS has no program change SysEx, so the bank selects and the program change wait together
-// And go in before the next note that reaches the part
+// A locked patch is written whole: part 0 doesn't receive anything at its first note (Rx OFF).
+// GS has no program change SysEx, so the bank selects and the program change wait together.
+// They go in before the next note that reaches the part
 {
     const midi = newFile();
     const rx0 = (value: number, ticks: number) =>
@@ -2881,14 +2883,14 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
             programs[0].index > banks[0].index &&
             patch.bankMSB === 8 &&
             patch.program === 5,
-        "61. the locked patch goes in whole once the part receives the channel",
+        "the locked patch goes in whole once the part receives the channel",
         `banks at ${banks.map(({ e }) => e.ticks).join(",")}, programs at ${programs.map(({ e }) => e.ticks).join(",")}, ` +
             `synth bank ${patch.bankMSB} program ${patch.program}`
     );
 }
 
-// 62. Drum locks wait the same way: part 9 doesn't receive anything at its first note (Rx OFF) and drum setups
-// Have only NRPN, so the level goes in before the next note that reaches the part
+// Drum locks wait the same way: part 9 doesn't receive anything at its first note (Rx OFF).
+// Drum setups have only NRPN, so the level goes in before the next note that reaches the part
 {
     const midi = newFile();
     const rx9 = (value: number, ticks: number) =>
@@ -2910,12 +2912,12 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     );
     check(
         nrpn.length === 1 && nrpn[0].e.ticks === 1200,
-        "62. the drum level lock goes in once the part receives the channel",
+        "the drum level lock goes in once the part receives the channel",
         `NRPN selections at ${nrpn.map(({ e }) => e.ticks).join(",")}`
     );
 }
 
-// 63. Reset All Controllers resets locked parameters, they are written again right after it, once
+// Reset All Controllers resets locked parameters, they are written again right after it, once
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -2958,12 +2960,12 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
             events[reset + 1].index === events[reset].index + 1 &&
             expression.length === 1 &&
             expression[0].e.data[1] === 80,
-        "63. the pitch wheel, pressure and expression locks come back right after the reset, once",
+        "the pitch wheel, pressure and expression locks come back right after the reset, once",
         `after the reset: ${after}`
     );
 }
 
-// 64. An XG program change on a drum bank switches the part to drums, a locked drum map comes back right after it, once
+// An XG program change on a drum bank switches the part to drums, a locked drum map comes back right after it, once
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -2998,14 +3000,15 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         );
     check(
         program !== -1 && maps.length === 1 && maps[0].index === program + 1,
-        "64. the locked drum map comes back right after the program change, once",
+        "the locked drum map comes back right after the program change, once",
         `${maps.length} drum map writes, at ${maps.map(({ index }) => index).join(",")}, program at ${program}`
     );
 }
 
-// 65. A GS tone number (bank select and program change) for a part that locks its bank select:
-// The file's bank goes, the program change stays with the locked bank select right before it, which is not written again
-// After it (the tone number writes no bank select in the edited file). The first note writes every lock
+// A GS tone number (bank select and program change) for a part that locks its bank select:
+// The file's bank goes, the program change stays with the locked bank select right before it.
+// The bank select is not written again after it (the tone number writes no bank select in the edited file).
+// The first note writes every lock
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -3028,14 +3031,15 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         );
     check(
         banks.map((e) => `${e.data[1]}@${e.ticks}`).join(",") === "8@10,8@480",
-        "65. the locked bank select is written before the program change and at the first note",
+        "the locked bank select is written before the program change and at the first note",
         `banks ${banks.map((e) => `${e.data[1]}@${e.ticks}`).join(",")}`
     );
 }
 
-// 66. A lock written before an event reaches the output tracker at once. Part 32's fine tune waits while part 0
-// Shares channel 0 with it. The file selects the pitch bend range RPN while both receive the channel, part 0 goes
-// Rx OFF, then the file's data entry comes. The fine tune RPN goes in right before the data entry,
+// A lock written before an event reaches the output tracker at once.
+// Part 32's fine tune waits while part 0 shares channel 0 with it.
+// The file selects the pitch bend range RPN while both receive the channel.
+// Part 0 goes Rx OFF, then the file's data entry comes. The fine tune RPN goes in right before the data entry.
 // So the file's selection has to be written again after it and the data entry still sets the pitch bend range
 {
     const midi = newFile();
@@ -3082,14 +3086,15 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         .pitchWheelRange;
     check(
         range === 5,
-        "66. the file's data entry after a lock still sets the pitch bend range",
+        "the file's data entry after a lock still sets the pitch bend range",
         `range ${range}`
     );
 }
 
-// 67. A locked patch goes in whole or not at all. Part 2 receives channel 0 with part 0 and locks a drum patch with
-// Bank LSB 1, which GS can only write as channel messages. At its first note they go on channel 0 (a lock without a
-// Part SysEx), the file's later program change on channel 0 can't be undone for part 2 alone.
+// A locked patch goes in whole or not at all.
+// Part 2 receives channel 0 with part 0 and locks a drum patch with bank LSB 1.
+// GS can only write it as channel messages. At its first note they go on channel 0 (a lock without a part SysEx).
+// The file's later program change on channel 0 can't be undone for part 2 alone.
 // The drum mode is not written again without the patch it belongs to
 {
     const midi = newFile();
@@ -3133,14 +3138,15 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         .map((e) => e.ticks);
     check(
         drumModes.join(",") === "200",
-        "67. no drum mode without its patch",
+        "no drum mode without its patch",
         `drum mode messages at ${drumModes.join(",")}`
     );
 }
 
-// 68. A bank select changes nothing until the next program change, so a locked patch comes back after the
-// File's program change and not after its bank select. XG, part 16 receives channel 0 with part 0 (Rcv CHANNEL)
-// And locks its patch, part 0 keeps the file's bank and program
+// A bank select changes nothing until the next program change.
+// So a locked patch comes back after the file's program change and not after its bank select.
+// XG, part 16 receives channel 0 with part 0 (Rcv CHANNEL) and locks its patch.
+// Part 0 keeps the file's bank and program
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -3193,16 +3199,16 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         programs.join(",") === "50,200" &&
             synth.midiChannels[16].patch.program === 24 &&
             synth.midiChannels[0].patch.program === 5,
-        "68. the locked patch comes back once, after the file's program change",
+        "the locked patch comes back once, after the file's program change",
         `part 16 programs at ${programs.join(",")}, parts 0 and 16 play ${synth.midiChannels[0].patch.program} ` +
             `and ${synth.midiChannels[16].patch.program}`
     );
 }
 
-// 69. A relative fine tune adds to the part's own fine tune in the file. XG, part 0 receives nothing (Rcv CHANNEL
-// Off) while part 5 plays channel 0 and gets the file's fine tunes as they are. Once part 0 receives channel 0
-// Again, its first note writes its tune: 150 cents on top of 0 (it never received the file's tunes), so one semitone
-// In the notes and 50 cents
+// A relative fine tune adds to the part's own fine tune in the file. XG, part 0 receives nothing (Rcv CHANNEL off).
+// Part 5 plays channel 0 meanwhile and gets the file's fine tunes as they are.
+// Once part 0 receives channel 0 again, its first note writes its tune.
+// That is 150 cents on top of 0 (it never received the file's tunes), so one semitone in the notes and 50 cents
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -3251,16 +3257,18 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     const tunes = [tuneAt(500, 5), tuneAt(750, 5), tuneAt(1300, 0)];
     check(
         keys.join(",") === "60@480,61@1200" && tunes.join(",") === "30,20,50",
-        "69. part 0's relative fine tune goes on its own file tune, part 5 keeps the file's",
+        "part 0's relative fine tune goes on its own file tune, part 5 keeps the file's",
         `notes ${keys.join(",")}, tunes ${tunes.join(",")}`
     );
 }
 
-// 70. Open locks are tried again before the events that reach the part in the output. Part 3 locks Rx to channel 5
-// And its pitch wheel, both go in at its first note (the pitch wheel on channel 3, then the Rx lock).
-// Reset All Controllers on channel 5 resets the pitch wheel of both parts, the lock can't come back on the shared
-// Channel. The file then moves part 5 to channel 6, so the notes on channel 5 reach part 3 alone in the output
-// And no part in the file. The lock goes in before the next one
+// Open locks are tried again before the events that reach the part in the output.
+// Part 3 locks Rx to channel 5 and its pitch wheel.
+// Both go in at its first note (the pitch wheel on channel 3, then the Rx lock).
+// Reset All Controllers on channel 5 resets the pitch wheel of both parts.
+// The lock can't come back on the shared channel. The file then moves part 5 to channel 6.
+// So the notes on channel 5 reach part 3 alone in the output and no part in the file.
+// The lock goes in before the next one
 {
     const midi = newFile();
     midi.noteOn(100, 1, 3, 60, 100);
@@ -3281,17 +3289,18 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         .midiChannels[3].midiParameters.pitchWheel;
     check(
         pitchWheel === 1000,
-        "70. the pitch wheel lock comes back before a note that only reaches the part in the output",
+        "the pitch wheel lock comes back before a note that only reaches the part in the output",
         `part 3 pitch wheel ${pitchWheel}`
     );
 }
 
-// 71. A lock that can't be written again is tried again apart from the part's other open locks.
+// A lock that can't be written again is tried again apart from the part's other open locks.
 // Part 32 listens to channel 0 (RX PORT A) with part 0 and locks its volume and patch.
-// The file's volume on channel 0 reaches both parts on track 1, which has no MIDI Port event and notes,
+// The file's volume on channel 0 reaches both parts on track 1, which has notes and no MIDI Port event.
 // So it can't wrap a message for port C and port A can't address part 32: the volume lock waits.
-// On track 2 a GS tone number for part 0 loses its bank select (part 0 locks it), the program change goes back as a
-// Channel message that part 32 also receives. GS has no program change SysEx, so the patch lock waits too.
+// On track 2 a GS tone number for part 0 loses its bank select (part 0 locks it).
+// The program change goes back as a channel message that part 32 also receives.
+// GS has no program change SysEx, so the patch lock waits too.
 // Track 2 can wrap, the volume lock goes in on port C before the next note there
 {
     const midi = newFile();
@@ -3341,12 +3350,12 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
             .midiControllers[MIDIControllers.mainVolume] >> 7;
     check(
         volume === 90,
-        "71. the volume lock goes in while the patch lock still waits",
+        "the volume lock goes in while the patch lock still waits",
         `part 32 volume ${volume}`
     );
 }
 
-// 72. A fine tune unit that waits keeps the file's fine tune whole, -100 cents too (see 69).
+// A fine tune unit that waits keeps the file's fine tune whole, -100 cents too.
 // The key shift has none of the tune's semitones while the unit waits
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
@@ -3388,15 +3397,16 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     );
     check(
         tune === -100,
-        "72. a waiting fine tune unit keeps the file's -100 cents",
+        "a waiting fine tune unit keeps the file's -100 cents",
         `part 5 fine tune ${tune}`
     );
 }
 
-// 73. A lock with only a part SysEx is wrapped onto a port that addresses the part, also when the part has a channel
-// Of its own on another port. Part 32 listens to channel 0 with part 0 (RX PORT A) and locks random pan on.
-// The file's pan on channel 0 stays for part 0 and turns it off, port A can't address part 32, so the lock comes back
-// Right after the pan as a part pan SysEx between MIDI Port events for port C
+// A lock with only a part SysEx is wrapped onto a port that addresses the part.
+// That also happens when the part has a channel of its own on another port.
+// Part 32 listens to channel 0 with part 0 (RX PORT A) and locks random pan on.
+// The file's pan on channel 0 stays for part 0 and turns it off, port A can't address part 32.
+// So the lock comes back right after the pan as a part pan SysEx between MIDI Port events for port C
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -3424,7 +3434,7 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         .midiChannels[32].midiParameters.randomPan;
     check(
         randomPan,
-        "73. the random pan lock comes back right after the pan, wrapped for port C",
+        "the random pan lock comes back right after the pan, wrapped for port C",
         `part 32 random pan ${randomPan}`
     );
 }
@@ -3434,9 +3444,9 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
  */
 const rxPortA16 = () => rxPortA(16);
 
-// 74. Part 16 listens to channel 0 (RX PORT A) and locks its fine tune to 30. The file's fine tune on channel 0 is
-// Written again with part 0's relative fine tune added. That copy reaches part 16 too, so part 16's lock comes back
-// Right after it
+// Part 16 listens to channel 0 (RX PORT A) and locks its fine tune to 30.
+// The file's fine tune on channel 0 is written again with part 0's relative fine tune added.
+// That copy reaches part 16 too, so part 16's lock comes back right after it
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(rxPortA16());
@@ -3468,14 +3478,15 @@ const rxPortA16 = () => rxPortA(16);
     const tune = Math.round(synth.midiChannels[16].midiParameters.fineTune);
     check(
         tune === 30,
-        "74. part 16 keeps its fine tune lock after part 0's corrected fine tune",
+        "part 16 keeps its fine tune lock after part 0's corrected fine tune",
         `part 16 fine tune ${tune}`
     );
 }
 
-// 75. A patch lock of a part that shares its channel goes in as a GS tone number. Part 16 listens to channel 0
-// (RX PORT A) and locks a patch, the note on port B doesn't reach it, so the patch goes in right before its first
-// Note on channel 0 as a part SysEx. The file's GS tone number for part 0 loses its bank select (part 0 locks it) and
+// A patch lock of a part that shares its channel goes in as a GS tone number.
+// Part 16 listens to channel 0 (RX PORT A) and locks a patch, the note on port B doesn't reach it.
+// So the patch goes in right before its first note on channel 0 as a part SysEx.
+// The file's GS tone number for part 0 loses its bank select (part 0 locks it).
 // Its program goes back as a tone number for part 0 alone. Part 0 keeps the file's program
 {
     const midi = newFile();
@@ -3509,14 +3520,14 @@ const rxPortA16 = () => rxPortA(16);
     const program = playTo(midi, seconds).midiChannels[0].patch.program;
     check(
         program === 5,
-        "75. part 0 keeps the file's program, part 16's patch doesn't go on channel 0",
+        "part 0 keeps the file's program, part 16's patch doesn't go on channel 0",
         `part 0 program ${program}`
     );
 }
 
-// 76. A lock that can't be written again is not tried again until the routing or the track changed.
-// Part 16 listens to channel 0 (RX PORT A) and locks its pitch wheel. Track 1 has notes and no MIDI Port event, so
-// Nothing on it reaches part 16 alone, and each of the 20 000 pitch bends on channel 0 writes the pitch wheel again
+// A lock that can't be written again is not tried again until the routing or the track changed.
+// Part 16 listens to channel 0 (RX PORT A) and locks its pitch wheel. Track 1 has notes and no MIDI Port event.
+// So nothing on it reaches part 16 alone, and each of the 20 000 pitch bends on channel 0 writes the pitch wheel again
 {
     const midi = newFile();
     const track1 = midi.tracks[1];
@@ -3542,14 +3553,14 @@ const rxPortA16 = () => rxPortA(16);
     // About 30 ms when the failed tries are skipped, seconds when each one runs again
     check(
         time < 1000,
-        "76. 20 000 write backs that can't be placed stay fast",
+        "20 000 write backs that can't be placed stay fast",
         `${Math.round(time)} ms`
     );
 }
 
-// 78. A cleared fine tune makes the file's tune count as 0 for the relative one. Channel 0 has the file's fine tune
-// +40 before its first note and +90 between its notes, both deleted by the edit. Part 0 plays 20 cents, and the
-// Second note stays unshifted
+// A cleared fine tune makes the file's tune count as 0 for the relative one.
+// Channel 0 has the file's fine tune +40 before its first note and +90 between its notes, both deleted by the edit.
+// Part 0 plays 20 cents, and the second note stays unshifted
 {
     const midi = newFile();
     const fineTune = (value: number, ticks: number) =>
@@ -3583,15 +3594,15 @@ const rxPortA16 = () => rxPortA(16);
     );
     check(
         tune === 20 && keys.join(",") === "60,60",
-        "78. a cleared fine tune adds the relative one to 0",
+        "a cleared fine tune adds the relative one to 0",
         `part 0 fine tune ${tune}, notes ${keys.join(",")}`
     );
 }
 
-// 79. A lock written again opens the part's later locks that its messages overwrote. Part 2 locks a drum kit and
-// Drum map 2, its first note on channel 2 writes both. Then the file moves part 2 to channel 0 (part 0 Rx OFF) and
-// Sends a program change there. The patch comes back right after it, its drum mode message sets drum map 1,
-// So the drum map lock comes back after it
+// A lock written again opens the part's later locks that its messages overwrote.
+// Part 2 locks a drum kit and drum map 2, its first note on channel 2 writes both.
+// Then the file moves part 2 to channel 0 (part 0 Rx OFF) and sends a program change there.
+// The patch comes back right after it, its drum mode message sets drum map 1, so the drum map lock comes back after it
 {
     const midi = newFile();
     // Part 0 Rx OFF
@@ -3635,14 +3646,15 @@ const rxPortA16 = () => rxPortA(16);
         .drumMap;
     check(
         drumMap === 2,
-        "79. the drum map lock comes back after the patch lock it was overwritten by",
+        "the drum map lock comes back after the patch lock it was overwritten by",
         `part 2 drum map ${drumMap}`
     );
 }
 
-// 80. Locks opened by the writes before an event go in before it too, so the event plays with them.
-// XG, part 3 listens to channel 0 and locks a drum kit, part 0 locks program 82. Part 0's first note writes its
-// Patch on channel 0, which part 3 hears too. Part 3's patch comes back as part SysEx before the note, not after it
+// Locks opened by the writes before an event go in before it too, so the event plays with them.
+// XG, part 3 listens to channel 0 and locks a drum kit, part 0 locks program 82.
+// Part 0's first note writes its patch on channel 0, which part 3 hears too.
+// Part 3's patch comes back as part SysEx before the note, not after it
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -3701,14 +3713,14 @@ const rxPortA16 = () => rxPortA(16);
     );
     check(
         program !== -1 && program < note,
-        "80. part 3's patch lock goes in before the note that part 0's first note locks reach it with",
+        "part 3's patch lock goes in before the note that part 0's first note locks reach it with",
         `part 3 program at ${program}, note at ${note}`
     );
 }
 
-// 81. The Rx lock goes in after the part's other locks at its first note, whatever the key order of the options.
-// Part 3 locks Rx to channel 5 and its pitch wheel, its first note is the first message on channel 5. The pitch wheel
-// Goes on channel 3 before the Rx lock, so part 5 keeps its own and both key orders write the same file
+// The Rx lock goes in after the part's other locks at its first note, whatever the key order of the options.
+// Part 3 locks Rx to channel 5 and its pitch wheel, its first note is the first message on channel 5.
+// The pitch wheel goes on channel 3 before the Rx lock, so part 5 keeps its own and both key orders write the same file
 {
     const lockedFile = (midiParams: ChannelModification["midiParams"]) => {
         const midi = newFile();
@@ -3733,15 +3745,17 @@ const rxPortA16 = () => rxPortA(16);
     const part5 = synth.midiChannels[5].midiParameters.pitchWheel;
     check(
         same && part3 === 1000 && part5 !== 1000,
-        "81. the Rx lock goes in last, so the other locks don't reach the parts of the new channel",
+        "the Rx lock goes in last, so the other locks don't reach the parts of the new channel",
         `same file ${same}, part 3 pitch wheel ${part3}, part 5 pitch wheel ${part5}`
     );
 }
 
-// 82. Parts that receive one channel play its notes with the lead part's shift, the others get the difference as
-// Their key shift. Part 0 has a relative fine tune of +150 cents and locks Rx to channel 2, so it plays channel 2
-// With part 2, the lead there (the channel's own part). The notes stay, part 0 gets a key shift of +1 and a fine
-// Tune of +50. Part 5's Rx change later changes the routing again, part 0 keeps its key shift and nothing warns
+// Parts that receive one channel play its notes with the lead part's shift.
+// The others get the difference as their key shift.
+// Part 0 has a relative fine tune of +150 cents and locks Rx to channel 2.
+// So it plays channel 2 with part 2, the lead there (the channel's own part).
+// The notes stay, part 0 gets a key shift of +1 and a fine tune of +50.
+// Part 5's Rx change later changes the routing again, part 0 keeps its key shift and nothing warns
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -3788,13 +3802,13 @@ const rxPortA16 = () => rxPortA(16);
             parameter(2).keyShift === 0 &&
             Math.round(parameter(2).fineTune) === 0 &&
             warnings.every((w) => !w.includes("semitones")),
-        "82. the part that plays another part's channel gets the difference as its key shift, no warning",
+        "the part that plays another part's channel gets the difference as its key shift, no warning",
         `notes ${notes}, part 0 ${parameter(0).keyShift}/${parameter(0).fineTune}, ` +
             `part 2 ${parameter(2).keyShift}/${parameter(2).fineTune}, warnings ${warnings.join(" | ")}`
     );
 }
 
-// 83. Controllers that select banks, write parameters or are channel mode messages can't be locked or cleared.
+// Controllers that select banks, write parameters or are channel mode messages can't be locked or cleared.
 // A normal controller still works, and a snapshot with such a locked controller applies without writing it.
 {
     const blocked = [
@@ -3852,7 +3866,7 @@ const rxPortA16 = () => rxPortA(16);
         failures.length === 0 &&
             normalError === "" &&
             volume.some((e) => e.data[1] === 90),
-        "83. a blocked controller throws for a lock and a clear, a normal one still works",
+        "a blocked controller throws for a lock and a clear, a normal one still works",
         `no throw for ${failures.join(",")} ${normalError}`
     );
 
@@ -3892,7 +3906,7 @@ const rxPortA16 = () => rxPortA(16);
         dataEntry.error === "" &&
             writtenData.length === 0 &&
             dataEntry.warnings.some((w) => w.includes("Channel 0")),
-        "83. a snapshot with a locked CC 6 applies, writes none and warns",
+        "a snapshot with a locked CC 6 applies, writes none and warns",
         `${dataEntry.error} ${writtenData.length} written, ${dataEntry.warnings.length} warnings`
     );
     // A locked CC 126 warns and is skipped, the file's mode messages stay as they are
@@ -3911,7 +3925,7 @@ const rxPortA16 = () => rxPortA(16);
             mono.warnings.some((w) => w.includes("Channel 0")) &&
             modes.length === 1 &&
             modes.filter((e) => e.ticks === 100).length === 1,
-        "83. a snapshot with a locked CC 126 warns and leaves the file's mode messages",
+        "a snapshot with a locked CC 126 warns and leaves the file's mode messages",
         `${mono.error} ${modes.length} mode messages, ${mono.warnings.length} warnings`
     );
 
@@ -3949,7 +3963,7 @@ const rxPortA16 = () => rxPortA(16);
     check(
         left.length === 0 &&
             notesOff.map((e) => e.ticks).join(",") === "100,110",
-        "83. a cleared poly mode removes the file's CC 126 and 127 and leaves an all notes off at their ticks",
+        "a cleared poly mode removes the file's CC 126 and 127 and leaves an all notes off at their ticks",
         `${left.length} mode messages left, all notes off at ${notesOff.map((e) => e.ticks).join(",")}`
     );
 }
@@ -3964,10 +3978,10 @@ function outputTracker(midi: BasicMIDI) {
     return tracker;
 }
 
-// 84. A receive channel lock routes the part's other locks. Part 2 is locked to channel 0 and locks its volume.
-// With a message on channel 0 before the first note, the Rx lock goes in before that message, so at the note part 2
-// Shares channel 0 and gets its volume as a part SysEx. Without one, the volume goes on channel 2, which part 2
-// Still has alone at its first note, then the Rx lock
+// A receive channel lock routes the part's other locks. Part 2 is locked to channel 0 and locks its volume.
+// With a message on channel 0 before the first note, the Rx lock goes in before that message.
+// So at the note part 2 shares channel 0 and gets its volume as a part SysEx.
+// Without one, the volume goes on channel 2, which part 2 still has alone at its first note, then the Rx lock
 for (const earlier of [true, false]) {
     const midi = newFile();
     if (earlier) midi.controllerChange(10, 1, 0, MIDIControllers.pan, 30);
@@ -4026,7 +4040,7 @@ for (const earlier of [true, false]) {
                 90 &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] >> 7 !==
                 90,
-        `84. an Rx lock routes the part's other locks (${earlier ? "message before the note" : "note first"})`,
+        `an Rx lock routes the part's other locks (${earlier ? "message before the note" : "note first"})`,
         `Rx at ${rxIndex}, volume SysEx ${volumeSysEx}, CC on 2 ${volumeCC(2)}, CC on 0 ${volumeCC(0)}, pan ${pan}, note ${note}`
     );
 }
@@ -4104,8 +4118,8 @@ const volumeLock = (value = 90): ChannelModification => ({
     controllers: new Map([[MIDIControllers.mainVolume, value]])
 });
 
-// 85. A part's locks go in before the first note it hears. Part 16 listens to channel 0 of port A (RX PORT), its CC 7
-// Lock is one GS part volume right before the first note on channel 0, part 0 hears no CC 7
+// A part's locks go in before the first note it hears. Part 16 listens to channel 0 of port A (RX PORT).
+// Its CC 7 lock is one GS part volume right before the first note on channel 0. Part 0 hears no CC 7
 {
     const midi = twoPortFile([rxPortA16()], [100]);
     modify(midi, { channels: new Map([[16, volumeLock()]]) });
@@ -4119,12 +4133,12 @@ const volumeLock = (value = 90): ChannelModification => ({
             volumes[0].value === 90 &&
             volumes[0].index === note - 1 &&
             cc.length === 0,
-        "85. first note per part: one part volume for part 16 before the first note on channel 0, no CC 7",
+        "first note per part: one part volume for part 16 before the first note on channel 0, no CC 7",
         `${JSON.stringify(volumes)}, note at ${note}, ${cc.length} CC 7`
     );
 }
 
-// 86. A part alone on its own channel gets its lock as a channel message there
+// A part alone on its own channel gets its lock as a channel message there
 {
     const midi = newFile();
     midi.noteOn(100, 1, 3, 60, 100);
@@ -4147,12 +4161,12 @@ const volumeLock = (value = 90): ChannelModification => ({
             (events[note - 1].statusByte & 0xf) === 3 &&
             events[note - 1].data[1] === 90 &&
             sysEx.length === 0,
-        "86. own channel: b3 07 before the first note on channel 3, no SysEx",
+        "own channel: b3 07 before the first note on channel 3, no SysEx",
         `before the note ${events[note - 1].statusByte.toString(16)}, ${sysEx.length} SysEx`
     );
 }
 
-// 87. XG: part 17 listens to channel 0 (Rcv CHANNEL), its CC 7 lock is an XG part volume (08 11 0B)
+// XG: part 17 listens to channel 0 (Rcv CHANNEL), its CC 7 lock is an XG part volume (08 11 0B)
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -4187,14 +4201,14 @@ const volumeLock = (value = 90): ChannelModification => ({
     );
     check(
         xg.length === 1,
-        "87. xg layer: part 17's volume lock is an XG part volume",
+        "xg layer: part 17's volume lock is an XG part volume",
         `${xg.length} XG part volumes`
     );
 }
 
-// 88. A reset puts the parts back on their own channels. Part 2 listens to channel 0 until a GS reset, its lock
-// Goes in as a part SysEx before the first note on channel 0, and as b2 07 before the first note on channel 2 after
-// The reset
+// A reset puts the parts back on their own channels. Part 2 listens to channel 0 until a GS reset.
+// Its lock goes in as a part SysEx before the first note on channel 0.
+// After the reset it goes in as b2 07 before the first note on channel 2
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(gsRx(2, 0, 0));
@@ -4217,7 +4231,7 @@ const volumeLock = (value = 90): ChannelModification => ({
         .map((e) => e.ticks);
     check(
         volumes.join(",") === "100" && cc.join(",") === "600",
-        "88. reset restores Rx: part SysEx in the first span, b2 07 after the reset",
+        "reset restores Rx: part SysEx in the first span, b2 07 after the reset",
         `part volumes at ${volumes.join(",")}, b2 07 at ${cc.join(",")}`
     );
 }
@@ -4236,8 +4250,8 @@ function layeredVolumeFile() {
     return midi;
 }
 
-// 89. A lock on a layer: parts 0 and 2 receive channel 0 and part 2 locks CC 7. The file's CC 7 stays for part 0,
-// Part 2 gets its volume back right after each one as a GS part volume
+// A lock on a layer: parts 0 and 2 receive channel 0 and part 2 locks CC 7.
+// The file's CC 7 stays for part 0, part 2 gets its volume back right after each one as a GS part volume
 {
     const midi = layeredVolumeFile();
     const seconds = midi.duration * 0.9;
@@ -4262,13 +4276,13 @@ function layeredVolumeFile() {
             after &&
             volumeOf(0) === 60 &&
             volumeOf(2) === 90,
-        "89. lock on a layer: the file's CC 7 stays, part 2 gets 90 back right after each",
+        "lock on a layer: the file's CC 7 stays, part 2 gets 90 back right after each",
         `file CC 7 ${fileCC.map(({ e }) => e.data[1]).join(",")}, part volumes ${JSON.stringify(volumes)}, ` +
             `synth ${volumeOf(0)}/${volumeOf(2)}`
     );
 }
 
-// 90. When every part that receives the channel locks CC 7, the file's CC 7 goes
+// When every part that receives the channel locks CC 7, the file's CC 7 goes
 {
     const midi = layeredVolumeFile();
     modify(midi, {
@@ -4284,14 +4298,14 @@ function layeredVolumeFile() {
     );
     check(
         fileCC.length === 0,
-        "90. all locked: the file's CC 7 goes",
+        "all locked: the file's CC 7 goes",
         `${fileCC.length} file CC 7 left`
     );
 }
 
-// 91. Clearing a part on a layered channel: part 1 listens to channel 0.
-// Clearing part 0 keeps channel 0's notes (part 1 plays them) and turns part 0's Rx off before them, so it hears
-// Nothing. Clearing part 1 removes its Rx message, so it hears channel 1 again and its notes there go
+// Clearing a part on a layered channel: part 1 listens to channel 0.
+// Clearing part 0 keeps channel 0's notes (part 1 plays them) and turns part 0's Rx off before them.
+// So it hears nothing. Clearing part 1 removes its Rx message, so it hears channel 1 again and its notes there go
 for (const cleared of [0, 1]) {
     const midi = newFile();
     midi.tracks[1].pushEvents(gsRx(1, 0, 0));
@@ -4328,12 +4342,12 @@ for (const cleared of [0, 1]) {
             : notes.join(",") === "0" &&
                   rxOff === -1 &&
                   tracker.parts[1].rxChannel === 1,
-        `91. clear on a layer: clearing part ${cleared} of a layered channel`,
+        `clear on a layer: clearing part ${cleared} of a layered channel`,
         `notes on ${notes.join(",")}, Rx OFF at ${rxOff}, Rx ${tracker.parts[0].rxChannel}/${tracker.parts[1].rxChannel}`
     );
 }
 
-// 92. A lock with no part SysEx on a shared channel goes there at the part's first note, with one warning.
+// A lock with no part SysEx on a shared channel goes there at the part's first note, with one warning.
 // Part 16 listens to channel 0 (RX PORT A) and locks its pitch wheel
 {
     const midi = twoPortFile([rxPortA16()], [100, 300]);
@@ -4353,7 +4367,7 @@ for (const cleared of [0, 1]) {
             wheels[0].ticks === 100 &&
             (wheels[0].data[1] << 7) + wheels[0].data[0] === 1000 &&
             shared.length === 1,
-        "92. no form: the pitch wheel goes on channel 0 once, with one warning",
+        "no form: the pitch wheel goes on channel 0 once, with one warning",
         `${wheels.length} pitch wheels, warnings: ${warnings.join(" | ")}`
     );
 }
@@ -4391,9 +4405,10 @@ function nameRoutedLayer(...messages: MIDIMessage[]) {
     return midi;
 }
 
-// 93. A lock nothing can carry yet: part 32 (port C) listens to channel 0 of port A in a file that routes its tracks
-// By their names. Port A can't address part 32 and the note track can't get MIDI Port events, so the CC 7 lock
-// Waits. With a later message for part 32 on the port C track it goes in there, otherwise it warns once at the end
+// A lock nothing can carry yet.
+// Part 32 (port C) listens to channel 0 of port A in a file that routes its tracks by their names.
+// Port A can't address part 32 and the note track can't get MIDI Port events, so the CC 7 lock waits.
+// With a later message for part 32 on the port C track it goes in there, otherwise it warns once at the end
 for (const later of [false, true]) {
     const midi = nameRoutedLayer(
         ...(later
@@ -4429,14 +4444,14 @@ for (const later of [false, true]) {
                   written[0].ticks === 200 &&
                   ends.length === 0
                 : written.length === 0 && ends.length === 1),
-        `93. lock waits: ${later ? "written before the later port C message" : "one warning at the end"}`,
+        `lock waits: ${later ? "written before the later port C message" : "one warning at the end"}`,
         `${written.length} part volumes, warnings: ${warnings.join(" | ")}`
     );
 }
 
-// 94. A relative fine tune adds to the part's fine tune in the file, also when it comes from another channel.
-// Part 1 has a relative fine tune of 20 and its first note on channel 1 writes it. Then the file moves part 1 to
-// Channel 0 (Rx) and sends a fine tune of 30 cents there, which the edit keeps for part 0.
+// A relative fine tune adds to the part's fine tune in the file, also when it comes from another channel.
+// Part 1 has a relative fine tune of 20 and its first note on channel 1 writes it.
+// Then the file moves part 1 to channel 0 (Rx) and sends a fine tune of 30 cents there. The edit keeps it for part 0.
 // It reaches part 1 too, so part 1's lock comes back right after it with 20 + 30 cents
 {
     const midi = newFile();
@@ -4464,14 +4479,14 @@ for (const later of [false, true]) {
     );
     check(
         tune === 50,
-        "94. part 1 gets its relative fine tune on top of the file's tune from channel 0",
+        "part 1 gets its relative fine tune on top of the file's tune from channel 0",
         `part 1 fine tune ${tune}`
     );
 }
 
-// 95. A part whose Rx is locked doesn't get the fine tune of the channel the file moves it to. Part 0 has a relative
-// Fine tune of +50 and Rx locked to channel 0. The file's Rx message moving it to channel 1 goes, and the fine tune of
-// +60 cents on channel 1 after part 0's first note is for part 1 only
+// A part whose Rx is locked doesn't get the fine tune of the channel the file moves it to.
+// Part 0 has a relative fine tune of +50 and Rx locked to channel 0. The file's Rx message moving it to channel 1 goes.
+// The fine tune of +60 cents on channel 1 after part 0's first note is for part 1 only
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -4502,13 +4517,13 @@ for (const later of [false, true]) {
         Math.round(synth.midiChannels[part].midiParameters.fineTune);
     check(
         tune(0) === 50 && tune(1) === 60,
-        "95. an Rx-locked part keeps its own tune, the moved channel's fine tune is for the part there",
+        "an Rx-locked part keeps its own tune, the moved channel's fine tune is for the part there",
         `fine tunes ${tune(0)}/${tune(1)}`
     );
 }
 
-// 96. A fine tune data entry split in two halves on a channel that a part with a relative fine tune receives
-// From another part: part 1 (+30 cents) receives channel 0, the file sends 60 cents there as data MSB, then LSB.
+// A fine tune data entry split in two halves, on a channel that another part with a relative fine tune receives too.
+// Part 1 (+30 cents) receives channel 0, the file sends 60 cents there as data MSB, then LSB.
 // Part 0 keeps both, part 1 gets its lock back after each and ends on 60 + 30
 {
     const tune = Math.round(60 * 81.92 + 8192);
@@ -4528,13 +4543,13 @@ for (const later of [false, true]) {
         Math.round(synth.midiChannels[part].midiParameters.fineTune);
     check(
         cents(0) === 60 && cents(1) === 90,
-        "96. split halves: part 1 ends on the file's 60 cents plus its 30",
+        "split halves: part 1 ends on the file's 60 cents plus its 30",
         `fine tunes ${cents(0)}/${cents(1)}`
     );
 }
 
-// 97. A bank select every receiving part locks goes, even when one has a locked patch and the other a locked
-// Bank select. Part 0 locks its patch (bank 8), part 16 its bank select (3), both receive channel 0
+// A bank select every receiving part locks goes, even when one has a locked patch and the other a locked bank select.
+// Part 0 locks its patch (bank 8), part 16 its bank select (3), both receive channel 0
 {
     const midi = twoPortFile(
         [
@@ -4568,15 +4583,15 @@ for (const later of [false, true]) {
             tracker.parts[0].patch.bankMSB === 8 &&
             tracker.parts[16].controllers[MIDIControllers.bankSelect] >> 7 ===
                 3,
-        "97. a bank select locked for every receiving part goes",
+        "a bank select locked for every receiving part goes",
         `${fileBank.length} file bank selects, part 0 bank ${tracker.parts[0].patch.bankMSB}, ` +
             `part 16 bank select ${tracker.parts[16].controllers[MIDIControllers.bankSelect] >> 7}`
     );
 }
 
-// 98. A part fine tune SysEx between the two halves of an RPN fine tune on the channel the part receives:
+// A part fine tune SysEx between the two halves of an RPN fine tune on the channel the part receives:
 // Part 0 listens to channel 5 (part 5 to nothing) and has a relative tune of +20.
-// The SysEx ends the pending half, the RPN's second half still completes the RPN,
+// The SysEx ends the pending half, the RPN's second half still completes the RPN.
 // So the part ends on the RPN value (25.78 cents) plus 20, like in the file where it ends on the RPN value
 {
     const tune = Math.round(10 * 81.92 + 8192);
@@ -4608,12 +4623,12 @@ for (const later of [false, true]) {
     const rpnCents = ((80 << 7) + 64 - 8192) / 81.92;
     check(
         Math.abs(fineTune - (rpnCents + 20)) < 0.1,
-        "98. the RPN's second half after a part fine tune SysEx still completes the RPN",
+        "the RPN's second half after a part fine tune SysEx still completes the RPN",
         `fine tune ${fineTune}, expected ${rpnCents + 20}`
     );
 }
 
-// 99. XG: a program change kept for another part doesn't undo the locked kit and drum map of a part.
+// XG: a program change kept for another part doesn't undo the locked kit and drum map of a part.
 // Part 1 locks a drum kit and Drum Setup 2 (map 3), part 17 also receives channel 1.
 // The file's later bank select and program change on channel 1 would reset part 1's map, it goes back right after.
 {
@@ -4661,13 +4676,14 @@ for (const later of [false, true]) {
         tracker.parts[1].drumMap === 3 &&
             tracker.parts[1].patch.program === 5 &&
             tracker.parts[17].patch.program === 10,
-        "99. XG: the part keeps its locked kit and drum map after another part's program change",
+        "XG: the part keeps its locked kit and drum map after another part's program change",
         `part 1 map ${tracker.parts[1].drumMap} program ${tracker.parts[1].patch.program}, part 17 program ${tracker.parts[17].patch.program}`
     );
 }
 
-// 100. A patch lock on a layer: parts 0 and 2 receive channel 0 and part 2 locks its patch. The file's program
-// Changes stay for part 0, part 2 gets its patch as a GS tone number before its first note and right after each one
+// A patch lock on a layer: parts 0 and 2 receive channel 0 and part 2 locks its patch.
+// The file's program changes stay for part 0.
+// Part 2 gets its patch as a GS tone number before its first note and right after each one
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(gsRx(2, 0, 0));
@@ -4713,13 +4729,13 @@ for (const later of [false, true]) {
             toneNumbers === "100,200,300" &&
             program(0) === 20 &&
             program(2) === 24,
-        "100. patch on a layer: the file's program changes stay, part 2 gets its patch as a tone number",
+        "patch on a layer: the file's program changes stay, part 2 gets its patch as a tone number",
         `file programs ${filePrograms}, tone numbers at ${toneNumbers}, synth ${program(0)}/${program(2)}`
     );
 }
 
-// 101. A file's part fine tune corrected by the relative tune goes back as a part SysEx when the part shares its
-// Channel. Part 16 listens to channel 0 too, part 0 has a relative tune of +20 cents.
+// A file's part fine tune corrected by the relative tune goes back as a part SysEx when the part shares its channel.
+// Part 16 listens to channel 0 too, part 0 has a relative tune of +20 cents.
 // The file sets part 0's fine tune to 30 cents with 40 11 2A after the first note, it becomes 50 for part 0 alone.
 // The relative tune at the first note (20 over the file's 0) goes as a part SysEx too, part 16 stays at 0
 {
@@ -4741,12 +4757,12 @@ for (const later of [false, true]) {
     const part16 = synth.midiChannels[16].midiParameters.fineTune;
     check(
         Math.abs(part0 - 50) < 0.1 && Math.abs(part16) < 0.1,
-        "101. the corrected part fine tune goes back as a part SysEx for part 0 alone",
+        "the corrected part fine tune goes back as a part SysEx for part 0 alone",
         `fine tunes ${part0}/${part16}`
     );
 }
 
-// 102. A file's fine tune SysEx corrected by the relative tune goes where a lock would (see findPlaceForPart):
+// A file's fine tune SysEx corrected by the relative tune goes where a lock would (see findPlaceForPart):
 // Part 0 alone receives channel 0, so it is an RPN fine tune there, the file's 30 cents plus 20
 {
     const tune = Math.round(30 * 81.92 + 8192);
@@ -4773,7 +4789,7 @@ for (const later of [false, true]) {
         sysEx.length === 0 &&
             rpn.startsWith("101=0 100=1 6=") &&
             Math.abs(fineTune - 50) < 0.1,
-        "102. the corrected fine tune is an RPN on the part's own channel",
+        "the corrected fine tune is an RPN on the part's own channel",
         `${sysEx.length} SysEx, CC at 600: ${rpn}, synth ${fineTune}`
     );
 }
@@ -4802,9 +4818,10 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     };
 };
 
-// 103. Ruling R25: part 2 listens to channel 0, then the file tunes channel 0 by +40 cents (RPN) before any note.
-// Part 0 has a relative fine tune of +20, the file's tune is left to its fine tune unit (60 cents, as part 0's
-// Fine tune). Part 2 gets its own +40 back at its first note
+// Part 2 listens to channel 0, then the file tunes channel 0 by +40 cents (RPN) before any note.
+// Part 0 has a relative fine tune of +20.
+// The file's tune is left to its fine tune unit (60 cents, as part 0's fine tune).
+// Part 2 gets its own +40 back at its first note
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -4827,13 +4844,13 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const tuning = tuningOf(midi, seconds);
     check(
         tuning(0) === "0/60" && tuning(2) === "0/40",
-        "103. a part on the lead's channel keeps the file's fine tune of the channel",
+        "a part on the lead's channel keeps the file's fine tune of the channel",
         `part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
 
-// 104. Two parts on one channel with their own relative key shifts: the notes get the lead's (part 0, +2),
-// Part 2 (+5) gets the difference (+3) as its key shift
+// Two parts on one channel with their own relative key shifts.
+// The notes get the lead's (part 0, +2), part 2 (+5) gets the difference (+3) as its key shift
 {
     const midi = layeredTuneFile();
     midi.flush();
@@ -4851,12 +4868,12 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const tuning = tuningOf(midi, seconds);
     check(
         notes === "62,62" && tuning(0) === "0/0" && tuning(2) === "3/0",
-        "104. each part on a channel plays its own key shift",
+        "each part on a channel plays its own key shift",
         `notes ${notes}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
 
-// 105. A file key shift (RPN coarse tune +1) on a layered channel stays, part 2 (relative key shift +3) gets
+// A file key shift (RPN coarse tune +1) on a layered channel stays, part 2 (relative key shift +3) gets
 // 1 + 3 right after it
 {
     const midi = layeredTuneFile();
@@ -4896,12 +4913,12 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
             entries[0].value === 4 &&
             tuning(0) === "1/0" &&
             tuning(2) === "4/0",
-        "105. the file's key shift stays, the layered part's difference follows right after it",
+        "the file's key shift stays, the layered part's difference follows right after it",
         `file key shift at ${coarse}, after it ${JSON.stringify(entries)}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
 
-// 106. A relative fine tune of +150 on the lead (part 0): the notes go up a semitone and part 0 gets +50 cents.
+// A relative fine tune of +150 on the lead (part 0): the notes go up a semitone and part 0 gets +50 cents.
 // Part 2 has no options, it doesn't take the lead's semitone (key shift -1) or its cents
 {
     const midi = layeredTuneFile();
@@ -4915,13 +4932,13 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const tuning = tuningOf(midi, seconds);
     check(
         notes === "61,61" && tuning(0) === "0/50" && tuning(2) === "-1/0",
-        "106. the layered part doesn't take the lead's whole semitone",
+        "the layered part doesn't take the lead's whole semitone",
         `notes ${notes}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
 
-// 107. Nothing layered: a relative tuning adds no messages for the other parts. Part 0 alone on channel 0 gets its
-// Fine tune as an RPN, part 1 on channel 1 gets nothing, no part SysEx is written
+// Nothing layered: a relative tuning adds no messages for the other parts.
+// Part 0 alone on channel 0 gets its fine tune as an RPN, part 1 on channel 1 gets nothing, no part SysEx is written
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -4944,12 +4961,12 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
         .join(",");
     check(
         sysEx === 0 && channel1 === "91,81",
-        "107. nothing layered: no part SysEx, nothing new on channel 1",
+        "nothing layered: no part SysEx, nothing new on channel 1",
         `${sysEx} SysEx on track 1, channel 1: ${channel1}`
     );
 }
 
-// 108. The routing moves a part with a relative key shift (part 2, +3) onto part 0's channel and back.
+// The routing moves a part with a relative key shift (part 2, +3) onto part 0's channel and back.
 // On channel 0 the notes get part 0's shift (0), so part 2 gets a key shift of +3 when it moves there.
 // Back on its own channel it leads again, its notes get +3 and its key shift goes back to 0
 {
@@ -4973,7 +4990,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const after = tuningOf(midi, seconds)(2);
     check(
         notes === "2:63,0:60,2:63" && before === "3/0" && after === "0/0",
-        "108. a part that moves onto another part's channel gets the key shift difference, and loses it moving back",
+        "a part that moves onto another part's channel gets the key shift difference, and loses it moving back",
         `notes ${notes}, part 2 on channel 0 ${before}, back on channel 2 ${after}`
     );
 }
@@ -4993,8 +5010,9 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         )
         .map((entry) => (entry as { value: number }).value);
 
-// 109. A drum part on a channel whose lead has a note shift: melodic part 0 (+2) leads channel 0, GS drum part 9
-// Listens to channel 0 too. The drum part has no key shift for the difference, so it gets none and a warning
+// A drum part on a channel whose lead has a note shift.
+// Melodic part 0 (+2) leads channel 0, GS drum part 9 listens to channel 0 too.
+// The drum part has no key shift for the difference, so it gets none and a warning
 {
     const midi = newFile();
     midi.tracks[1].pushEvents(gsRx(9, 0, 0));
@@ -5012,13 +5030,14 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
                     "Drum part 9 plays channel 0 with part 0's key shift"
                 )
             ),
-        "109. a drum part on a shifted lead's channel gets no key shift, with a warning",
+        "a drum part on a shifted lead's channel gets no key shift, with a warning",
         `key shifts of part 9: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 110. The difference goes beyond what a part takes: part 0 (-12) leads channel 0, part 2 (+12) listens to it and
-// The file shifts channel 0 by +3, so part 2 would need 3 + 24 = 27. It gets 24 (the part message's limit), warned.
+// The difference goes beyond what a part takes.
+// Part 0 (-12) leads channel 0, part 2 (+12) listens to it and the file shifts channel 0 by +3.
+// So part 2 would need 3 + 24 = 27. It gets 24 (the part message's limit), warned.
 // The file's data entry MSB and LSB both set the coarse tune, so it goes in after each
 {
     const midi = newFile();
@@ -5050,12 +5069,12 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         shifts.length > 0 &&
             shifts.every((value) => value === 24) &&
             warnings.some((w) => w.includes("parts take -24 to 24")),
-        "110. a key shift difference beyond 24 semitones is limited to 24, with a warning",
+        "a key shift difference beyond 24 semitones is limited to 24, with a warning",
         `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 111. A key shift that isn't a whole number of semitones is refused
+// A key shift that isn't a whole number of semitones is refused
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -5069,12 +5088,12 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     }
     check(
         error.includes("must be a whole number of semitones"),
-        "111. a key shift of 1.5 semitones throws",
+        "a key shift of 1.5 semitones throws",
         `error: ${error || "none"}`
     );
 }
 
-// 112. A snapshot with a channel key shift of 1.5 semitones applies its whole part, as the synth plays it
+// A snapshot with a channel key shift of 1.5 semitones applies its whole part, as the synth plays it
 {
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
@@ -5094,14 +5113,15 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         .join(",");
     check(
         error === "" && notes === "61",
-        "112. a snapshot key shift of 1.5 applies as 1",
+        "a snapshot key shift of 1.5 applies as 1",
         `error: ${error || "none"}, notes ${notes}`
     );
 }
 
-// 113. XG: part 2 listens to channel 0, where part 0 (+2) leads, so it gets -2. Then the file selects a drum kit on
-// Channel 0 (bank 127) and part 2 becomes a drum part: a drum part takes no difference, its key shift goes back to
-// The file's (0). Then a melodic voice (bank 0) brings the difference back
+// XG: part 2 listens to channel 0, where part 0 (+2) leads, so it gets -2.
+// Then the file selects a drum kit on channel 0 (bank 127) and part 2 becomes a drum part.
+// A drum part takes no difference, its key shift goes back to the file's (0).
+// Then a melodic voice (bank 0) brings the difference back
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -5134,14 +5154,15 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     const shifts = keyShiftEntries(midi, 2);
     check(
         shifts.join(",") === "-2,0,-2",
-        "113. a part that becomes a drum part loses the key shift difference, and gets it back as melodic",
+        "a part that becomes a drum part loses the key shift difference, and gets it back as melodic",
         `key shifts of part 2: ${shifts.join(",") || "none"}`
     );
 }
 
-// 114. A tuning unit tried in a pass opens again in the same pass, a controller lock does not (only for the part's
-// Earlier lock). The editor can't give a lead's fine tune its first place after a layered part's key shift in one
-// Pass from real files (a lead's fine tune goes in at its first note), so this asks openUnit directly
+// A tuning unit tried in a pass opens again in the same pass.
+// A controller lock does not (only for the part's earlier lock).
+// In real files a lead's fine tune never gets its first place after a layered part's key shift in one pass.
+// A lead's fine tune goes in at its first note, so this asks openUnit directly
 {
     const opened = [
         { part: 2, unit: "keyShift" as LockUnit, tried: true },
@@ -5161,7 +5182,7 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         .join(",");
     check(
         waiting === "keyShift",
-        "114. a key shift tried in the pass opens again, a controller lock doesn't",
+        "a key shift tried in the pass opens again, a controller lock doesn't",
         `waiting: ${waiting || "none"}`
     );
 }
@@ -5178,9 +5199,9 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         )
         .map(({ e }) => (e.data[1] << 7) | e.data[0]);
 
-// 115. XG: part 2 listens to channel 0, where part 0 leads. Both have a relative fine tune, and XG has no part fine
-// Tune, so both go on channel 0 at the first note. The lead's goes last and the channel keeps it, part 2's lock is
-// Reported unwritten at the end
+// XG: part 2 listens to channel 0, where part 0 leads.
+// Both have a relative fine tune, and XG has no part fine tune, so both go on channel 0 at the first note.
+// The lead's goes last and the channel keeps it, part 2's lock is reported unwritten at the end
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -5215,14 +5236,14 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
             warnings.some((w) =>
                 w.startsWith("Part 2 ends without its fineTune lock")
             ),
-        "115. XG: the lead's fine tune stays on the shared channel, the other part's lock is reported",
+        "XG: the lead's fine tune stays on the shared channel, the other part's lock is reported",
         `part 0 ${tuning(0)}, part 2 ${tuning(2)}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 116. Part 0 (the lead of channel 0) and part 2 (on channel 0 too) both lock the pitch wheel. The pitch wheel has
-// No part message, so both go on channel 0 at the first note. The lead's goes last and the channel keeps it, part 2's
-// Lock is reported unwritten at the end
+// Part 0 (the lead of channel 0) and part 2 (on channel 0 too) both lock the pitch wheel.
+// The pitch wheel has no part message, so both go on channel 0 at the first note.
+// The lead's goes last and the channel keeps it, part 2's lock is reported unwritten at the end
 {
     const midi = layeredTuneFile();
     midi.flush();
@@ -5240,12 +5261,12 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
             warnings.some((w) =>
                 w.startsWith("Part 2 ends without its pitchWheel lock")
             ),
-        "116. the lead's pitch wheel lock stays on the shared channel, the other part's lock is reported",
+        "the lead's pitch wheel lock stays on the shared channel, the other part's lock is reported",
         `pitch wheels up to the first note: ${wheels.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 117. Decision B: only part 2 locks the pitch wheel, the lead of channel 0 (part 0) has no value of its own.
+// Only part 2 locks the pitch wheel, the lead of channel 0 (part 0) has no value of its own.
 // Part 2's lock goes on channel 0 at the first note with the shared warning, and stays
 {
     const midi = layeredTuneFile();
@@ -5260,13 +5281,13 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         wheels.at(-1) === 3000 &&
             warnings.every((w) => !w.includes("ends without")) &&
             warnings.length > 0,
-        "117. a lock the lead has no value for goes on the shared channel with a warning",
+        "a lock the lead has no value for goes on the shared channel with a warning",
         `pitch wheels up to the first note: ${wheels.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 118. Part 2 listens to channel 0 and locks its key shift to 5, no part has a relative tuning. Its first note runs
-// Before the lead's (part 0), the lock still goes in for it
+// Part 2 listens to channel 0 and locks its key shift to 5, no part has a relative tuning.
+// Its first note runs before the lead's (part 0), the lock still goes in for it
 {
     const midi = layeredTuneFile();
     midi.flush();
@@ -5279,13 +5300,13 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     check(
         shifts.join(",") === "5" &&
             warnings.every((w) => !w.includes("ends without")),
-        "118. a locked key shift of a part on another part's channel is written",
+        "a locked key shift of a part on another part's channel is written",
         `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 119. The same with a relative fine tune of +150 on the lead (part 0): part 2's key shift waits for the lead's first
-// Note and then goes in as 5 + 0 - 1 = 4, after the lead's fine tune and before the note
+// The same with a relative fine tune of +150 on the lead (part 0). Part 2's key shift waits for the lead's first note.
+// Then it goes in as 5 + 0 - 1 = 4, after the lead's fine tune and before the note
 {
     const midi = layeredTuneFile();
     midi.flush();
@@ -5332,15 +5353,15 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
             keyShift < note &&
             tuning(2) === "4/0" &&
             warnings.every((w) => !w.includes("ends without")),
-        "119. a waiting key shift goes in after the lead's first note, before the note",
+        "a waiting key shift goes in after the lead's first note, before the note",
         `lead tune at ${leadTune}, key shift at ${keyShift}, note at ${note}, part 2 ${tuning(2)}, ` +
             `warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 120. XG: part 0 (+2) leads channel 0 and part 2 listens to it. The file selects bank 126 (the SFX kit) on channel 0:
-// Part 2 gets Drum Setup 2 but the drum flag stays off. XG devices play it as drums, so it is a drum part: no key
-// Shift difference, and the warning
+// XG: part 0 (+2) leads channel 0 and part 2 listens to it. The file selects bank 126 (the SFX kit) on channel 0:
+// Part 2 gets Drum Setup 2 but the drum flag stays off.
+// XG devices play it as drums, so it is a drum part: no key shift difference, and the warning
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -5370,14 +5391,15 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     const shifts = keyShiftEntries(midi, 2);
     check(
         shifts.at(-1) === 0 && warnings.some((w) => w.includes("Drum part 2")),
-        "120. the XG SFX kit off channel 10 is a drum part, it gets no key shift difference and the warning",
+        "the XG SFX kit off channel 10 is a drum part, it gets no key shift difference and the warning",
         `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 121. XG: part 9 (part 10) listens to channel 0 where part 0 (+2) leads, and the file selects bank 0 on channel 0.
-// Part 10 keeps Drum Setup 1 and its drum flag (the program change turns the drum request into the drum bank, so bank 0
-// Doesn't make it melodic without a sound bank lookup). It stays a drum part: no difference, and the warning
+// XG: part 9 (part 10) listens to channel 0 where part 0 (+2) leads, and the file selects bank 0 on channel 0.
+// Part 10 keeps Drum Setup 1 and its drum flag.
+// The program change turns the drum request into the drum bank.
+// So bank 0 doesn't make it melodic without a sound bank lookup. It stays a drum part: no difference, and the warning
 {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -5405,13 +5427,14 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     const shifts = keyShiftEntries(midi, 9);
     check(
         shifts.length === 0 && warnings.some((w) => w.includes("Drum part 9")),
-        "121. part 10 keeps its drum flag with bank 0, it gets no key shift difference and the warning",
+        "part 10 keeps its drum flag with bank 0, it gets no key shift difference and the warning",
         `key shifts of part 9: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 122. GS: a melodic patch lock on part 10, a drum part. The editor reads the part's drum map from the edited file,
-// Where it is still drums, so it writes USE FOR RHYTHM PART off before the patch and the synth plays the program
+// GS: a melodic patch lock on part 10, a drum part.
+// The editor reads the part's drum map from the edited file, where it is still drums.
+// So it writes USE FOR RHYTHM PART off before the patch and the synth plays the program
 {
     const midi = newFile();
     midi.noteOn(480, 1, 9, 36, 100);
@@ -5458,13 +5481,14 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
             drumModes[0] === 0 &&
             !ch.drumChannel &&
             ch.patch.program === 5,
-        "122. a melodic patch on GS part 10 turns its drums off, the synth plays the program",
+        "a melodic patch on GS part 10 turns its drums off, the synth plays the program",
         `drum modes ${drumModes.join(",") || "none"}, drums ${ch.drumChannel}, program ${ch.patch.program}`
     );
 }
 
-// 123. GS: part 4 gets a drum patch with a lock on key 36, part 10 plays map 1. Part 4 is melodic in the edited file
-// Until its first note writes the drum patch, so a map 1 edit of key 36 before that stays for part 10
+// GS: part 4 gets a drum patch with a lock on key 36, part 10 plays map 1.
+// Part 4 is melodic in the edited file until its first note writes the drum patch.
+// So a map 1 edit of key 36 before that stays for part 10
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -5508,14 +5532,14 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         .filter(({ x }) => x.type === "Map Drum Setup");
     check(
         mapEdits.length === 1 && mapEdits[0].ticks === 0,
-        "123. a map 1 edit before the first note of a part that gets a drum patch stays for part 10",
+        "a map 1 edit before the first note of a part that gets a drum patch stays for part 10",
         `${mapEdits.length} map edits`
     );
 }
 
-// 124. GS: part 4 is cleared and the file puts it on map 2, part 10 (map 1) locks key 36. The edit deletes part 4's
-// Drum map message, so the edited file has it on another map than the file. A cleared part locks no key, so the map 2
-// Edit of key 36 stays, and the map 1 edit goes for part 10's lock
+// GS: part 4 is cleared and the file puts it on map 2, part 10 (map 1) locks key 36.
+// The edit deletes part 4's drum map message, so the edited file has it on another map than the file.
+// A cleared part locks no key, so the map 2 edit of key 36 stays, and the map 1 edit goes for part 10's lock
 {
     const midi = newFile();
     midi.tracks[0].pushEvents(
@@ -5562,7 +5586,7 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         .map((r) => (r as { drumMap: number }).drumMap);
     check(
         drumModes.length === 0 && maps.length === 1 && maps[0] === 2,
-        "124. a cleared part's drum map message goes, the map edits are decided by the parts left on each map",
+        "a cleared part's drum map message goes, the map edits are decided by the parts left on each map",
         `${drumModes.length} drum map messages, map edits on ${maps.join(",") || "none"}`
     );
 }
@@ -5624,7 +5648,7 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     return found;
 }
 
-// 125. GS: part 11 gets a drum patch (map 1) and locks key 38's level, part 10 plays map 1 without a lock.
+// GS: part 11 gets a drum patch (map 1) and locks key 38's level, part 10 plays map 1 without a lock.
 // A map 1 edit of key 38's level after their first notes stays for part 10.
 // Part 11's lock goes right after it on its own channel.
 // The synth plays part 10 with the file's level and part 11 with the lock
@@ -5657,12 +5681,12 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
             after[0] === "38=100@480" &&
             file === 50 &&
             locked === 100,
-        "125. a map edit that part 10 needs stays, part 11 gets its lock back right after it",
+        "a map edit that part 10 needs stays, part 11 gets its lock back right after it",
         `map edit at ${edit}, NRPNs after it ${after.join(",") || "none"}, part 10 ${file}, part 11 ${locked}`
     );
 }
 
-// 126. The same with a lock on part 10 too: every part on map 1 locks key 38's level, so the map edit goes
+// The same with a lock on part 10 too: every part on map 1 locks key 38's level, so the map edit goes
 {
     const { midi } = mapEditFile(
         new Map([
@@ -5684,12 +5708,12 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
         mapEdits.length === 0 &&
             synth.midiChannels[9].drumParams[38].level === 90 &&
             synth.midiChannels[10].drumParams[38].level === 100,
-        "126. a map edit that every part on the map locks goes",
+        "a map edit that every part on the map locks goes",
         `${mapEdits.length} map edits`
     );
 }
 
-// 127. Part 10 clears key 38 (and locks key 40), part 11 plays map 1 without a lock. The map edit stays for part 11.
+// Part 10 clears key 38 (and locks key 40), part 11 plays map 1 without a lock. The map edit stays for part 11.
 // Part 10 has no value to get back: a warning, and nothing written after the edit
 {
     const { midi, warnings } = mapEditFile(
@@ -5716,12 +5740,12 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
             warnings.filter((w) =>
                 w.includes("Part 9 hears the file's drum setup of key 38")
             ).length === 1,
-        "127. a map edit stays over a cleared key, with a warning and nothing written back",
+        "a map edit stays over a cleared key, with a warning and nothing written back",
         `${mapEdits.length} map edits, key 38 NRPNs ${after.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 128. Parts 10 and 26 both receive channel 10 of port A (RX PORT A for part 26), both on map 1. Part 10 locks key
+// Parts 10 and 26 both receive channel 10 of port A (RX PORT A for part 26), both on map 1. Part 10 locks key
 // 38's level, part 26 has no lock. Part 10 has no message of its own to get its lock back after a map 1 edit of key
 // 38's level, so the edit can't keep both. The lock wins: the edit goes, with a warning that names part 26
 {
@@ -5768,14 +5792,15 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     );
     check(
         mapEdits.length === 0 && locked === 100 && warned,
-        "128. a map edit goes when a locking part shares its channel, with a warning naming the part that loses it",
+        "a map edit goes when a locking part shares its channel, with a warning naming the part that loses it",
         `${mapEdits.length} map edits, part 10 ${locked}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 129. Track 1 plays port A with no MIDI Port event, so it can't take a port wrap, and carries a map 1 edit of key
-// 38's level after the first notes. Part 17 (port B, a channel of its own) gets a drum patch and locks key 38's level,
-// Part 10 has no lock. Part 17's lock can't go back on track 1, but the part has a channel of its own.
+// Track 1 plays port A with no MIDI Port event, so it can't take a port wrap.
+// It carries a map 1 edit of key 38's level after the first notes.
+// Part 17 (port B, a channel of its own) gets a drum patch and locks key 38's level, part 10 has no lock.
+// Part 17's lock can't go back on track 1, but the part has a channel of its own.
 // So the edit stays for part 10, and part 17's lock goes in right before its next note, on its own track
 {
     const midi = newFile();
@@ -5842,7 +5867,7 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
             file === 50 &&
             locked === 100 &&
             warnings.every((w) => !w.includes("removes the file's drum setup")),
-        "129. a map edit stays when the locking part has a channel of its own, its lock goes in before its next note",
+        "a map edit stays when the locking part has a channel of its own, its lock goes in before its next note",
         `${mapEdits.length} map edits, write back at ${writeBack} (${track3[writeBack]?.ticks}), note at ${note}, ` +
             `part 10 ${file}, part 17 ${locked}, warnings: ${warnings.join(" | ") || "none"}`
     );
@@ -5903,7 +5928,7 @@ function rxOffMapEditFile(rxBack: number | undefined) {
     };
 }
 
-// 130. Part 10 locks key 38's level and has Rx OFF when the map 1 edit comes. It hears nothing then.
+// Part 10 locks key 38's level and has Rx OFF when the map 1 edit comes. It hears nothing then.
 // So the edit stays for part 11, which doesn't lock it, and no warning says the edit goes
 {
     const { mapEdits, part11, warnings } = rxOffMapEditFile(undefined);
@@ -5911,23 +5936,23 @@ function rxOffMapEditFile(rxBack: number | undefined) {
         mapEdits === 1 &&
             part11 === 50 &&
             warnings.every((w) => !w.includes("removes the file's drum setup")),
-        "130. a map edit stays when the only locking part has Rx OFF",
+        "a map edit stays when the only locking part has Rx OFF",
         `${mapEdits} map edits, part 11 ${part11}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 131. The same, and part 10 receives channel 10 again after the edit. Its lock goes in before its next note
+// The same, and part 10 receives channel 10 again after the edit. Its lock goes in before its next note
 {
     const { mapEdits, part10, part11, warnings } = rxOffMapEditFile(9);
     check(
         mapEdits === 1 && part10 === 100 && part11 === 50,
-        "131. a part that gets Rx back after a map edit gets its drum lock back",
+        "a part that gets Rx back after a map edit gets its drum lock back",
         `${mapEdits} map edits, part 10 ${part10}, part 11 ${part11}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
 
-// 132. Part 10 comes back on channel 11, which part 11 receives too. No message reaches it alone,
-// So its lock is lost and the end warning says why
+// Part 10 comes back on channel 11, which part 11 receives too.
+// No message reaches it alone, so its lock is lost and the end warning says why
 {
     const { mapEdits, part10, warnings } = rxOffMapEditFile(10);
     check(
@@ -5938,7 +5963,7 @@ function rxOffMapEditFile(rxBack: number | undefined) {
                     "Part 9 ends without its drum lock of key 38 (level): a map's drum setup changed it"
                 )
             ),
-        "132. a part that comes back on a shared channel after a map edit loses its drum lock, with a warning",
+        "a part that comes back on a shared channel after a map edit loses its drum lock, with a warning",
         `${mapEdits} map edits, part 10 ${part10}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -6083,7 +6108,7 @@ const LOCKED_PROGRAM = {
     patch: { program: 0x20, bankMSB: 0, bankLSB: 0, isGMGSDrum: false }
 };
 
-// 133. XG: a MULTI PART dump for part 1 with program 0x10, and the edit locks part 1's program to 0x20.
+// XG: a MULTI PART dump for part 1 with program 0x10, and the edit locks part 1's program to 0x20.
 // The dump goes, its program with it, and the poly mode comes back as XG part SysEx (no CC 126/127, no CC 0).
 // The synth plays part 1 with the locked program
 {
@@ -6109,14 +6134,14 @@ const LOCKED_PROGRAM = {
             !allEvents.some((e) => isModeChange(e)) &&
             channelMessages.every((e) => !isBankSelect(e)) &&
             synth.midiChannels[1].patch.program === 0x20,
-        "133. XG dump with a locked program: the poly mode comes back as XG SysEx, no CC 126/127 or CC 0 from the dump",
+        "XG dump with a locked program: the poly mode comes back as XG SysEx, no CC 126/127 or CC 0 from the dump",
         `old program ${oldProgram}, poly ${poly?.system}, channel messages at the dump ` +
             `${channelMessages.map((e) => `${e.statusByte.toString(16)}:${e.data[0]}`).join(",")}, ` +
             `program ${synth.midiChannels[1].patch.program}`
     );
 }
 
-// 134. XG: the same dump with a volume lock on part 1. The bank selects stay, as XG part SysEx
+// XG: the same dump with a volume lock on part 1. The bank selects stay, as XG part SysEx
 {
     const midi = dumpFile(
         "xg",
@@ -6149,12 +6174,12 @@ const LOCKED_PROGRAM = {
             synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >>
                 7 ===
                 90,
-        "134. XG dump with a locked volume: the bank selects come back as XG SysEx, no CC 0/32 or CC 126/127",
+        "XG dump with a locked volume: the bank selects come back as XG SysEx, no CC 0/32 or CC 126/127",
         `bank ${msb?.system}/${lsb?.system}, program ${synth.midiChannels[1].patch.program}`
     );
 }
 
-// 135. GS: a SYSTEM/PATCH packet that holds part 1 (channel 0) with program 0x10, and the edit locks its program to
+// GS: a SYSTEM/PATCH packet that holds part 1 (channel 0) with program 0x10, and the edit locks its program to
 // 0x20. The poly mode comes back as GS part SysEx, the synth plays the locked program
 {
     const midi = dumpFile(
@@ -6179,14 +6204,14 @@ const LOCKED_PROGRAM = {
             !allEvents.some((e) => isModeChange(e)) &&
             channelMessages.every((e) => !isBankSelect(e)) &&
             synth.midiChannels[0].patch.program === 0x20,
-        "135. GS packet with a locked program: the poly mode comes back as GS SysEx, no CC 126/127 or CC 0 from it",
+        "GS packet with a locked program: the poly mode comes back as GS SysEx, no CC 126/127 or CC 0 from it",
         `old program ${oldProgram}, poly ${poly?.system}, channel messages at the packet ` +
             `${channelMessages.map((e) => `${e.statusByte.toString(16)}:${e.data[0]}`).join(",")}, ` +
             `program ${synth.midiChannels[0].patch.program}`
     );
 }
 
-// 136. GS: a packet that holds part 1 (program 0x10) and the start of part 2 (program 0x30).
+// GS: a packet that holds part 1 (program 0x10) and the start of part 2 (program 0x30).
 // The edit clears part 1. Part 1's entries go, part 2's stay, its bank as GS part SysEx
 {
     const midi = dumpFile(
@@ -6218,12 +6243,12 @@ const LOCKED_PROGRAM = {
             synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >>
                 7 ===
                 100,
-        "136. a cleared part loses its entries of a GS packet, the other part keeps its own",
+        "a cleared part loses its entries of a GS packet, the other part keeps its own",
         `part 1 results ${partOne.length}, bank ${bank?.system}, program ${synth.midiChannels[1].patch.program}`
     );
 }
 
-// 137. A dump with nothing locked or cleared in it keeps its bytes, XG and GS
+// A dump with nothing locked or cleared in it keeps its bytes, XG and GS
 for (const system of ["xg", "gs"] as const) {
     const dump =
         system === "xg"
@@ -6245,12 +6270,12 @@ for (const system of ["xg", "gs"] as const) {
     );
     check(
         kept.length === 1 && kept[0].ticks === 10,
-        `137. an untouched ${system.toUpperCase()} dump keeps its bytes`,
+        `an untouched ${system.toUpperCase()} dump keeps its bytes`,
         `${kept.length} copies`
     );
 }
 
-// 138. GS: a packet with the extension records of part 1 (channel 0) and part 2 (channel 1).
+// GS: a packet with the extension records of part 1 (channel 0) and part 2 (channel 1).
 // Each has a tone map number and a TONE MAP-0 NUMBER.
 // Part 1's patch is locked, so both of its entries go, like its bank selects.
 // Part 2 keeps both, the tone map number (CC 32) as GS part SysEx
@@ -6286,12 +6311,12 @@ for (const system of ["xg", "gs"] as const) {
             toneMap0(1)?.system === "gs" &&
             toneMap(1)?.system === "gs" &&
             atDump(midi).channelMessages.every((e) => !isBankSelect(e)),
-        "138. a locked patch removes the part's tone map entries of a GS packet, the other part keeps them",
+        "a locked patch removes the part's tone map entries of a GS packet, the other part keeps them",
         `part 1 ${toneMap(0)?.system}/${toneMap0(0)?.system}, part 2 ${toneMap(1)?.system}/${toneMap0(1)?.system}`
     );
 }
 
-// 139. XG dump in a file the edit writes as GS (the requested system).
+// XG dump in a file the edit writes as GS (the requested system).
 // The kept poly mode and bank selects of the dump follow the output, they come back as GS part SysEx
 {
     const midi = new MIDIBuilder({ name: "dump", format: 1 });
@@ -6325,13 +6350,13 @@ for (const system of ["xg", "gs"] as const) {
                 (e) => isBankSelect(e) || isModeChange(e)
             ) &&
             synth.midiChannels[1].patch.program === 0x10,
-        "139. an XG dump in a GS output: the poly mode and the bank come back as GS part SysEx",
+        "an XG dump in a GS output: the poly mode and the bank come back as GS part SysEx",
         `poly ${poly?.system}, bank ${msb?.system}, program ${synth.midiChannels[1].patch.program}`
     );
 }
 
-// 140. XG dumps that hold only part of the MULTI PART block: one from 08 01 01 (bank MSB to mono/poly mode) and a short
-// One from 08 01 00 with a wrong byte count and checksum, both received like S-YXG50.
+// XG dumps that hold only part of the MULTI PART block. One starts at 08 01 01 (bank MSB to mono/poly mode).
+// The other one is short, from 08 01 00 with a wrong byte count and checksum. Both are received like S-YXG50.
 // A locked program removes the dump's patch entries, the rest comes back. With nothing locked the bytes stay
 {
     const partial = (address: number, data: number[]) => [
@@ -6367,7 +6392,7 @@ for (const system of ["xg", "gs"] as const) {
                     partResult(results, 1, "Channel MIDI Param", "polyMode")
                         ?.system === "xg") &&
                 synth.midiChannels[1].patch.program === 0x20,
-            `140. a ${name} XG dump with a locked program: the dump and its program go, the rest comes back as XG SysEx`,
+            `a ${name} XG dump with a locked program: the dump and its program go, the rest comes back as XG SysEx`,
             `program ${synth.midiChannels[1].patch.program}`
         );
         const untouched = dumpFile(
@@ -6390,14 +6415,15 @@ for (const system of ["xg", "gs"] as const) {
         check(
             kept.length === 1 &&
                 playStart(untouched).midiChannels[1].patch.program === 0x10,
-            `140. an untouched ${name} XG dump keeps its bytes`,
+            `an untouched ${name} XG dump keeps its bytes`,
             `${kept.length} copies`
         );
     }
 }
 
-// 141. The synth resets the drum parameters of a drum part on every program change, so the locked ones go in again right
-// After the file's one. Not before the part's first note, which writes them all, and not for a melodic part
+// The synth resets the drum parameters of a drum part on every program change.
+// So the locked ones go in again right after the file's one.
+// Not before the part's first note, which writes them all, and not for a melodic part
 {
     const drumFile = (channel: number, programTicks: number[]) => {
         const midi = newFile();
@@ -6434,19 +6460,19 @@ for (const system of ["xg", "gs"] as const) {
         .drumParams[38];
     check(
         level === 20 && pan === 30 && drumWrites(changed) === "240,240,480,480",
-        "141. locked drum parameters come back after the file's program change",
+        "locked drum parameters come back after the file's program change",
         `level ${level}, pan ${pan}, written at ${drumWrites(changed)}`
     );
     const before = drumWrites(drumFile(9, [0]));
     check(
         before === "240,240",
-        "141. a program change before the first note writes them only once",
+        "a program change before the first note writes them only once",
         `written at ${before}`
     );
     const melodic = drumWrites(drumFile(0, [480]));
     check(
         melodic === "240,240",
-        "141. a program change on a melodic part writes nothing again",
+        "a program change on a melodic part writes nothing again",
         `written at ${melodic}`
     );
 }

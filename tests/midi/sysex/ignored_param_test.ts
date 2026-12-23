@@ -148,8 +148,8 @@ function checkIgnored(
     );
 }
 
-// 2. What stays Other With Data: an address outside the tables, a part above 63, a cut off message,
-// A spec byte without a name and an address that is decoded but ignores the value (Rcv CHANNEL 40-7E)
+// 2. What stays Other With Data: an address outside the tables, a part above 63, a cut off message.
+// Also a spec byte without a name and an address that is decoded but ignores the value (Rcv CHANNEL 40-7E)
 {
     for (const [name, syx] of [
         // 08 nn 7F is EQ TREBLE shape (table 3-7-3), 6F is past the part table

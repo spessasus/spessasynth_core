@@ -201,7 +201,7 @@ const describe = (used: Map<string, string>) =>
     );
 }
 
-// GS user drum set 1 on part 10: key 36 is bound to key 38 of kit 16 (set in memory, committed by the program change),
+// GS user drum set 1 on part 10: key 36 is bound to key 38 of kit 16 (set in memory, committed by the program change).
 // Key 40 keeps the default binding (the same key of the standard kit)
 const userDrumFile = () => {
     const m = new MIDIBuilder({ name: "user drum", format: 1 });

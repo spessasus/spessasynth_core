@@ -1,7 +1,7 @@
 // Tests for MIDIUtils.fromAnalyzedMessage:
 // Analyze a message, encode the result and analyze the encoded messages again, the results must match.
-// The messages cover the whole GS and XG address space, the Universal messages the analyzer knows,
-// The RPNs and the NRPNs.
+// The messages cover the whole GS and XG address space.
+// They also cover the Universal messages the analyzer knows, the RPNs and the NRPNs.
 // Usage: npx tsx tests/midi/from_analyzed_message_test.ts
 import {
     type AnalyzedMessage,
