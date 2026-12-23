@@ -5,7 +5,7 @@
 
 // Source - https://stackoverflow.com/a/47593316
 // Seedable random generator
-function splitmix32(a: number) {
+export function splitmix32(a: number) {
     return function () {
         a |= 0;
         a = (a + 0x9e_37_79_b9) | 0;
@@ -16,7 +16,6 @@ function splitmix32(a: number) {
         return ((t ^ (t >>> 15)) >>> 0) / 4_294_967_296;
     };
 }
-export const randomGenerator = splitmix32(81_572);
 
 /**
  * Formats the given seconds to nice readable time

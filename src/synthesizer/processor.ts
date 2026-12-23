@@ -10,7 +10,7 @@ import type { MIDIPatch } from "../soundbank/basic_soundbank/midi_patch";
 import * as MIDIPatchTools from "../soundbank/basic_soundbank/midi_patch_tools";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { SpessaLog } from "../utils/loggin";
-import { ConsoleColors } from "../utils/other";
+import { ConsoleColors, splitmix32 } from "../utils/other";
 import type {
     GSChorusProcessor,
     GSDelayProcessor,
@@ -453,6 +453,12 @@ export class SpessaSynthProcessor {
      * @internal
      */
     public readonly panSmoothingFactor: number;
+    /**
+     * The numbers for random pan. Every synthesizer has its own generator with the same start,
+     * so its notes don't depend on what other synthesizers play.
+     * @internal
+     */
+    public readonly randomGenerator = splitmix32(81_572);
     /**
      * This property can be defined as a function that listens for events.
      * All events are defined in {@link SynthesizerEvent}.
