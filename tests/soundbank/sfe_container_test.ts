@@ -1,5 +1,5 @@
 // Reading SFe files: form types, sample containers and addresses (SFe 4.0, sections 3 to 6)
-import { spawnSync } from "node:child_process";
+import { StbVorbis } from "stb-vorbis";
 import {
     AudioFiles,
     type BasicSample,
@@ -24,6 +24,7 @@ import {
     render,
     renderLeft
 } from "../synth/sfe/sfe_test_utils";
+import { encodeSquareWave } from "../utils/encode_vorbis";
 import {
     buildTestFile,
     buildWAV,
@@ -96,33 +97,17 @@ const wav16 = buildWAV(1, 16, s16(0, 16_384, -32_768, 8192));
 const wav16Points = [0, 0.5, -1, 0.25];
 const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 1, 2, 3, 4]);
 
-// One second of a square wave as an Ogg Vorbis stream, made with ffmpeg
-const encodeVorbis = (channels: number) => {
-    const points = new Float32Array(44_100 * channels);
-    for (let i = 0; i < points.length; i++) {
-        // A square wave overshoots full scale when it is encoded
-        points[i] = Math.floor(i / channels / 50) % 2 === 0 ? 1 : -1;
-    }
-    return spawnSync(
-        "ffmpeg",
-        [
-            ..."-hide_banner -loglevel error -f f32le -ar 44100 -ac".split(" "),
-            String(channels),
-            ..."-i pipe:0 -c:a libvorbis -f ogg pipe:1".split(" ")
-        ],
-        {
-            input: new Uint8Array(
-                points.buffer,
-                points.byteOffset,
-                points.byteLength
-            ),
-            maxBuffer: 1e8
-        }
-    );
-};
+// A square wave overshoots full scale when it is encoded
+const monoVorbis = await encodeSquareWave(1, 1);
+const stereoVorbis = await encodeSquareWave(2, 1);
 
-// Nothing has awaited the decoder yet. Decoding compressed data fails now like any other decode and is remembered,
-// Since awaiting BasicSoundBank.ready is the caller's job. The error says so
+// The decoder may be ready by now, so we make it fail like one that isn't. Compressed data then fails
+// Like any other decode and that is remembered, since awaiting BasicSoundBank.ready is the caller's job.
+// The error says so
+const decode = StbVorbis.decode.bind(StbVorbis);
+StbVorbis.decode = () => {
+    throw new Error("The decoder isn't ready");
+};
 const earlyFile = packContainers([flac]);
 const early = load({ smpl: earlyFile.smpl, samples: earlyFile.headers });
 const earlyError = errorOf(() => early.samples[0].getAudioData());
@@ -132,14 +117,8 @@ const earlyThrown = errorOf(() => {
     earlyLosses = early.getSF2Losses().silentSamples;
     early.presets[0].preload(60, 60);
 });
-const earlyEncoded = encodeVorbis(1);
-const [earlyStream] =
-    earlyEncoded.status === 0
-        ? loadContainers([new Uint8Array(earlyEncoded.stdout)])
-        : [];
-const earlyStreamError = earlyStream
-    ? errorOf(() => earlyStream.getAudioData())
-    : "";
+const [earlyStream] = loadContainers([monoVorbis]);
+const earlyStreamError = errorOf(() => earlyStream.getAudioData());
 // WAV files don't need the decoder, and one that can't be decoded fails the same way
 const stereoFile = packContainers([buildWAV(2, 16, s16(1, 2, 3, 4))]);
 const stereo = load({ smpl: stereoFile.smpl, samples: stereoFile.headers });
@@ -152,7 +131,7 @@ const stereoWarnings = warningsOf(() => {
         stereoLosses = stereo.getSF2Losses().silentSamples;
     });
 }).filter((w) => w.includes("decoding error"));
-// The Ogg Vorbis decoder
+StbVorbis.decode = decode;
 await BasicSoundBank.ready;
 check(
     earlyError.includes("BasicSoundBank.ready") &&
@@ -164,23 +143,14 @@ check(
     stereoError === "" && stereoLosses === 1 && stereoWarnings.length === 1,
     `so does a WAV file that can't be decoded, with one warning (${stereoError || stereoWarnings.length})`
 );
-if (earlyStream) {
-    const stillFailed = throws(() => earlyStream.getAudioData());
-    earlyStream.setRawData(
-        earlyStream.getRawData() as Uint8Array,
-        earlyStream.sampleLength
-    );
-    check(
-        earlyStreamError.includes("BasicSoundBank.ready") &&
-            stillFailed &&
-            !throws(() => earlyStream.getAudioData()),
-        "a stream decoded too early stays silent after the decoder is ready, until it gets new data"
-    );
-} else {
-    console.info(
-        "  ffmpeg with libvorbis was not found, a stream decoded too early isn't checked"
-    );
-}
+const stillFailed = throws(() => earlyStream.getAudioData());
+earlyStream.setRawData(monoVorbis, earlyStream.sampleLength);
+check(
+    earlyStreamError.includes("BasicSoundBank.ready") &&
+        stillFailed &&
+        !throws(() => earlyStream.getAudioData()),
+    "a stream decoded too early stays silent after the decoder is ready, until it gets new data"
+);
 
 console.info("Form types:");
 {
@@ -1348,119 +1318,115 @@ console.info("Loading without sample data:");
 
 console.info("Ogg Vorbis:");
 {
-    const mono = encodeVorbis(1);
-    if (mono.error || mono.status !== 0) {
-        console.info("  ffmpeg with libvorbis was not found, skipping");
-    } else {
-        const containers = [
-            new Uint8Array(mono.stdout),
-            new Uint8Array(encodeVorbis(2).stdout)
-        ];
-        const [one, two] = loadContainers(containers);
-        let peak = 0;
-        for (const v of one.getAudioData()) peak = Math.max(peak, Math.abs(v));
+    const containers = [monoVorbis, stereoVorbis];
+    const [one, two] = loadContainers(containers);
+    let peak = 0;
+    for (const v of one.getAudioData()) peak = Math.max(peak, Math.abs(v));
+    check(
+        AudioFiles.isCompressed(one.getRawData()),
+        "a mono stream stays compressed"
+    );
+    check(peak > 1, `values beyond full scale are kept (${peak})`);
+    check(
+        throws(() => two.getAudioData()),
+        "a stereo stream can't be decoded"
+    );
+    // An editor can retune a sample without touching its container
+    const warnings = warningsOf(() =>
+        loadContainers([containers[0]], { rate: 48_000 })[0].getAudioData()
+    );
+    check(
+        warnings.length === 0,
+        "a different rate in the container is ignored"
+    );
+    // SF3 files don't store the length
+    const sf3Bank = (stream: Uint8Array) =>
+        load({
+            form: "sfbk",
+            smpl: stream,
+            samples: [{ start: 0, end: stream.length, type: 0x11 }]
+        });
+    const sf3 = (stream: Uint8Array) => sf3Bank(stream).samples[0];
+    const [inSF3] = SoundBankLoader.fromArrayBuffer(
+        sf3Bank(containers[0]).writeSF3()
+    ).samples;
+    check(
+        AudioFiles.isCompressed(inSF3.getRawData()) &&
+            equals(inSF3.getRawData(), containers[0]),
+        "a mono Ogg Vorbis stream stays compressed in SF3"
+    );
+    const [fromStereo] = SoundBankLoader.fromArrayBuffer(
+        sf3Bank(containers[1]).writeSF3()
+    ).samples;
+    check(
+        AudioFiles.isCompressed(fromStereo.getRawData()) &&
+            equals(fromStereo.getRawData(), containers[1]),
+        "and so does a stereo one, which core can't decode"
+    );
+    const [inSF2] = SoundBankLoader.fromArrayBuffer(
+        sf3Bank(containers[0]).writeSF2()
+    ).samples;
+    check(
+        !AudioFiles.isCompressed(inSF2.getRawData()) &&
+            inSF2.sampleLength === 44_100 &&
+            inSF2.getAudioData().some((v) => v !== 0),
+        `SF2 decodes it to 16-bit (${inSF2.sampleLength})`
+    );
+    const lost = containers.map((c) => sf3Bank(c).getSF2Losses().silentSamples);
+    check(
+        lost[0] === 0 && lost[1] === 1,
+        `only the stereo stream counts as a loss in SF2 (${lost.join(", ")})`
+    );
+    check(
+        sf3(containers[0]).sampleLength === 44_100,
+        "an SF3 stream ends at its last granule position"
+    );
+    // Where the audio pages have their positions. The header pages are at 0
+    const pages = new Array<number>();
+    const positions = new DataView(monoVorbis.buffer);
+    for (let page = 0; page < monoVorbis.length;) {
+        if (positions.getUint32(page + 6, true) > 0) pages.push(page + 6);
+        const segments = monoVorbis.subarray(
+            page + 27,
+            page + 27 + monoVorbis[page + 26]
+        );
+        page += 27 + segments.length;
+        for (const size of segments) page += size;
+    }
+    const ends = pages.map((page) => positions.getUint32(page, true));
+    // Adds an offset to the positions of all audio pages after the first ones
+    const moved = (offset: number, skip = 0) => {
+        const stream = monoVorbis.slice();
+        const view = new DataView(stream.buffer);
+        for (let i = skip; i < pages.length; i++)
+            view.setUint32(pages[i], ends[i] + offset, true);
+        return stream;
+    };
+    // The sample keeps the length that its packets add up to. What the decoder can't read is silent
+    for (const [name, stream, end] of [
+        ["starts late", moved(1e6), 44_100],
+        // The decoder stops at a gap
+        ["has a gap", moved(5000, 1), ends[0]],
+        ["has a damaged position", moved(0x7f_00_00_00), 44_100],
+        // The last page is lost
+        ["is cut off", monoVorbis.subarray(0, -20), ends[ends.length - 2]]
+    ] as const) {
+        const sample = sf3(stream);
+        const audio = sample.getAudioData();
         check(
-            AudioFiles.isCompressed(one.getRawData()),
-            "a mono stream stays compressed"
-        );
-        check(peak > 1, `values beyond full scale are kept (${peak})`);
-        check(
-            throws(() => two.getAudioData()),
-            "a stereo stream can't be decoded"
-        );
-        // An editor can retune a sample without touching its container
-        const warnings = warningsOf(() =>
-            loadContainers([containers[0]], { rate: 48_000 })[0].getAudioData()
-        );
-        check(
-            warnings.length === 0,
-            "a different rate in the container is ignored"
-        );
-        // SF3 files don't store the length
-        const sf3Bank = (stream: Uint8Array) =>
-            load({
-                form: "sfbk",
-                smpl: stream,
-                samples: [{ start: 0, end: stream.length, type: 0x11 }]
-            });
-        const sf3 = (stream: Uint8Array) => sf3Bank(stream).samples[0];
-        const [inSF3] = SoundBankLoader.fromArrayBuffer(
-            sf3Bank(containers[0]).writeSF3()
-        ).samples;
-        check(
-            AudioFiles.isCompressed(inSF3.getRawData()) &&
-                equals(inSF3.getRawData(), containers[0]),
-            "a mono Ogg Vorbis stream stays compressed in SF3"
-        );
-        const [fromStereo] = SoundBankLoader.fromArrayBuffer(
-            sf3Bank(containers[1]).writeSF3()
-        ).samples;
-        check(
-            AudioFiles.isCompressed(fromStereo.getRawData()) &&
-                equals(fromStereo.getRawData(), containers[1]),
-            "and so does a stereo one, which core can't decode"
-        );
-        const [inSF2] = SoundBankLoader.fromArrayBuffer(
-            sf3Bank(containers[0]).writeSF2()
-        ).samples;
-        check(
-            !AudioFiles.isCompressed(inSF2.getRawData()) &&
-                inSF2.sampleLength === 44_100 &&
-                inSF2.getAudioData().some((v) => v !== 0),
-            `SF2 decodes it to 16-bit (${inSF2.sampleLength})`
-        );
-        const lost = containers.map(
-            (c) => sf3Bank(c).getSF2Losses().silentSamples
-        );
-        check(
-            lost[0] === 0 && lost[1] === 1,
-            `only the stereo stream counts as a loss in SF2 (${lost.join(", ")})`
-        );
-        check(
-            sf3(containers[0]).sampleLength === 44_100,
-            "an SF3 stream ends at its last granule position"
-        );
-        // Adds an offset to the positions of all audio pages after the first ones
-        const moved = (offset: number, skip = 0) => {
-            const stream = containers[0].slice();
-            const view = new DataView(stream.buffer);
-            for (let page = 0; page < stream.length;) {
-                const segments = stream.subarray(
-                    page + 27,
-                    page + 27 + stream[page + 26]
-                );
-                const position = view.getUint32(page + 6, true);
-                // The header pages stay at 0
-                if (position > 0 && skip-- <= 0)
-                    view.setUint32(page + 6, position + offset, true);
-                page += 27 + segments.length;
-                for (const size of segments) page += size;
-            }
-            return stream;
-        };
-        for (const [name, stream, length] of [
-            ["starts late", moved(1e6), 44_100],
-            ["has a gap", moved(5000, 1), undefined],
-            ["has a damaged position", moved(0x7f_00_00_00), 44_100],
-            ["is cut off", containers[0].subarray(0, -20), undefined]
-        ] as const) {
-            const sample = sf3(stream);
-            const audio = sample.getAudioData();
-            check(
-                (!length || sample.sampleLength === length) &&
-                    sample.sampleLength > 40_000 &&
-                    audio.length === sample.sampleLength &&
-                    audio.subarray(-500).some((v) => Math.abs(v) > 0.1),
-                `an SF3 stream that ${name} plays to its end (${sample.sampleLength})`
-            );
-        }
-        const empty = loadContainers(containers, {}, { sampleData: false });
-        check(
-            empty[0].sampleLength === one.sampleLength &&
-                empty[1].sampleLength === two.sampleLength,
-            "loading without sample data gives the same lengths"
+            sample.sampleLength === 44_100 &&
+                audio.length === 44_100 &&
+                audio.subarray(end - 500, end).some((v) => Math.abs(v) > 0.1) &&
+                audio.subarray(end).every((v) => v === 0),
+            `an SF3 stream that ${name} plays up to point ${end}`
         );
     }
+    const empty = loadContainers(containers, {}, { sampleData: false });
+    check(
+        empty[0].sampleLength === one.sampleLength &&
+            empty[1].sampleLength === two.sampleLength,
+        "loading without sample data gives the same lengths"
+    );
 }
 
 console.info("Writing:");

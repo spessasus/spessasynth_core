@@ -2,11 +2,11 @@
  * Tests AudioFiles without the WAV reader and writer (see wav_test.ts): what it reads from the headers of a file,
  * the length, the format, decoding and the WAV header that the SoundFont writer puts before SFe containers.
  */
-import { spawnSync } from "node:child_process";
 import { AudioFiles, type WaveWriteFormat } from "../../src";
 import { getFormatChunks, getWAVHeader } from "../../src/utils/audio_files/wav";
 import { buildWAV, joinBytes } from "../soundbank/sfe_file_builder";
 import { check, finish } from "../synth/sfe/sfe_test_utils";
+import { encodeSquareWave } from "./encode_vorbis";
 
 await AudioFiles.ready;
 
@@ -57,31 +57,8 @@ const adpcmWAV = (
         new Uint8Array(dataSize)
     );
 
-// One second of a square wave as an Ogg Vorbis stream, made with ffmpeg. Undefined without ffmpeg
-const encodeVorbis = (channels: number) => {
-    const points = new Float32Array(44_100 * channels);
-    for (let i = 0; i < points.length; i++)
-        points[i] = Math.floor(i / channels / 50) % 2 === 0 ? 0.5 : -0.5;
-    const result = spawnSync(
-        "ffmpeg",
-        [
-            ..."-hide_banner -loglevel error -f f32le -ar 44100 -ac".split(" "),
-            String(channels),
-            ..."-i pipe:0 -c:a libvorbis -f ogg pipe:1".split(" ")
-        ],
-        {
-            input: new Uint8Array(
-                points.buffer,
-                points.byteOffset,
-                points.byteLength
-            ),
-            maxBuffer: 1e8
-        }
-    );
-    return result.status === 0 ? new Uint8Array(result.stdout) : undefined;
-};
-const monoVorbis = encodeVorbis(1);
-const stereoVorbis = encodeVorbis(2);
+const monoVorbis = await encodeSquareWave(1, 0.5);
+const stereoVorbis = await encodeSquareWave(2, 0.5);
 
 const OGG_CRC_TABLE = new Uint32Array(256).map((_, i) => {
     let r = i << 24;
@@ -112,8 +89,6 @@ const setLastPosition = (file: Uint8Array, position: number) => {
     view.setUint32(last + 22, crc, true);
     return copy;
 };
-if (!monoVorbis || !stereoVorbis)
-    console.warn("ffmpeg can't encode Ogg Vorbis, so its checks are left out.");
 
 const s16Points = new Int16Array([0, 16_384, -32_768, 8192]);
 const wav16 = buildWAV(1, 16, bytesOf(s16Points));
@@ -247,18 +222,16 @@ console.info("Reading the headers:");
         "a damaged file keeps the rate of its fmt chunk, if it has one"
     );
 
-    if (monoVorbis && stereoVorbis) {
-        const mono = AudioFiles.inspect(monoVorbis);
-        const two = AudioFiles.inspect(stereoVorbis);
-        check(
-            mono.kind === "vorbis" &&
-                mono.channels === 1 &&
-                mono.sampleRate === 44_100 &&
-                two.kind === "vorbis" &&
-                two.channels === 2,
-            "the channels and rate of an Ogg Vorbis stream come from its identification header"
-        );
-    }
+    const mono = AudioFiles.inspect(monoVorbis);
+    const two = AudioFiles.inspect(stereoVorbis);
+    check(
+        mono.kind === "vorbis" &&
+            mono.channels === 1 &&
+            mono.sampleRate === 44_100 &&
+            two.kind === "vorbis" &&
+            two.channels === 2,
+        "the channels and rate of an Ogg Vorbis stream come from its identification header"
+    );
 
     const garbage: Uint8Array[] = [
         new Uint8Array(0),
@@ -266,7 +239,7 @@ console.info("Reading the headers:");
         ascii("OggS"),
         ascii("RIFF\0\0\0\0sfbk"),
         flac,
-        monoVorbis?.subarray(0, 40) ?? ascii("OggS"),
+        monoVorbis.subarray(0, 40),
         new Uint8Array(1000).map((_, i) => (i * 7919) % 256)
     ];
     check(
@@ -378,49 +351,45 @@ console.info("Length:");
             AudioFiles.getLength(wav16.subarray(0, 40)) === undefined,
         "data core can't read has no length"
     );
-    if (monoVorbis)
-        check(
-            AudioFiles.getLength(monoVorbis) === 44_100,
-            `Ogg Vorbis (${AudioFiles.getLength(monoVorbis)})`
-        );
+    check(
+        AudioFiles.getLength(monoVorbis) === 44_100,
+        `Ogg Vorbis (${AudioFiles.getLength(monoVorbis)})`
+    );
     // A chained stream is streams that follow one another, each one starting with its headers
-    const secondMono = encodeVorbis(1);
-    if (monoVorbis && secondMono && stereoVorbis) {
-        const chain = joinBytes(monoVorbis, secondMono);
-        const decoded = AudioFiles.decode(chain)?.[0];
-        const first = AudioFiles.decode(monoVorbis)?.[0];
-        check(
-            AudioFiles.getLength(chain) === 88_200 &&
-                decoded?.length === 88_200 &&
-                first !== undefined &&
-                equals(decoded.subarray(0, 44_100), first),
-            `a chained stream plays all its parts (length ${AudioFiles.getLength(chain)}, decoded ${decoded?.length})`
-        );
-        // A part that ends before its last packet does decodes longer than its length.
-        // The next part still starts where the length says
-        const shortFirst = setLastPosition(monoVorbis, 40_000);
-        const shortChain = AudioFiles.decode(
-            joinBytes(shortFirst, secondMono)
-        )?.[0];
-        const second = AudioFiles.decode(secondMono)?.[0];
-        check(
-            AudioFiles.getLength(joinBytes(shortFirst, secondMono)) ===
-                84_100 &&
-                shortChain?.length === 84_100 &&
-                second !== undefined &&
-                equals(shortChain.subarray(40_000), second),
-            `a chained stream starts each part where its length says (decoded ${shortChain?.length})`
-        );
-        // A sample has one channel count and one rate, so the chain ends at a part with others
-        const mixed = joinBytes(monoVorbis, stereoVorbis);
-        const mixedDecoded = AudioFiles.decode(mixed);
-        check(
-            AudioFiles.getLength(mixed) === 44_100 &&
-                mixedDecoded?.length === 1 &&
-                mixedDecoded[0].length === 44_100,
-            `a chained stream ends at a part with other channels (length ${AudioFiles.getLength(mixed)}, decoded ${mixedDecoded?.[0].length})`
-        );
-    }
+    const secondMono = await encodeSquareWave(1, 0.5, 2);
+    const chain = joinBytes(monoVorbis, secondMono);
+    const decoded = AudioFiles.decode(chain)?.[0];
+    const first = AudioFiles.decode(monoVorbis)?.[0];
+    check(
+        AudioFiles.getLength(chain) === 88_200 &&
+            decoded?.length === 88_200 &&
+            first !== undefined &&
+            equals(decoded.subarray(0, 44_100), first),
+        `a chained stream plays all its parts (length ${AudioFiles.getLength(chain)}, decoded ${decoded?.length})`
+    );
+    // A part that ends before its last packet does decodes longer than its length.
+    // The next part still starts where the length says
+    const shortFirst = setLastPosition(monoVorbis, 40_000);
+    const shortChain = AudioFiles.decode(
+        joinBytes(shortFirst, secondMono)
+    )?.[0];
+    const second = AudioFiles.decode(secondMono)?.[0];
+    check(
+        AudioFiles.getLength(joinBytes(shortFirst, secondMono)) === 84_100 &&
+            shortChain?.length === 84_100 &&
+            second !== undefined &&
+            equals(shortChain.subarray(40_000), second),
+        `a chained stream starts each part where its length says (decoded ${shortChain?.length})`
+    );
+    // A sample has one channel count and one rate, so the chain ends at a part with others
+    const mixed = joinBytes(monoVorbis, stereoVorbis);
+    const mixedDecoded = AudioFiles.decode(mixed);
+    check(
+        AudioFiles.getLength(mixed) === 44_100 &&
+            mixedDecoded?.length === 1 &&
+            mixedDecoded[0].length === 44_100,
+        `a chained stream ends at a part with other channels (length ${AudioFiles.getLength(mixed)}, decoded ${mixedDecoded?.[0].length})`
+    );
 }
 
 console.info("Format:");
@@ -442,13 +411,10 @@ console.info("Format:");
         ["ADPCM", adpcmWAV(2, 1, 256, 256), "other"],
         ["a damaged WAV file", wav16.subarray(0, 40), "other"],
         ["FLAC", flac, "other"],
-        ["no bytes", new Uint8Array(0), "other"]
+        ["no bytes", new Uint8Array(0), "other"],
+        ["mono Vorbis", monoVorbis, "vorbis"],
+        ["stereo Vorbis", stereoVorbis, "other"]
     ];
-    if (monoVorbis && stereoVorbis)
-        formats.push(
-            ["mono Vorbis", monoVorbis, "vorbis"],
-            ["stereo Vorbis", stereoVorbis, "other"]
-        );
     for (const [name, data, format] of formats) {
         check(
             AudioFiles.getFormat(data) === format,
@@ -524,15 +490,13 @@ console.info("Decoding:");
         equals(AudioFiles.decode(s16Points)[0], [0, 0.5, -1, 0.25]),
         "16-bit points"
     );
-    if (monoVorbis) {
-        const [vorbis] = AudioFiles.decode(monoVorbis);
-        check(
-            vorbis.length === 44_100 &&
-                vorbis.every((v) => Number.isFinite(v)) &&
-                Math.abs(vorbis[1000]) > 0.3,
-            "Ogg Vorbis"
-        );
-    }
+    const [vorbis] = AudioFiles.decode(monoVorbis);
+    check(
+        vorbis.length === 44_100 &&
+            vorbis.every((v) => Number.isFinite(v)) &&
+            Math.abs(vorbis[1000]) > 0.3,
+        "Ogg Vorbis"
+    );
     check(
         errorOf(() => AudioFiles.decode(adpcmWAV(2, 1, 256, 256))).includes(
             "Unsupported WAVE format 2"

@@ -1,7 +1,5 @@
-// The SF2 conversion rules with compressed samples (SF3), encoded by ffmpeg through a pipe
+// The SF2 conversion rules with compressed samples (SF3)
 // Also an SFe file with compressed samples
-// Needs ffmpeg with libvorbis, skips without it
-import { spawn, spawnSync } from "node:child_process";
 import {
     AudioFiles,
     BasicInstrument,
@@ -18,71 +16,10 @@ import {
     SoundBankLoader,
     SpessaLog
 } from "../../../src";
+import { encodeVorbis } from "../../utils/encode_vorbis";
 import { check, finish, noiseSample, sineSample } from "./sfe_test_utils";
 
 SpessaLog.infoEnabled = false;
-
-// The built-in vorbis encoder of ffmpeg only takes stereo, and SF3 samples are mono
-const encoders = spawnSync("ffmpeg", ["-hide_banner", "-encoders"], {
-    encoding: "utf8"
-});
-if (encoders.error || encoders.status !== 0) {
-    console.info("sf3_conversion_test: ffmpeg was not found, skipping.");
-    process.exit(0);
-}
-if (!/\blibvorbis\b/.test(encoders.stdout)) {
-    console.info(
-        "sf3_conversion_test: ffmpeg has no libvorbis encoder, skipping. The built-in one only encodes stereo."
-    );
-    process.exit(0);
-}
-
-/**
- * Encodes mono float PCM to Ogg Vorbis with ffmpeg, through stdin and stdout.
- */
-const encodeVorbis = (audioData: Float32Array, sampleRate: number) =>
-    new Promise<Uint8Array>((resolve, reject) => {
-        const ffmpeg = spawn("ffmpeg", [
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-f",
-            "f32le",
-            "-ar",
-            sampleRate.toString(),
-            "-ac",
-            "1",
-            "-i",
-            "pipe:0",
-            "-c:a",
-            "libvorbis",
-            "-f",
-            "ogg",
-            "pipe:1"
-        ]);
-        const chunks = new Array<Buffer>();
-        let errors = "";
-        ffmpeg.stdout.on("data", (chunk: Buffer) => {
-            chunks.push(chunk);
-        });
-        ffmpeg.stderr.on(
-            "data",
-            (chunk: Buffer) => (errors += chunk.toString())
-        );
-        ffmpeg.on("error", reject);
-        ffmpeg.on("close", (code) => {
-            if (code === 0) resolve(new Uint8Array(Buffer.concat(chunks)));
-            else
-                reject(new Error(`ffmpeg exited with code ${code}: ${errors}`));
-        });
-        ffmpeg.stdin.end(
-            Buffer.from(
-                audioData.buffer,
-                audioData.byteOffset,
-                audioData.byteLength
-            )
-        );
-    });
 
 const cc = (controller: MIDIController) =>
     new ModulatorSource(controller, ModulatorCurveTypes.linear, true);
@@ -232,10 +169,10 @@ const sf2File = new Uint8Array(bank.writeSF2());
 const sf2Back = SoundBankLoader.fromArrayBuffer(sf2File.buffer);
 const sfePlainBack = SoundBankLoader.fromArrayBuffer(bank.writeSFe());
 
-console.info("Compressing with ffmpeg:");
+console.info("Compressing:");
 for (const sample of bank.samples) {
     sample.setRawData(
-        await encodeVorbis(sample.getAudioData(), sample.sampleRate),
+        await encodeVorbis([sample.getAudioData()], sample.sampleRate),
         sample.sampleLength
     );
 }

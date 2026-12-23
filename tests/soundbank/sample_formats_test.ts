@@ -4,7 +4,6 @@
  * doesn't change what gets written for data that format carries.
  * The table in docs/extra/sample-data.md shows the same rows.
  */
-import { spawnSync } from "node:child_process";
 import {
     AudioFiles,
     type BasicSample,
@@ -14,6 +13,7 @@ import {
 } from "../../src";
 import { buildWAV, joinBytes } from "./sfe_file_builder";
 import { check, finish, makeBank } from "../synth/sfe/sfe_test_utils";
+import { encodeSquareWave } from "../utils/encode_vorbis";
 
 SpessaLog.setLogLevel(false, false, false);
 await AudioFiles.ready;
@@ -33,30 +33,6 @@ const throws = (run: () => unknown) => {
     } catch {
         return true;
     }
-};
-
-// One second of a square wave as an Ogg Vorbis stream, made with ffmpeg. Undefined without ffmpeg
-const encodeVorbis = (channels: number) => {
-    const points = new Float32Array(44_100 * channels);
-    for (let i = 0; i < points.length; i++)
-        points[i] = Math.floor(i / channels / 50) % 2 === 0 ? 0.5 : -0.5;
-    const result = spawnSync(
-        "ffmpeg",
-        [
-            ..."-hide_banner -loglevel error -f f32le -ar 44100 -ac".split(" "),
-            String(channels),
-            ..."-i pipe:0 -c:a libvorbis -f ogg pipe:1".split(" ")
-        ],
-        {
-            input: new Uint8Array(
-                points.buffer,
-                points.byteOffset,
-                points.byteLength
-            ),
-            maxBuffer: 1e8
-        }
-    );
-    return result.status === 0 ? new Uint8Array(result.stdout) : undefined;
 };
 
 // An MS ADPCM wave with a fact chunk. Core doesn't decode it
@@ -94,8 +70,8 @@ const pcm = {
     alaw: new Uint8Array([0xd5, 0xa5, 0x2a, 0xb5])
 };
 const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0x22]);
-const monoVorbis = encodeVorbis(1);
-const stereoVorbis = encodeVorbis(2);
+const monoVorbis = await encodeSquareWave(1, 0.5);
+const stereoVorbis = await encodeSquareWave(2, 0.5);
 
 // What a writer does with the data:
 // - kept: the same bytes. A DLS wave counts as kept when its data chunk and format are the same
@@ -327,31 +303,26 @@ const rows: Row[] = [
         sf3: "silent",
         sfe: "silent",
         dls: "silent"
+    },
+    {
+        name: "mono Vorbis",
+        data: monoVorbis,
+        plays: true,
+        sf2: "points",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "s16le"
+    },
+    {
+        name: "stereo Vorbis",
+        data: stereoVorbis,
+        plays: false,
+        sf2: "silent",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "silent"
     }
 ];
-if (monoVorbis && stereoVorbis) {
-    rows.push(
-        {
-            name: "mono Vorbis",
-            data: monoVorbis,
-            plays: true,
-            sf2: "points",
-            sf3: "kept",
-            sfe: "kept",
-            dls: "s16le"
-        },
-        {
-            name: "stereo Vorbis",
-            data: stereoVorbis,
-            plays: false,
-            sf2: "silent",
-            sf3: "kept",
-            sfe: "kept",
-            dls: "silent"
-        }
-    );
-} else
-    console.warn("ffmpeg can't encode Ogg Vorbis, so its rows are left out.");
 
 const makeSample = (row: Row) => {
     const sample = new EmptySample();
