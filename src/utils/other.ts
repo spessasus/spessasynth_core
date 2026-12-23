@@ -52,6 +52,11 @@ export function arrayToHexString(arr: ArrayLike<number>): string {
     return hexString;
 }
 
+/**
+ * The CSS styles for the `%c` parts of the log messages.
+ *
+ * @group Utilities
+ */
 export const ConsoleColors = {
     warn: "color: orange;",
     unrecognized: "color: red;",
