@@ -3,7 +3,7 @@ name: PR checks
 on:
     pull_request:
     push:
-        branches: ["master"]
+        branches: ["master", "v[0-9]*"]
     workflow_call:
 
 permissions:
@@ -34,3 +34,35 @@ jobs:
 
             - name: Build docs
               run: npm run docs
+
+    tests:
+        name: Tests (${{ matrix.name }})
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - name: midi
+                      folders: tests/midi
+                    - name: soundbank
+                      folders: tests/soundbank tests/utils
+                    - name: synth
+                      folders: tests/synth
+                    # Without the slash it would match tests/soundbank too
+                    - name: sound
+                      folders: tests/sound/
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Setup Node
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Run tests
+              run: npm test -- ${{ matrix.folders }}
