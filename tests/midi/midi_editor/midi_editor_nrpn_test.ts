@@ -4,7 +4,7 @@ import {
     NonRegisteredParameterTypesMSB
 } from "../../../src";
 import { MIDITestMaker } from "../../sound/midi_test_maker";
-import { runMIDIEditorTest } from "./run_midi_editor_test";
+import { runMIDIEditorTest } from "./run_midi_editor";
 
 const test = new MIDITestMaker("MIDI Editor NRPN test");
 

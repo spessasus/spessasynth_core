@@ -1,0 +1,289 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`MIDI Editor Insertion order (XG) > after 1`] = `
+"MIDI: MIDI Editor Insertion order (XG)
+  Track 0: MIDI Editor Insertion order (XG), events: 120
+    0 trackName: "MIDI Editor Insertion order (XG)"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    0 System Exclusive type: XG Reverb Param, parameter: type, value: 256
+    0 System Exclusive type: XG Reverb Param, parameter: return, value: 70
+    0 System Exclusive type: XG Reverb Param, parameter: pan, value: 80
+    0 System Exclusive type: XG Reverb Param, parameter: 0, value: 11
+    0 System Exclusive type: XG Reverb Param, parameter: 1, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 2, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 3, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 4, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 5, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 6, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 7, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 8, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 9, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 10, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 11, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 12, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 13, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 14, value: 0
+    0 System Exclusive type: XG Reverb Param, parameter: 15, value: 99
+    0 System Exclusive type: XG Chorus Param, parameter: type, value: 16640
+    0 System Exclusive type: XG Chorus Param, parameter: return, value: 71
+    0 System Exclusive type: XG Chorus Param, parameter: pan, value: 81
+    0 System Exclusive type: XG Chorus Param, parameter: sendToReverb, value: 72
+    0 System Exclusive type: XG Chorus Param, parameter: 0, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 1, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 2, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 3, value: 42
+    0 System Exclusive type: XG Chorus Param, parameter: 4, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 5, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 6, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 7, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 8, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 9, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 10, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 11, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 12, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 13, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 14, value: 0
+    0 System Exclusive type: XG Chorus Param, parameter: 15, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: type, value: 1280
+    0 System Exclusive type: XG Variation Param, parameter: return, value: 73
+    0 System Exclusive type: XG Variation Param, parameter: pan, value: 82
+    0 System Exclusive type: XG Variation Param, parameter: sendToReverb, value: 74
+    0 System Exclusive type: XG Variation Param, parameter: sendToChorus, value: 75
+    0 System Exclusive type: XG Variation Param, parameter: connection, value: system
+    0 System Exclusive type: XG Variation Param, parameter: partNumber, value: 5
+    0 System Exclusive type: XG Variation Param, parameter: 0, value: 7150
+    0 System Exclusive type: XG Variation Param, parameter: 1, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 2, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 3, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 4, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 5, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 6, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 7, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 8, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 9, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 10, value: 77
+    0 System Exclusive type: XG Variation Param, parameter: 11, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 12, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 13, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 14, value: 0
+    0 System Exclusive type: XG Variation Param, parameter: 15, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: type, value: 18688
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: partNumber, value: 3
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 0, value: 7150
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 1, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 2, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 3, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 4, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 5, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 6, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 7, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 8, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 9, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 10, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 11, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 12, value: 100
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 13, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 14, value: 0
+    0 System Exclusive type: XG Insertion Param, insertionNumber: 1, parameter: 15, value: 0
+    480 Controller change on 0 bankSelect 127
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 10
+    480 Controller change on 0 mainVolume 69
+    480 Controller change on 0 mainVolumeLSB 53
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 5
+    480 Controller change on 0 dataEntryMSB 0
+    480 Controller change on 0 dataEntryLSB 51
+    480 pitchWheel on 0: 30 03
+    480 channelPressure on 0: 0C
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 1
+    480 Controller change on 0 dataEntryMSB 38
+    480 Controller change on 0 dataEntryLSB 51
+    480 Controller change on 0 nonRegisteredParameterMSB 26
+    480 Controller change on 0 nonRegisteredParameterLSB 38
+    480 Controller change on 0 dataEntryMSB 90
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 nonRegisteredParameterMSB 24
+    480 Controller change on 0 nonRegisteredParameterLSB 38
+    480 Controller change on 0 dataEntryMSB 66
+    480 Controller change on 0 dataEntryLSB 0
+    480 noteOn on 0: 32 7F
+    960 noteOff on 0: 32 40
+    1440 text: "RPN 1 = 3e80\\n"
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 99
+    1440 Controller change on 0 dataEntryLSB 51
+    1440 Controller change on 0 nonRegisteredParameterMSB 30
+    1440 Controller change on 0 nonRegisteredParameterLSB 42
+    1440 Controller change on 0 dataEntryMSB 30
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 noteOn on 0: 40 7F
+    1920 noteOff on 0: 40 40"
+`;
+
+exports[`MIDI Editor Insertion order (XG) > before 1`] = `
+"MIDI: MIDI Editor Insertion order (XG)
+  Track 0: MIDI Editor Insertion order (XG), events: 25
+    0 trackName: "MIDI Editor Insertion order (XG)"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    480 noteOn on 0: 32 7F
+    960 noteOff on 0: 32 40
+    1440 text: "RPN 1 = 3e80\\n"
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 125
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 nonRegisteredParameterMSB 26
+    1440 Controller change on 0 nonRegisteredParameterLSB 38
+    1440 Controller change on 0 dataEntryMSB 100
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 nonRegisteredParameterMSB 28
+    1440 Controller change on 0 nonRegisteredParameterLSB 40
+    1440 Controller change on 0 dataEntryMSB 60
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 nonRegisteredParameterMSB 30
+    1440 Controller change on 0 nonRegisteredParameterLSB 42
+    1440 Controller change on 0 dataEntryMSB 30
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 noteOn on 0: 40 7F
+    1920 noteOff on 0: 40 40"
+`;
+
+exports[`MIDI Editor Insertion order > after 1`] = `
+"MIDI: MIDI Editor Insertion order
+  Track 0: MIDI Editor Insertion order, events: 98
+    0 trackName: "MIDI Editor Insertion order"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 120
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    0 System Exclusive type: GS Chorus Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Chorus Param, parameter: level, value: 120
+    0 System Exclusive type: GS Chorus Param, parameter: feedback, value: 45
+    0 System Exclusive type: GS Chorus Param, parameter: delay, value: 65
+    0 System Exclusive type: GS Chorus Param, parameter: rate, value: 34
+    0 System Exclusive type: GS Chorus Param, parameter: depth, value: 127
+    0 System Exclusive type: GS Chorus Param, parameter: sendLevelToReverb, value: 40
+    0 System Exclusive type: GS Chorus Param, parameter: sendLevelToDelay, value: 0
+    0 System Exclusive type: GS Delay Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Delay Param, parameter: timeCenter, value: 12
+    0 System Exclusive type: GS Delay Param, parameter: timeRatioLeft, value: 54
+    0 System Exclusive type: GS Delay Param, parameter: timeRatioRight, value: 43
+    0 System Exclusive type: GS Delay Param, parameter: levelCenter, value: 34
+    0 System Exclusive type: GS Delay Param, parameter: levelLeft, value: 64
+    0 System Exclusive type: GS Delay Param, parameter: levelRight, value: 98
+    0 System Exclusive type: GS Delay Param, parameter: level, value: 123
+    0 System Exclusive type: GS Delay Param, parameter: feedback, value: 78
+    0 System Exclusive type: GS Delay Param, parameter: sendLevelToReverb, value: 127
+    0 System Exclusive type: GS Equalizer Param, parameter: lowFrequency, value: 1
+    0 System Exclusive type: GS Equalizer Param, parameter: lowGain, value: 70
+    0 System Exclusive type: GS Equalizer Param, parameter: highFrequency, value: 0
+    0 System Exclusive type: GS Equalizer Param, parameter: highGain, value: 58
+    0 System Exclusive type: GS Insertion Param, parameter: type, value: 12304
+    0 System Exclusive type: GS Insertion Param, parameter: 0, value: 1
+    0 System Exclusive type: GS Insertion Param, parameter: 1, value: 2
+    0 System Exclusive type: GS Insertion Param, parameter: 2, value: 3
+    0 System Exclusive type: GS Insertion Param, parameter: 3, value: 4
+    0 System Exclusive type: GS Insertion Param, parameter: 4, value: 5
+    0 System Exclusive type: GS Insertion Param, parameter: 5, value: 6
+    0 System Exclusive type: GS Insertion Param, parameter: 6, value: 7
+    0 System Exclusive type: GS Insertion Param, parameter: 7, value: 8
+    0 System Exclusive type: GS Insertion Param, parameter: 8, value: 9
+    0 System Exclusive type: GS Insertion Param, parameter: 9, value: 10
+    0 System Exclusive type: GS Insertion Param, parameter: 10, value: 11
+    0 System Exclusive type: GS Insertion Param, parameter: 11, value: 12
+    0 System Exclusive type: GS Insertion Param, parameter: 12, value: 13
+    0 System Exclusive type: GS Insertion Param, parameter: 13, value: 14
+    0 System Exclusive type: GS Insertion Param, parameter: 14, value: 15
+    0 System Exclusive type: GS Insertion Param, parameter: 15, value: 16
+    0 System Exclusive type: GS Insertion Param, parameter: 16, value: 17
+    0 System Exclusive type: GS Insertion Param, parameter: 17, value: 18
+    0 System Exclusive type: GS Insertion Param, parameter: 18, value: 19
+    0 System Exclusive type: GS Insertion Param, parameter: 19, value: 20
+    0 System Exclusive type: GS Insertion Param, parameter: sendLevelToReverb, value: 64
+    0 System Exclusive type: GS Insertion Param, parameter: sendLevelToChorus, value: 120
+    0 System Exclusive type: GS Insertion Param, parameter: sendLevelToDelay, value: 127
+    0 System Exclusive type: GS Insertion Param, parameter: controlSource1, value: 16
+    0 System Exclusive type: GS Insertion Param, parameter: controlDepth1, value: 115
+    0 System Exclusive type: GS Insertion Param, parameter: controlSource2, value: 113
+    0 System Exclusive type: GS Insertion Param, parameter: controlDepth2, value: 20
+    0 System Exclusive type: GS Insertion Param, parameter: sendEQSwitch, value: false
+    480 System Exclusive type: Channel MIDI Param, part: 0, parameter: drumMap, value: 1
+    480 Controller change on 0 bankSelect 0
+    480 Controller change on 0 bankSelectLSB 3
+    480 programChange on 0: 10
+    480 Controller change on 0 mainVolume 69
+    480 Controller change on 0 mainVolumeLSB 53
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 5
+    480 Controller change on 0 dataEntryMSB 0
+    480 Controller change on 0 dataEntryLSB 51
+    480 pitchWheel on 0: 30 03
+    480 channelPressure on 0: 0C
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 1
+    480 Controller change on 0 dataEntryMSB 38
+    480 Controller change on 0 dataEntryLSB 51
+    480 Controller change on 0 nonRegisteredParameterMSB 26
+    480 Controller change on 0 nonRegisteredParameterLSB 38
+    480 Controller change on 0 dataEntryMSB 90
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 nonRegisteredParameterMSB 24
+    480 Controller change on 0 nonRegisteredParameterLSB 38
+    480 Controller change on 0 dataEntryMSB 66
+    480 Controller change on 0 dataEntryLSB 0
+    480 noteOn on 0: 32 7F
+    960 noteOff on 0: 32 40
+    1440 text: "RPN 1 = 3e80\\n"
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 99
+    1440 Controller change on 0 dataEntryLSB 51
+    1440 Controller change on 0 nonRegisteredParameterMSB 30
+    1440 Controller change on 0 nonRegisteredParameterLSB 42
+    1440 Controller change on 0 dataEntryMSB 30
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 noteOn on 0: 40 7F
+    1920 noteOff on 0: 40 40"
+`;
+
+exports[`MIDI Editor Insertion order > before 1`] = `
+"MIDI: MIDI Editor Insertion order
+  Track 0: MIDI Editor Insertion order, events: 25
+    0 trackName: "MIDI Editor Insertion order"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    480 noteOn on 0: 32 7F
+    960 noteOff on 0: 32 40
+    1440 text: "RPN 1 = 3e80\\n"
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 125
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 nonRegisteredParameterMSB 26
+    1440 Controller change on 0 nonRegisteredParameterLSB 38
+    1440 Controller change on 0 dataEntryMSB 100
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 nonRegisteredParameterMSB 28
+    1440 Controller change on 0 nonRegisteredParameterLSB 40
+    1440 Controller change on 0 dataEntryMSB 60
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 nonRegisteredParameterMSB 30
+    1440 Controller change on 0 nonRegisteredParameterLSB 42
+    1440 Controller change on 0 dataEntryMSB 30
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 noteOn on 0: 40 7F
+    1920 noteOff on 0: 40 40"
+`;

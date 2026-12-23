@@ -1,6 +1,6 @@
 import { MIDIControllers } from "../../../src";
 import { MIDITestMaker } from "../../sound/midi_test_maker";
-import { logEventsTest } from "./log_events";
+import { runMIDIEditorTest } from "./run_midi_editor";
 
 const test = new MIDITestMaker("Reset All Controllers MIDI Editor Handling");
 test.text("This test checks if the MIDI editor correctly handles CC#121");
@@ -25,27 +25,20 @@ test.text("Reset all controllers, editor should re-insert the messages needed")
 
 test.flush();
 
-test.modify([
-    {
-        ticks: 0,
-        change: {
-            channels: new Map([
-                [
-                    0,
-                    {
-                        controllers: new Map([
-                            [MIDIControllers.expression, 80],
-                            [MIDIControllers.mainVolume, 30]
-                        ]),
-                        midiParams: {
-                            pitchWheel: 432,
-                            pressure: 12
-                        }
-                    }
-                ]
-            ])
-        }
-    }
-]);
-
-logEventsTest(test);
+runMIDIEditorTest(test, {
+    channels: new Map([
+        [
+            0,
+            {
+                controllers: new Map([
+                    [MIDIControllers.expression, 80],
+                    [MIDIControllers.mainVolume, 30]
+                ]),
+                midiParams: {
+                    pitchWheel: 432,
+                    pressure: 12
+                }
+            }
+        ]
+    ])
+});

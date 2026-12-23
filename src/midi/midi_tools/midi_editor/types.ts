@@ -530,7 +530,7 @@ export interface EditContext {
      * The key shift of each key's last note, by the channel (with the port offset) and the file's key number.
      * The current shift may change while a note is held (like relative fine tune crossing 100 cents),
      * So note offs and poly pressure must use the shift that the note on had.
-     * Testcase: midi_editor_rpn_fine_tuning.ts (Tuning change while a note is held)
+     * Testcase: midi_editor_rpn_fine_tuning_test.ts (Tuning change while a note is held)
      * A key without a note so far has none.
      */
     readonly noteShifts: Map<number, number>[];

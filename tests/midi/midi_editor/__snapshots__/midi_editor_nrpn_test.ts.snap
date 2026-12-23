@@ -1,0 +1,226 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`MIDI Editor NRPN test > after 1`] = `
+"MIDI: MIDI Editor NRPN test
+  Track 0: MIDI Editor NRPN test, events: 98
+    0 trackName: "MIDI Editor NRPN test"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 Controller change on 0 brightness 20
+    480 noteOn on 0: 3C 7F
+    480 noteOn on 0: 3D 7F
+    960 noteOff on 0: 3D 40
+    960 noteOn on 0: 3D 7F
+    1440 noteOff on 0: 3D 40
+    1440 noteOn on 0: 3D 7F
+    1920 noteOff on 0: 3D 40
+    1920 noteOn on 0: 3D 7F
+    2400 noteOff on 0: 3D 40
+    2400 noteOn on 0: 3D 7F
+    2880 noteOff on 0: 3D 40
+    2880 noteOn on 0: 3D 7F
+    3360 noteOff on 0: 3D 40
+    3360 noteOn on 0: 3D 7F
+    3840 noteOff on 0: 3D 40
+    3840 noteOn on 0: 3D 7F
+    4320 noteOff on 0: 3D 40
+    4320 noteOn on 0: 3D 7F
+    4800 noteOff on 0: 3D 40
+    4800 noteOn on 0: 3D 7F
+    5280 noteOff on 0: 3D 40
+    5280 noteOn on 0: 3D 7F
+    5760 noteOff on 0: 3D 40
+    5760 Controller change on 1 brightness 30
+    5760 noteOn on 1: 3D 7F
+    6240 noteOff on 1: 3D 40
+    6240 Controller change on 9 nonRegisteredParameterMSB 26
+    6240 Controller change on 9 nonRegisteredParameterLSB 36
+    6240 Controller change on 9 dataEntryMSB 100
+    6240 noteOn on 9: 24 7F
+    6720 noteOff on 9: 24 40
+    6720 Controller change on 9 nonRegisteredParameterLSB 42
+    6720 Controller change on 9 dataEntryMSB 51
+    6720 noteOn on 9: 24 7F
+    7200 noteOff on 9: 24 40
+    7200 Controller change on 9 nonRegisteredParameterMSB 26
+    7200 Controller change on 9 nonRegisteredParameterLSB 46
+    7200 Controller change on 9 dataEntryMSB 102
+    7200 Controller change on 9 registeredParameterMSB 0
+    7200 noteOn on 9: 24 7F
+    7680 noteOff on 9: 24 40
+    7680 Controller change on 9 nonRegisteredParameterMSB 126
+    7680 Controller change on 9 nonRegisteredParameterLSB 40
+    7680 Controller change on 9 dataEntryMSB 5
+    7680 noteOn on 9: 24 7F
+    8160 noteOff on 9: 24 40
+    8160 Controller change on 2 nonRegisteredParameterMSB 1
+    8160 Controller change on 2 nonRegisteredParameterLSB 8
+    8160 Controller change on 2 dataEntryMSB 70
+    8160 Controller change on 2 registeredParameterMSB 0
+    8160 Controller change on 2 registeredParameterLSB 5
+    8160 Controller change on 2 dataEntryMSB 0
+    8160 Controller change on 2 dataEntryLSB 0
+    8160 noteOn on 2: 3C 7F
+    8640 noteOff on 2: 3C 40
+    8640 Controller change on 2 nonRegisteredParameterMSB 1
+    8640 Controller change on 2 nonRegisteredParameterLSB 8
+    8640 Controller change on 2 dataEntryMSB 71
+    8640 Controller change on 2 dataEntryMSB 72
+    8640 Controller change on 3 nonRegisteredParameterMSB 1
+    8640 Controller change on 3 nonRegisteredParameterLSB 8
+    8640 Controller change on 3 dataEntryMSB 70
+    8640 Controller change on 3 registeredParameterMSB 0
+    8640 Controller change on 3 registeredParameterLSB 5
+    8640 Controller change on 3 dataEntryMSB 0
+    8640 Controller change on 3 dataEntryLSB 0
+    8640 noteOn on 3: 3C 7F
+    9120 noteOff on 3: 3C 40
+    9120 Controller change on 3 nonRegisteredParameterMSB 1
+    9120 Controller change on 3 nonRegisteredParameterLSB 8
+    9120 Controller change on 3 dataEntryMSB 70
+    9120 Controller change on 3 dataEntryLSB 5
+    9120 Controller change on 4 nonRegisteredParameterMSB 1
+    9120 Controller change on 4 nonRegisteredParameterLSB 8
+    9120 Controller change on 4 dataEntryMSB 70
+    9120 Controller change on 4 registeredParameterMSB 0
+    9120 Controller change on 4 registeredParameterLSB 5
+    9120 Controller change on 4 dataEntryMSB 0
+    9120 Controller change on 4 dataEntryLSB 0
+    9120 noteOn on 4: 3C 7F
+    9600 noteOff on 4: 3C 40
+    9600 Controller change on 5 nonRegisteredParameterMSB 1
+    9600 Controller change on 5 nonRegisteredParameterLSB 8
+    9600 Controller change on 5 dataEntryMSB 70
+    9600 Controller change on 5 registeredParameterMSB 0
+    9600 Controller change on 5 registeredParameterLSB 5
+    9600 Controller change on 5 dataEntryMSB 0
+    9600 Controller change on 5 dataEntryLSB 0
+    9600 noteOn on 5: 3C 7F
+    10080 noteOff on 5: 3C 40
+    10080 Controller change on 5 resetAllControllers 0
+    10080 Controller change on 5 dataEntryMSB 71
+    10080 noteOff on 0: 3C 40"
+`;
+
+exports[`MIDI Editor NRPN test > before 1`] = `
+"MIDI: MIDI Editor NRPN test
+  Track 0: MIDI Editor NRPN test, events: 117
+    0 trackName: "MIDI Editor NRPN test"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 7F
+    480 Controller change on 0 nonRegisteredParameterLSB 32
+    480 Controller change on 0 nonRegisteredParameterMSB 1
+    480 Controller change on 0 dataEntryMSB 50
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 51
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 52
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 53
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 54
+    480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryLSB 0
+    480 noteOn on 0: 3D 7F
+    960 noteOff on 0: 3D 40
+    960 Controller change on 0 dataEntryMSB 50
+    960 Controller change on 0 dataEntryLSB 0
+    960 noteOn on 0: 3D 7F
+    1440 noteOff on 0: 3D 40
+    1440 Controller change on 0 dataEntryMSB 51
+    1440 Controller change on 0 dataEntryLSB 0
+    1440 noteOn on 0: 3D 7F
+    1920 noteOff on 0: 3D 40
+    1920 Controller change on 0 dataEntryMSB 52
+    1920 Controller change on 0 dataEntryLSB 0
+    1920 noteOn on 0: 3D 7F
+    2400 noteOff on 0: 3D 40
+    2400 Controller change on 0 dataEntryMSB 53
+    2400 Controller change on 0 dataEntryLSB 0
+    2400 noteOn on 0: 3D 7F
+    2880 noteOff on 0: 3D 40
+    2880 Controller change on 0 dataEntryMSB 54
+    2880 Controller change on 0 dataEntryMSB 50
+    2880 noteOn on 0: 3D 7F
+    3360 noteOff on 0: 3D 40
+    3360 Controller change on 0 dataEntryMSB 51
+    3360 noteOn on 0: 3D 7F
+    3840 noteOff on 0: 3D 40
+    3840 Controller change on 0 dataEntryMSB 52
+    3840 noteOn on 0: 3D 7F
+    4320 noteOff on 0: 3D 40
+    4320 Controller change on 0 dataEntryMSB 53
+    4320 noteOn on 0: 3D 7F
+    4800 noteOff on 0: 3D 40
+    4800 Controller change on 0 dataEntryMSB 54
+    4800 noteOn on 0: 3D 7F
+    5280 noteOff on 0: 3D 40
+    5280 Controller change on 0 nonRegisteredParameterLSB 32
+    5280 Controller change on 1 nonRegisteredParameterLSB 32
+    5280 Controller change on 0 nonRegisteredParameterMSB 1
+    5280 Controller change on 1 nonRegisteredParameterMSB 1
+    5280 noteOn on 0: 3D 7F
+    5760 noteOff on 0: 3D 40
+    5760 Controller change on 0 dataEntryMSB 60
+    5760 noteOn on 1: 3D 7F
+    6240 noteOff on 1: 3D 40
+    6240 Controller change on 1 dataEntryMSB 61
+    6240 Controller change on 9 nonRegisteredParameterMSB 26
+    6240 Controller change on 9 nonRegisteredParameterLSB 36
+    6240 Controller change on 9 dataEntryMSB 100
+    6240 Controller change on 9 nonRegisteredParameterLSB 38
+    6240 Controller change on 9 dataEntryMSB 50
+    6240 noteOn on 9: 24 7F
+    6720 noteOff on 9: 24 40
+    6720 Controller change on 9 nonRegisteredParameterMSB 26
+    6720 Controller change on 9 nonRegisteredParameterLSB 40
+    6720 Controller change on 9 dataEntryMSB 101
+    6720 Controller change on 9 nonRegisteredParameterLSB 42
+    6720 Controller change on 9 dataEntryMSB 51
+    6720 noteOn on 9: 24 7F
+    7200 noteOff on 9: 24 40
+    7200 Controller change on 9 nonRegisteredParameterMSB 26
+    7200 Controller change on 9 nonRegisteredParameterLSB 46
+    7200 Controller change on 9 dataEntryMSB 102
+    7200 Controller change on 9 registeredParameterMSB 0
+    7200 Controller change on 9 nonRegisteredParameterLSB 44
+    7200 Controller change on 9 dataEntryMSB 52
+    7200 noteOn on 9: 24 7F
+    7680 noteOff on 9: 24 40
+    7680 Controller change on 9 nonRegisteredParameterMSB 26
+    7680 Controller change on 9 nonRegisteredParameterLSB 40
+    7680 Controller change on 9 dataEntryMSB 103
+    7680 Controller change on 9 nonRegisteredParameterMSB 126
+    7680 Controller change on 9 dataEntryMSB 5
+    7680 noteOn on 9: 24 7F
+    8160 noteOff on 9: 24 40
+    8160 Controller change on 2 nonRegisteredParameterMSB 1
+    8160 Controller change on 2 nonRegisteredParameterLSB 8
+    8160 Controller change on 2 dataEntryMSB 70
+    8160 noteOn on 2: 3C 7F
+    8640 noteOff on 2: 3C 40
+    8640 Controller change on 2 dataEntryMSB 71
+    8640 Controller change on 2 dataEntryMSB 72
+    8640 Controller change on 3 nonRegisteredParameterMSB 1
+    8640 Controller change on 3 nonRegisteredParameterLSB 8
+    8640 Controller change on 3 dataEntryMSB 70
+    8640 noteOn on 3: 3C 7F
+    9120 noteOff on 3: 3C 40
+    9120 Controller change on 3 dataEntryLSB 5
+    9120 Controller change on 4 nonRegisteredParameterMSB 1
+    9120 Controller change on 4 nonRegisteredParameterLSB 8
+    9120 Controller change on 4 dataEntryMSB 70
+    9120 noteOn on 4: 3C 7F
+    9600 noteOff on 4: 3C 40
+    9600 Controller change on 5 nonRegisteredParameterMSB 1
+    9600 Controller change on 5 nonRegisteredParameterLSB 8
+    9600 Controller change on 5 dataEntryMSB 70
+    9600 noteOn on 5: 3C 7F
+    10080 noteOff on 5: 3C 40
+    10080 Controller change on 5 resetAllControllers 0
+    10080 Controller change on 5 dataEntryMSB 71
+    10080 noteOff on 0: 3C 40"
+`;

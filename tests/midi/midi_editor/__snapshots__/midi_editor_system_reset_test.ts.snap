@@ -1,0 +1,596 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`GM -> notes -> GS > after 1`] = `
+"MIDI: GM -> notes -> GS
+  Track 0: GM -> notes -> GS, events: 28
+    0 trackName: "GM -> notes -> GS"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GS RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    960 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    960 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    960 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    960 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    960 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    960 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    1440 Controller change on 0 bankSelect 1
+    1440 Controller change on 0 bankSelectLSB 0
+    1440 programChange on 0: 05
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`GM -> notes -> GS > before 1`] = `
+"MIDI: GM -> notes -> GS
+  Track 0: GM -> notes -> GS, events: 10
+    0 trackName: "GM -> notes -> GS"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GS RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`GS -> GM at the start > after 1`] = `
+"MIDI: GS -> GM at the start
+  Track 0: GS -> GM at the start, events: 16
+    0 trackName: "GS -> GM at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`GS -> GM at the start > before 1`] = `
+"MIDI: GS -> GM at the start
+  Track 0: GS -> GM at the start, events: 7
+    0 trackName: "GS -> GM at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: GM -> GS at the start > after 1`] = `
+"MIDI: Reset: GM -> GS at the start
+  Track 0: Reset: GM -> GS at the start, events: 16
+    0 trackName: "Reset: GM -> GS at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: GM -> GS at the start > before 1`] = `
+"MIDI: Reset: GM -> GS at the start
+  Track 0: Reset: GM -> GS at the start, events: 7
+    0 trackName: "Reset: GM -> GS at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: duplicate GS at the start > after 1`] = `
+"MIDI: Reset: duplicate GS at the start
+  Track 0: Reset: duplicate GS at the start, events: 16
+    0 trackName: "Reset: duplicate GS at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: duplicate GS at the start > before 1`] = `
+"MIDI: Reset: duplicate GS at the start
+  Track 0: Reset: duplicate GS at the start, events: 7
+    0 trackName: "Reset: duplicate GS at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: explicit system lock > after 1`] = `
+"MIDI: Reset: explicit system lock
+  Track 0: Reset: explicit system lock, events: 9
+    0 trackName: "Reset: explicit system lock"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    480 Controller change on 0 bankSelect 0
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: explicit system lock > before 1`] = `
+"MIDI: Reset: explicit system lock
+  Track 0: Reset: explicit system lock, events: 6
+    0 trackName: "Reset: explicit system lock"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: mid-file GM > after 1`] = `
+"MIDI: Reset: mid-file GM
+  Track 0: Reset: mid-file GM, events: 28
+    0 trackName: "Reset: mid-file GM"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GM RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    960 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    960 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    960 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    960 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    960 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    960 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    1440 Controller change on 0 bankSelect 1
+    1440 Controller change on 0 bankSelectLSB 0
+    1440 programChange on 0: 05
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: mid-file GM > before 1`] = `
+"MIDI: Reset: mid-file GM
+  Track 0: Reset: mid-file GM, events: 10
+    0 trackName: "Reset: mid-file GM"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GM RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: mid-file GS -> XG > after 1`] = `
+"MIDI: Reset: mid-file GS -> XG
+  Track 0: Reset: mid-file GS -> XG, events: 22
+    0 trackName: "Reset: mid-file GS -> XG"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "XG RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    1440 Controller change on 0 bankSelect 1
+    1440 Controller change on 0 bankSelectLSB 0
+    1440 programChange on 0: 05
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: mid-file GS -> XG > before 1`] = `
+"MIDI: Reset: mid-file GS -> XG
+  Track 0: Reset: mid-file GS -> XG, events: 10
+    0 trackName: "Reset: mid-file GS -> XG"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "XG RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: mid-file duplicate GS > after 1`] = `
+"MIDI: Reset: mid-file duplicate GS
+  Track 0: Reset: mid-file duplicate GS, events: 28
+    0 trackName: "Reset: mid-file duplicate GS"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GS RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    960 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    960 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    960 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    960 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    960 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    960 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    1440 Controller change on 0 bankSelect 1
+    1440 Controller change on 0 bankSelectLSB 0
+    1440 programChange on 0: 05
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: mid-file duplicate GS > before 1`] = `
+"MIDI: Reset: mid-file duplicate GS
+  Track 0: Reset: mid-file duplicate GS, events: 10
+    0 trackName: "Reset: mid-file duplicate GS"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GS RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: mixed GS -> XG at the start > after 1`] = `
+"MIDI: Reset: mixed GS -> XG at the start
+  Track 0: Reset: mixed GS -> XG at the start, events: 10
+    0 trackName: "Reset: mixed GS -> XG at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: mixed GS -> XG at the start > before 1`] = `
+"MIDI: Reset: mixed GS -> XG at the start
+  Track 0: Reset: mixed GS -> XG at the start, events: 7
+    0 trackName: "Reset: mixed GS -> XG at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: mixed XG -> GS at the start > after 1`] = `
+"MIDI: Reset: mixed XG -> GS at the start
+  Track 0: Reset: mixed XG -> GS at the start, events: 16
+    0 trackName: "Reset: mixed XG -> GS at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: mixed XG -> GS at the start > before 1`] = `
+"MIDI: Reset: mixed XG -> GS at the start
+  Track 0: Reset: mixed XG -> GS at the start, events: 7
+    0 trackName: "Reset: mixed XG -> GS at the start"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset: trailing GM2 > after 1`] = `
+"MIDI: Reset: trailing GM2
+  Track 0: Reset: trailing GM2, events: 28
+    0 trackName: "Reset: trailing GM2"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GM2 RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gm2
+    960 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    960 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    960 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    960 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    960 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    960 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    1440 Controller change on 0 bankSelect 1
+    1440 Controller change on 0 bankSelectLSB 0
+    1440 programChange on 0: 05
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Reset: trailing GM2 > before 1`] = `
+"MIDI: Reset: trailing GM2
+  Track 0: Reset: trailing GM2, events: 10
+    0 trackName: "Reset: trailing GM2"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GM2 RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gm2
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Sole GM replaced > after 1`] = `
+"MIDI: Sole GM replaced
+  Track 0: Sole GM replaced, events: 15
+    0 trackName: "Sole GM replaced"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    240 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    240 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    240 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    240 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    240 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    240 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    240 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`Sole GM replaced > before 1`] = `
+"MIDI: Sole GM replaced
+  Track 0: Sole GM replaced, events: 6
+    0 trackName: "Sole GM replaced"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    240 System Exclusive type: Global MIDI Param, parameter: system, value: gm
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40"
+`;
+
+exports[`System cleared > after 1`] = `
+"MIDI: System cleared
+  Track 0: System cleared, events: 17
+    0 trackName: "System cleared"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    480 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    480 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    480 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    480 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    480 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    480 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "XG RESET\\n"
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`System cleared > before 1`] = `
+"MIDI: System cleared
+  Track 0: System cleared, events: 10
+    0 trackName: "System cleared"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "XG RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`System locked > after 1`] = `
+"MIDI: System locked
+  Track 0: System locked, events: 16
+    0 trackName: "System locked"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "XG RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    1440 Controller change on 0 bankSelect 1
+    1440 Controller change on 0 bankSelectLSB 0
+    1440 programChange on 0: 05
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`System locked > before 1`] = `
+"MIDI: System locked
+  Track 0: System locked, events: 10
+    0 trackName: "System locked"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "XG RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: xg
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Tuning applied once > after 1`] = `
+"MIDI: Tuning applied once
+  Track 0: Tuning applied once, events: 18
+    0 trackName: "Tuning applied once"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 1
+    480 Controller change on 0 dataEntryMSB 108
+    480 Controller change on 0 dataEntryLSB 102
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GS RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 108
+    1440 Controller change on 0 dataEntryLSB 102
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`Tuning applied once > before 1`] = `
+"MIDI: Tuning applied once
+  Track 0: Tuning applied once, events: 10
+    0 trackName: "Tuning applied once"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GS RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    1440 noteOn on 0: 3E 64
+    1920 noteOff on 0: 3E 40"
+`;
+
+exports[`reset: trailing GM > after 1`] = `
+"MIDI: reset: trailing GM
+  Track 0: reset: trailing GM, events: 17
+    0 trackName: "reset: trailing GM"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    0 System Exclusive type: GS Reverb Param, parameter: character, value: 1
+    0 System Exclusive type: GS Reverb Param, parameter: preLowpass, value: 2
+    0 System Exclusive type: GS Reverb Param, parameter: level, value: 100
+    0 System Exclusive type: GS Reverb Param, parameter: time, value: 64
+    0 System Exclusive type: GS Reverb Param, parameter: delayFeedback, value: 45
+    0 System Exclusive type: GS Reverb Param, parameter: preDelayTime, value: 76
+    480 Controller change on 0 bankSelect 1
+    480 Controller change on 0 bankSelectLSB 0
+    480 programChange on 0: 05
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GM RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gm"
+`;
+
+exports[`reset: trailing GM > before 1`] = `
+"MIDI: reset: trailing GM
+  Track 0: reset: trailing GM, events: 8
+    0 trackName: "reset: trailing GM"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 noteOn on 0: 3C 64
+    960 noteOff on 0: 3C 40
+    960 text: "GM RESET\\n"
+    960 System Exclusive type: Global MIDI Param, parameter: system, value: gm"
+`;
