@@ -69,9 +69,6 @@ test.ts
 *.sf3
 *.sf4
 out.*
-*.sf2
-*.sf3
-*.sf4
 *.patch
 /tests/files/*
 !/tests/files/.gitignore

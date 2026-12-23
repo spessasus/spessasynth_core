@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Only the latest release of `spessasynth_cor`e is supported.
+Only the latest release of `spessasynth_core` is supported.
 Please ensure that the problem still happens there before reporting it.
 
 ## Reporting a vulnerability
