@@ -53,24 +53,27 @@ export function parseEditOptions(
     const channelChanges = new Map<number, ChannelModification>();
     const clearedChannels = new Set<number>();
     if (channels) {
-        for (const [channel, ch] of channels) {
-            if (ch === "clear") {
+        for (const [channel, change] of channels) {
+            if (change === "clear") {
                 clearedChannels.add(channel);
                 continue;
             }
             // TONE MAP-0 NUMBER acts at the part's next program change, which comes before the first note the lock
             // Is written at, so a lock would never play
-            const toneMap0 = ch.midiParams?.toneMap0;
+            const toneMap0 = change.midiParams?.toneMap0;
             if (toneMap0 !== undefined && toneMap0 !== "clear")
                 throw new Error(
                     `The TONE MAP-0 NUMBER of channel ${channel} can't be locked, lock the patch instead.`
                 );
             // The notes move by whole keys, and the other parts on the channel get the difference as a key shift
-            if (ch.keyShift !== undefined && !Number.isSafeInteger(ch.keyShift))
+            if (
+                change.keyShift !== undefined &&
+                !Number.isSafeInteger(change.keyShift)
+            )
                 throw new Error(
-                    `The key shift of channel ${channel} must be a whole number of semitones, got ${ch.keyShift}.`
+                    `The key shift of channel ${channel} must be a whole number of semitones, got ${change.keyShift}.`
                 );
-            channelChanges.set(channel, ch);
+            channelChanges.set(channel, change);
         }
     }
 

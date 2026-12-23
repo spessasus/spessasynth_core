@@ -57,7 +57,7 @@ export function handleSysEx(
     const drumMapOf = (part: number) => ctx.output.parts[part].drumMap;
     for (const syx of syxs) {
         const decision = decideEntry(ctx.options, ctx.source, syx, drumMapOf);
-        if (decision === "drop") continue;
+        if (decision === "delete") continue;
         // An entry outside the file's channels reaches nothing, it is kept as it is
         if ("part" in syx && (syx.part < 0 || syx.part >= ctx.parts.length)) {
             kept.push(syx);

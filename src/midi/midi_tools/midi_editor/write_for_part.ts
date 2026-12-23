@@ -5,7 +5,7 @@ import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import type { MIDISystem } from "../../../soundbank/types";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
-import { type MIDIController, MIDIControllers } from "../../enums";
+import { MIDIControllers } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
 import * as MIDIUtils from "../midi_utils";
 import type * as AnalyzedMessage from "../analyzed_message";
@@ -39,6 +39,8 @@ import type {
 } from "./types";
 import {
     canWriteRxLock,
+    controllerOfUnit,
+    drumKeyOfUnit,
     drumKeyUnit,
     drumOption,
     lockedPatch,
@@ -401,28 +403,19 @@ function unitForm(
             };
         }
     }
-    if (unit.startsWith("drumKey")) {
-        const [key, parameter] = unit.slice("drumKey".length).split(":", 2);
-        const value = drumOption(
-            change.drumParams,
-            Number(key),
-            parameter as keyof DrumParameter
-        );
+    const drumKey = drumKeyOfUnit(unit);
+    if (drumKey) {
+        const { key, parameter } = drumKey;
+        const value = drumOption(change.drumParams, key, parameter);
         if (value === undefined || value === "clear") return undefined;
         return {
-            messages: [
-                drumMessage(
-                    Number(key),
-                    parameter as keyof DrumParameter,
-                    value
-                )
-            ],
+            messages: [drumMessage(key, parameter, value)],
             hasChannelForm: true,
             sysEx: undefined
         };
     }
-    if (unit.startsWith("controller")) {
-        const cc = Number(unit.slice("controller".length)) as MIDIController;
+    const cc = controllerOfUnit(unit);
+    if (cc !== undefined) {
         const value = change.controllers?.get(cc);
         if (value === undefined || value === "clear") return undefined;
         const address = PartControllerAddressMap[cc];
@@ -1264,12 +1257,12 @@ export function warnOpenUnits(ctx: EditContext, resetTicks?: number) {
             else if (unit === "keyShift")
                 hasOption = typeof change?.midiParams?.keyShift === "number";
             // A drum key lock is open only after a map's drum setup or a step (see mapDrumWriteBacks and writeStep)
-            const drumKey = /^drumKey(\d+):(\w+)$/.exec(unit);
+            const drumKey = drumKeyOfUnit(unit);
             if (drumKey) {
                 warnOnce(
                     ctx,
                     `open ${part} ${unit}`,
-                    `Part ${part} ${ends} without its drum lock of key ${drumKey[1]} (${drumKey[2]}): a map's drum ` +
+                    `Part ${part} ${ends} without its drum lock of key ${drumKey.key} (${drumKey.parameter}): a map's drum ` +
                         "setup changed it or it changed during the song, and the part had no channel of its own " +
                         "after it to get its value."
                 );

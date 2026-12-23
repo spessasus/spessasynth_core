@@ -29,13 +29,13 @@ import { fileFineTune, isDrumPart, noteShiftOf, warnOnce } from "./part_status";
  * It never edits an event behind the current one.
  * @param ctx The edit context.
  * @param e The event.
- * @param trackNum The index of the track the event is on.
+ * @param track The index of the track the event is on.
  * @param result The source tracker's result for the event (see processSource).
  */
 export function handleEvent(
     ctx: EditContext,
     e: MIDIMessage,
-    trackNum: number,
+    track: number,
     result: TrackerResult
 ) {
     if (result.kind === "sysex") {
@@ -53,7 +53,7 @@ export function handleEvent(
             for (const entry of result.analyzed)
                 if (entry.type === "Program Change" && "part" in entry)
                     writeBankLocks(ctx, entry.part);
-        handleSysEx(ctx, e, ctx.ports.devicePort(trackNum), result.analyzed);
+        handleSysEx(ctx, e, ctx.ports.devicePort(track), result.analyzed);
         return;
     }
     // Only voice messages from here.

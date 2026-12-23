@@ -2,7 +2,7 @@ import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import * as DrumParameterUtils from "../../drum_parameter_utils";
 import * as MIDIPatchTools from "../../../soundbank/basic_soundbank/midi_patch_tools";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
-import { type MIDIController, MIDIControllers } from "../../enums";
+import { MIDIControllers } from "../../enums";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {
     ChannelModification,
@@ -15,6 +15,7 @@ import type {
 import { parseEditOptions } from "./edit_options";
 import { EFFECT_OPTIONS } from "./edit_rules";
 import {
+    controllerOfUnit,
     drumKeyUnit,
     drumOption,
     lockedPatch,
@@ -328,8 +329,8 @@ function isUnitChanged(
 ) {
     // The receive channel can't change after tick 0
     if (unit === "rx") return false;
-    if (unit.startsWith("controller")) {
-        const cc = Number(unit.slice("controller".length)) as MIDIController;
+    const cc = controllerOfUnit(unit);
+    if (cc !== undefined)
         return (
             after.controllers?.get(cc) !== before?.controllers?.get(cc) ||
             // Only a pan turns random pan off, and unitsOf leaves out the random pan when the pan is locked
@@ -337,7 +338,6 @@ function isUnitChanged(
                 after.midiParams?.randomPan === false &&
                 before?.midiParams?.randomPan !== false)
         );
-    }
     const parameter = unit as keyof ChannelMIDIParameter;
     const value = after.midiParams?.[parameter];
     // The tuning units are there without an option too (see unitsOf)

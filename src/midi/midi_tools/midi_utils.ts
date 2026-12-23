@@ -677,6 +677,7 @@ function nibbles(value: number) {
 /**
  * A GS part parameter message.
  * @param channel The channel, 0-15 is block A, 16-31 is block B.
+ * @param port The port the message is sent on.
  * @param block The upper nibble of the second address byte: 1 for patch part, 2 for the controllers and 4 for the tone map.
  * @param a3 Address 3.
  * @param data The data bytes.
@@ -724,6 +725,7 @@ export function gsToneNumber(
  * The XG part number of a channel, counted from the port's group of 4.
  * @param channel The channel.
  * @param port The port the message is sent on.
+ * @param what What the number is for, for the error.
  */
 function xgPartNumber(channel: number, port: number, what = "XG part channel") {
     const part = channel - xgGroupBase(port);
@@ -841,24 +843,22 @@ function encodeSysEx(
         }
 
         case "Channel MIDI Param": {
-            const channel = msg.part;
+            const { part } = msg;
             const name = `Channel MIDI Param ${msg.parameter}`;
             switch (msg.parameter) {
                 case "polyMode": {
                     const v = msg.value ? 1 : 0;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 1, 0x13, [v]),
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x05, [v])
+                        gs: () => gsPart(part, port, 1, 0x13, [v]),
+                        xg: () => xg(0x08, xgPartNumber(part, port), 0x05, [v])
                     });
                 }
 
                 case "keyShift": {
                     const v = Math.round(msg.value) + 64;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 1, 0x16, [v]),
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x08, [v])
+                        gs: () => gsPart(part, port, 1, 0x16, [v]),
+                        xg: () => xg(0x08, xgPartNumber(part, port), 0x08, [v])
                     });
                 }
 
@@ -867,7 +867,7 @@ function encodeSysEx(
                     const tune = fitRound(msg.value * 81.92 + 8192, 16_383);
                     return pickForm(system, name, {
                         gs: () =>
-                            gsPart(channel, port, 1, 0x2a, [
+                            gsPart(part, port, 1, 0x2a, [
                                 tune >> 7,
                                 tune & 0x7f
                             ])
@@ -886,10 +886,7 @@ function encodeSysEx(
                     );
                     return pickForm(system, name, {
                         gs: () =>
-                            gsPart(channel, port, 1, 0x17, [
-                                byte >> 4,
-                                byte & 0xf
-                            ])
+                            gsPart(part, port, 1, 0x17, [byte >> 4, byte & 0xf])
                     });
                 }
 
@@ -897,9 +894,8 @@ function encodeSysEx(
                     // GS LFO1 pitch depth and XG MW LFO PMOD depth, 5 cent steps
                     const v = Math.round(msg.value / 5);
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 2, 0x04, [v]),
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x20, [v])
+                        gs: () => gsPart(part, port, 2, 0x04, [v]),
+                        xg: () => xg(0x08, xgPartNumber(part, port), 0x20, [v])
                     });
                 }
 
@@ -917,9 +913,8 @@ function encodeSysEx(
                     }
                     const v = range + 64;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 2, 0x10, [v]),
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x23, [v])
+                        gs: () => gsPart(part, port, 2, 0x10, [v]),
+                        xg: () => xg(0x08, xgPartNumber(part, port), 0x23, [v])
                     });
                 }
 
@@ -947,7 +942,7 @@ function encodeSysEx(
                                 );
                             }
                             return gsPart(
-                                channel,
+                                part,
                                 port,
                                 ...PartParamAddressMap.rxChannel.gs,
                                 [v === -1 ? 0x10 : v]
@@ -961,7 +956,7 @@ function encodeSysEx(
                             }
                             return xg(
                                 0x08,
-                                xgPartNumber(channel, port),
+                                xgPartNumber(part, port),
                                 PartParamAddressMap.rxChannel.xg,
                                 [
                                     v === -1
@@ -979,7 +974,7 @@ function encodeSysEx(
 
                 case "rxPort": {
                     // 00 01 bb vv: bb is the part in the port's group, vv the port in the group
-                    const part = xgPartNumber(channel, port, "GS RX PORT part");
+                    const number = xgPartNumber(part, port, "GS RX PORT part");
                     const vv = msg.value - xgGroupBase(port) / 16;
                     if (!Number.isSafeInteger(vv) || vv < 0 || vv > 3) {
                         throw new Error(
@@ -991,7 +986,7 @@ function encodeSysEx(
                             gs(
                                 0x00,
                                 0x01,
-                                (part & 0x30) | channelToGSPart(part),
+                                (number & 0x30) | channelToGSPart(number),
                                 [vv]
                             )
                     });
@@ -1003,7 +998,7 @@ function encodeSysEx(
                     return pickForm(system, name, {
                         gs: () =>
                             gsPart(
-                                channel,
+                                part,
                                 port,
                                 ...PartParamAddressMap.randomPan.gs,
                                 [v]
@@ -1011,7 +1006,7 @@ function encodeSysEx(
                         xg: () =>
                             xg(
                                 0x08,
-                                xgPartNumber(channel, port),
+                                xgPartNumber(part, port),
                                 PartParamAddressMap.randomPan.xg,
                                 [v]
                             )
@@ -1023,15 +1018,14 @@ function encodeSysEx(
                     const v = msg.value ? 1 : 0;
                     const a3 = msg.parameter === "eqEnabled" ? 0x20 : 0x22;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, 4, a3, [v])
+                        gs: () => gsPart(part, port, 4, a3, [v])
                     });
                 }
 
                 case "dryLevel": {
                     const v = msg.value;
                     return pickForm(system, name, {
-                        xg: () =>
-                            xg(0x08, xgPartNumber(channel, port), 0x11, [v])
+                        xg: () => xg(0x08, xgPartNumber(part, port), 0x11, [v])
                     });
                 }
 
@@ -1049,14 +1043,14 @@ function encodeSysEx(
                     const v = msg.value;
                     const xgAddress = address.xg;
                     return pickForm(system, name, {
-                        gs: () => gsPart(channel, port, ...address.gs, [v]),
+                        gs: () => gsPart(part, port, ...address.gs, [v]),
                         xg:
                             xgAddress === undefined
                                 ? undefined
                                 : () =>
                                       xg(
                                           0x08,
-                                          xgPartNumber(channel, port),
+                                          xgPartNumber(part, port),
                                           xgAddress,
                                           [v]
                                       )
@@ -2571,12 +2565,12 @@ function analyzeXG(
     // XG MULTI PART
     if (a1 === 0x08 /* A2 is the channel number*/) {
         // Part numbers count from the sender's group, -1 reaches no part (port -1, part 40-7F)
-        const channel = xgPartAddress(a2, port);
+        const part = xgPartAddress(a2, port);
         switch (a3) {
             default: {
                 // The cases here have their own rules, the rest is read from the tables shared with the encoder
                 const plain = readPartTables(
-                    channel,
+                    part,
                     XG_PART_CONTROLLER_BY_ADDRESS.get(a3),
                     XG_PART_PARAMETER_BY_ADDRESS.get(a3),
                     value
@@ -2590,7 +2584,7 @@ function analyzeXG(
                     return [
                         {
                             type: "Controller Matrix",
-                            part: channel,
+                            part,
                             system: "xg",
                             source: source as MatrixSource,
                             destination: XG_MATRIX_DESTINATIONS[index],
@@ -2606,7 +2600,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Program Change",
-                        part: channel,
+                        part,
                         value
                     }
                 ];
@@ -2619,7 +2613,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        part: channel,
+                        part,
                         parameter: "rxChannel",
                         relative: false,
                         value: rx
@@ -2632,7 +2626,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        part: channel,
+                        part,
                         parameter: "polyMode",
                         value: value === 1
                     }
@@ -2644,7 +2638,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        part: channel,
+                        part,
                         parameter: "keyShift",
                         value: value - 64
                     }
@@ -2658,7 +2652,7 @@ function analyzeXG(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "randomPan",
                             value: true
                         }
@@ -2667,7 +2661,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        part: channel,
+                        part,
                         controller: MIDIControllers.pan,
                         value
                     }
@@ -2679,7 +2673,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        part: channel,
+                        part,
                         parameter: "dryLevel",
                         value
                     }
@@ -2694,7 +2688,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        part: channel,
+                        part,
                         parameter: "modulationDepth",
                         value: cents
                     }
@@ -2708,7 +2702,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Channel MIDI Param",
-                        part: channel,
+                        part,
                         parameter: "pitchWheelRange",
                         value: centeredValue
                     }
@@ -2731,7 +2725,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Scale Tuning",
-                        part: channel,
+                        part,
                         note: a3 - 0x41,
                         value: value - 64
                     }
@@ -2743,7 +2737,7 @@ function analyzeXG(
                 return [
                     {
                         type: "Controller Change",
-                        part: channel,
+                        part,
                         controller: MIDIControllers.portamentoOnOff,
                         value: value === 1 ? 127 : 0
                     }
@@ -3123,7 +3117,7 @@ function analyzeGS(
     }
 
     // Seen from the sender's port, -1 reaches no part (port -1)
-    const channel = gsPartAddress(a1, a2 & 0x0f, port);
+    const part = gsPartAddress(a1, a2 & 0x0f, port);
     switch (a2 >> 4) {
         // Patch part parameter
         case 1: {
@@ -3138,7 +3132,7 @@ function analyzeGS(
                     if (syx[7 + i] > 0x7f) return unrecognized(syx);
                     analyzed.push({
                         type: "Scale Tuning",
-                        part: channel,
+                        part,
                         note: a3 - 0x40 + i,
                         value: syx[7 + i] - 64
                     });
@@ -3150,12 +3144,12 @@ function analyzeGS(
                     // The cases here have their own rules, the rest is read from the tables shared with the encoder
                     return (
                         readPartTables(
-                            channel,
+                            part,
                             GS_PART_CONTROLLER_BY_ADDRESS.get((1 << 8) | a3),
                             GS_PART_PARAMETER_BY_ADDRESS.get((1 << 8) | a3),
                             value
                         ) ??
-                        readGSIgnored(syx, channel, port) ??
+                        readGSIgnored(syx, part, port) ??
                         unrecognized(syx)
                     );
                 }
@@ -3164,7 +3158,7 @@ function analyzeGS(
                     // Tone number
                     const bank: AnalyzedMessage.ControllerChange = {
                         type: "Controller Change",
-                        part: channel,
+                        part,
                         controller: MIDIControllers.bankSelect,
                         value
                     };
@@ -3174,7 +3168,7 @@ function analyzeGS(
                         bank,
                         {
                             type: "Program Change",
-                            part: channel,
+                            part,
                             value: syx[8]
                         }
                     ];
@@ -3185,7 +3179,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "rxChannel",
                             relative: true,
                             // The raw value, without the port of the part
@@ -3199,7 +3193,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "polyMode",
                             value: value === 1
                         }
@@ -3210,7 +3204,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "keyShift",
                             value: value - 64
                         }
@@ -3232,7 +3226,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "pitchOffsetFine",
                             value: (byte - PITCH_OFFSET_FINE_ZERO_BYTE) / 10
                         }
@@ -3246,7 +3240,7 @@ function analyzeGS(
                         return [
                             {
                                 type: "Channel MIDI Param",
-                                part: channel,
+                                part,
                                 parameter: "randomPan",
                                 value: true
                             }
@@ -3255,7 +3249,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Change",
-                            part: channel,
+                            part,
                             controller: MIDIControllers.pan,
                             value
                         }
@@ -3272,7 +3266,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "fineTune",
                             value: tuneCents
                         }
@@ -3295,7 +3289,7 @@ function analyzeGS(
                         {
                             type: "Channel MIDI Param",
                             parameter: "modulationDepth",
-                            part: channel,
+                            part,
                             value: cents
                         }
                     ];
@@ -3312,7 +3306,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "pitchWheelRange",
                             value: centeredValue
                         }
@@ -3327,7 +3321,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Controller Matrix",
-                            part: channel,
+                            part,
                             system: "gs",
                             // Both checked above
                             source: source as MatrixSource,
@@ -3346,12 +3340,12 @@ function analyzeGS(
                 default: {
                     return (
                         readPartTables(
-                            channel,
+                            part,
                             GS_PART_CONTROLLER_BY_ADDRESS.get((4 << 8) | a3),
                             GS_PART_PARAMETER_BY_ADDRESS.get((4 << 8) | a3),
                             value
                         ) ??
-                        readGSIgnored(syx, channel, port) ??
+                        readGSIgnored(syx, part, port) ??
                         unrecognized(syx)
                     );
                 }
@@ -3360,7 +3354,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "eqEnabled",
                             value: value === 1
                         }
@@ -3371,7 +3365,7 @@ function analyzeGS(
                     return [
                         {
                             type: "Channel MIDI Param",
-                            part: channel,
+                            part,
                             parameter: "efxAssign",
                             value: value === 1
                         }

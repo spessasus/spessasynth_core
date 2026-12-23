@@ -49,6 +49,28 @@ export function drumKeyUnit(key: number, parameter: keyof DrumParameter) {
 }
 
 /**
+ * The key and the parameter of a drum key unit (see {@link drumKeyUnit}), undefined for any other unit.
+ * @param unit The unit.
+ * @internal
+ */
+export function drumKeyOfUnit(unit: LockUnit) {
+    if (!unit.startsWith("drumKey")) return undefined;
+    const [key, parameter] = unit.slice("drumKey".length).split(":", 2);
+    return { key: Number(key), parameter: parameter as keyof DrumParameter };
+}
+
+/**
+ * The controller of a controller unit, undefined for any other unit.
+ * @param unit The unit.
+ * @internal
+ */
+export function controllerOfUnit(unit: LockUnit) {
+    return unit.startsWith("controller")
+        ? (Number(unit.slice("controller".length)) as MIDIController)
+        : undefined;
+}
+
+/**
  * What the drum options set for one parameter of a key.
  * @param drums The drum options of a channel or a User Drum Set.
  * @param key The MIDI note number.
@@ -336,10 +358,8 @@ export function setLockOptions(
                 }
 
                 default: {
-                    if (unit.startsWith("controller")) {
-                        const cc = Number(
-                            unit.slice("controller".length)
-                        ) as MIDIController;
+                    const cc = controllerOfUnit(unit);
+                    if (cc !== undefined) {
                         // A data entry applies the selected parameter, writing it again would apply it twice.
                         // A selection clears the data entry, which the tracker reports as written
                         if (

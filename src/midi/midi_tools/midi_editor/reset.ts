@@ -111,15 +111,17 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
     );
 
     warnOpenUnits(ctx, ctx.cursor.ticks);
-    for (const [part, ch] of ctx.parts.entries()) {
-        ch.fineTuneWritten = false;
-        ch.rewritesPatch = false;
-        ch.needsLockedBank = locksBank(ctx.options.channelChanges.get(part));
+    for (const [part, status] of ctx.parts.entries()) {
+        status.fineTuneWritten = false;
+        status.rewritesPatch = false;
+        status.needsLockedBank = locksBank(
+            ctx.options.channelChanges.get(part)
+        );
         // The first note after it writes every lock again
-        ch.openUnits.clear();
+        status.openUnits.clear();
         // Do not reset noteShifts here, as they will be overwritten by note on when needed
         // Reset means that new "first notes" are here to have the setups inserted
-        ch.isFirstNoteOn = true;
+        status.isFirstNoteOn = true;
     }
     ctx.locks.openParts.clear();
     // The first notes after it write the new values of a step at its tick

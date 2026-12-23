@@ -383,7 +383,7 @@ function decidePart(
                         part.channel,
                         data
                     );
-                    if (decision === "drop")
+                    if (decision === "delete")
                         return change?.midiParams?.[data.parameter] === "clear"
                             ? {
                                   kind: "deleteDataEntry",
@@ -459,7 +459,7 @@ export function decideReset(
 
 /**
  * Decides what one entry of a System Exclusive becomes (a reset is decided by {@link decideReset}):
- * kept, dropped, or written again with the relative fine tune added (`retune`).
+ * kept, deleted, or written again with the relative fine tune added (`retune`).
  * @param options The edit options.
  * @param source The source tracker, after it got the event.
  * @param syx The entry.
@@ -473,7 +473,7 @@ export function decideEntry(
 ) {
     if ("part" in syx) {
         // Clear channel sysExes too
-        if (options.clearedChannels.has(syx.part)) return "drop";
+        if (options.clearedChannels.has(syx.part)) return "delete";
         // Testcase: XG_[Th07] (MU2000EX Arrangements)/th07_19.mid
         // Kept as it is, the file has no such channel to track
         if (syx.part < 0 || syx.part >= source.parts.length) return "keep";
@@ -486,7 +486,7 @@ export function decideEntry(
                 drumMapOf,
                 syx
             )
-                ? "drop"
+                ? "delete"
                 : "keep";
         }
 
@@ -500,13 +500,13 @@ export function decideEntry(
         case "XG Variation Param": {
             // Delete all params of this effect since we're setting new ones
             const option = options[EFFECT_OPTIONS[syx.type]];
-            return option ? "drop" : "keep";
+            return option ? "delete" : "keep";
         }
 
         case "XG Insertion Param": {
             // Delete all insertion params since we're setting new ones
             return options.xgInsertionParams?.get(syx.insertionNumber)
-                ? "drop"
+                ? "delete"
                 : "keep";
         }
 
@@ -515,7 +515,7 @@ export function decideEntry(
             // The editor follows the synth here, it ignores the GS/XG receive switches
             // (they analyze as Ignored Param or Other With Data and stay in the file as they are)
             return options.channelChanges.get(syx.part)?.patch
-                ? "drop"
+                ? "delete"
                 : "keep";
         }
 
@@ -523,7 +523,7 @@ export function decideEntry(
             return syx.parameter === "system" ||
                 options.midiParams?.[syx.parameter] === undefined
                 ? "keep"
-                : "drop";
+                : "delete";
         }
 
         case "Channel MIDI Param": {
@@ -536,7 +536,7 @@ export function decideEntry(
                 options.channelChanges.get(syx.part),
                 syx.controller
             )
-                ? "drop"
+                ? "delete"
                 : "keep";
         }
 
@@ -547,7 +547,7 @@ export function decideEntry(
                 syx.parameter
             ) === undefined
                 ? "keep"
-                : "drop";
+                : "delete";
         }
     }
     return "keep";
@@ -589,54 +589,52 @@ function shouldClearMapDrum(
 
 /**
  * Decides what a channel MIDI parameter change becomes, from an RPN or a SysEx.
- * It is dropped if the parameter (or the drum mode, through a locked patch) is locked,
+ * It is deleted if the parameter (or the drum mode, through a locked patch) is locked,
  * and a fine tune is written again with the relative fine tune added (`retune`).
  * @param options The edit options.
- * @param channel The channel, with the port offset.
+ * @param part The part.
  * @param data The parameter and its value.
  */
 export function decideChannelParam(
     options: EditOptions,
-    channel: number,
+    part: number,
     data: Pick<AnalyzedMessage.ChannelMIDIParam, "parameter">
 ) {
-    const channelChange = options.channelChanges.get(channel);
+    const change = options.channelChanges.get(part);
     // RX PORT stays as the file has it, except for a written Rx channel lock (like in the synth, the lock freezes the
     // Port too) and a cleared Rx channel.
     // A lock outside the part's group isn't written, the file's Rx messages and RX PORT stay together
     if (data.parameter === "rxPort") {
-        const lockedRx = channelChange?.midiParams?.rxChannel;
+        const lockedRx = change?.midiParams?.rxChannel;
         return lockedRx === undefined ||
-            (typeof lockedRx === "number" && !canWriteRxLock(channel, lockedRx))
+            (typeof lockedRx === "number" && !canWriteRxLock(part, lockedRx))
             ? "keep"
-            : "drop";
+            : "delete";
     }
 
     // Locked, remove
     // The first note on inserts the locked value with the relative tune added, so we delete it here.
     // A receive channel lock outside the part's group is not written, so the file's message stays
-    const locked = channelChange?.midiParams?.[data.parameter];
+    const locked = change?.midiParams?.[data.parameter];
     const keepsFileRx =
         data.parameter === "rxChannel" &&
         typeof locked === "number" &&
-        !canWriteRxLock(channel, locked);
-    if (locked !== undefined && !keepsFileRx) return "drop";
+        !canWriteRxLock(part, locked);
+    if (locked !== undefined && !keepsFileRx) return "delete";
     // A locked patch owns the drum mode too, like bank select.
     // A cleared patch only removes program changes and bank selects, the drum mode stays
-    if (data.parameter === "drumMap" && lockedPatch(channelChange))
-        return "drop";
+    if (data.parameter === "drumMap" && lockedPatch(change)) return "delete";
     // TONE MAP-0 NUMBER picks the map of bank LSB 0, so it goes with the patch like the bank selects.
     // The synthesizer ignores it with a locked bank LSB too
     if (
         data.parameter === "toneMap0" &&
-        (channelChange?.patch ||
-            typeof channelChange?.controllers?.get(
-                MIDIControllers.bankSelectLSB
-            ) === "number")
+        (change?.patch ||
+            typeof change?.controllers?.get(MIDIControllers.bankSelectLSB) ===
+                "number")
     )
-        return "drop";
+        return "delete";
     // The file's fine tune is written again with the relative tune added
-    return data.parameter === "fineTune" && channelChange?.fineTune
+    return data.parameter === "fineTune" && change?.fineTune
         ? "retune"
         : "keep";
 }
@@ -644,29 +642,29 @@ export function decideChannelParam(
 /**
  * Checks if the options delete a controller change: a locked controller,
  * a bank select of a part with a locked patch, a mono on or poly on with a cleared poly mode, or a pan that would turn off a locked random pan.
- * @param channelChange The channel's options.
+ * @param change The part's options.
  * @param cc The controller number.
  */
 function deletesController(
-    channelChange: ChannelModification | undefined,
+    change: ChannelModification | undefined,
     cc: MIDIController
 ) {
-    if (channelChange?.controllers?.get(cc) !== undefined) return true;
+    if (change?.controllers?.get(cc) !== undefined) return true;
     switch (cc) {
         case MIDIControllers.bankSelect:
         case MIDIControllers.bankSelectLSB: {
-            return Boolean(channelChange?.patch);
+            return Boolean(change?.patch);
         }
 
         case MIDIControllers.monoModeOn:
         case MIDIControllers.polyModeOn: {
             // A cleared poly mode removes the file's mono on and poly on. A lock leaves them, it is written after them
-            return channelChange?.midiParams?.polyMode === "clear";
+            return change?.midiParams?.polyMode === "clear";
         }
 
         case MIDIControllers.pan: {
             // Random pan gets disabled by regular pan, prevent that here
-            return channelChange?.midiParams?.randomPan === true;
+            return change?.midiParams?.randomPan === true;
         }
     }
     return false;
