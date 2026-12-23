@@ -71,6 +71,7 @@ import {
     findXGIgnoredParameter,
     findGSIgnoredParameter
 } from "./sysex_data";
+import { readBigEndian } from "../../utils/byte_functions/big_endian";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import { splitXGBulkDump } from "./xg_bulk_dump";
 import { gsPacketDataEnd, splitGSBulkDump } from "./roland_bulk_dump";
@@ -117,6 +118,19 @@ export function systemOf(syx: MIDIMessage): MIDISystem {
     if (manufacturer === YAMAHA_ID) return "xg";
     if (manufacturer === ROLAND_ID) return "gs";
     throw new Error(`Unrecognized manufacturer: ${manufacturer.toString(16)}`);
+}
+
+/**
+ * Reads the tempo of a Set Tempo meta message.
+ * @param message The message.
+ * @returns The tempo in beats per minute (BPM). It's `Infinity` for an invalid message with a beat length of zero.
+ * @throws If it is not a Set Tempo message.
+ */
+export function getTempo(message: MIDIMessage) {
+    if (message.statusByte !== MIDIMessageTypes.setTempo)
+        throw new Error("Not a Set Tempo message.");
+    // The message has the length of a beat in microseconds
+    return 60_000_000 / readBigEndian(message.data, 3);
 }
 
 /**

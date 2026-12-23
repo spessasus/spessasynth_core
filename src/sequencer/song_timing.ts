@@ -1,6 +1,6 @@
 import type { BasicMIDI } from "../midi/basic_midi";
 import { MIDIMessageTypes } from "../midi/enums";
-import { readBigEndian } from "../utils/byte_functions/big_endian";
+import { getTempo } from "../midi/midi_tools/midi_utils";
 import { SpessaLog } from "../utils/loggin";
 
 /**
@@ -71,8 +71,7 @@ export class SongTiming {
             lastTicks = event.ticks;
             this.times[i] = time;
             if (event.statusByte !== MIDIMessageTypes.setTempo) continue;
-            const tempoBPM = 60_000_000 / readBigEndian(event.data, 3);
-            oneTickToSeconds = 60 / (tempoBPM * timeDivision);
+            oneTickToSeconds = 60 / (getTempo(event) * timeDivision);
             if (oneTickToSeconds !== 0) continue;
             oneTickToSeconds = defaultTick;
             SpessaLog.info("invalid tempo! falling back to 120 BPM");

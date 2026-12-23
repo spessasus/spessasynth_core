@@ -1,4 +1,4 @@
-// Checks for the MIDI tools: User Drum Set bulk dumps in the MIDI editor,
+// Checks for the MIDI tools: reading the tempo, User Drum Set bulk dumps in the MIDI editor,
 // Songs exported with the User Drum lock, and the log group of getUsedProgramsAndKeys.
 // Usage: npx tsx tests/midi/midi_tools_test.ts
 import {
@@ -10,7 +10,7 @@ import {
     SpessaLog,
     SpessaSynthProcessor
 } from "../../src";
-import { check, finish } from "../synth/sfe/sfe_test_utils";
+import { check, checkEqual, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -29,6 +29,24 @@ const userDrumEntries = (midi: MIDIBuilder) =>
             .flatMap((e) => MIDIUtils.analyzeSysEx(e.data))
             .filter((x) => x.type === "User Drum Setup")
     );
+
+console.info("The tempo of a Set Tempo message:");
+{
+    const midi = newFile();
+    midi.setTempo(480, 150);
+    const [initial, faster] = midi.tracks[0].events.filter(
+        (e) => e.statusByte === MIDIMessageTypes.setTempo
+    );
+    checkEqual(MIDIUtils.getTempo(initial), 120, "the initial tempo");
+    checkEqual(MIDIUtils.getTempo(faster), 150, "the tempo of a later change");
+    let threw = false;
+    try {
+        MIDIUtils.getTempo(MIDIUtils.reset(0, "gs"));
+    } catch {
+        threw = true;
+    }
+    check(threw, "another message throws");
+}
 
 console.info("User Drum Set bulk dump with one locked key:");
 {

@@ -11,7 +11,6 @@ import type {
 } from "../soundbank/types";
 import type { SynthesizerSnapshot } from "../synthesizer/audio_engine/synthesizer_snapshot";
 import type { SpessaSynthProcessor } from "../synthesizer/processor";
-import { readBigEndian } from "../utils/byte_functions/big_endian";
 import {
     getStringBytes,
     readBinaryString
@@ -28,6 +27,7 @@ import { MIDIStateTracker } from "./midi_tools/state_tracker/midi_state_tracker"
 import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
 import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
+import { getTempo } from "./midi_tools/midi_utils";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
 import type { MIDIModification } from "./midi_tools/midi_editor/types";
 import { getUsedProgramsAndKeys } from "./midi_tools/used_programs_and_keys";
@@ -1365,7 +1365,7 @@ export class BasicMIDI {
                         // Add the tempo change
                         this.tempoChanges.push({
                             ticks: e.ticks,
-                            tempo: 60_000_000 / readBigEndian(e.data, 3)
+                            tempo: getTempo(e)
                         });
                         break;
                     }
