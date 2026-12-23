@@ -5,6 +5,6 @@
         "moduleResolution": "bundler",
         "noEmit": true
     },
-    "exclude": ["files"],
+    "exclude": ["files", "sound/output"],
     "include": ["./**/*.ts"]
 }

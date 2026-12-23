@@ -73,3 +73,4 @@ out.*
 /tests/files/*
 !/tests/files/.gitignore
 /tests/needs_files/vst/output
+/tests/sound/output

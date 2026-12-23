@@ -18,5 +18,9 @@ Run all tests with `npm test`, or some of them with `npx vitest run <part of the
 It looks at 9 frequency bands of both channels, four times a second. Differences up to 0.5 dB are fine.
 
 - A failed test says which part of the song changed. If that is what you wanted, run it again with `-u` and commit the new text.
+- `npm run test:sound -- <commit>` plays the songs with the code of that commit and with the current code.
+  It lists what changed and writes both versions of the changed songs to `sound/output`, so you can listen to them.
+  Without a commit it takes the last one. `--group <name>` plays only one group.
+  With `--exact` it also fails when only the samples changed, for work that must not change the sound at all.
 - A new song is one more file in a group. The first run stores its loudness.
 - A new group is a folder with songs, a line in `sound/groups.ts` that says which effects its songs play with, and a `<group>_test.ts`.

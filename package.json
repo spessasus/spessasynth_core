@@ -25,6 +25,7 @@
         "test:midi:clean": "tsx tests/needs_files/vst/clean.ts",
         "test:midi:generate": "tsx tests/needs_files/vst/generate_midi.ts",
         "test:midi:render": "tsx tests/needs_files/vst/render_audio.ts",
+        "test:sound": "tsx tests/sound/compare_commits.ts",
         "test:watch": "vitest"
     },
     "repository": {

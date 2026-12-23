@@ -7,7 +7,13 @@ import eslint from "@eslint/js";
 
 export default defineConfig(
     {
-        ignores: ["dist", "tests/files", "tests/needs_files/vst/output", "site"]
+        ignores: [
+            "dist",
+            "tests/files",
+            "tests/needs_files/vst/output",
+            "tests/sound/output",
+            "site"
+        ]
     },
     {
         files: ["**/*.{ts,tsx}"],

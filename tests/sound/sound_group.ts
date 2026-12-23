@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect, type MatcherState, Snapshots, test } from "vitest";
-import { type BasicMIDI, MIDIMessageTypes } from "../../src";
 import type { SoundGroup } from "./groups";
 import {
     compareLoudness,
@@ -67,17 +66,6 @@ expect.extend({
     }
 });
 
-function getCues(song: BasicMIDI): Cue[] {
-    const decoder = new TextDecoder();
-    return song.tracks
-        .flatMap((track) => track.events)
-        .filter((event) => event.statusByte === MIDIMessageTypes.text)
-        .map((event) => ({
-            seconds: song.midiTicksToSeconds(event.ticks),
-            text: decoder.decode(event.data).trim()
-        }));
-}
-
 /**
  * Makes one test for each song of a group, which compares its sound with the stored one.
  * @param group The name of the group.
@@ -87,14 +75,14 @@ export async function testSoundGroup(group: SoundGroup) {
     const songs = await loadSongs(group);
     const folder = path.join(import.meta.dirname, "expected", group);
 
-    test.each(songs)("$name", async ({ name, song, settings }) => {
+    test.each(songs)("$name", async ({ name, song, settings, cues }) => {
         const audio = await renderSong(song, bank, settings);
         const loudness = measureLoudness(audio, SAMPLE_RATE);
         // Silence and NaN must never be stored as the expected sound
         expect(Math.max(...loudness.flat())).toBeGreaterThan(-40);
         await expect(loudness).toMatchLoudness(
             path.join(folder, `${name}.txt`),
-            getCues(song)
+            cues
         );
     });
 }

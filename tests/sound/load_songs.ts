@@ -1,11 +1,24 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { type BasicMIDI, MIDIMessageTypes } from "../../src";
 import { getRenderSettings, SOUND_GROUPS, type SoundGroup } from "./groups";
+import type { Cue } from "./loudness";
 import type { MIDITestMaker } from "./midi_test_maker";
 
+function getCues(song: BasicMIDI): Cue[] {
+    const decoder = new TextDecoder();
+    return song.tracks
+        .flatMap((track) => track.events)
+        .filter((event) => event.statusByte === MIDIMessageTypes.text)
+        .map((event) => ({
+            seconds: song.midiTicksToSeconds(event.ticks),
+            text: decoder.decode(event.data).trim()
+        }));
+}
+
 /**
- * Loads the songs of a group, together with the settings to play them with.
+ * Loads the songs of a group, together with their text events and the settings to play them with.
  * @param group The name of the group.
  */
 export async function loadSongs(group: SoundGroup) {
@@ -16,7 +29,12 @@ export async function loadSongs(group: SoundGroup) {
             const { song } = (await import(
                 pathToFileURL(path.join(folder, file)).href
             )) as { song: MIDITestMaker };
-            return { name: path.basename(file, ".ts"), song, settings };
+            return {
+                name: path.basename(file, ".ts"),
+                song,
+                settings,
+                cues: getCues(song)
+            };
         })
     );
 }
