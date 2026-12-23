@@ -30,10 +30,10 @@ interface SplitDump {
  * See https://github.com/spessasus/sf2-rmidi-specification#readme
  * Also fixes presets that don't exist, since MIDI Player 6 doesn't seem to fall back to bank 0.
  *
- * Two trackers follow the file (see {@link MIDIStateTracker}): one over the source as it was written, which decides
- * the preset every part plays, and one over the written stream in output order, which tells what the written file
- * selects (see `WrittenFile`). The source tracker processes each event before it is edited, the output tracker gets each event
- * after it is edited, inserted events included.
+ * Two trackers follow the file (see {@link MIDIStateTracker}). One follows the source as it was written, which decides
+ * the preset every part plays. The other follows the written stream in output order, which tells what the written file
+ * selects (see `WrittenFile`). The source tracker processes each event before it is edited, the output tracker gets
+ * each event after it is edited, inserted events included.
  *
  * A part's selection is corrected where the synthesizer selects a preset: a program change of the file is corrected
  * in place, and after a reset or a part mode change the corrected selection goes right after it.
