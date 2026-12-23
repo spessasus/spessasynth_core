@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
     compareLoudness,
+    describeChanges,
     measureLoudness,
     readLoudness,
     writeLoudness
@@ -100,4 +101,43 @@ test("the text reads back as the same numbers", () => {
         row.map((level) => Math.round(level * 10) / 10)
     );
     expect(readLoudness(writeLoudness(rounded))).toEqual(rounded);
+});
+
+const change = (seconds: number, difference: number) => ({
+    seconds,
+    channel: "left" as const,
+    band: "800 to 1600 Hz",
+    difference
+});
+
+test("changes are described with the last text before them", () => {
+    const changes = [
+        change(0.25, -1),
+        change(2, -0.6),
+        change(2.25, -2.13),
+        change(4, 3)
+    ];
+    const cues = [
+        { seconds: 0.5, text: "Not changed" },
+        { seconds: 2, text: "Overdrive" },
+        // In the middle of a row, which then belongs to this text
+        { seconds: 4.1, text: "Distortion" }
+    ];
+    expect(describeChanges("song", changes, cues)).toEqual([
+        "song, from 0.25 s, left, 800 to 1600 Hz: up to 1.0 dB quieter",
+        'song, "Overdrive", from 2 s, left, 800 to 1600 Hz: up to 2.1 dB quieter',
+        'song, "Distortion", from 4 s, left, 800 to 1600 Hz: up to 3.0 dB louder'
+    ]);
+});
+
+test("only the first 5 parts are described", () => {
+    const seconds = [0, 1, 2, 3, 4, 5, 6];
+    const lines = describeChanges(
+        "song",
+        seconds.map((s) => change(s, 1)),
+        seconds.map((s) => ({ seconds: s, text: `Part ${s}` }))
+    );
+    expect(lines).toHaveLength(6);
+    expect(lines[4]).toContain('"Part 4"');
+    expect(lines[5]).toBe("song, 2 more parts");
 });

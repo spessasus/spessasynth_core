@@ -6,6 +6,7 @@ const BANDS = EDGES.length - 1;
 const SILENCE = -60;
 // The difference that still counts as the same sound, in decibels
 const TOLERANCE = 0.5;
+const MAX_DESCRIBED_PARTS = 5;
 
 /**
  * The loudness over time in decibels, one row for each quarter of a second.
@@ -86,11 +87,14 @@ export function measureLoudness(
     audio: Float32Array[],
     sampleRate: number
 ): Loudness {
-    const bands = audio.flatMap((samples) =>
-        EDGES.slice(1).map((to, i) =>
+    const bands = audio.flatMap((channel) => {
+        // A tone at -400 dB, because the filters get about 20 times slower in complete silence,
+        // Where their values become too small for the processor
+        const samples = channel.map((sample, i) => sample + (i % 3) * 1e-20);
+        return EDGES.slice(1).map((to, i) =>
             measureBand(samples, sampleRate, EDGES[i], to)
-        )
-    );
+        );
+    });
     return bands[0].map((_, row) => bands.map((levels) => levels[row]));
 }
 
@@ -159,4 +163,53 @@ export function compareLoudness(actual: Loudness, expected: Loudness) {
         if (change) changes.push(change);
     }
     return changes;
+}
+
+/**
+ * A text event of a song, which says what plays from there on.
+ */
+export interface Cue {
+    seconds: number;
+    text: string;
+}
+
+/**
+ * Describes where a song changed, with one line for each part that starts with a text event.
+ * @param name The name of the song.
+ * @param changes The changes in the order of the song.
+ * @param cues The text events in the order of the song.
+ */
+export function describeChanges(
+    name: string,
+    changes: LoudnessChange[],
+    cues: Cue[]
+) {
+    const parts = new Map<Cue | undefined, LoudnessChange[]>();
+    let cue: Cue | undefined;
+    let nextCue = 0;
+    for (const change of changes) {
+        const rowEnd = change.seconds + 1 / ROWS_PER_SECOND;
+        while (cues[nextCue]?.seconds < rowEnd) cue = cues[nextCue++];
+        const part = parts.get(cue);
+        if (part) part.push(change);
+        else parts.set(cue, [change]);
+    }
+
+    const lines = new Array<string>();
+    for (const [cue, part] of parts) {
+        if (lines.length === MAX_DESCRIBED_PARTS) {
+            lines.push(`${name}, ${parts.size - lines.length} more parts`);
+            break;
+        }
+        const { seconds } = part[0];
+        part.sort((a, b) => Math.abs(b.difference) - Math.abs(a.difference));
+        const [{ channel, band, difference }] = part;
+        const place = cue ? `${name}, "${cue.text}"` : name;
+        const level = Math.abs(difference).toFixed(1);
+        const direction = difference > 0 ? "louder" : "quieter";
+        lines.push(
+            `${place}, from ${seconds} s, ${channel}, ${band}: up to ${level} dB ${direction}`
+        );
+    }
+    return lines;
 }

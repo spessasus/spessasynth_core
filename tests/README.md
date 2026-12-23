@@ -11,3 +11,12 @@ Run all tests with `npm test`, or some of them with `npx vitest run <part of the
 - `synth` - synthesizer behavior and voice allocation.
 - `utils` - WAV file reading and writing, and reading the headers of the audio files that samples are stored in. `check.ts` has the functions that the tests use to report their results (`check`, `checkEqual`, `checkQuiet` for long loops and `finish`). `encode_vorbis.ts` and `it_file_builder.ts` make test files in code. `computing_time.ts` is for checks with a time limit.
 - `files` - dump your various test files here, it is ignored in the repo! Some files required by `needs_files/vst` should be put here.
+
+## Sound tests
+
+`sound/<group>_test.ts` plays every song in `sound/songs/<group>` and compares its loudness with the text in `sound/expected/<group>`.
+It looks at 9 frequency bands of both channels, four times a second. Differences up to 0.5 dB are fine.
+
+- A failed test says which part of the song changed. If that is what you wanted, run it again with `-u` and commit the new text.
+- A new song is one more file in a group. The first run stores its loudness.
+- A new group is a folder with songs, a line in `sound/groups.ts` that says which effects its songs play with, and a `<group>_test.ts`.

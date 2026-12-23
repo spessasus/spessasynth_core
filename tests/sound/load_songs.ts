@@ -1,0 +1,22 @@
+import { readdirSync } from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { getRenderSettings, SOUND_GROUPS, type SoundGroup } from "./groups";
+import type { MIDITestMaker } from "./midi_test_maker";
+
+/**
+ * Loads the songs of a group, together with the settings to play them with.
+ * @param group The name of the group.
+ */
+export async function loadSongs(group: SoundGroup) {
+    const folder = path.join(import.meta.dirname, "songs", group);
+    const settings = getRenderSettings(SOUND_GROUPS[group]);
+    return Promise.all(
+        readdirSync(folder).map(async (file) => {
+            const { song } = (await import(
+                pathToFileURL(path.join(folder, file)).href
+            )) as { song: MIDITestMaker };
+            return { name: path.basename(file, ".ts"), song, settings };
+        })
+    );
+}
