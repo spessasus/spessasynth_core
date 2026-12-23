@@ -3,15 +3,23 @@ import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
-import { firstNoteOn } from "./first_note_on";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
-import { decideEvent, leadPart, playingParts } from "./edit_rules";
+import * as MIDIUtils from "../midi_utils";
+import {
+    decideEvent,
+    leadPart,
+    outputSystem,
+    playingParts
+} from "./edit_rules";
+import { unitsOf } from "./lock_units";
 import {
     openMovedKeyShifts,
+    tryUnit,
     writeBankLocks,
-    writeOpenUnits
+    writeOpenUnits,
+    writeProgramAgain
 } from "./write_for_part";
-import { isDrumPart, noteShiftOf, warnOnce } from "./part_status";
+import { fileFineTune, isDrumPart, noteShiftOf, warnOnce } from "./part_status";
 
 /**
  * Handles one event of the file, called for every event after the cursor moved to it and the source tracker got it.
@@ -150,7 +158,11 @@ export function handleEvent(
 }
 
 /**
- * Writes a part's locks at its first note on after a reset (see firstNoteOn), once.
+ * Writes every lock unit of a part right before its first note on after a reset, in the order of unitsOf:
+ * the patch, the controllers, the MIDI parameters, the fine tune, the key shift, the drum setup, then the receive channel
+ * (unless it went in before, see openRxUnits).
+ * Only these tries may use a channel the part shares (see tryUnit).
+ * The units that can't be placed stay open (see `PartStatus.openUnits`).
  * @param ctx The edit context.
  * @param part The part.
  * @returns If it was the part's first note.
@@ -158,7 +170,38 @@ export function handleEvent(
 function startPart(ctx: EditContext, part: number) {
     const status = ctx.parts[part];
     if (!status.isFirstNoteOn) return false;
-    firstNoteOn(ctx, part);
+    // The first note writes all of them, the open ones included.
+    // The receive channel lock only when it is still open, it may have gone in since the last reset already
+    const rxOpen = status.openUnits.has("rx");
+    status.openUnits.clear();
+    ctx.locks.openParts.delete(part);
+    status.fineTuneWritten = false;
+    // Before the other units, a program change resets the drum values
+    if (status.needsLockedBank) writeProgramAgain(ctx, part);
+    for (const unit of unitsOf(ctx.options, part))
+        if (unit !== "rx" || rxOpen) tryUnit(ctx, part, unit, "first note");
+    // The file's fine tune before the first note was left to the fine tune unit (see retunedFineTune).
+    // While a relative one waits for a place, the file's tune goes back on the note's channel as it was
+    const change = ctx.options.channelChanges.get(part);
+    const fileTune = fileFineTune(ctx, part);
+    if (
+        status.openUnits.has("fineTune") &&
+        (change?.fineTune ?? 0) !== 0 &&
+        change?.midiParams?.fineTune === undefined &&
+        fileTune !== 0
+    ) {
+        const messages = MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                channel: ctx.cursor.event.statusByte & 0xf,
+                parameter: "fineTune",
+                value: fileTune
+            },
+            { ticks: ctx.cursor.ticks, preferredSystem: outputSystem(ctx) }
+        );
+        ctx.cursor.markFor(part, "fineTune", messages);
+        ctx.cursor.insertBefore(...messages);
+    }
     status.isFirstNoteOn = false;
     return true;
 }

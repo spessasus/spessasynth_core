@@ -14,10 +14,7 @@ import {
     type TrackerResult
 } from "../state_tracker/midi_state_tracker";
 import type { TrackedPart } from "../state_tracker/tracked_part";
-import {
-    type ParameterCC,
-    selectedParameter
-} from "../state_tracker/controller_rules";
+import { selectedParameter } from "../state_tracker/controller_rules";
 import type {
     ChannelModification,
     EditContext,
@@ -56,21 +53,11 @@ export type EventDecision =
 
 /**
  * A part that hears a kept message although its options drop it, with what the message sets.
- * @internal
  */
-export interface UnrestoredPart {
+interface UnrestoredPart {
     readonly part: number;
     readonly parameter: string;
 }
-
-/**
- * A channel MIDI parameter change, from an RPN or a SysEx.
- * @internal
- */
-export type ChannelParamChange = Extract<
-    AnalyzedMessage.Any,
-    { type: "Channel MIDI Param" }
->;
 
 const KEEP: EventDecision = { kind: "keep" };
 const DELETE: EventDecision = { kind: "delete" };
@@ -611,7 +598,7 @@ function shouldClearMapDrum(
 export function decideChannelParam(
     options: EditOptions,
     channel: number,
-    data: Pick<ChannelParamChange, "parameter">
+    data: Pick<AnalyzedMessage.ChannelMIDIParam, "parameter">
 ) {
     const channelChange = options.channelChanges.get(channel);
     // RX PORT stays as the file has it, except for a written Rx channel lock (like in the synth, the lock freezes the
@@ -660,7 +647,7 @@ export function decideChannelParam(
  * @param channelChange The channel's options.
  * @param cc The controller number.
  */
-export function deletesController(
+function deletesController(
     channelChange: ChannelModification | undefined,
     cc: MIDIController
 ) {
@@ -700,33 +687,4 @@ export function parameterMeaning(
     return part.isRegistered
         ? MIDIUtils.analyzeRPN(part.channel, selected, value)
         : MIDIUtils.analyzeNRPN(part.channel, selected, value);
-}
-
-/**
- * Marks the selection a data entry reads as read.
- * @param unread The channel's selection events that no data entry has read yet.
- * @param isRegistered If the data entry is for an RPN.
- * @returns The selection events it read first, the walk deletes them with a deleted data entry.
- */
-export function readSelection(
-    unread: Record<ParameterCC, MIDIMessage | undefined>,
-    isRegistered: boolean
-) {
-    const read = new Array<MIDIMessage>();
-    const selection = isRegistered
-        ? ([
-              MIDIControllers.registeredParameterMSB,
-              MIDIControllers.registeredParameterLSB
-          ] as const)
-        : ([
-              MIDIControllers.nonRegisteredParameterMSB,
-              MIDIControllers.nonRegisteredParameterLSB
-          ] as const);
-    for (const cc of selection) {
-        const e = unread[cc];
-        if (e === undefined) continue;
-        read.push(e);
-        unread[cc] = undefined;
-    }
-    return read;
 }

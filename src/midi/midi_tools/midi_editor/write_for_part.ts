@@ -319,7 +319,7 @@ function drumMessage(
     parameter: keyof DrumParameter,
     value: DrumParameter[keyof DrumParameter]
 ) {
-    return (address: { channel: number } | { part: number }) =>
+    return (address: Parameters<PartMessage>[0]) =>
         ({
             type: "Channel Drum Setup",
             // Drum setups are channel messages only (NRPN), it is never built for a part
@@ -912,7 +912,7 @@ export function checkLockedValues(options: EditOptions) {
 
 /**
  * Tries to write a lock unit of a part, the only way a lock goes in:
- * - `first note`: right before the part's first note on after a reset (see firstNoteOn).
+ * - `first note`: right before the part's first note on after a reset (see startPart).
  *   Only this try may go on a channel the part shares with other parts.
  * - `before`: right before an event that reaches the part in the output, for a unit that is open,
  *   or for a write back of the events written before the current event.
@@ -1012,7 +1012,7 @@ export function openRxUnits(ctx: EditContext) {
  * @param ctx The edit context.
  * @param parts The parts the event reaches in the output.
  * @param voice For a voice message: the parts that play it in the file (see playingParts), if it is a note on that
- * is the first note of those of them that wait for one (it writes all of their units, see firstNoteOn)
+ * is the first note of those of them that wait for one (it writes all of their units, see startPart)
  * and if the edit keeps it. Undefined for a System Exclusive.
  * @internal
  */

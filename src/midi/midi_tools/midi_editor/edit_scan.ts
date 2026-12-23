@@ -12,11 +12,13 @@ import {
     decideReset,
     isSystemEntry,
     playingParts,
-    processSource,
-    readSelection
+    processSource
 } from "./edit_rules";
 import { lockedPatch } from "./lock_units";
-import { nullSelection } from "./part_status";
+import {
+    type ParameterCC,
+    selectionControllers
+} from "../state_tracker/controller_rules";
 
 /**
  * The facts about the edit that need the future, found before the walk.
@@ -150,6 +152,50 @@ export function hasSystemReset(midi: BasicMIDI) {
                     ).some((syx) => isSystemEntry(syx))
             ) !== -1
     );
+}
+
+/**
+ * The N/RPN selection events of a channel after a reset or Reset All Controllers: none, so there is nothing to delete.
+ * The scan tracks the ones no data entry has read yet with it, per controller.
+ * Some MIDIs send param MSB once and then set via LSB only, like:
+ * MSB,
+ * LSB,
+ * Data,
+ * LSB,
+ * Data,
+ * And even though it violates MIDI 1.0, it works...
+ * So a selection is only deleted with the first data entry that reads it (see `EditScan.deletedSelections`),
+ * later data entries don't read it again.
+ * RPN and NRPN selections are separate, the synth remembers all 4 (MSB and LSB for both).
+ * @returns No unread selection event for any controller.
+ */
+function nullSelection(): Record<ParameterCC, MIDIMessage | undefined> {
+    return {
+        [MIDIControllers.registeredParameterMSB]: undefined,
+        [MIDIControllers.registeredParameterLSB]: undefined,
+        [MIDIControllers.nonRegisteredParameterMSB]: undefined,
+        [MIDIControllers.nonRegisteredParameterLSB]: undefined
+    };
+}
+
+/**
+ * Marks the selection a data entry reads as read.
+ * @param unread The channel's selection events that no data entry has read yet.
+ * @param isRegistered If the data entry is for an RPN.
+ * @returns The selection events it read first, the walk deletes them with a deleted data entry.
+ */
+function readSelection(
+    unread: Record<ParameterCC, MIDIMessage | undefined>,
+    isRegistered: boolean
+) {
+    const read = new Array<MIDIMessage>();
+    for (const cc of selectionControllers(isRegistered)) {
+        const e = unread[cc];
+        if (e === undefined) continue;
+        read.push(e);
+        unread[cc] = undefined;
+    }
+    return read;
 }
 
 /**

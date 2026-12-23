@@ -90,21 +90,15 @@ export const DEFAULT_MIDI_STATE_TRACKER_OPTIONS: MIDIStateTrackerOptions = {
 };
 
 /**
- * What kind of event the tracker processed: a voice message, a System Exclusive, a MIDI Port event
- * or anything else. A system reset event (FF) is anything else, the sequencer ignores it.
- * @internal
- */
-export type TrackerEventKind = "voice" | "sysex" | "port" | "other";
-
-/**
  * What {@link MIDIStateTracker.process} found out about an event. The tracker reuses the object for every event.
  * @internal
  */
 export interface TrackerResult {
     /**
-     * The kind of the event.
+     * The kind of the event: a voice message, a System Exclusive, a MIDI Port event or anything else.
+     * A system reset event (FF) is anything else, the sequencer ignores it.
      */
-    kind: TrackerEventKind;
+    kind: "voice" | "sysex" | "port" | "other";
     /**
      * A voice message: its absolute channel (the device port's offset plus the channel),
      * -1 when it is dropped (a port at or above the song's channels). -1 for everything else.

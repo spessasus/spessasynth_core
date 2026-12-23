@@ -3,8 +3,6 @@ import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
 import type { MIDISystem } from "../../../soundbank/types";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import { MELODIC_MAP } from "../sysex_data";
-import type { MIDIMessage } from "../../midi_message";
-import type { ParameterCC } from "../state_tracker/controller_rules";
 import {
     acceptsBankLSB,
     acceptsBankMSB,
@@ -40,9 +38,8 @@ export function createPartStatus(
 
 /**
  * The drum map, bank and program that a part with a locked patch or drum map has to play (see `wantedKit`).
- * @internal
  */
-export interface PartKit {
+interface PartKit {
     /**
      * The drum map (`drumMap` MIDI parameter), undefined for any.
      */
@@ -483,28 +480,4 @@ export function warnOnce(ctx: EditContext, key: string, message: string) {
     if (ctx.warnings.has(key)) return;
     ctx.warnings.add(key);
     SpessaLog.warn(message);
-}
-
-/**
- * The N/RPN selection after a reset or Reset All Controllers: null, so there is nothing to delete.
- * The scan tracks the selection events no data entry has read yet with it, per controller.
- * Some MIDIs send param MSB once and then set via LSB only, like:
- * MSB,
- * LSB,
- * Data,
- * LSB,
- * Data,
- * And even though it violates MIDI 1.0, it works...
- * So a selection is only deleted with the first data entry that reads it (see `EditScan.deletedSelections`),
- * later data entries don't read it again.
- * RPN and NRPN selections are separate, the synth remembers all 4 (MSB and LSB for both).
- * @returns No unread selection event for any controller.
- */
-export function nullSelection(): Record<ParameterCC, MIDIMessage | undefined> {
-    return {
-        [MIDIControllers.registeredParameterMSB]: undefined,
-        [MIDIControllers.registeredParameterLSB]: undefined,
-        [MIDIControllers.nonRegisteredParameterMSB]: undefined,
-        [MIDIControllers.nonRegisteredParameterLSB]: undefined
-    };
 }

@@ -415,7 +415,7 @@ export interface MIDIModification {
 export interface PartStatus {
     /**
      * True while the part has not yet had its first note on after a reset. Its lock units are all written right before
-     * that note (see firstNoteOn).
+     * that note (see startPart).
      */
     isFirstNoteOn: boolean;
 

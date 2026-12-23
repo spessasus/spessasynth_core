@@ -61,16 +61,6 @@ interface Selection {
     program: number;
 }
 
-/**
- * Inserts a bank select right before a program change.
- */
-type BankInserter = (
-    controller:
-        | typeof MIDIControllers.bankSelect
-        | typeof MIDIControllers.bankSelectLSB,
-    value: number
-) => void;
-
 // A selection every byte of which a MIDI message can hold
 const isSelectionByte = (s: Selection) =>
     PartRules.isDataByte(s.msb) &&
@@ -771,7 +761,12 @@ function correctBankOffsetInternal(
         fileProgram: number,
         program: { event: MIDIMessage; index: number } | undefined,
         registers: (p: number, key: "msb" | "lsb") => number,
-        insertBank: BankInserter,
+        insertBank: (
+            controller:
+                | typeof MIDIControllers.bankSelect
+                | typeof MIDIControllers.bankSelectLSB,
+            value: number
+        ) => void,
         layered?: { part: number; target: Selection }[]
     ) => {
         const targets = new Array<Selection>();
