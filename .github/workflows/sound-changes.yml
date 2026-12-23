@@ -1,0 +1,89 @@
+name: Sound changes
+
+# Plays the test songs with an older commit and with the new one.
+# A red group means that its sound changed, which is fine if that was the plan
+on:
+    pull_request:
+        paths: ["src/**", "tests/sound/**"]
+    push:
+        branches: ["master", "v[0-9]*"]
+        paths: ["src/**", "tests/sound/**"]
+
+permissions:
+    contents: read
+
+# Every push is compared with the one before it, so only a pull request cancels its older runs
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+    cancel-in-progress: true
+
+jobs:
+    groups:
+        name: List the groups
+        runs-on: ubuntu-latest
+        outputs:
+            groups: ${{ steps.list.outputs.groups }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: List the groups
+              id: list
+              run: echo "groups=$(ls tests/sound/songs | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+
+    compare:
+        name: Sound (${{ matrix.group }})
+        needs: groups
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                group: ${{ fromJSON(needs.groups.outputs.groups) }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+              with:
+                  # The older commit is needed too
+                  fetch-depth: 0
+
+            - name: Setup Node
+              uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            # A pull request is compared with its target branch, which is the first parent of the merge that GitHub made.
+            # A push is compared with the one before it, and a new branch with the commit where it left master
+            - name: Find the commit to compare with
+              id: base
+              env:
+                  EVENT: ${{ github.event_name }}
+                  BEFORE: ${{ github.event.before }}
+              run: |
+                  if [ "$EVENT" = pull_request ]; then
+                      base=$(git rev-parse HEAD^1)
+                  elif git cat-file -e "$BEFORE^{commit}" 2> /dev/null || git fetch -q origin "$BEFORE" 2> /dev/null; then
+                      base=$BEFORE
+                  else
+                      base=$(git merge-base origin/master HEAD)
+                  fi
+                  if [ "$base" = "$(git rev-parse HEAD)" ]; then base=$(git rev-parse HEAD^1); fi
+                  echo "commit=$base" >> "$GITHUB_OUTPUT"
+
+            - name: Compare the sound
+              env:
+                  BASE: ${{ steps.base.outputs.commit }}
+                  GROUP: ${{ matrix.group }}
+              run: npm run test:sound -- "$BASE" --group "$GROUP"
+
+            - name: Keep the changed songs
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: sound-${{ matrix.group }}
+                  path: tests/sound/output/*.wav
+                  if-no-files-found: ignore
+                  retention-days: 7

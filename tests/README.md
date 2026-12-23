@@ -22,5 +22,7 @@ It looks at 9 frequency bands of both channels, four times a second. Differences
   It lists what changed and writes both versions of the changed songs to `sound/output`, so you can listen to them.
   Without a commit it takes the last one. `--group <name>` plays only one group.
   With `--exact` it also fails when only the samples changed, for work that must not change the sound at all.
+- GitHub does the same for each group in the `Sound` jobs, against the target branch of a pull request or the last push.
+  A red one only means that the sound changed. The table and the WAV files are on the page of the run.
 - A new song is one more file in a group. The first run stores its loudness.
 - A new group is a folder with songs, a line in `sound/groups.ts` that says which effects its songs play with, and a `<group>_test.ts`.
