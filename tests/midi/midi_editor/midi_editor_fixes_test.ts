@@ -25,6 +25,7 @@ import { openUnit } from "../../../src/midi/midi_tools/midi_editor/open_units";
 import type { LockUnit } from "../../../src/midi/midi_tools/midi_editor/lock_units";
 import type { EditContext } from "../../../src/midi/midi_tools/midi_editor/types";
 import { check, finish } from "../../utils/check";
+import { computingTime } from "../../utils/computing_time";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -3544,12 +3545,12 @@ const rxPortA16 = () => rxPortA(16);
     midi.noteOn(5, 3, 0, 62, 100);
     midi.noteOff(6, 3, 0, 62);
     midi.flush();
-    const start = performance.now();
-    modify(midi, {
-        channels: new Map([[16, { midiParams: { pitchWheel: 1000 } }]])
+    const time = computingTime(() => {
+        modify(midi, {
+            channels: new Map([[16, { midiParams: { pitchWheel: 1000 } }]])
+        });
     });
-    const time = performance.now() - start;
-    // About 30 ms when the failed tries are skipped, seconds when each one runs again
+    // About 50 ms, seconds when each one searches the whole track
     check(
         time < 1000,
         "20 000 write backs that can't be placed stay fast",

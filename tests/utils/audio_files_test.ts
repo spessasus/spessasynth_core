@@ -6,6 +6,7 @@ import { AudioFiles, type WaveWriteFormat } from "../../src";
 import { getFormatChunks, getWAVHeader } from "../../src/utils/audio_files/wav";
 import { buildWAV, joinBytes } from "../soundbank/sfe_file_builder";
 import { check, finish } from "../synth/sfe/sfe_test_utils";
+import { computingTime } from "./computing_time";
 import { encodeSquareWave } from "./encode_vorbis";
 
 await AudioFiles.ready;
@@ -267,9 +268,9 @@ console.info("Reading the headers:");
         AudioFiles.getLength(padded) === 1234,
         `a chunk after a long run of zeros is read (${AudioFiles.getLength(padded)})`
     );
-    const start = performance.now();
-    for (let i = 0; i < 100; i++) AudioFiles.inspect(padded);
-    const time = performance.now() - start;
+    const time = computingTime(() => {
+        for (let i = 0; i < 100; i++) AudioFiles.inspect(padded);
+    });
     check(time < 500, `and the zeros are walked once (${time.toFixed(1)} ms)`);
 }
 

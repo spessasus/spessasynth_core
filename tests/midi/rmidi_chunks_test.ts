@@ -1,6 +1,7 @@
 // RMIDI files with odd chunk layouts: zeros after the chunks, a 64-bit bank and an INFO size past the end
 import { BasicMIDI, SpessaLog } from "../../src";
 import { check, finish } from "../synth/sfe/sfe_test_utils";
+import { computingTime } from "../utils/computing_time";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -171,14 +172,14 @@ const bigBank = [
         [...text("INFO"), ...chunk("INAM", text("Song\0"))],
         0x7f_ff_ff_f0
     );
-    const start = performance.now();
     let mid: BasicMIDI | undefined;
-    try {
-        mid = load(rmid(broken));
-    } catch (error) {
-        console.error(error);
-    }
-    const time = performance.now() - start;
+    const time = computingTime(() => {
+        try {
+            mid = load(rmid(broken));
+        } catch (error) {
+            console.error(error);
+        }
+    });
     check(
         mid !== undefined && name(mid) === "Song" && time < 1000,
         `an INFO size past the end of the file loads in ${time.toFixed(0)} ms`

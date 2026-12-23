@@ -30,6 +30,7 @@ import {
 } from "../../../src/midi/midi_tools/midi_editor/edit_steps";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { check, finish } from "../../utils/check";
+import { computingTime } from "../../utils/computing_time";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -857,9 +858,9 @@ for (const [letter, port] of [
     const fade = Array.from({ length: 1000 }, (_, i) =>
         at(i * 10, volume(i % 128))
     );
-    const start = performance.now();
-    midi.modify(fade);
-    const time = performance.now() - start;
+    const time = computingTime(() => {
+        midi.modify(fade);
+    });
     check(
         valuesOf(midi) ===
             fade.map(({ ticks }, i) => `${ticks}:${i % 128}`).join(",") &&

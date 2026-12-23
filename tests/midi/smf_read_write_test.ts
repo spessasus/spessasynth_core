@@ -1,6 +1,7 @@
 // Assertion tests for reading and writing Standard MIDI Files, built from raw bytes (damaged files included).
 import { BasicMIDI, IndexedByteArray, MIDIMessage, SpessaLog } from "../../src";
 import { check, finish } from "../utils/check";
+import { computingTime } from "../utils/computing_time";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -616,14 +617,15 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         const midi = smf([{ body: noteTrack }]);
         const end = midi.tracks[0].events.at(-1);
         if (end) end.ticks = tick;
-        const start = performance.now();
         let threw = false;
-        try {
-            midi.writeMIDI();
-        } catch {
-            threw = true;
-        }
-        return threw && performance.now() - start < 1000;
+        const time = computingTime(() => {
+            try {
+                midi.writeMIDI();
+            } catch {
+                threw = true;
+            }
+        });
+        return threw && time < 1000;
     };
     check(fails(Infinity), "an infinite tick throws on write");
     check(fails(NaN), "a NaN tick throws on write instead of becoming delta 0");
