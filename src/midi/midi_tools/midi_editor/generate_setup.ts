@@ -7,58 +7,14 @@ import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/para
 import * as MIDIUtils from "../midi_utils";
 import type { UserDrumSetParameter } from "../../types";
 import type * as AnalyzedMessage from "../analyzed_message";
-import { GSEqualizerAddressMap, GSInsertionAddressMap } from "../sysex_data";
+import {
+    GSChorusAddressMap,
+    GSDelayAddressMap,
+    GSEqualizerAddressMap,
+    GSInsertionAddressMap,
+    GSReverbAddressMap
+} from "../sysex_data";
 import type { ClearableParameter, EditContext, GlobalOptions } from "./types";
-import type {
-    GSChorusParameter,
-    GSDelayParameter,
-    GSReverbParameter
-} from "../../../synthesizer/audio_engine/effects/gs/types";
-
-/**
- * The GS reverb parameters in the order the setup writes them.
- * A record, so adding or removing a parameter in {@link GSReverbParameter} fails the build until it is listed here.
- */
-const GS_REVERB_SETUP = {
-    level: true,
-    preLowpass: true,
-    character: true,
-    time: true,
-    delayFeedback: true,
-    preDelayTime: true
-} satisfies Record<keyof GSReverbParameter, true>;
-
-/**
- * The GS chorus parameters in the order the setup writes them.
- * A record, so adding or removing a parameter in {@link GSChorusParameter} fails the build until it is listed here.
- */
-const GS_CHORUS_SETUP = {
-    level: true,
-    preLowpass: true,
-    feedback: true,
-    delay: true,
-    rate: true,
-    depth: true,
-    sendLevelToReverb: true,
-    sendLevelToDelay: true
-} satisfies Record<keyof GSChorusParameter, true>;
-
-/**
- * The GS delay parameters in the order the setup writes them.
- * A record, so adding or removing a parameter in {@link GSDelayParameter} fails the build until it is listed here.
- */
-const GS_DELAY_SETUP = {
-    level: true,
-    preLowpass: true,
-    timeCenter: true,
-    timeRatioLeft: true,
-    timeRatioRight: true,
-    levelCenter: true,
-    levelLeft: true,
-    levelRight: true,
-    feedback: true,
-    sendLevelToReverb: true
-} satisfies Record<keyof GSDelayParameter, true>;
 
 /**
  * Where a setup goes: the file, the port the track is on there, and if a port event may be written on the track
@@ -331,11 +287,13 @@ export function generateSetup(
             }
         }
     } else {
+        // The macros set the other parameters, which are all written here
         if (options.gsReverbParams && options.gsReverbParams !== "clear") {
             const p = options.gsReverbParams;
             for (const parameter of Object.keys(
-                GS_REVERB_SETUP
-            ) as (keyof GSReverbParameter)[]) {
+                GSReverbAddressMap
+            ) as (keyof typeof GSReverbAddressMap)[]) {
+                if (parameter === "macro") continue;
                 add({
                     type: "GS Reverb Param",
                     parameter,
@@ -346,8 +304,9 @@ export function generateSetup(
         if (options.gsChorusParams && options.gsChorusParams !== "clear") {
             const p = options.gsChorusParams;
             for (const parameter of Object.keys(
-                GS_CHORUS_SETUP
-            ) as (keyof GSChorusParameter)[]) {
+                GSChorusAddressMap
+            ) as (keyof typeof GSChorusAddressMap)[]) {
+                if (parameter === "macro") continue;
                 add({
                     type: "GS Chorus Param",
                     parameter,
@@ -358,8 +317,9 @@ export function generateSetup(
         if (options.gsDelayParams && options.gsDelayParams !== "clear") {
             const p = options.gsDelayParams;
             for (const parameter of Object.keys(
-                GS_DELAY_SETUP
-            ) as (keyof GSDelayParameter)[]) {
+                GSDelayAddressMap
+            ) as (keyof typeof GSDelayAddressMap)[]) {
+                if (parameter === "macro") continue;
                 add({
                     type: "GS Delay Param",
                     parameter,
