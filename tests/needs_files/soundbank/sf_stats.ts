@@ -1,5 +1,5 @@
 import * as fs from "node:fs/promises";
-import { SoundBankLoader } from "../../src";
+import { SoundBankLoader } from "../../../src";
 
 // Process arguments
 const args = process.argv.slice(2);

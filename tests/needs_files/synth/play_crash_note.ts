@@ -1,4 +1,4 @@
-import { SoundBankLoader, SpessaSynthProcessor } from "../../src";
+import { SoundBankLoader, SpessaSynthProcessor } from "../../../src";
 import * as fs from "node:fs/promises";
 import { Readable } from "node:stream";
 import * as child_process from "node:child_process";

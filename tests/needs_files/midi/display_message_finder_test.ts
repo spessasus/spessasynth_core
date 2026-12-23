@@ -1,4 +1,4 @@
-import { BasicMIDI, MIDIMessageTypes } from "../../src";
+import { BasicMIDI, MIDIMessageTypes } from "../../../src";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 

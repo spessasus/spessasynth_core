@@ -4,9 +4,9 @@ import {
     SoundBankLoader,
     SpessaSynthProcessor,
     SpessaSynthSequencer
-} from "../../src";
+} from "../../../src";
 import * as fs from "node:fs/promises";
-import { formatTime } from "../../src/utils/other";
+import { formatTime } from "../../../src/utils/other";
 
 // Process arguments
 const args = process.argv.slice(2);

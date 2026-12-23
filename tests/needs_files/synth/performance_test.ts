@@ -5,14 +5,14 @@ import {
     SoundBankLoader,
     SpessaSynthProcessor,
     SpessaSynthSequencer
-} from "../../src";
+} from "../../../src";
 import fs from "node:fs/promises";
 import path from "node:path";
 
 // Colons are not allowed in file names on Windows
 const fileName = `performance-test-${new Date().toISOString().replaceAll(":", "-")}.txt`;
 
-const LOG_PATH = path.join(import.meta.dirname, "../files/other/", fileName);
+const LOG_PATH = path.join(import.meta.dirname, "../../files/other/", fileName);
 
 async function writeLog(data: string) {
     let file = "";

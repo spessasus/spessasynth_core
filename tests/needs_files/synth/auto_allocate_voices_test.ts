@@ -5,7 +5,7 @@ import {
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
-} from "../../src";
+} from "../../../src";
 import * as fs from "node:fs/promises";
 
 // Process arguments

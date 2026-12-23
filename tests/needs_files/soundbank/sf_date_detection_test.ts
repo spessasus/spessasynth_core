@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { SoundBankLoader, SpessaLog } from "../../src";
+import { SoundBankLoader, SpessaLog } from "../../../src";
 
 // Process arguments
 const args = process.argv.slice(2);

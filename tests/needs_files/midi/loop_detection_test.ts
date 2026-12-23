@@ -1,4 +1,4 @@
-import { BasicMIDI } from "../../src";
+import { BasicMIDI } from "../../../src";
 import * as fs from "node:fs/promises";
 
 // Process arguments

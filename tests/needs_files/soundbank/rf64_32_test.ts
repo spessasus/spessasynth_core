@@ -1,4 +1,4 @@
-import { BasicSoundBank, SoundBankLoader } from "../../src";
+import { BasicSoundBank, SoundBankLoader } from "../../../src";
 import fs from "node:fs/promises";
 
 const args = process.argv.slice(2);

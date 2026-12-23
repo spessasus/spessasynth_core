@@ -4,7 +4,7 @@ import {
     BasicSoundBank,
     SoundBankLoader,
     SpessaLog
-} from "../../src";
+} from "../../../src";
 import fs from "node:fs/promises";
 
 const args = process.argv.slice(2);

@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { BasicMIDI, SpessaLog } from "../../src";
-import { toISODateString } from "../../src/utils/date";
+import { BasicMIDI, SpessaLog } from "../../../src";
+import { toISODateString } from "../../../src/utils/date";
 
 // Process arguments
 const args = process.argv.slice(2);

@@ -1,7 +1,7 @@
-import { MIDITestMaker } from "../midi_file/midi_test_maker";
+import { MIDITestMaker } from "../../midi_file/midi_test_maker";
 import path from "node:path";
 import fs from "node:fs/promises";
-import { SoundBankLoader, SpessaLog } from "../../src";
+import { SoundBankLoader, SpessaLog } from "../../../src";
 
 // Process arguments
 const args = process.argv.slice(2);
@@ -43,6 +43,6 @@ const bin = test.writeRMIDI(sf.buffer, {
     soundBank: sbk
 });
 
-const out = path.join(import.meta.dirname, "../..", "rmidi_tone_number.mid");
+const out = path.join(import.meta.dirname, "../../..", "rmidi_tone_number.mid");
 await fs.writeFile(out, new Uint8Array(bin));
 console.info(`File written to ${out}`);
