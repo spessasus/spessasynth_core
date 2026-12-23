@@ -17,6 +17,7 @@ import type {
  * @group Synthesizer.XG Effects
  */
 export type XGVariationConnection = "system" | "insertion";
+
 /**
  * Parameters for the XG variation effect.
  *

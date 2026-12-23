@@ -228,8 +228,8 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
     let sawNote = false;
     let sawReset = false;
     let playsBeforeReset = false;
-    // Like the walk's state: the parts started since the last reset, and per channel the selection events
-    // No data entry read yet and the first half of a relative fine tune that awaits its second half
+    // Like the walk's state: the parts started since the last reset.
+    // Per channel, the selections no data entry read yet and the first half of a fine tune that awaits its second half
     const notePlayed = new Array<boolean>(channelCount).fill(false);
     const unreadSelection = Array.from({ length: channelCount }, () =>
         nullSelection()
@@ -237,8 +237,8 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
     const firstHalf = new Array<MIDIMessage | undefined>(channelCount);
     // For the setup of a cleared system: the first note on of the file before the edit, without Rx.
     // The earliest note on with a velocity above 0, or the earliest note on of any velocity when there is none.
-    // We don't use BasicMIDI.firstNoteOn here, it follows the file's Rx and leaves out the notes of a part with
-    // Rx OFF, while the edit keeps the notes no part receives and can change the Rx with its locks.
+    // We don't use BasicMIDI.firstNoteOn here, it follows the file's Rx and leaves out the notes of a part with Rx OFF.
+    // The edit keeps the notes no part receives and can change the Rx with its locks.
     // So those notes could play before the setup
     let firstNoteTicks = Infinity;
     let firstAnyNoteTicks = Infinity;
@@ -274,7 +274,7 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
                         unreadSelection[c] = nullSelection();
                     continue;
                 }
-                // A relative fine tune from a SysEx starts a new message for its part,
+                // A relative fine tune from a SysEx starts a new message for its part.
                 // A later half on the channel the part receives belongs to it
                 if (
                     syx.type !== "Channel MIDI Param" ||
@@ -300,8 +300,8 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
                 }
             }
         }
-        // The walk leaves the messages above the file's channels alone,
-        // And a deleted or replaced message reads and selects nothing
+        // The walk leaves the messages above the file's channels alone.
+        // A deleted or replaced message reads and selects nothing
         if (
             channel < 0 ||
             decision.kind === "delete" ||
@@ -362,8 +362,8 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
                         for (const selection of read)
                             deletedSelections.add(selection);
                 }
-                // A relative fine tune after the lead part's first note is written again, the first half waits
-                // For the second one
+                // A relative fine tune after the lead part's first note is written again.
+                // The first half waits for the second one
                 if (decision.kind !== "retune" || !notePlayed[decision.part])
                     return;
                 const half = firstHalf[channel];

@@ -58,8 +58,8 @@ export function parseEditOptions(
                 clearedChannels.add(channel);
                 continue;
             }
-            // TONE MAP-0 NUMBER acts at the part's next program change, which comes before the first note the lock
-            // Is written at, so a lock would never play
+            // TONE MAP-0 NUMBER acts at the part's next program change, which comes before the first note.
+            // The lock is written at that note, so it would never play
             const toneMap0 = change.midiParams?.toneMap0;
             if (toneMap0 !== undefined && toneMap0 !== "clear")
                 throw new Error(

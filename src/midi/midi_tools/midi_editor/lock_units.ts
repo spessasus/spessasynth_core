@@ -16,7 +16,8 @@ import type { DrumParameter } from "../../types";
  * One lock the options put on a part. It is always written as a whole (see writeUnit), worked out from the options
  * and the file when it is written:
  * - `patch`: the locked patch and the locked drum map, one unit since they change each other (see `wantedKit`).
- * - `controller<number>`: a locked controller. Not `cc<number>`, the channel MIDI parameters `cc1` and `cc2` have that name.
+ * - `controller<number>`: a locked controller. Not `cc<number>`, the channel MIDI parameters `cc1` and `cc2` have that
+ *   name.
  * - A channel MIDI parameter name: a locked parameter, other than the drum map, the receive channel, the fine tune and
  *   the key shift.
  * - `fineTune`: the locked fine tune plus the relative fine tune, or the file's fine tune plus the relative one.
@@ -25,7 +26,8 @@ import type { DrumParameter } from "../../types";
  *   the lead part of its channel (see `tuningUnitValue`).
  * - `drums`: the locked drum parameters.
  * - `drumKey<number>:<parameter>`: one locked drum parameter of a key. Only a write back after a map's drum setup
- *   or a later value from a step (see drumKeyUnit), never one of the part's units in unitsOf. The `drums` unit writes it at the first note.
+ *   or a later value from a step (see drumKeyUnit), never one of the part's units in unitsOf. The `drums` unit writes
+ *   it at the first note.
  * - `rx`: the locked receive channel.
  * @internal
  */
@@ -103,9 +105,9 @@ export interface UnitWrite {
  * among them), the fine tune, the key shift (it needs the fine tune's whole semitones), the drums, then the receive
  * channel.
  * With `EditOptions.tuningUnits`, every part that isn't cleared has the fine tune and the key shift units, also without
- * options. Parts that receive one channel play its notes with its lead part's note shift, so each
- * one gets the difference as its key shift (decision 3). Those units write nothing where the part has its own value
- * in the output already (see `tuningUnitValue`), so a file where no part shares a channel gets nothing more.
+ * options. Parts that receive one channel play its notes with its lead part's note shift, so each one gets the
+ * difference as its key shift. Those units write nothing where the part has its own value in the output already
+ * (see `tuningUnitValue`), so a file where no part shares a channel gets nothing more.
  * @param options The edit options.
  * @param part The part.
  * @internal
@@ -148,8 +150,9 @@ export function unitsOf(options: EditOptions, part: number) {
         units.push("keyShift");
     if (change.drumParams && change.drumParams !== "clear") units.push("drums");
     // The receive channel goes last, so the other locks go in on the channel the part received before.
-    // An Rx change resets nothing, the part keeps them. After it, a channel message would go on the new channel,
-    // Which other parts may share, and the output would depend on the key order of the MIDI parameters
+    // An Rx change resets nothing, the part keeps them.
+    // After it, a channel message would go on the new channel, which other parts may share.
+    // The output would then depend on the key order of the MIDI parameters
     if (rx) units.push("rx");
     return units;
 }
@@ -208,8 +211,8 @@ export interface OpenUnit {
     /**
      * {@link LockState.routing} right before the unit's last try, which failed.
      * It is tried again once that or the track changed, nothing else decides where it can go.
-     * -1 for an Rx lock that wasn't tried yet and for a unit that just got a new value (see writeStep), -2 for a key shift that waits for its lead's first note
-     * (tried again at the next chance, see tuningUnitValue).
+     * -1 for an Rx lock that wasn't tried yet and for a unit that just got a new value (see writeStep),
+     * -2 for a key shift that waits for its lead's first note (tried again at the next chance, see tuningUnitValue).
      */
     failedRouting: number;
     /**
@@ -350,8 +353,8 @@ export function setLockOptions(
                 }
 
                 case "randomPan": {
-                    // A pan turns random pan off. That is the lock when it is off,
-                    // And when it is on, the options delete the pans
+                    // A pan turns random pan off. That is the lock when it is off.
+                    // When it is on, the options delete the pans
                     if (change?.midiParams?.randomPan === true)
                         set(channelParameterId(unit), unit);
                     break;

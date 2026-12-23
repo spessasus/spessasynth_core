@@ -363,8 +363,8 @@ function changedUnits(before: EditOptions, after: EditOptions) {
         const drumMap = change.midiParams?.drumMap;
         const mapChanged =
             drumMap !== undefined && drumMap !== old?.midiParams?.drumMap;
-        // The system isn't known here, so a GS melodic patch on an XG drum bank counts too. Its drum locks only go in
-        // Once more
+        // The system isn't known here, so a GS melodic patch on an XG drum bank counts too.
+        // Its drum locks only go in once more
         const isDrumPatch =
             patch !== undefined &&
             (patch.isGMGSDrum ||

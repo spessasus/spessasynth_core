@@ -543,8 +543,8 @@ export interface EditContext {
      */
     readonly ports: PortTracker;
     /**
-     * Puts the messages for one part into the current track around the current event (see `placeForPart`),
-     * with the output tracker and its port tracker.
+     * Puts the messages for one part into the current track around the current event (see `findPlaceForPart`
+     * and `putForPart`), with the output tracker and its port tracker.
      */
     readonly placer: PartPlacer;
     /**

@@ -88,10 +88,10 @@ export function generateSetup(
     ---
      */
     const output = new Array<MIDIMessage>();
-    // Note: the encoder throws for values that do not fit their message.
-    // Snapshot values come from the synth's effect processors, which clamp every parameter, so they always fit,
-    // And a hand-made out of range value is an error on purpose.
-    // The effects and User Drum Sets are always written as GS or XG,
+    // The encoder throws for values that do not fit their message.
+    // Snapshot values always fit, the synth's effect processors clamp every parameter.
+    // A hand-made out of range value is an error on purpose.
+    // The effects and User Drum Sets are always written as GS or XG.
     // Only the global MIDI parameters follow the system (Universal for GM)
     const add = (
         message: AnalyzedMessage.Encodable,
@@ -131,8 +131,9 @@ export function generateSetup(
             return;
         }
         // Any port of the file in that group gives the same XG part numbers.
-        // On a track with notes and no port event the part can't be written (a port event would change the
-        // File's port routing), the effect then has no part like after the file's own message was removed
+        // On a track with notes and no port event the part can't be written.
+        // A port event would change the file's port routing there.
+        // The effect then has no part, like after the file's own message was removed
         const port = midi.portChannelOffsetMap.findIndex(
             (_, p) => (midi.getPortOffset(p) ?? -64) >> 6 === group
         );

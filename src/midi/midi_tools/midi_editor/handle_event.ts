@@ -41,8 +41,8 @@ export function handleEvent(
     if (result.kind === "sysex") {
         // The open locks of the parts it reaches in the output go before it. A reset empties them.
         // The output tracker's reach rule decides, the message isn't in the output yet.
-        // A kept entry that the edit writes again reaches only its part, as a channel message only on a channel that
-        // No other part receives (see handleSysEx), so the parts it reaches stay the same
+        // A kept entry that the edit writes again reaches only its part (see handleSysEx).
+        // So the parts it reaches stay the same
         if (ctx.locks.openParts.size > 0 && result.sysExAction === "apply") {
             const reached = new Array<number>();
             for (const entry of result.analyzed)
@@ -113,10 +113,10 @@ export function handleEvent(
                 shiftHeldKey(ctx, channel, e);
                 break;
             }
-            // The lead part's first note goes last, so on a shared channel its values win over what the other parts'
-            // First notes put there. The notes get its shift and the other parts the difference as their key shift
-            // (see tuningUnitValue). Their key shifts wait for the lead's first note, which opens them again
-            // (see openMovedKeyShifts), they go in before the note
+            // The lead part's first note goes last, so its values win on a shared channel.
+            // The notes get its shift and the other parts the difference as their key shift (see tuningUnitValue).
+            // Their key shifts wait for the lead's first note, which opens them again (see openMovedKeyShifts).
+            // They go in before the note
             const lead = leadPart(options, ctx.source, channel);
             for (const part of playing) if (part !== lead) startPart(ctx, part);
             if (lead !== -1 && startPart(ctx, lead) && options.tuningUnits)

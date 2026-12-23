@@ -40,8 +40,8 @@ export function systemExclusive(
                 break;
             }
 
-            // The XG part number of an insertion or the variation (and the variation's connection) picks
-            // Which part feeds the effect, like the GS EFX assign
+            // The XG part number of an insertion or the variation picks the part that feeds it, like the EFX assign.
+            // So does the variation's connection
             case "XG Insertion Param": {
                 if (entry.parameter === "partNumber")
                     result.routingChanged = true;

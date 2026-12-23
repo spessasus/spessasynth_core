@@ -85,7 +85,7 @@ export function handleControllerChange(
         case MIDIControllers.registeredParameterMSB:
         case MIDIControllers.nonRegisteredParameterMSB:
         case MIDIControllers.nonRegisteredParameterLSB: {
-            // The first data entry that reads it is deleted. The output tracker never gets it,
+            // The first data entry that reads it is deleted. The output tracker never gets it.
             // So a later kept data entry sees a different selection there and writes the file's again
             if (ctx.scan.deletedSelections.has(e)) {
                 SpessaLog.info(
@@ -165,9 +165,9 @@ function handleDataEntry(
     //   NRPN MSB, LSB, Data, (inserted RPN on first note on), Data (needs the NRPN back)
     // After that, the output has the same selection, so following data entries don't need it again.
     // Testcase: midi_editor_nrpn_test.ts (Case: shared NRPN MSB, cleared then kept)
-    // Each part that plays it reads it in the output with its own registers, which need the selection the part has
-    // In the file. One message on the channel reaches all of them, so it is written only when they all have the same
-    // Selection in the file, otherwise the edit warns once for the channel.
+    // Each part that plays it reads it in the output with its own registers, which need its selection from the file.
+    // One message on the channel reaches all of them, so it is written only when they all have the same one there.
+    // Otherwise the edit warns once for the channel.
     // A part that doesn't receive the channel in the output (its Rx lock can't go in yet) needs nothing
     const output = ctx.output;
     const reading = new Set(output.receiversOf(channel));
@@ -226,8 +226,8 @@ function handleDataEntry(
             )
         );
     }
-    // The event has one half of the data entry and the part joins it with the other half it has. A selection clears both,
-    // And a parameter that the edit wrote (a lock, a dump in single messages) leaves its own there.
+    // The event has one half of the data entry and the part joins it with the other half it has.
+    // A selection clears both, and a parameter the edit wrote (a lock, a dump in single messages) leaves its own there.
     // So the half that the part has in the file goes in before it
     const isLSB = e.data[0] === MIDIControllers.dataEntryLSB;
     const otherHalf = ({ controllers }: TrackedPart) => {

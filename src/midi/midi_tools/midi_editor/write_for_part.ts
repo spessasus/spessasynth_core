@@ -206,8 +206,8 @@ function writeUnit(
         put(ctx, placement, part, unit);
         return true;
     }
-    // A cleared part's messages all go, the only lock it gets is Rx OFF. That one goes in only where another part
-    // Plays a channel the cleared part receives in the output (see writeOpenUnits)
+    // A cleared part's messages all go, the only lock it gets is Rx OFF.
+    // It goes in only where another part plays a channel the cleared part receives in the output (see writeOpenUnits)
     const change: ChannelModification | undefined =
         ctx.options.clearedChannels.has(part)
             ? { midiParams: { rxChannel: -1 } }
@@ -222,8 +222,9 @@ function writeUnit(
         );
         return true;
     }
-    // Only a pan turns random pan off. At the first note that is the center, later it is the pan the part has in the
-    // File, since a locked random pan deletes the file's pans. A cleared pan has none, the part keeps what it has.
+    // Only a pan turns random pan off. At the first note that is the center.
+    // Later it is the pan the part has in the file, since a locked random pan deletes the file's pans.
+    // A cleared pan has none, the part keeps what it has.
     // A damaged file can hold a pan above 127, which no message takes
     const pan = MIDIControllers.pan;
     const { controllers } = (
@@ -264,8 +265,8 @@ function writeUnit(
     const placement = findPlace(
         ctx,
         part,
-        // CC 126 and 127 also end the notes of the channel. That is fine at the first note, and right after an event
-        // Of the file that changed the poly mode, since that one ended them already
+        // CC 126 and 127 also end the notes of the channel. That is fine at the first note.
+        // It is also fine right after an event of the file that changed the poly mode, that one ended them already
         unit === "polyMode" && !firstNote && !afterEvent && form.sysEx
             ? { ...form, hasChannelForm: false }
             : form,
@@ -380,8 +381,8 @@ function unitForm(
             const messages = new Array<PartMessage>();
             // GS picks the port of the group with RX PORT first, then writes the receive channel as a channel on it.
             // XG counts the receive channel in the group, it needs no port.
-            // The part listens to its own port in the output before this, the editor drops the file's RX PORT
-            // For it and a reset brings the port back
+            // The part listens to its own port in the output before this.
+            // The editor drops the file's RX PORT for it and a reset brings the port back
             if (!xg && value !== -1 && value >> 4 !== part >> 4)
                 messages.push(() => ({
                     type: "Channel MIDI Param",
@@ -797,11 +798,11 @@ function findPlace(
                     })
                 );
             },
-            // Only the first note's try of a lock with no part System Exclusive in this system (a pitch wheel,
-            // A pressure, an XG fine tune) goes on a channel other parts share, the placer warns once per part and
-            // Unit. A later one would give them this part's lock after the file (or another part's lock) set their
-            // Own value. So such a lock stays open after a Reset All Controllers on a shared channel, and the part
-            // Plays without it until it can be placed or the next reset. The end warning reports it
+            // A lock can have no part System Exclusive in this system (a pitch wheel, a pressure, an XG fine tune).
+            // Only its try at the first note goes on a channel other parts share (the placer warns once).
+            // A later one would replace the values that the file or another part's lock set for those parts.
+            // So such a lock stays open after a Reset All Controllers on a shared channel.
+            // The part plays without it until it can be placed or the next reset. The end warning reports it
             shared:
                 firstNote &&
                 hasChannelForm &&
@@ -943,13 +944,13 @@ export function tryUnit(
     );
     if (written === true) {
         // It stays true when a later write opens the unit again and the unit can't go back in.
-        // The notes keep the lock's whole semitones then. They are in the part's note shifts already, and without
-        // Them the notes before and after would play at different shifts. The cents come back with the unit's
-        // Next try, or with the next fine tune of the file that retune rewrites
+        // The notes keep the lock's whole semitones then. They are in the part's note shifts already.
+        // Without them the notes before and after would play at different shifts.
+        // The cents come back with the unit's next try, or with the file's next fine tune (see retunedFineTune)
         if (unit === "fineTune" && !status.fineTuneWritten) {
             status.fineTuneWritten = true;
-            // The part's whole semitones count in its note shift from now on, the other parts of its channel
-            // Need another key shift when it is their lead
+            // The part's whole semitones count in its note shift from now on.
+            // The other parts of its channel need another key shift when it is their lead
             if (ctx.options.tuningUnits) openMovedKeyShifts(ctx);
         }
         if (status.openUnits.delete(unit) && status.openUnits.size === 0)
@@ -1027,7 +1028,7 @@ export function writeOpenUnits(
     for (const part of parts) {
         if (!locks.openParts.has(part) || firstNoteOf(part)) continue;
         const status = ctx.parts[part];
-        // A write can change the routing (a receive channel lock). The part's units after it see the new routing,
+        // A write can change the routing (a receive channel lock). The part's units after it see the new routing.
         // A unit before it that failed gets its next try at the next event that reaches the part
         for (const unit of status.openUnits.keys())
             if (unit !== "rx" || rx) tryUnit(ctx, part, unit, "before");
@@ -1047,8 +1048,9 @@ export function writeOpenUnits(
  * every part parameter in `written` that the part locks. That is any event in the output, the file's,
  * its replacement, the editor's restores and the locks.
  * An event written for a lock unit opens neither that unit nor the part's units before it in the order of unitsOf:
- * the locks of a part go in in that order, each on top of the ones before it. A later lock that writes an earlier
- * one's parameter is that order working as meant. The part's units after it that it overwrote (the drum values after the patch's program change) open as usual.
+ * the locks of a part are written in that order, each on top of the ones before it. A later lock that writes an
+ * earlier one's parameter is that order working as meant. The part's units after it that it overwrote (the drum values
+ * after the patch's program change) open as usual.
  * The walk tries them right before the current event when writes before it opened them, and right after it
  * otherwise (see {@link writeOpenedUnits}). Each one is tried once per pass, except a unit that the part's earlier
  * lock overwrote again after its try. That can't go on forever, it only moves on to later units of the part.
@@ -1158,8 +1160,8 @@ export function openUnit(
             ctx.options.channelChanges.get(part)?.midiParams?.rxChannel;
         if (typeof value !== "number" || !canWriteRxLock(part, value)) return;
     }
-    // Waiting already, or tried in this step. Only the part's earlier lock opens a tried unit again, or anything
-    // For the tuning units
+    // Waiting already, or tried in this step.
+    // Only the part's earlier lock opens a tried unit again. The tuning units open again for anything
     const reopens = ownPart || unit === "fineTune" || unit === "keyShift";
     if (
         opened.some(
@@ -1221,8 +1223,9 @@ export function writeOpenedUnits(
 ) {
     const opened = ctx.locks.opened;
     if (opened.length === 0) return;
-    // The list grows while it goes (a lock can overwrite the part's later locks), and a unit that goes in takes out
-    // Its entries that wait. Those are all after the current one, so the loop sees every entry
+    // The list grows while it goes (a lock can overwrite the part's later locks).
+    // A unit that goes in takes out its entries that wait.
+    // Those are all after the current one, so the loop sees every entry
     for (const o of opened) {
         o.tried = true;
         tryUnit(ctx, o.part, o.unit, attempt);

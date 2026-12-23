@@ -133,9 +133,9 @@ export function handleSysEx(
     if (!replaced && kept.length === syxs.length) return;
 
     // Write the kept entries again in place of the message.
-    // They come back as single messages, not one dump, and re-encoding is not byte exact
-    // (a GS drum setup at address 51 comes back at 41, the flags packet loses its internal bit 3).
-    // That's fine because it only happens when something in the message is locked,
+    // They come back as single messages, not one dump, and re-encoding is not byte exact.
+    // A GS drum setup at address 51 comes back at 41, the flags packet loses its internal bit 3.
+    // That's fine because it only happens when something in the message is locked.
     // Untouched messages keep their bytes.
     const system = MIDIUtils.systemOf(e);
     const options = {
@@ -172,8 +172,8 @@ export function handleSysEx(
             );
         // The file's message reached the part from this track's port, so the part SysEx from there always does
         const partSysEx = () => {
-            // GS sets the program only together with the bank MSB (the tone number). It gets the part's bank MSB in
-            // The output, so the bank stays as it is
+            // GS sets the program only together with the bank MSB (the tone number).
+            // It gets the part's bank MSB in the output, so the bank stays as it is
             if (keep.type === "Program Change" && system !== "xg") {
                 const data = MIDIUtils.gsToneNumber(
                     part,
@@ -208,9 +208,9 @@ export function handleSysEx(
             // The file's own system reaches the part from this track's port
             return devicePort === port ? partSysEx() : undefined;
         };
-        // Like a lock, the entry goes where it reaches only its part (see findPlaceForPart): as a channel message on a
-        // Channel only the part receives, otherwise as the part SysEx. A part parameter without a channel message
-        // Has only the SysEx
+        // Like a lock, the entry goes where it reaches only its part (see findPlaceForPart).
+        // That is a channel message on a channel only the part receives, otherwise the part SysEx.
+        // A part parameter without a channel message has only the SysEx
         const placement = findPlaceForPart(
             placer,
             part,

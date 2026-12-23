@@ -25,7 +25,7 @@ import { canWriteRxLock, drumOption, lockedPatch } from "./lock_units";
 import { drumSetupReaches } from "../state_tracker/part_rules";
 
 /**
- * What one voice message of the file becomes in the edited file, decided from the file and the options, and for a map drum setup the drum maps of the edited file.
+ * What one voice message of the file becomes in the edited file, decided from the file and the options.
  * The scan and the walk act on it and don't check the options again.
  * - `keep`: it stays (a kept note can still be transposed). `unrestored` lists the playing parts that drop it for a
  *   cleared parameter or a drum setup, which have no value to write back after it (the walk warns about them).
@@ -98,8 +98,8 @@ export function createSourceTracker(
     // The edited file starts in the synth's default system like the file, the editor replaces resets in place.
     // The tracker would replace its starting system too, so the replacement only starts once the tracker is made
     let replacing = false;
-    // The receive channels the edited file gives the parts: a lock the editor writes, and the own channel of a part
-    // Whose Rx is cleared or that is cleared, the editor drops their Rx and RX PORT messages.
+    // The receive channels the edited file gives the parts that lock or clear them.
+    // A part that is cleared or clears its Rx keeps its own channel, the editor drops its Rx and RX PORT messages.
     // A lock outside the part's group isn't written, the file's Rx stays (writeUnit warns).
     // A cleared part's Rx OFF exists only in the output, see playingParts
     const lockedRx = new Map<number, number>();
@@ -446,8 +446,8 @@ export function decideReset(
     const requested = options.midiParams?.system;
     if (requested === "clear") return "delete";
     if (requested === undefined) return "keep";
-    // A GS exit (40 00 7F 7F, also 50) counts as a GS reset, but the SC-55, SC-55mkII, SC-8850 and SC-VA
-    // Ignore it (verified on hardware), so it becomes a real GS reset too
+    // A GS exit (40 00 7F 7F, also 50) counts as a GS reset, so it becomes a real one too.
+    // The SC-55, SC-55mkII, SC-8850 and SC-VA ignore it (verified on hardware)
     const gsExit =
         e.data[0] === 0x41 &&
         (e.data[4] === 0x40 || e.data[4] === 0x50) &&
@@ -601,8 +601,8 @@ export function decideChannelParam(
     data: Pick<AnalyzedMessage.ChannelMIDIParam, "parameter">
 ) {
     const change = options.channelChanges.get(part);
-    // RX PORT stays as the file has it, except for a written Rx channel lock (like in the synth, the lock freezes the
-    // Port too) and a cleared Rx channel.
+    // RX PORT stays as the file has it, except for a cleared Rx channel or a written lock of it.
+    // Like in the synth, the lock freezes the port too.
     // A lock outside the part's group isn't written, the file's Rx messages and RX PORT stay together
     if (data.parameter === "rxPort") {
         const lockedRx = change?.midiParams?.rxChannel;
@@ -612,7 +612,7 @@ export function decideChannelParam(
             : "delete";
     }
 
-    // Locked, remove
+    // Locked, remove.
     // The first note on inserts the locked value with the relative tune added, so we delete it here.
     // A receive channel lock outside the part's group is not written, so the file's message stays
     const locked = change?.midiParams?.[data.parameter];
@@ -640,8 +640,8 @@ export function decideChannelParam(
 }
 
 /**
- * Checks if the options delete a controller change: a locked controller,
- * a bank select of a part with a locked patch, a mono on or poly on with a cleared poly mode, or a pan that would turn off a locked random pan.
+ * Checks if the options delete a controller change: a locked controller, a bank select of a part with a locked patch,
+ * a mono on or poly on with a cleared poly mode, or a pan that would turn off a locked random pan.
  * @param change The part's options.
  * @param cc The controller number.
  */

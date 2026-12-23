@@ -197,7 +197,7 @@ export class MIDIEditor {
                     process(e, track, owner);
                     return;
                 }
-                // A message in a port wrap comes without the wrap's MIDI Port events,
+                // A message in a port wrap comes without the wrap's MIDI Port events.
                 // So it goes to the tracker between MIDI Port events of its own. The track is back on its port after it
                 const trackPort = outputPorts.port(track);
                 output.process(portEvent(e.ticks, port), track);

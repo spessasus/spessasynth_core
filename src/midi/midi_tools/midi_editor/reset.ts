@@ -85,7 +85,7 @@ export function handleReset(
         ConsoleColors.value,
         ConsoleColors.recognized
     );
-    // The port tracker follows the file's port events and the editor's wraps end on the track's port,
+    // The port tracker follows the file's port events and the editor's wraps end on the track's port.
     // So right after the reset it has the port the setup goes on.
     // The output tracker doesn't have the reset yet, so the setup's system comes from the reset itself
     ctx.cursor.insertAfter(

@@ -22,12 +22,11 @@ import {
     KeptValues
 } from "./kept_values";
 
-// The controllers whose value is all that matters, kept and sent once: 1-31 and their LSBs 33-63
-// (but the data entry), the switches and sound controllers 64-95 (but the one-shots: the portamento control and
-// The High Resolution Velocity Prefix 88, which belong to the next note) and the undefined 102-119.
-// The bank select, data entry, data increment and decrement, the parameter selection, CC 84, CC 88
-// And the channel mode messages 120-127 aren't values. The sostenuto pedal is kept too, though it holds
-// The notes playing when it is pressed (no note plays in the seek)
+// The controllers whose value is all that matters, kept and sent once.
+// These are 1-31 and their LSBs 33-63, the switches and sound controllers 64-95 and the undefined 102-119.
+// The portamento control (84) and the High Resolution Velocity Prefix (88) belong to the next note.
+// The bank select, data entry, increment, decrement, parameter selection and channel mode messages aren't values.
+// The sostenuto pedal is kept too. It holds the notes playing when it is pressed, but no note plays in the seek
 const KEPT_CCS = new Set<number>();
 for (const [first, last] of [
     [1, 5],
@@ -200,9 +199,10 @@ function sysExValueKey(
     // 7F dev 04 nn data... F7
     else if (data[0] === 0x7f && data[2] === 0x04 && data.length >= 5) {
         kind = KEY_UNIVERSAL;
-        // GM2 Global Parameter Control (05): the analyzer reads one-byte slot paths, parameter IDs and values,
-        // And only the first parameter. A message with exactly one (7F dev 04 05 01 01 01 01 slot id value F7)
-        // Is keyed by its slot path LSB and parameter ID, one with more keeps its place in the file
+        // GM2 Global Parameter Control (05): the analyzer reads one-byte slot paths, parameter IDs and values.
+        // It reads only the first parameter.
+        // A message with exactly one (7F dev 04 05 01 01 01 01 slot id value F7) is keyed by its slot path LSB and ID.
+        // One with more keeps its place in the file
         if (data[3] === 0x05) {
             if (data.length !== 12) return -1;
             address = (0x05 << 14) | (data[8] << 7) | data[9];
@@ -365,7 +365,7 @@ export function seek(
                 : undefined;
         const sendPort = target.sendPort(event, trackIndex, analyzed);
         if (sendPort < 0) continue;
-        // A SysEx escape carrying a whole SysEx goes out as it is and the device reads it,
+        // A SysEx escape carrying a whole SysEx goes out as it is and the device reads it.
         // So the tracker gets it as a SysEx (rare, the allocation is fine). It sends everything kept first, or resets
         if (
             status === MIDIMessageTypes.systemExclusiveEscape &&
@@ -394,9 +394,9 @@ export function seek(
                 // A voice message on a port without the song's channels reaches nothing, playback drops it too
                 // (only the synthesizer target gets here with one, external playback doesn't send it)
                 if (result.channel < 0) break;
-                // A message the seek sends with a data byte of 128 or more (a damaged file) goes out as it is,
-                // Like playback sends it. It is never kept, a controller or key number like that would land
-                // In another slot. What the seek doesn't send (notes, CC 84 and 88, the note stops) stays dropped
+                // A message with a data byte of 128 or more (a damaged file) goes out as it is, like playback sends it.
+                // It is never kept, a controller or key number like that would land in another slot.
+                // What the seek doesn't send (notes, CC 84 and 88, the note stops) stays dropped
                 const damaged = data[0] > 0x7f || data[1] > 0x7f;
                 const channel = result.channel;
                 switch (status & 0xf0) {
@@ -412,8 +412,9 @@ export function seek(
                             controller === MIDIControllers.portamentoControl ||
                             controller === MIDIControllers.undefinedCC88 ||
                             NOTE_STOP_CCS.has(controller as MIDIController);
-                        // A target that keeps the one-shots gets CC 84 in file order: a reset leaves CC 84 in the
-                        // Controller table but would forget a kept one. The note state is set at the end anyway
+                        // A target that keeps the one-shots gets CC 84 in file order.
+                        // A reset leaves CC 84 in the controller table but would forget a kept one.
+                        // The note state is set at the end anyway
                         const keep =
                             KEPT_CCS.has(controller) ||
                             (isOneShot &&
@@ -526,8 +527,8 @@ export function seek(
                 const action = result.sysExAction;
                 if (isSystemReset(action)) {
                     // A target that gets everything kept before every message (the synthesizer) gets it here too.
-                    // That is right whether it applies the reset or not: the tracker accepts every device ID,
-                    // The synthesizer may ignore a reset for another one.
+                    // That is right whether it applies the reset or not.
+                    // The tracker accepts every device ID, the synthesizer may ignore a reset for another one.
                     // Otherwise the reset makes everything kept before it meaningless, which saves messages
                     if (target.flushesBeforeEveryMessage) kept.flushAll();
                     else kept.forgetAll();
@@ -597,8 +598,8 @@ export function seek(
     }
 
     this.index = stopIndex;
-    // Without an active loop, a seek that reached the song end leaves the position at the end,
-    // And the next tick finishes the song like playback
+    // Without an active loop, a seek that reached the song end leaves the position at the end.
+    // The next tick finishes the song like playback
     const finished = !this.loopActive && stopIndex >= this.timing.endIndex;
     if (finished) {
         // After every restored value, so the stop really stops

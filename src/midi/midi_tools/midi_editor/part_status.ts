@@ -124,8 +124,9 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
         ? source.drumFlag ||
           BankSelectHacks.selectsXGDrumKit(source.programBankMSB)
         : source.patch.isGMGSDrum;
-    // The file has no kit for the other kind of part, and its bank would turn an XG part back at the next program
-    // Change. With a cleared patch the edit deletes the bank selects and program changes
+    // The file has no kit for the other kind of part.
+    // Its bank would turn an XG part back at the next program change.
+    // With a cleared patch the edit deletes the bank selects and program changes
     if (change?.patch === "clear" || isDrum !== (drumMap !== MELODIC_MAP))
         return {
             drumMap,
@@ -177,8 +178,8 @@ export function missingFromKit(ctx: EditContext, part: number, kit: PartKit) {
     const has = ctx.output.parts[part];
     const isXG = BankSelectHacks.isSystemXG(system);
     const { drumMap, patch, nextBank, toneMap, nextToneMap } = kit;
-    // A bank the part doesn't receive (any in GM, a melodic one on XG part 10) is not missing, it would be written
-    // Again and again
+    // A bank the part doesn't receive (any in GM, a melodic one on XG part 10) is not missing.
+    // It would be written again and again
     const isMSBMissing = (value: number, wanted: number) =>
         value !== wanted && acceptsBankMSB(false, system, part, wanted);
     const isLSBMissing = (value: number, wanted: number) =>
@@ -371,7 +372,7 @@ export function wantedTune(ctx: EditContext, part: number) {
 
 /**
  * The value a part's fine tune or key shift unit writes, worked out from the options and the file when it is written
- * (decision 3, see unitsOf):
+ * (see unitsOf):
  * - `fineTune`: with a fine tune option the part's tune without its whole semitones (they go into the note shifts),
  *   otherwise the file's fine tune of the part.
  * - `keyShift`: the locked key shift (0 when cleared, otherwise the file's), plus the part's note shift
@@ -409,14 +410,15 @@ export function tuningUnitValue(
               ? 0
               : source.keyShift;
     // The notes of the channel get the lead part's note shift, the part needs the difference to its own.
-    // A drum part has no key shift for it (GS ignores it, XG turns it into a pitch change), it plays the lead's
-    // Shift and handleEvent warns
+    // A drum part has no key shift for it (GS ignores it, XG turns it into a pitch change).
+    // It plays the lead's shift and handleEvent warns
     const lead =
         source.rxChannel < 0
             ? -1
             : leadPart(ctx.options, ctx.source, source.rxChannel);
-    // The lead's first note since the reset is still to come (handleEvent runs it after the other parts'), its fine
-    // Tune can move its note shift then. The key shift waits open, the lead's first note opens it again.
+    // The lead's first note since the reset is still to come (handleEvent runs it after the other parts').
+    // Its fine tune can move its note shift then.
+    // The key shift waits open, the lead's first note opens it again.
     // Without tuning units every note shift is 0, there is nothing to wait for
     if (
         ctx.options.tuningUnits &&

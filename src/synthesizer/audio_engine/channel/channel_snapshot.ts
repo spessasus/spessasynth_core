@@ -203,9 +203,8 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
         this.setBankMSB(snapshot.lookupPatch.bankMSB);
         this.setBankLSB(snapshot.lookupPatch.bankLSB);
         this.setIsGMGSDrum(snapshot.lookupPatch.isGMGSDrum);
-        // Note:
-        // On XG this program change can switch the drum map (Drum Setup 2)
-        // And send a channelParamChange event before the MIDI parameters below restore the saved map.
+        // On XG this program change can switch the drum map (Drum Setup 2).
+        // It then sends a channelParamChange event before the MIDI parameters below restore the saved map.
         // The final state is correct.
         this.programChange(snapshot.lookupPatch.program);
         // The bank selects that wait for the next program change

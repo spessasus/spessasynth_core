@@ -102,6 +102,7 @@ const PITCH_OFFSET_FINE_MAX_BYTE = 0xf8;
  */
 export function systemOf(syx: MIDIMessage): MIDISystem {
     // The return type is needed, without it the literals widen to string in an options object
+
     if (
         syx.statusByte !== MIDIMessageTypes.systemExclusive ||
         syx.data.length === 0

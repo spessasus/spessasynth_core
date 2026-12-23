@@ -340,7 +340,7 @@ export class EventCursor {
     }
 
     /**
-     * Inserts events for `placeForPart`, right before the current event or, after {@link passEvent},
+     * Inserts events for `putForPart`, right before the current event or, after {@link passEvent},
      * among the events written right after it. MIDI Port events (of a port wrap) are not passed to `onOutput`.
      * @param index The index the first event goes to, around the current event.
      * @param events The events.
@@ -359,7 +359,7 @@ export class EventCursor {
     }
 
     /**
-     * Deletes an event for `placeForPart`: only the closing MIDI Port event of the last port wrap,
+     * Deletes an event for `putForPart`: only the closing MIDI Port event of the last port wrap,
      * right before the insert point, when the next wrap joins it (see `insertOnPort`).
      * It is an event the walk wrote before. We allow this one edit behind the walk because it only joins the
      * editor's own wraps. The MIDI Port events of a wrap are not passed to `onOutput`, so a join never takes back

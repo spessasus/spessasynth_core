@@ -87,13 +87,13 @@ export function insertOnPort(
     const restore = portEvent(ticks, trackPort);
     let at = index;
     if (joins) {
-        // The messages go in place of the old restore. A new one closes the wrap,
+        // The messages go in place of the old restore and a new one closes the wrap.
         // The old one could have earlier ticks and would sort before the messages
         remove(index - 1);
         at--;
     } else {
         const start = [portEvent(ticks, port)];
-        // Without a port event before this one, the track would start on the wrapped port,
+        // Without a port event before this one, the track would start on the wrapped port.
         // So the track's port goes first. That's safe for a track without notes, it plays nothing.
         if (firstPort === -1 || firstPort >= index)
             start.unshift(portEvent(ticks, trackPort));
