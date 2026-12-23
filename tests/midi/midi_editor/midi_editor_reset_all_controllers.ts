@@ -1,5 +1,5 @@
 import { MIDIControllers } from "../../../src";
-import { MIDITestMaker } from "../../midi_file/midi_test_maker";
+import { MIDITestMaker } from "../../sound/midi_test_maker";
 import { logEventsTest } from "./log_events";
 
 const test = new MIDITestMaker("Reset All Controllers MIDI Editor Handling");
@@ -49,5 +49,3 @@ test.modify([
 ]);
 
 logEventsTest(test);
-
-await test.make();

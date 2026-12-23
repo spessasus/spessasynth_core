@@ -6,7 +6,9 @@ import eslintConfigPrettier from "eslint-config-prettier/flat";
 import eslint from "@eslint/js";
 
 export default defineConfig(
-    { ignores: ["dist", "tests/files", "tests/midi_file/output", "site"] },
+    {
+        ignores: ["dist", "tests/files", "tests/needs_files/vst/output", "site"]
+    },
     {
         files: ["**/*.{ts,tsx}"],
         extends: [

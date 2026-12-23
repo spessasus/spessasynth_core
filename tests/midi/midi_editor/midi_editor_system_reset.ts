@@ -3,7 +3,7 @@ import {
     MIDIUtils,
     type ModifyMIDIOptions
 } from "../../../src";
-import { MIDITestMaker } from "../../midi_file/midi_test_maker";
+import { MIDITestMaker } from "../../sound/midi_test_maker";
 import { runMIDIEditorTest } from "./run_midi_editor_test";
 
 // Patch + reverb locks, shared by most tests

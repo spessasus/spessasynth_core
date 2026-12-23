@@ -1,5 +1,5 @@
 import { type ModifyMIDIOptions, SpessaLog } from "../../../src";
-import type { MIDITestMaker } from "../../midi_file/midi_test_maker";
+import type { MIDITestMaker } from "../../sound/midi_test_maker";
 import { logEventsTest } from "./log_events";
 
 export function runMIDIEditorTest(

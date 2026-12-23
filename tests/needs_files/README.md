@@ -3,6 +3,8 @@
 These scripts don't belong to the tests, because they need a MIDI file or a sound bank from your computer, or only measure how fast something is.
 Run one with `npx tsx tests/needs_files/<folder>/<script>.ts` and the paths from the tables. Nearly all of them print what they need if a path is missing.
 
+`vst` renders the test songs with VST plugins and has its own README.
+
 ## midi
 
 | Script                        | Paths                  | What it does                                                                                                                   |

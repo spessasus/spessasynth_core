@@ -21,10 +21,10 @@
         "prepare": "husky",
         "prepublishOnly": "node -e \"const l=Object.entries(require('./package.json').dependencies).filter(([,v])=>/^(file|link):/.test(v));if(l.length){console.error('Linked locally: '+l.map(([k])=>k).join(', ')+'. Run npm run deps:npm before publishing.');process.exit(1)}\" && npm run format:check && npm run build",
         "test": "echo \"Error: no test specified\" && exit 1",
-        "test:midi:build-renderer": "tsx tests/midi_file/renderer/build.ts",
-        "test:midi:clean": "tsx tests/midi_file/clean.ts",
-        "test:midi:generate": "tsx tests/midi_file/generate_midi.ts",
-        "test:midi:render": "tsx tests/midi_file/render_audio.ts"
+        "test:midi:build-renderer": "tsx tests/needs_files/vst/renderer/build.ts",
+        "test:midi:clean": "tsx tests/needs_files/vst/clean.ts",
+        "test:midi:generate": "tsx tests/needs_files/vst/generate_midi.ts",
+        "test:midi:render": "tsx tests/needs_files/vst/render_audio.ts"
     },
     "repository": {
         "type": "git",

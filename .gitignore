@@ -72,4 +72,4 @@ out.*
 *.patch
 /tests/files/*
 !/tests/files/.gitignore
-/tests/midi_file/output
+/tests/needs_files/vst/output

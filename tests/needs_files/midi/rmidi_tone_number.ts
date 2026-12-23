@@ -1,4 +1,4 @@
-import { MIDITestMaker } from "../../midi_file/midi_test_maker";
+import { MIDITestMaker } from "../../sound/midi_test_maker";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { SoundBankLoader, SpessaLog } from "../../../src";
