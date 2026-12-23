@@ -5,14 +5,12 @@ import {
     BasicSoundBank,
     SampleTypes,
     SoundBankCloner,
-    SoundBankLoader,
     SpessaLog
 } from "../../src";
-import fs from "node:fs/promises";
+import { makeTestBank } from "../sound/test_bank";
 import { check, finish } from "../utils/check";
 
 // Checks the clone options and SoundBankCloner
-// Usage: tsx clone_test.ts [sf2 path for the copyFrom check]
 
 SpessaLog.setLogLevel(false, false, false);
 await BasicSoundBank.ready;
@@ -188,21 +186,24 @@ source.addPresets([p1, p2]);
 }
 
 // CopyFrom keeps the bank the same
-const path = process.argv[2];
-if (path) {
-    const file = await fs.readFile(path);
-    const bank = SoundBankLoader.fromArrayBuffer(
-        file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength)
-    );
+{
+    const bank = await makeTestBank();
+    const twin = new BasicPreset(bank);
+    twin.name = bank.presets[0].name;
+    twin.bankMSB = 100;
+    twin.createZone(bank.instruments[1]);
+    bank.addPresets([twin]);
     const copy = BasicSoundBank.copyFrom(bank);
     // Every preset is copied, even when names repeat
     check(
         copy.presets.length === bank.presets.length,
         `copyFrom keeps ${copy.presets.length} of ${bank.presets.length} presets`
     );
-    const a = new Uint8Array(bank.writeSF2());
-    const b = new Uint8Array(copy.writeSF2());
-    console.info("Written sizes:", a.length, b.length);
+    // The copy has the order of the presets, so only the size is the same
+    check(
+        copy.writeSF2().byteLength === bank.writeSF2().byteLength,
+        "nothing is missing or doubled in the written copy"
+    );
 }
 
 finish("clone_test");

@@ -1,6 +1,5 @@
 // The SF2 conversion rules of the bank model:
 // DMOD in SFe and SF2 files, the send rule, the modulation depth rule, DLS attenuation, the tracker bank and the type
-import { existsSync, readFileSync } from "node:fs";
 import {
     BasicMIDI,
     BasicSoundBank,
@@ -17,6 +16,8 @@ import {
     SpessaLog
 } from "../../../src";
 import { toSF2Generator } from "../../../src/soundbank/soundfont/sf2_compatibility";
+import { makeTestBank } from "../../sound/test_bank";
+import { buildITFile } from "../../utils/it_file_builder";
 import { check, finish, makeBank, sineSample } from "./sfe_test_utils";
 
 SpessaLog.infoEnabled = false;
@@ -540,111 +541,90 @@ for (const amount of [
 
 // The attenuation of a DLS file survives the conversions
 {
-    const path = "tests/files/sound_bank/gm.dls";
-    if (existsSync(path)) {
-        const file = readFileSync(path);
-        const input = file.buffer.slice(
-            file.byteOffset,
-            file.byteOffset + file.byteLength
+    const bank = await makeTestBank();
+    let attenuation = 0;
+    for (const { zones } of bank.instruments)
+        for (const zone of zones) {
+            zone.setGenerator(GeneratorTypes.initialAttenuation, attenuation);
+            attenuation += 7;
+        }
+    const attenuations = (bank: BasicSoundBank) =>
+        bank.instruments.flatMap((inst) =>
+            [inst.globalZone, ...inst.zones].map((z) =>
+                z.getGenerator(GeneratorTypes.initialAttenuation, -1)
+            )
         );
+    const dls = SoundBankLoader.fromArrayBuffer(bank.writeDLS());
+    const original = attenuations(dls);
+    const viaSF2 = attenuations(readAs(dls));
+    const viaDLS = attenuations(
+        SoundBankLoader.fromArrayBuffer(dls.writeDLS())
+    );
+    check(
+        original.length === viaSF2.length &&
+            original.every((v, i) => Math.abs(v - viaSF2[i]) <= 1),
+        "DLS to bank to SF2 to bank keeps the attenuation"
+    );
+    check(
+        original.length === viaDLS.length &&
+            original.every((v, i) => Math.abs(v - viaDLS[i]) <= 1),
+        "DLS to bank to DLS keeps the attenuation"
+    );
+    check(
+        original.some((v) => v !== 0 && v !== -1),
+        "the DLS file has attenuation to compare"
+    );
+}
+
+// The bank the tracker builds is an SFe bank written as SFe, and its attenuation is stable
+{
+    const types = new Array<string>();
+    // eslint-disable-next-line @typescript-eslint/unbound-method
+    const original = BasicSoundBank.prototype.writeSFe;
+    BasicSoundBank.prototype.writeSFe = function (
+        this: BasicSoundBank,
+        ...args
+    ) {
+        types.push(this.type);
+        return original.apply(this, args);
+    };
+    let midi: BasicMIDI;
+    try {
+        midi = BasicMIDI.fromArrayBuffer(buildITFile().buffer, "test.it");
+    } finally {
+        BasicSoundBank.prototype.writeSFe = original;
+    }
+    check(
+        types.length === 1 && types[0] === "sfe",
+        `the tracker bank is typed and written as SFe (${types.join(",")})`
+    );
+    const embedded = midi.embeddedSoundBank;
+    check(embedded !== undefined, "the tracker module has an embedded bank");
+    if (embedded) {
         const attenuations = (bank: BasicSoundBank) =>
             bank.instruments.flatMap((inst) =>
                 [inst.globalZone, ...inst.zones].map((z) =>
                     z.getGenerator(GeneratorTypes.initialAttenuation, -1)
                 )
             );
-        const dls = SoundBankLoader.fromArrayBuffer(input);
-        const original = attenuations(dls);
-        const viaSF2 = attenuations(readAs(dls));
-        const viaDLS = attenuations(
-            SoundBankLoader.fromArrayBuffer(dls.writeDLS())
+        const first = SoundBankLoader.fromArrayBuffer(embedded);
+        const second = readAs(first);
+        check(
+            attenuations(first).join(",") === attenuations(second).join(","),
+            "the attenuation of the embedded bank is stable on a second read"
         );
         check(
-            original.length === viaSF2.length &&
-                original.every((v, i) => Math.abs(v - viaSF2[i]) <= 1),
-            "DLS to bank to SF2 to bank keeps the attenuation"
+            attenuations(first).some((v) => v > 0),
+            "the embedded bank has an attenuation"
+        );
+        // The RMIDI reader finds the SFe bank again
+        const rmi = BasicMIDI.fromArrayBuffer(
+            midi.writeRMIDI(embedded, { correctBankOffset: false })
         );
         check(
-            original.length === viaDLS.length &&
-                original.every((v, i) => Math.abs(v - viaDLS[i]) <= 1),
-            "DLS to bank to DLS keeps the attenuation"
+            rmi.embeddedSoundBank?.byteLength === embedded.byteLength,
+            "an RMI made from the tracker module keeps its SFe bank"
         );
-        check(
-            original.some((v) => v !== 0 && v !== -1),
-            "the DLS file has attenuation to compare"
-        );
-    } else {
-        console.info(
-            "  skip DLS attenuation, tests/files/sound_bank/gm.dls is missing"
-        );
-    }
-}
-
-// The bank the tracker builds is an SFe bank written as SFe, and its attenuation is stable
-{
-    const path = "tests/files/it_support/work_eek/surasshu_-_eek.it";
-    if (existsSync(path)) {
-        const file = readFileSync(path);
-        const types = new Array<string>();
-        // eslint-disable-next-line @typescript-eslint/unbound-method
-        const original = BasicSoundBank.prototype.writeSFe;
-        BasicSoundBank.prototype.writeSFe = function (
-            this: BasicSoundBank,
-            ...args
-        ) {
-            types.push(this.type);
-            return original.apply(this, args);
-        };
-        let midi: BasicMIDI;
-        try {
-            midi = BasicMIDI.fromArrayBuffer(
-                file.buffer.slice(
-                    file.byteOffset,
-                    file.byteOffset + file.byteLength
-                ),
-                path
-            );
-        } finally {
-            BasicSoundBank.prototype.writeSFe = original;
-        }
-        check(
-            types.length === 1 && types[0] === "sfe",
-            `the tracker bank is typed and written as SFe (${types.join(",")})`
-        );
-        const embedded = midi.embeddedSoundBank;
-        check(
-            embedded !== undefined,
-            "the tracker module has an embedded bank"
-        );
-        if (embedded) {
-            const attenuations = (bank: BasicSoundBank) =>
-                bank.instruments.flatMap((inst) =>
-                    [inst.globalZone, ...inst.zones].map((z) =>
-                        z.getGenerator(GeneratorTypes.initialAttenuation, -1)
-                    )
-                );
-            const first = SoundBankLoader.fromArrayBuffer(embedded);
-            const second = readAs(first);
-            check(
-                attenuations(first).join(",") ===
-                    attenuations(second).join(","),
-                "the attenuation of the embedded bank is stable on a second read"
-            );
-            check(
-                attenuations(first).some((v) => v > 0),
-                "the embedded bank has an attenuation"
-            );
-            // The RMIDI reader finds the SFe bank again
-            const rmi = BasicMIDI.fromArrayBuffer(
-                midi.writeRMIDI(embedded, { correctBankOffset: false })
-            );
-            check(
-                rmi.embeddedSoundBank?.byteLength === embedded.byteLength,
-                "an RMI made from the tracker module keeps its SFe bank"
-            );
-        }
-    } else {
-        console.info("  skip tracker, the module is missing");
     }
 }
 
@@ -716,22 +696,14 @@ for (const amount of [
         a.every((m) => b.some((n) => Modulator.isIdentical(m, n, true)));
 
     // An SF2 file without DMOD gets the list of a new bank
-    const path = "tests/files/sound_bank/gm.sf2";
-    if (existsSync(path)) {
-        const file = readFileSync(path);
-        const read = SoundBankLoader.fromArrayBuffer(
-            file.buffer.slice(
-                file.byteOffset,
-                file.byteOffset + file.byteLength
-            )
-        );
-        check(
-            sameList(read.defaultModulators, list),
-            `an SF2 file without DMOD gets exactly the list of a new bank (${read.defaultModulators.length} modulators)`
-        );
-    } else {
-        console.info("  skip SF2 without DMOD, gm.sf2 is missing");
-    }
+    const testBank = await makeTestBank();
+    const read = SoundBankLoader.fromArrayBuffer(
+        testBank.writeSF2({ writeDefaultModulators: false })
+    );
+    check(
+        sameList(read.defaultModulators, list),
+        `an SF2 file without DMOD gets exactly the list of a new bank (${read.defaultModulators.length} modulators)`
+    );
 
     // The list of section 7.3 plus one modulator survives as SF2
     const extra = new Modulator(

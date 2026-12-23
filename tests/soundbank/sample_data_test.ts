@@ -6,12 +6,11 @@ import {
     SoundBankLoader,
     SpessaLog
 } from "../../src";
-import fs from "node:fs/promises";
+import { makeTestBank } from "../sound/test_bank";
 import { joinBytes } from "./sfe_file_builder";
 import { check, checkQuiet, finish } from "../utils/check";
 
 // Checks loading without sample data, loading with views, sample lengths and stored data
-// Usage: tsx sample_data_test.ts <bank paths...> (SF2, SF3, SFe or DLS)
 
 SpessaLog.setLogLevel(false, false, false);
 await BasicSoundBank.ready;
@@ -50,12 +49,13 @@ const describe = (s: BasicSample) =>
 const write = (b: BasicSoundBank) =>
     new Uint8Array(b.writeSF2({ writeExtendedLimits: true }));
 
-for (const path of process.argv.slice(2)) {
-    const file = await fs.readFile(path);
-    const buffer = file.buffer.slice(
-        file.byteOffset,
-        file.byteOffset + file.byteLength
-    );
+const testBank = await makeTestBank();
+for (const [path, buffer] of [
+    ["SF2", testBank.writeSF2()],
+    ["SF3", testBank.writeSF3()],
+    ["SFe", testBank.writeSFe()],
+    ["DLS", testBank.writeDLS()]
+] as const) {
     const start = performance.now();
     const full = SoundBankLoader.fromArrayBuffer(buffer);
     const fullTime = performance.now() - start;

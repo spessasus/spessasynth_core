@@ -5,7 +5,6 @@
 // Also the XG and GS alias fixes, the XG MW LFO PMOD DEPTH cap and the default controller values
 // Also the part mode messages, XG channel 10 with the bank MSB 126, the GS system mode set and the depth aliases
 // Also the User Drum Set, cut off drum System Exclusive messages and locked drum kits
-import { readFileSync } from "node:fs";
 import {
     BasicInstrument,
     BasicPreset,
@@ -18,11 +17,11 @@ import {
     Modulator,
     ModulatorControllerSources,
     ModulatorSource,
-    SoundBankLoader,
     SpessaLog,
     SPESSASYNTH_DEFAULT_MODULATORS,
     SpessaSynthProcessor
 } from "../../../src";
+import { makeTestBank } from "../../sound/test_bank";
 import {
     check,
     finish,
@@ -446,13 +445,7 @@ console.info("XG alias fixes:");
         effectsEnabled: false,
         eventsEnabled: false
     });
-    const sf = readFileSync("tests/files/sound_bank/gm.sf2");
-    synth.soundBankManager.addSoundBank(
-        SoundBankLoader.fromArrayBuffer(
-            sf.buffer.slice(sf.byteOffset, sf.byteOffset + sf.byteLength)
-        ),
-        "main"
-    );
+    synth.soundBankManager.addSoundBank(await makeTestBank(), "main");
     await synth.ready;
     const channel = synth.midiChannels[0];
     synth.systemExclusive([0x43, 0x10, 0x4c, 0x08, 0x00, 0x14, 77, 0xf7]);
@@ -489,13 +482,7 @@ console.info("XG alias fixes:");
 console.info("GS and RP-015 fixes:");
 {
     const synth = new SpessaSynthProcessor(SAMPLE_RATE);
-    const sf = readFileSync("tests/files/sound_bank/gm.sf2");
-    synth.soundBankManager.addSoundBank(
-        SoundBankLoader.fromArrayBuffer(
-            sf.buffer.slice(sf.byteOffset, sf.byteOffset + sf.byteLength)
-        ),
-        "main"
-    );
+    synth.soundBankManager.addSoundBank(await makeTestBank(), "main");
     await synth.ready;
     const channel = synth.midiChannels[0];
     synth.systemExclusive([
@@ -542,13 +529,7 @@ console.info(
 );
 {
     const synth = new SpessaSynthProcessor(SAMPLE_RATE);
-    const sf = readFileSync("tests/files/sound_bank/gm.sf2");
-    synth.soundBankManager.addSoundBank(
-        SoundBankLoader.fromArrayBuffer(
-            sf.buffer.slice(sf.byteOffset, sf.byteOffset + sf.byteLength)
-        ),
-        "main"
-    );
+    synth.soundBankManager.addSoundBank(await makeTestBank(), "main");
     await synth.ready;
     const gs = (address: number[], data: number[]) => {
         const body = [...address, ...data];
@@ -797,13 +778,7 @@ console.info("Bank select and NRPN in GM:");
 console.info("Part mode, bank MSB 126, system mode set and depth aliases:");
 {
     const synth = new SpessaSynthProcessor(SAMPLE_RATE);
-    const sf = readFileSync("tests/files/sound_bank/gm.sf2");
-    synth.soundBankManager.addSoundBank(
-        SoundBankLoader.fromArrayBuffer(
-            sf.buffer.slice(sf.byteOffset, sf.byteOffset + sf.byteLength)
-        ),
-        "main"
-    );
+    synth.soundBankManager.addSoundBank(await makeTestBank(), "main");
     await synth.ready;
     const gs = (address: number[], data: number[]) => {
         const body = [...address, ...data];

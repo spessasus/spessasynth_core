@@ -1,36 +1,51 @@
 import {
+    BasicInstrument,
+    BasicPreset,
     BasicSoundBank,
+    EmptySample,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor
 } from "../../src";
-import fs from "node:fs/promises";
 import { check, finish } from "../utils/check";
+import { encodeVorbis } from "../utils/encode_vorbis";
 
 // Checks SynthProcessorOptions.decodedSampleBudget: the decoded data stays under the budget
 // And the output is the same as without a budget (released samples decode to the same data)
-// Usage: tsx decoded_budget_test.ts <sf2 or sf3 path>
 
 SpessaLog.setLogLevel(false, false, false);
 await BasicSoundBank.ready;
 
-const path = process.argv[2];
-if (!path) {
-    console.info("Usage: tsx decoded_budget_test.ts <sf2 or sf3 path>");
-    process.exit(1);
-}
-const file = await fs.readFile(path);
-const buffer = file.buffer.slice(
-    file.byteOffset,
-    file.byteOffset + file.byteLength
-);
-
 const rate = 44_100;
+const programs = 12;
+// Two of the samples fit, a third one is over it
 const budget = 512 * 1024;
+
+// Each program plays its own compressed sample of one second
+const testBank = new BasicSoundBank();
+for (let program = 0; program < programs; program++) {
+    const wave = Float32Array.from(
+        { length: rate },
+        (_, i) => 0.5 * Math.sin((2 * Math.PI * 110 * (program + 1) * i) / rate)
+    );
+    const sample = new EmptySample();
+    sample.name = `Sine ${program}`;
+    sample.setRawData(await encodeVorbis([wave], rate), rate);
+    const instrument = new BasicInstrument();
+    instrument.createZone(sample);
+    const preset = new BasicPreset(testBank);
+    preset.program = program;
+    preset.createZone(instrument);
+    testBank.addSamples([sample]);
+    testBank.addInstruments([instrument]);
+    testBank.addPresets([preset]);
+}
+testBank.flush();
+const file = testBank.writeSF3();
 
 const renderSong = (decodedSampleBudget: number) => {
     // A fresh bank each time, so no decoded data carries over
-    const bank = SoundBankLoader.fromArrayBuffer(buffer);
+    const bank = SoundBankLoader.fromArrayBuffer(file);
     const proc = new SpessaSynthProcessor(rate, { decodedSampleBudget });
     proc.soundBankManager.addSoundBank(bank, "main");
     const left = new Float32Array(128);
@@ -39,17 +54,19 @@ const renderSong = (decodedSampleBudget: number) => {
     let peak = 0;
     // Walk the programs twice so released samples play again
     for (let pass = 0; pass < 2; pass++) {
-        for (let program = 0; program < 128; program += 3) {
+        for (let program = 0; program < programs; program++) {
             proc.programChange(0, program);
-            proc.noteOn(0, 40 + (program % 40), 100);
-            proc.noteOn(9, 35 + (program % 40), 100);
+            proc.programChange(1, (program + 5) % programs);
+            proc.noteOn(0, 60, 100);
+            proc.noteOn(1, 60, 100);
             for (let q = 0; q < 40; q++) {
                 left.fill(0);
                 right.fill(0);
                 proc.process(left, right, 0, 128);
-                out.push(left[0], left[64], right[127]);
+                out.push(...left, ...right);
             }
-            proc.noteOff(0, 40 + (program % 40));
+            proc.noteOff(0, 60);
+            proc.noteOff(1, 60);
             peak = Math.max(peak, proc.decodedSampleBytes);
         }
     }
@@ -65,20 +82,17 @@ const limited = renderSong(budget);
 
 check(free.peak === 0, "no budget means no tracking");
 check(
-    limited.peak <= budget + 4 * 1024 * 1024,
-    `tracked decoded data peaks at ${(limited.peak / 1024).toFixed(0)} kB (budget ${budget / 1024} kB, one sample may go over)`
+    limited.peak > 0 && limited.peak <= budget,
+    `tracked decoded data peaks at ${(limited.peak / 1024).toFixed(0)} kB (budget ${budget / 1024} kB)`
 );
-// A bank whose samples core can't decode, such as FLAC ones, plays as silence and has nothing to release
-if (free.decodedNow === 0) {
-    console.info(
-        "SKIP: no sample of this bank decodes, so the budget has nothing to limit"
-    );
-} else {
-    check(
-        limited.decodedNow < free.decodedNow,
-        `fewer samples stay decoded: ${limited.decodedNow} with the budget, ${free.decodedNow} without`
-    );
-}
+check(
+    limited.decodedNow === 2 && free.decodedNow === programs,
+    `fewer samples stay decoded: ${limited.decodedNow} with the budget, ${free.decodedNow} without`
+);
+check(
+    free.out.some((point) => Math.abs(point) > 0.02),
+    "the programs can be heard"
+);
 let same = free.out.length === limited.out.length;
 for (let i = 0; same && i < free.out.length; i++) {
     same = free.out[i] === limited.out[i];

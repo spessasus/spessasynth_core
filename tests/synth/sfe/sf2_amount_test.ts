@@ -1,14 +1,15 @@
 // A send modulator of the default form is written to SF2 as a fifth, rounded, in zones and in DMOD
 // An SF2 round trip is not exact, but the second one is stable
-import { readFileSync } from "node:fs";
 import {
     GeneratorTypes,
     MIDIControllers,
     Modulator,
+    ModulatorControllerSources,
     ModulatorCurveTypes,
     ModulatorSource,
     SoundBankLoader
 } from "../../../src";
+import { makeTestBank } from "../../sound/test_bank";
 import { check, finish } from "./sfe_test_utils";
 
 type SendDestination =
@@ -35,10 +36,9 @@ const send = (
         0
     );
 
-const load = () =>
-    SoundBankLoader.fromArrayBuffer(
-        readFileSync("tests/files/sound_bank/gm.sf2").buffer
-    );
+const testBank = await makeTestBank();
+const testFile = testBank.writeSF2();
+const load = () => SoundBankLoader.fromArrayBuffer(testFile);
 
 const sendOf = (
     bank: ReturnType<typeof load>,
@@ -112,7 +112,32 @@ check(
 );
 
 // A file read, written and read again: the second time nothing changes
-const first = SoundBankLoader.fromArrayBuffer(load().writeSF2());
+const changed = load();
+for (const [i, instrument] of changed.instruments.entries())
+    for (const zone of instrument.zones)
+        zone.setModulators([
+            send(101 * i),
+            send(-53 * i, GeneratorTypes.chorusEffectsSend),
+            new Modulator(
+                new ModulatorSource(
+                    MIDIControllers.modulationWheel,
+                    ModulatorCurveTypes.linear,
+                    true
+                ),
+                new ModulatorSource(
+                    ModulatorControllerSources.modulationDepthRange
+                ),
+                GeneratorTypes.vibLfoToPitch,
+                1504 + i
+            ),
+            new Modulator(
+                new ModulatorSource(ModulatorControllerSources.noteOnVelocity),
+                new ModulatorSource(),
+                GeneratorTypes.attackVolEnv,
+                -479 * i
+            )
+        ]);
+const first = SoundBankLoader.fromArrayBuffer(changed.writeSF2());
 const second = SoundBankLoader.fromArrayBuffer(first.writeSF2());
 const sends = (b: ReturnType<typeof load>) =>
     [...b.instruments, ...b.presets].flatMap((e) =>
@@ -123,8 +148,13 @@ const sends = (b: ReturnType<typeof load>) =>
         )
     );
 check(
+    sends(first).length === sends(changed).length &&
+        sends(first).join("|") !== sends(changed).join("|"),
+    "the first file rounds some amounts and keeps every modulator"
+);
+check(
     sends(first).join("|") === sends(second).join("|"),
-    "all modulators of gm.sf2 are stable after one round trip"
+    "all modulators are stable after one round trip"
 );
 check(
     new Modulator().destination === GeneratorTypes.invalid &&

@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
 import {
+    BasicInstrument,
+    BasicPreset,
     BasicSoundBank,
     type BasicZone,
     CustomCurve,
@@ -26,6 +27,7 @@ import {
     writeDword,
     writeWord
 } from "../../../src/utils/byte_functions/little_endian";
+import { makeTestBank } from "../../sound/test_bank";
 import {
     check,
     finish,
@@ -1083,17 +1085,33 @@ console.info("Item 7: unknown transforms and destinations");
     );
 }
 
-console.info("gm.sf2 round trips:");
+console.info("SF2 round trips:");
 {
-    const file = readFileSync("tests/files/sound_bank/gm.sf2");
-    const load = () =>
-        SoundBankLoader.fromArrayBuffer(
-            file.buffer.slice(
-                file.byteOffset,
-                file.byteOffset + file.byteLength
-            )
-        );
-    const original = load();
+    // One zone for each attenuation, and one for each preset
+    const bank = await makeTestBank();
+    const attenuated = new BasicInstrument();
+    for (let i = 0; i <= 1440; i++) attenuated.createZone(bank.samples[0]);
+    const preset = new BasicPreset(bank);
+    preset.bankMSB = 100;
+    preset.createZone(attenuated);
+    bank.addInstruments([attenuated]);
+    bank.addPresets([preset]);
+    for (const { zones } of [attenuated, ...bank.presets])
+        for (const zone of zones)
+            zone.setGenerator(GeneratorTypes.initialAttenuation, 1);
+    // The writer never stores most of the values, so they are put into the file
+    const file = new Uint8Array(bank.writeSF2());
+    for (const chunkName of ["igen", "pgen"]) {
+        const [payload] = chunksOf(file, chunkName);
+        let value = 0;
+        for (let i = 0; i < payload.length; i += 4) {
+            if (payload[i] !== GeneratorTypes.initialAttenuation) continue;
+            payload[i + 2] = value & 0xff;
+            payload[i + 3] = value >> 8;
+            value++;
+        }
+    }
+    const original = SoundBankLoader.fromArrayBuffer(file.buffer);
     const roundTripped = SoundBankLoader.fromArrayBuffer(original.writeSF2());
     const second = SoundBankLoader.fromArrayBuffer(roundTripped.writeSF2());
     const viaSFe = SoundBankLoader.fromArrayBuffer(
@@ -1119,7 +1137,7 @@ console.info("gm.sf2 round trips:");
         }
         return out;
     };
-    const fileBefore = stored(new Uint8Array(file));
+    const fileBefore = stored(file);
     const fileAfter = stored(new Uint8Array(original.writeSF2()));
     const fileSecond = stored(new Uint8Array(roundTripped.writeSF2()));
     const predicted = fileBefore.map((f) =>
@@ -1191,7 +1209,7 @@ console.info("gm.sf2 round trips:");
     };
     const first = compare(original, roundTripped);
     console.info(
-        `  gm.sf2 to SF2 and back: ${first.values} generator values, ${first.changedAttenuation} attenuation values changed (largest change ${first.maxAttenuation} cB), ${first.otherDifferences} other differences`
+        `  SF2 to SF2 and back: ${first.values} generator values, ${first.changedAttenuation} attenuation values changed (largest change ${first.maxAttenuation} cB), ${first.otherDifferences} other differences`
     );
     check(
         first.maxAttenuation <= 1 && first.otherDifferences === 0,
@@ -1205,7 +1223,7 @@ console.info("gm.sf2 round trips:");
     );
     const viaSFeCompare = compare(original, viaSFe);
     console.info(
-        `  gm.sf2 to SFe to SF2: ${viaSFeCompare.changedAttenuation} attenuation values changed (largest change ${viaSFeCompare.maxAttenuation} cB), ${viaSFeCompare.otherDifferences} other differences`
+        `  SF2 to SFe to SF2: ${viaSFeCompare.changedAttenuation} attenuation values changed (largest change ${viaSFeCompare.maxAttenuation} cB), ${viaSFeCompare.otherDifferences} other differences`
     );
     check(
         viaSFeCompare.maxAttenuation <= 1 &&
