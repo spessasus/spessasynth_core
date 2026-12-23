@@ -1,28 +1,26 @@
-import type { ChannelModification, ModifyMIDIOptions } from "./types";
+import type {
+    ChannelModification,
+    GlobalOptions,
+    ModifyMIDIOptions
+} from "./types";
+import { EFFECT_OPTIONS } from "./edit_rules";
 import { checkLockedValues } from "./write_for_part";
 import { checkBlockedControllers } from "./blocked_controllers";
 import { checkSetupValues } from "./generate_setup";
 
 /**
- * Checks if an effect option has new values.
- * @param effect The option.
- */
-function isSet(effect: unknown) {
-    return Boolean(effect) && effect !== "clear";
-}
-
-/**
- * Checks if the options set an XG effect.
+ * Checks if the options have new values for an effect of a system.
  * @param options The options.
+ * @param system The system.
  * @internal
  */
-export function setsXGEffects(options: Omit<ModifyMIDIOptions, "channels">) {
-    return (
-        isSet(options.xgReverbParams) ||
-        isSet(options.xgChorusParams) ||
-        isSet(options.xgVariationParams) ||
-        [...(options.xgInsertionParams?.values() ?? [])].some((p) => isSet(p))
-    );
+export function setsEffects(options: GlobalOptions, system: "gs" | "xg") {
+    const effects: unknown[] = Object.values(EFFECT_OPTIONS)
+        .filter((option) => option.startsWith(system))
+        .map((option) => options[option]);
+    if (system === "xg")
+        effects.push(...(options.xgInsertionParams?.values() ?? []));
+    return effects.some((effect) => Boolean(effect) && effect !== "clear");
 }
 
 /**
@@ -76,15 +74,8 @@ export function parseEditOptions(
         }
     }
 
-    const hasXGEffects = all.some((o) => setsXGEffects(o));
-    const hasGSEffects = all.some(
-        (o) =>
-            isSet(o.gsReverbParams) ||
-            isSet(o.gsChorusParams) ||
-            isSet(o.gsDelayParams) ||
-            isSet(o.gsEqualizerParams) ||
-            isSet(o.gsInsertionParams)
-    );
+    const hasXGEffects = all.some((o) => setsEffects(o, "xg"));
+    const hasGSEffects = all.some((o) => setsEffects(o, "gs"));
 
     // Are only xg changes requested?
     const xgOnly = hasXGEffects && !hasGSEffects;

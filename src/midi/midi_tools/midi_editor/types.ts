@@ -446,10 +446,16 @@ export interface PartStatus {
 }
 
 /**
+ * The options that don't belong to a channel.
+ * @internal
+ */
+export type GlobalOptions = Omit<ModifyMIDIOptions, "channels">;
+
+/**
  * The modify options, parsed once for the whole edit.
  * @internal
  */
-export interface EditOptions extends Omit<ModifyMIDIOptions, "channels"> {
+export interface EditOptions extends GlobalOptions {
     /**
      * The modified channels, without the cleared ones.
      */

@@ -3,6 +3,7 @@ import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
+import { selectionControllers } from "../state_tracker/controller_rules";
 import type { TrackedPart } from "../state_tracker/tracked_part";
 import type { EditContext } from "./types";
 import { type EventDecision, outputSystem, playingParts } from "./edit_rules";
@@ -173,15 +174,7 @@ function handleDataEntry(
     const readers = playing.filter((part) => reading.has(part));
     if (readers.length === 0) return;
     const reader = source.parts[readers[0]];
-    const [msbCC, lsbCC] = reader.isRegistered
-        ? ([
-              MIDIControllers.registeredParameterMSB,
-              MIDIControllers.registeredParameterLSB
-          ] as const)
-        : ([
-              MIDIControllers.nonRegisteredParameterMSB,
-              MIDIControllers.nonRegisteredParameterLSB
-          ] as const);
+    const [msbCC, lsbCC] = selectionControllers(reader.isRegistered);
     let sameSelection = true;
     let restoreMSB = false;
     let restoreLSB = false;
@@ -196,15 +189,7 @@ function handleDataEntry(
         const inOutput = output.parts[part];
         // A mode switch restores both, as a device may not remember the other mode's selection
         const modeSwitch = inOutput.isRegistered !== inFile.isRegistered;
-        const [ownMSB, ownLSB] = inFile.isRegistered
-            ? ([
-                  MIDIControllers.registeredParameterMSB,
-                  MIDIControllers.registeredParameterLSB
-              ] as const)
-            : ([
-                  MIDIControllers.nonRegisteredParameterMSB,
-                  MIDIControllers.nonRegisteredParameterLSB
-              ] as const);
+        const [ownMSB, ownLSB] = selectionControllers(inFile.isRegistered);
         if (
             modeSwitch ||
             inOutput.controllers[ownMSB] !== inFile.controllers[ownMSB]

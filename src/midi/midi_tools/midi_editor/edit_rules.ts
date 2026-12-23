@@ -22,14 +22,10 @@ import type {
     ChannelModification,
     EditContext,
     EditOptions,
-    ModifyMIDIOptions
+    GlobalOptions
 } from "./types";
-import { canWriteRxLock } from "./lock_units";
-import {
-    isUserDrumLocked,
-    shouldClearChannelDrum,
-    shouldClearMapDrum
-} from "./locks";
+import { canWriteRxLock, drumOption, lockedPatch } from "./lock_units";
+import { drumSetupReaches } from "../state_tracker/part_rules";
 
 /**
  * What one voice message of the file becomes in the edited file, decided from the file and the options, and for a map drum setup the drum maps of the edited file.
@@ -83,8 +79,10 @@ const ALL_NOTES_OFF: EventDecision = { kind: "allNotesOff" };
 
 /**
  * The option that replaces each effect, its file messages are deleted when it is set (or cleared).
+ * The XG insertion effects have one for all of them (`xgInsertionParams`), so they are not here.
+ * @internal
  */
-const EFFECT_OPTIONS = {
+export const EFFECT_OPTIONS = {
     "GS Reverb Param": "gsReverbParams",
     "GS Chorus Param": "gsChorusParams",
     "GS Delay Param": "gsDelayParams",
@@ -94,7 +92,7 @@ const EFFECT_OPTIONS = {
     "XG Chorus Param": "xgChorusParams",
     "XG Variation Param": "xgVariationParams"
 } as const satisfies Partial<
-    Record<AnalyzedMessage.Any["type"], keyof ModifyMIDIOptions>
+    Record<AnalyzedMessage.Any["type"], keyof GlobalOptions>
 >;
 
 /**
@@ -283,7 +281,7 @@ export function decideEvent(
     const lead = leadOf(playing, channel);
     let leadDecision = KEEP;
     let keeps = false;
-    let unrestored: UnrestoredPart[] | undefined;
+    const unrestored = new Array<UnrestoredPart>();
     for (const part of playing) {
         const decision = decidePart(options, source.parts[part], e);
         if (part === lead) leadDecision = decision;
@@ -295,24 +293,21 @@ export function decideEvent(
             }
 
             case "allNotesOff": {
-                (unrestored ??= []).push({ part, parameter: "poly mode" });
+                unrestored.push({ part, parameter: "poly mode" });
                 break;
             }
 
             case "delete":
             case "deleteDataEntry": {
                 if (decision.unrestored !== undefined)
-                    (unrestored ??= []).push({
-                        part,
-                        parameter: decision.unrestored
-                    });
+                    unrestored.push({ part, parameter: decision.unrestored });
             }
         }
     }
     // Every playing part drops it, they all decide the same kind for one message
     if (!keeps) return leadDecision;
     if (leadDecision.kind === "retune") return leadDecision;
-    return unrestored === undefined
+    return unrestored.length === 0
         ? KEEP
         : ({ kind: "keep", unrestored } satisfies EventDecision);
 }
@@ -376,14 +371,13 @@ function decidePart(
             switch (data.type) {
                 case "Channel Drum Setup": {
                     // The tracker doesn't follow drum setups, so there is never a value to write back
-                    return shouldClearChannelDrum(
-                        options.channelChanges,
-                        part.channel,
+                    return drumOption(
+                        change?.drumParams,
                         data.key,
                         data.parameter
-                    )
-                        ? { kind: "deleteDataEntry", unrestored: "drum setup" }
-                        : KEEP;
+                    ) === undefined
+                        ? KEEP
+                        : { kind: "deleteDataEntry", unrestored: "drum setup" };
                 }
 
                 case "Controller Change": {
@@ -499,14 +493,11 @@ export function decideEntry(
     }
     switch (syx.type) {
         case "Map Drum Setup": {
-            // Deleted only when every part on its map locks or clears it
             return shouldClearMapDrum(
                 options,
                 source.parts.length,
                 drumMapOf,
-                syx.drumMap,
-                syx.key,
-                syx.parameter
+                syx
             )
                 ? "drop"
                 : "keep";
@@ -563,17 +554,50 @@ export function decideEntry(
         }
 
         case "User Drum Setup": {
-            return isUserDrumLocked(
-                options.userDrumParams,
-                syx.drumSet,
+            return drumOption(
+                options.userDrumParams?.get(syx.drumSet),
                 syx.midiNote,
                 syx.parameter
-            )
-                ? "drop"
-                : "keep";
+            ) === undefined
+                ? "keep"
+                : "drop";
         }
     }
     return "keep";
+}
+
+/**
+ * Checks if a drum setup System Exclusive goes. It specifies a map rather than a channel, and like in the synth,
+ * it edits the key on every part whose drum map it reaches. So it goes only when every part on the map locks or
+ * clears the parameter. Otherwise it stays for the parts that don't, and the ones that lock it get their value back
+ * right after it (see `openWrittenUnits`). The walk still removes it when one of those has no channel of its own
+ * (see `handleSysEx`).
+ * Cleared parts play nothing and don't count. A map no part uses keeps the message.
+ * @param options The edit options.
+ * @param partCount The number of parts of the file.
+ * @param drumMapOf The drum map each part uses.
+ * @param setup The drum setup.
+ */
+function shouldClearMapDrum(
+    options: EditOptions,
+    partCount: number,
+    drumMapOf: (part: number) => number,
+    setup: AnalyzedMessage.MapDrumSetup
+) {
+    let reached = false;
+    // The synth applies map edits to the parts of every port
+    for (let part = 0; part < partCount; part++) {
+        if (
+            options.clearedChannels.has(part) ||
+            !drumSetupReaches(drumMapOf(part), setup.drumMap)
+        )
+            continue;
+        const drums = options.channelChanges.get(part)?.drumParams;
+        if (drumOption(drums, setup.key, setup.parameter) === undefined)
+            return false;
+        reached = true;
+    }
+    return reached;
 }
 
 /**
@@ -612,11 +636,7 @@ export function decideChannelParam(
     if (locked !== undefined && !keepsFileRx) return "drop";
     // A locked patch owns the drum mode too, like bank select.
     // A cleared patch only removes program changes and bank selects, the drum mode stays
-    if (
-        data.parameter === "drumMap" &&
-        channelChange?.patch &&
-        channelChange.patch !== "clear"
-    )
+    if (data.parameter === "drumMap" && lockedPatch(channelChange))
         return "drop";
     // TONE MAP-0 NUMBER picks the map of bank LSB 0, so it goes with the patch like the bank selects.
     // The synthesizer ignores it with a locked bank LSB too

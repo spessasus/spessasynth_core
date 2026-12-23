@@ -15,6 +15,7 @@ import {
     processSource,
     readSelection
 } from "./edit_rules";
+import { lockedPatch } from "./lock_units";
 import { nullSelection } from "./part_status";
 
 /**
@@ -126,9 +127,7 @@ export function needsReset(options: EditOptions) {
                     )
             ) ||
             // Add only when we have changes, removing them does not warrant the need for a gs reset.
-            [...options.channelChanges.values()].some(
-                (c) => c.patch && c.patch !== "clear"
-            ))
+            [...options.channelChanges.values()].some((c) => lockedPatch(c)))
     );
 }
 

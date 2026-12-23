@@ -9,7 +9,7 @@ import type { EditContext, MIDIModification } from "./types";
 import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
 import { generateSetup, setupPlacement } from "./generate_setup";
-import { type EditStep, optionsAt, parseModifications } from "./edit_steps";
+import { type EditStep, parseModifications } from "./edit_steps";
 import { lateXGWarning } from "./reset";
 import { finishSteps, lastStepTick, startSteps } from "./start_steps";
 import { createPartStatus, missingBankLocks } from "./part_status";
@@ -436,9 +436,12 @@ function clearedSystemSetup(
     trackPort: number
 ) {
     const { track, ticks } = setup;
+    // The options up to its tick, the walk can reach the track after a later step started
+    let { options } = ctx.steps[0];
+    for (const step of ctx.steps)
+        if (step.ticks <= ticks) options = step.options;
     const output = generateSetup(
-        // The options up to its tick, the walk can reach the track after a later step started
-        optionsAt(ctx.steps, ticks),
+        options,
         ticks,
         outputSystem(ctx),
         setupPlacement(ctx, track, trackPort)

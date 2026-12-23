@@ -8,11 +8,7 @@ import * as MIDIUtils from "../midi_utils";
 import type { UserDrumSetParameter } from "../../types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { GSEqualizerAddressMap, GSInsertionAddressMap } from "../sysex_data";
-import type {
-    ClearableParameter,
-    EditContext,
-    ModifyMIDIOptions
-} from "./types";
+import type { ClearableParameter, EditContext, GlobalOptions } from "./types";
 import type {
     GSChorusParameter,
     GSDelayParameter,
@@ -80,7 +76,7 @@ interface SetupPlacement {
  * @param options The global options.
  * @throws Error for a value that doesn't fit.
  */
-export function checkSetupValues(options: Omit<ModifyMIDIOptions, "channels">) {
+export function checkSetupValues(options: GlobalOptions) {
     for (const system of ["gs", "xg"] as const)
         generateSetup(
             {
@@ -124,7 +120,7 @@ export function setupPlacement(
  * @returns The setup messages.
  */
 export function generateSetup(
-    options: Omit<ModifyMIDIOptions, "channels">,
+    options: GlobalOptions,
     targetTicks: number,
     system: MIDISystem,
     placement: SetupPlacement

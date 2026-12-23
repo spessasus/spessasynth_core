@@ -15,7 +15,7 @@ import { warnOnce } from "./part_status";
 import { drumSetupReaches } from "../state_tracker/part_rules";
 import { MIDIControllers } from "../../enums";
 import { mapDrumWriteBacks, partSysExReaches } from "./write_for_part";
-import { shouldClearChannelDrum } from "./locks";
+import { drumOption } from "./lock_units";
 
 /**
  * Handles a system exclusive event, called by `handleEvent`.
@@ -95,12 +95,11 @@ export function handleSysEx(
                     if (
                         !ctx.options.clearedChannels.has(part) &&
                         drumSetupReaches(drumMapOf(part), syx.drumMap) &&
-                        !shouldClearChannelDrum(
-                            ctx.options.channelChanges,
-                            part,
+                        drumOption(
+                            ctx.options.channelChanges.get(part)?.drumParams,
                             syx.key,
                             syx.parameter
-                        )
+                        ) === undefined
                     )
                         losing.push(part);
                 warnOnce(
@@ -115,12 +114,9 @@ export function handleSysEx(
             // A part on the map that clears the parameter has no value to get back after it
             for (let part = 0; part < ctx.parts.length; part++) {
                 const drums = ctx.options.channelChanges.get(part)?.drumParams;
-                const noteParams =
-                    drums === "clear" ? drums : drums?.get(syx.key);
                 if (
                     !drumSetupReaches(drumMapOf(part), syx.drumMap) ||
-                    (noteParams !== "clear" &&
-                        noteParams?.[syx.parameter] !== "clear")
+                    drumOption(drums, syx.key, syx.parameter) !== "clear"
                 )
                     continue;
                 warnOnce(

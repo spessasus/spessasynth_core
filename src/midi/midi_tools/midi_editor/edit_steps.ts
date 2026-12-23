@@ -3,17 +3,20 @@ import * as DrumParameterUtils from "../../drum_parameter_utils";
 import * as MIDIPatchTools from "../../../soundbank/basic_soundbank/midi_patch_tools";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
 import { type MIDIController, MIDIControllers } from "../../enums";
-import type { DrumParameter } from "../../types";
+import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {
     ChannelModification,
     ClearableParameter,
     EditOptions,
+    GlobalOptions,
     MIDIModification,
     ModifyMIDIOptions
 } from "./types";
 import { parseEditOptions } from "./edit_options";
+import { EFFECT_OPTIONS } from "./edit_rules";
 import {
     drumKeyUnit,
+    drumOption,
     lockedPatch,
     type LockUnit,
     splitTune,
@@ -43,27 +46,11 @@ export interface EditStep {
     readonly setup: GlobalOptions | undefined;
 }
 
-type GlobalOptions = Omit<ModifyMIDIOptions, "channels">;
-
 type DrumKeyChange<P> = ClearableParameter<{
     [K in keyof P]?: ClearableParameter<P[K]>;
 }>;
 
 type DrumChange<P> = ClearableParameter<Map<number, DrumKeyChange<P>>>;
-
-/**
- * The options that a later step replaces whole and a setup writes.
- */
-const EFFECT_OPTIONS = [
-    "gsReverbParams",
-    "gsChorusParams",
-    "gsDelayParams",
-    "gsEqualizerParams",
-    "gsInsertionParams",
-    "xgReverbParams",
-    "xgChorusParams",
-    "xgVariationParams"
-] as const satisfies (keyof GlobalOptions)[];
 
 /**
  * An object without its undefined values, they change nothing.
@@ -130,9 +117,10 @@ function joinDrums<P extends DrumParameter>(
 function joinChannel(before: ChannelModification, change: ChannelModification) {
     const { controllers, midiParams, drumParams, ...replaced } = change;
     const joined: ChannelModification = { ...before, ...defined(replaced) };
-    if (change.patch && change.patch !== "clear") {
+    const patch = lockedPatch(change);
+    if (patch) {
         // It can be a preset, which has its whole sound bank with it
-        const { bankMSB, bankLSB, program, isGMGSDrum } = change.patch;
+        const { bankMSB, bankLSB, program, isGMGSDrum } = patch;
         joined.patch = { bankMSB, bankLSB, program, isGMGSDrum };
     }
     if (controllers)
@@ -152,30 +140,14 @@ function joinChannel(before: ChannelModification, change: ChannelModification) {
 }
 
 /**
- * The options in effect at a tick.
- * @param steps The steps.
- * @param ticks The tick.
- * @internal
- */
-export function optionsAt(steps: readonly EditStep[], ticks: number) {
-    let { options } = steps[0];
-    for (const step of steps) if (step.ticks <= ticks) options = step.options;
-    return options;
-}
-
-/**
  * Joins the options in effect with a later change to them. A value that the change leaves out stays.
  * Controllers, MIDI parameters, drum parameters and XG insertion effects are joined one by one,
  * a patch and every other effect is replaced whole.
  * @param before The options in effect, not changed.
  * @param change The change, not changed.
  * @returns The new options.
- * @internal
  */
-export function joinOptions(
-    before: ModifyMIDIOptions,
-    change: ModifyMIDIOptions
-) {
+function joinOptions(before: ModifyMIDIOptions, change: ModifyMIDIOptions) {
     const {
         channels,
         midiParams,
@@ -323,53 +295,24 @@ function checkFineTunes(
 
 /**
  * The parameters of a drum key that a step sets to another value.
- * @param before The key's options before the step.
- * @param after The key's options in the step.
+ * @param before The drum options before the step.
+ * @param key The MIDI note number.
+ * @param values The key's options in the step.
  */
-function changedDrumValues<P>(
-    before: DrumKeyChange<P> | undefined,
-    after: DrumKeyChange<P>
+function changedDrumValues<P extends DrumParameter>(
+    before: DrumChange<P> | undefined,
+    key: number,
+    values: DrumKeyChange<P>
 ) {
-    if (after === "clear") return [];
-    return (Object.keys(after) as (keyof P)[]).filter((parameter) => {
-        const value = after[parameter];
+    if (values === "clear") return [];
+    return (Object.keys(values) as (keyof P)[]).filter((parameter) => {
+        const value = values[parameter];
         return (
             value !== undefined &&
             value !== "clear" &&
-            (before === undefined ||
-                before === "clear" ||
-                before[parameter] !== value)
+            value !== drumOption(before, key, parameter)
         );
     });
-}
-
-/**
- * The key options of a drum map, undefined when there are none or all are cleared.
- * @param drums The drum options.
- * @param key The MIDI note number.
- */
-function drumKeyOf<P>(drums: DrumChange<P> | undefined, key: number) {
-    return drums === "clear" ? undefined : drums?.get(key);
-}
-
-/**
- * The drum key units of the locked drum parameters that a step changes.
- * @param part The part.
- * @param before The part's drum options before the step.
- * @param after The part's drum options in the step.
- */
-function changedDrumUnits(
-    part: number,
-    before: DrumChange<DrumParameter> | undefined,
-    after: DrumChange<DrumParameter> | undefined
-) {
-    if (after === undefined || after === "clear") return [];
-    return [...after].flatMap(([key, values]) =>
-        changedDrumValues(drumKeyOf(before, key), values).map((parameter) => ({
-            part,
-            unit: drumKeyUnit(key, parameter)
-        }))
-    );
 }
 
 /**
@@ -438,14 +381,22 @@ function changedUnits(before: EditOptions, after: EditOptions) {
                 // The synthesizer resets the drum parameters on a program change, so a new patch needs all of them
                 if (patchChanged || (unit === "patch" && mapChanged))
                     changed.push({ part, unit });
-                else if (unit === "drums")
-                    changed.push(
-                        ...changedDrumUnits(
-                            part,
+                else if (unit === "drums") {
+                    const drums = change.drumParams;
+                    if (drums === undefined || drums === "clear") continue;
+                    for (const [key, values] of drums) {
+                        const parameters = changedDrumValues<DrumParameter>(
                             old?.drumParams,
-                            change.drumParams
-                        )
-                    );
+                            key,
+                            values
+                        );
+                        for (const parameter of parameters)
+                            changed.push({
+                                part,
+                                unit: drumKeyUnit(key, parameter)
+                            });
+                    }
+                }
             } else if (isUnitChanged(unit, old, change))
                 changed.push({ part, unit });
         }
@@ -472,7 +423,8 @@ function changedSetup(before: EditOptions, after: EditOptions) {
     );
     if (midiParams.length > 0)
         setup.midiParams = Object.fromEntries(midiParams);
-    for (const effect of EFFECT_OPTIONS) {
+    // A later step replaces an effect whole
+    for (const effect of Object.values(EFFECT_OPTIONS)) {
         const value = after[effect];
         if (
             value !== undefined &&
@@ -501,8 +453,9 @@ function changedSetup(before: EditOptions, after: EditOptions) {
         const keys: Exclude<typeof drums, "clear"> = new Map();
         for (const [key, values] of drums) {
             // GS has no fine pitch for them (see generateSetup)
-            const changed = changedDrumValues(
-                drumKeyOf(old, key),
+            const changed = changedDrumValues<UserDrumSetParameter>(
+                old,
+                key,
                 values
             ).filter((parameter) => parameter !== "pitchFine");
             if (values === "clear" || changed.length === 0) continue;

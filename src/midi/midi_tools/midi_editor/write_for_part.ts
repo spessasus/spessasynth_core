@@ -40,7 +40,7 @@ import type {
 import {
     canWriteRxLock,
     drumKeyUnit,
-    lockedChange,
+    drumOption,
     lockedPatch,
     setsFineTune,
     type LockUnit,
@@ -75,11 +75,6 @@ interface SysExForms {
 }
 
 const GS_AND_XG = { gs: true, xg: true } as const;
-
-/**
- * The part parameter of the fine tune, see `TrackerResult.written`.
- */
-const FINE_TUNE_PARAMETER = channelParameterId("fineTune");
 
 // The part System Exclusives of the channel MIDI parameters in the encoder.
 // The XG part has no fine tune, tone map or pitch offset fine, and the pressure and the pitch wheel are channel messages only
@@ -209,7 +204,12 @@ function writeUnit(
         put(ctx, placement, part, unit);
         return true;
     }
-    const change = lockedChange(ctx.options, part);
+    // A cleared part's messages all go, the only lock it gets is Rx OFF. That one goes in only where another part
+    // Plays a channel the cleared part receives in the output (see writeOpenUnits)
+    const change: ChannelModification | undefined =
+        ctx.options.clearedChannels.has(part)
+            ? { midiParams: { rxChannel: -1 } }
+            : ctx.options.channelChanges.get(part);
     if (!change) return true;
     if (unit === "patch") return writeKit(ctx, part, firstNote);
     const rx = change.midiParams?.rxChannel;
@@ -403,12 +403,11 @@ function unitForm(
     }
     if (unit.startsWith("drumKey")) {
         const [key, parameter] = unit.slice("drumKey".length).split(":", 2);
-        const drums = change.drumParams;
-        const noteParams = drums === "clear" ? drums : drums?.get(Number(key));
-        const value =
-            noteParams === "clear"
-                ? noteParams
-                : noteParams?.[parameter as keyof DrumParameter];
+        const value = drumOption(
+            change.drumParams,
+            Number(key),
+            parameter as keyof DrumParameter
+        );
         if (value === undefined || value === "clear") return undefined;
         return {
             messages: [
@@ -1088,7 +1087,7 @@ export function openWrittenUnits(
     for (const written of result.written) {
         const parameter = written % PART_PARAMETER_COUNT;
         keyShiftInput ||=
-            parameter === FINE_TUNE_PARAMETER ||
+            parameter === channelParameterId("fineTune") ||
             parameter === DRUM_MAP_PARAMETER ||
             parameter === PROGRAM_PARAMETER;
         const part = Math.floor(written / PART_PARAMETER_COUNT);
@@ -1125,17 +1124,14 @@ export function mapDrumWriteBacks(
     const parts = new Array<number>();
     for (const [part, status] of ctx.parts.entries()) {
         const drums = ctx.options.channelChanges.get(part)?.drumParams;
+        const value = drumOption(drums, entry.key, entry.parameter);
         if (
-            !drums ||
-            drums === "clear" ||
-            status.isFirstNoteOn ||
-            !drumSetupReaches(ctx.output.parts[part].drumMap, entry.drumMap)
+            value !== undefined &&
+            value !== "clear" &&
+            !status.isFirstNoteOn &&
+            drumSetupReaches(ctx.output.parts[part].drumMap, entry.drumMap)
         )
-            continue;
-        const noteParams = drums.get(entry.key);
-        const value =
-            noteParams === "clear" ? noteParams : noteParams?.[entry.parameter];
-        if (value !== undefined && value !== "clear") parts.push(part);
+            parts.push(part);
     }
     return parts;
 }

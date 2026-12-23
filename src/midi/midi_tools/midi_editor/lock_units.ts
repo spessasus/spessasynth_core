@@ -5,7 +5,11 @@ import {
     PART_PARAMETER_COUNT,
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
-import type { ChannelModification, EditOptions } from "./types";
+import type {
+    ChannelModification,
+    ClearableParameter,
+    EditOptions
+} from "./types";
 import type { DrumParameter } from "../../types";
 
 /**
@@ -42,6 +46,24 @@ export type LockUnit =
  */
 export function drumKeyUnit(key: number, parameter: keyof DrumParameter) {
     return `drumKey${key}:${parameter}` as const;
+}
+
+/**
+ * What the drum options set for one parameter of a key.
+ * @param drums The drum options of a channel or a User Drum Set.
+ * @param key The MIDI note number.
+ * @param parameter The drum parameter.
+ * @returns The locked value, `"clear"` if the parameter, its key or the whole drum setup is cleared,
+ * undefined if the options leave it alone. The file's message for it goes unless it is undefined.
+ * @internal
+ */
+export function drumOption<T, K extends keyof T>(
+    drums: ClearableParameter<Map<number, ClearableParameter<T>>> | undefined,
+    key: number,
+    parameter: K
+) {
+    const values = drums === "clear" ? drums : drums?.get(key);
+    return values === "clear" ? "clear" : values?.[parameter];
 }
 
 /**
@@ -209,7 +231,7 @@ export interface LockState {
     readonly openParts: Set<number>;
     /**
      * The parts with an `rx` unit: the ones with a locked receive channel, and the cleared ones (Rx OFF, see
-     * lockedChange). It opens at the start of the file and after every reset (see `openRxUnits`).
+     * `writeUnit`). It opens at the start of the file and after every reset (see `openRxUnits`).
      */
     readonly rxParts: readonly number[];
 }
@@ -354,22 +376,4 @@ export function setLockOptions(
  */
 export function canWriteRxLock(part: number, value: number) {
     return value === -1 || value >> 6 === part >> 6;
-}
-
-// A cleared part's messages all go, the only lock it gets is Rx OFF
-const CLEARED_PART: ChannelModification = { midiParams: { rxChannel: -1 } };
-
-/**
- * The options a part's lock units are written from: its modification, or for a cleared part only a receive
- * channel locked to OFF. That one goes in only where another part plays a channel the cleared part receives
- * in the output (see `writeOpenUnits`).
- * @param options The edit options.
- * @param part The part.
- * @returns The options, undefined for a part without any.
- * @internal
- */
-export function lockedChange(options: EditOptions, part: number) {
-    return options.clearedChannels.has(part)
-        ? CLEARED_PART
-        : options.channelChanges.get(part);
 }

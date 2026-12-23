@@ -187,6 +187,23 @@ export function parameterSelectChange(
 }
 
 /**
+ * The controllers that select an RPN or an NRPN: the MSB, then the LSB.
+ * @param isRegistered If it is an RPN.
+ * @internal
+ */
+export function selectionControllers(isRegistered: boolean) {
+    return isRegistered
+        ? ([
+              MIDIControllers.registeredParameterMSB,
+              MIDIControllers.registeredParameterLSB
+          ] as const)
+        : ([
+              MIDIControllers.nonRegisteredParameterMSB,
+              MIDIControllers.nonRegisteredParameterLSB
+          ] as const);
+}
+
+/**
  * The selected parameter number.
  * @param controllers The controller table.
  * @param isRegistered If the last selected parameter is registered (RPN).

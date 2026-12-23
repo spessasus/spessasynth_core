@@ -5,7 +5,7 @@ import type { MIDISystem } from "../../../soundbank/types";
 import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
 import type { EditStep } from "./edit_steps";
-import { setsXGEffects } from "./edit_options";
+import { setsEffects } from "./edit_options";
 import type { decideReset } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { locksBank } from "./lock_units";
@@ -21,7 +21,7 @@ import { warnOnce } from "./part_status";
  */
 export function lateXGWarning(steps: readonly EditStep[], system: MIDISystem) {
     if (system !== "xg" || steps[0].options.fallbackReset !== undefined) return;
-    const first = steps.find((step) => setsXGEffects(step.options));
+    const first = steps.find((step) => setsEffects(step.options, "xg"));
     if (first === undefined || first.ticks === 0) return;
     return `The XG effects at tick ${first.ticks} need an XG reset, so the song plays in XG before them too.`;
 }

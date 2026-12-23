@@ -1,4 +1,4 @@
-import { MIDIMessage } from "../../midi_message";
+import { isNoteOn, MIDIMessage } from "../../midi_message";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
@@ -57,8 +57,7 @@ export function handleEvent(
     const playing = playingParts(options, result.receivers);
     const kept =
         decision.kind !== "delete" && decision.kind !== "deleteDataEntry";
-    const noteOn =
-        (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn && e.data[1] !== 0;
+    const noteOn = isNoteOn(e);
     if (ctx.locks.openParts.size > 0)
         // The output decides which parts play it, a written Rx lock moves a part away from its channel in the file.
         // The parts an Rx lock moves onto the channel get the lock before it.
