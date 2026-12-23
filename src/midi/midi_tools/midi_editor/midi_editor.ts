@@ -17,6 +17,7 @@ import {
     PART_PARAMETER_COUNT,
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
+import { isSystemReset } from "../state_tracker/system_rules";
 import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
@@ -181,9 +182,7 @@ export class MIDIEditor {
             if (
                 result.routingChanged ||
                 result.kind === "port" ||
-                (action !== undefined &&
-                    action !== "apply" &&
-                    action !== "ignore")
+                isSystemReset(action)
             ) {
                 locks.routing++;
                 // The key shift units depend on the routing, the notes of a channel get its lead part's shift

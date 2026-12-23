@@ -34,6 +34,34 @@ export function isWholeParameterMessage(
 }
 
 /**
+ * Calculates the checksum of a Roland message (SC-8850 manual, page 245).
+ * @param bytes The bytes that hold the address and the data.
+ * @param first The index of the first address byte.
+ * @param end The index after the last data byte.
+ */
+export function rolandChecksum(
+    bytes: SysExAcceptedArray,
+    first = 0,
+    end = bytes.length
+) {
+    let sum = 0;
+    for (let i = first; i < end; i++) sum += bytes[i];
+    return (128 - (sum % 128)) & 0x7f;
+}
+
+/**
+ * Finds where the data of a System Exclusive ends: at the first byte above 7F (normally F7),
+ * or at the end of a message that was cut off.
+ * @param syx The message, without F0.
+ * @param first The index to start from.
+ */
+export function sysExDataEnd(syx: SysExAcceptedArray, first: number) {
+    let end = first;
+    while (end < syx.length && syx[end] <= 0x7f) end++;
+    return end;
+}
+
+/**
  * Counts the data bytes of a GS message, which end before the checksum.
  * The checksum is the last byte before the first F7, or before F0 when a file runs into the next message without F7.
  * The length can't be used, as files write two F7 bytes. A checksum above 127 ends the data by itself.
@@ -41,8 +69,7 @@ export function isWholeParameterMessage(
  * @param first The index of the first data byte.
  */
 export function gsDataByteCount(syx: SysExAcceptedArray, first: number) {
-    let end = first;
-    while (end < syx.length && syx[end] <= 0x7f) end++;
+    const end = sysExDataEnd(syx, first);
     return syx[end] === 0xf7 || syx[end] === 0xf0 || end === syx.length
         ? end - first - 1
         : end - first;

@@ -18,6 +18,7 @@ import {
     partMIDIKeyShift,
     selectsUserDrumSet
 } from "./state_tracker/part_rules";
+import { isSystemReset } from "./state_tracker/system_rules";
 
 interface UserDrumSetState {
     // The bindings the notes play, committed by a program change
@@ -137,11 +138,7 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
         const e = tracks[tr].events[ev];
         const result = tracker.process(e, tr);
         // A reset clears the user drum sets (the synthesizer's user drum lock is off by default)
-        if (
-            result.kind === "sysex" &&
-            result.sysExAction !== "apply" &&
-            result.sysExAction !== "ignore"
-        ) {
+        if (isSystemReset(result.sysExAction)) {
             for (const set of userDrumSets) {
                 set.memoryParams.clear();
                 set.activeParams.clear();

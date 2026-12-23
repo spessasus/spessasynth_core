@@ -141,6 +141,17 @@ export function gsIgnoredFromPort(syx: SysExAcceptedArray, port: number) {
 export type SysExAction = "ignore" | "apply" | MIDISystem;
 
 /**
+ * Checks if a message resets the system.
+ * @param action What {@link sysExAction} returned for it, undefined if it isn't a System Exclusive.
+ * @internal
+ */
+export function isSystemReset(
+    action: SysExAction | undefined
+): action is MIDISystem {
+    return action !== undefined && action !== "apply" && action !== "ignore";
+}
+
+/**
  * Decides what happens to a System Exclusive, in the synthesizer's order: a port select (F5, live input only)
  * and a message for another device are ignored, GS block B from position C or D of a group reaches nothing,
  * then a reset message resets, everything else applies.

@@ -9,7 +9,6 @@ import type { PortTracker } from "../midi/midi_tools/port_tracker";
 import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
 import type { KeptValues } from "./kept_values";
 import { seek } from "./seek";
-import { completeSeek, seekStopIndex } from "./seek_end";
 import { SongTiming } from "./song_timing";
 import { BasicMIDI } from "../midi/basic_midi";
 import type { SpessaSynthProcessor } from "../synthesizer/processor";
@@ -200,14 +199,6 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected setTimeTo: typeof seek = seek.bind(this);
-    /**
-     * @internal
-     */
-    protected seekStopIndex = seekStopIndex.bind(this);
-    /**
-     * @internal
-     */
-    protected completeSeek = completeSeek.bind(this);
 
     /**
      * Initializes a new sequencer without any songs loaded.

@@ -20,6 +20,7 @@ import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
 import * as MIDIPatchTools from "../../soundbank/basic_soundbank/midi_patch_tools";
 import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
+import { rolandChecksum } from "../midi_tools/sysex_data";
 import { splitXGBulkDump } from "../midi_tools/xg_bulk_dump";
 import {
     gsPacketDataEnd,
@@ -30,6 +31,7 @@ import {
     type TrackerResult
 } from "../midi_tools/state_tracker/midi_state_tracker";
 import * as PartRules from "../midi_tools/state_tracker/part_rules";
+import { isSystemReset } from "../midi_tools/state_tracker/system_rules";
 import type { TrackedPart } from "../midi_tools/state_tracker/tracked_part";
 import { selectedParameter } from "../midi_tools/state_tracker/controller_rules";
 import { SpessaLog } from "../../utils/loggin";
@@ -179,18 +181,11 @@ function writeByte(event: MIDIMessage, index: number, value: number) {
     // It covers the address and the data
     let end = data.indexOf(0xf7, index + 1);
     if (end === -1) end = data.length;
-    let valid = false;
-    if (isRoland) {
-        let sum = 0;
-        for (let i = 4; i < end - 1; i++) sum += data[i];
-        valid = data[end - 1] === ((128 - (sum % 128)) & 0x7f);
-    }
+    const valid =
+        isRoland && data[end - 1] === rolandChecksum(data, 4, end - 1);
     data[index] = value;
     // A message whose checksum was wrong stays wrong, the device ignores it
-    if (!valid) return;
-    let sum = 0;
-    for (let i = 4; i < end - 1; i++) sum += data[i];
-    data[end - 1] = (128 - (sum % 128)) & 0x7f;
+    if (valid) data[end - 1] = rolandChecksum(data, 4, end - 1);
 }
 
 /**
@@ -269,12 +264,7 @@ function partSelectionSysEx(
  * @param result What the tracker found out about it.
  */
 function selectionOf(e: MIDIMessage, result: TrackerResult) {
-    if (
-        result.kind === "sysex" &&
-        result.sysExAction !== "apply" &&
-        result.sysExAction !== "ignore"
-    )
-        return "reset";
+    if (isSystemReset(result.sysExAction)) return "reset";
     if (result.partModeParts.length > 0) return "partMode";
     if (
         (result.kind === "voice" &&
@@ -373,8 +363,7 @@ function correctBankOffsetInternal(
             kind === "sysex" &&
             scan.system === "gm" &&
             scan.parts.some((part) => part.toneMap0 !== 0);
-        if (action === undefined || action === "apply" || action === "ignore")
-            return;
+        if (!isSystemReset(action)) return;
         endsInGM = action === "gm";
         hasGMOn ||= endsInGM;
         hasReset = true;

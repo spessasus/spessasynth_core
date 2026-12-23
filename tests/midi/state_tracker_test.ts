@@ -20,6 +20,7 @@ import {
     MIDIStateTracker,
     type MIDIStateTrackerOptions
 } from "../../src/midi/midi_tools/state_tracker/midi_state_tracker";
+import { seekStopIndex } from "../../src/sequencer/seek";
 import { UserDrumSet } from "../../src/synthesizer/audio_engine/user_drum_set";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 import {
@@ -762,10 +763,9 @@ function synthDiffs(
     // Host settings like locks, once the song's channels exist
     prepare?.(synth);
     const internal = seq as unknown as {
-        seekStopIndex: (time: number, ticks: number | undefined) => number;
         processEvent: (event: MIDIMessage, track: number) => void;
     };
-    const stop = internal.seekStopIndex(midi.duration, undefined);
+    const stop = seekStopIndex.call(seq, midi.duration, undefined);
     const tracker = new MIDIStateTracker(midi, options);
     tracker.reset();
     const synthTable = synth as unknown as {

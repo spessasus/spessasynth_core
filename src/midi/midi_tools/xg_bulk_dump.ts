@@ -1,4 +1,5 @@
 import type { SysExAcceptedArray } from "../types";
+import { sysExDataEnd } from "./sysex_data";
 
 /**
  * One block of the XG parameter change tables, the unit of an XG bulk dump.
@@ -209,8 +210,7 @@ export function splitXGBulkDump(syx: SysExAcceptedArray) {
     if (syx[0] !== 0x43 || (syx[1] & 0xf0) !== 0x00 || syx[2] !== 0x4c)
         return undefined;
     // The message ends at the first status byte (normally F7) or at the end of the array
-    let end = 3;
-    while (end < syx.length && syx[end] <= 0x7f) end++;
+    const end = sysExDataEnd(syx, 3);
     // The byte count and the three address bytes come before the data
     if (end < 8) return undefined;
     const a1 = syx[5];

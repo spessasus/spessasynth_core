@@ -1,4 +1,5 @@
 import type { SysExAcceptedArray } from "../types";
+import { rolandChecksum, sysExDataEnd } from "./sysex_data";
 
 /**
  * How a decoded bulk dump byte is sent as real time messages.
@@ -336,8 +337,7 @@ function findField(offset: number, withCommon: boolean) {
  * @internal
  */
 export function gsPacketDataEnd(syx: SysExAcceptedArray) {
-    let end = 7;
-    while (end < syx.length && syx[end] <= 0x7f) end++;
+    const end = sysExDataEnd(syx, 7);
     return end < 8 ||
         (end !== syx.length && syx[end] !== 0xf7 && syx[end] !== 0xf0)
         ? undefined
@@ -388,20 +388,8 @@ export function splitGSBulkDump(syx: SysExAcceptedArray) {
         a3: number,
         data: number[]
     ) => {
-        let total = address + a2 + a3;
-        for (const value of data) total += value;
-        return [
-            0x41,
-            device,
-            0x42,
-            0x12,
-            address,
-            a2,
-            a3,
-            ...data,
-            (0x80 - (total & 0x7f)) & 0x7f,
-            0xf7
-        ];
+        const body = [address, a2, a3, ...data];
+        return [0x41, device, 0x42, 0x12, ...body, rolandChecksum(body), 0xf7];
     };
 
     // The delay send planes (49 0F and 49 1F) are not nibblized, one raw byte per key from key a3

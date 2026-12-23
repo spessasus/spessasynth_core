@@ -10,6 +10,7 @@ import {
     MIDIControllers,
     MIDIMessageTypes
 } from "../midi/enums";
+import { isSystemReset } from "../midi/midi_tools/state_tracker/system_rules";
 import type { SpessaSynthSequencer } from "./sequencer";
 import { analyzeSysEx } from "../midi/midi_tools/midi_utils";
 import { synthSeekTarget } from "./seek_target_synth";
@@ -27,7 +28,8 @@ import {
 // The bank select, data entry, data increment and decrement, the parameter selection, CC 84, CC 88
 // And the channel mode messages 120-127 aren't values. The sostenuto pedal is kept too, though it holds
 // The notes playing when it is pressed (no note plays in the seek)
-const KEPT_CC_RANGES = [
+const KEPT_CCS = new Set<number>();
+for (const [first, last] of [
     [1, 5],
     [7, 31],
     [33, 37],
@@ -35,9 +37,7 @@ const KEPT_CC_RANGES = [
     [85, 87],
     [89, 95],
     [102, 119]
-] as const;
-const KEPT_CCS = new Set<number>();
-for (const [first, last] of KEPT_CC_RANGES)
+])
     for (let cc = first; cc <= last; cc++) KEPT_CCS.add(cc);
 
 /**
@@ -282,7 +282,7 @@ export interface SeekTarget {
  * leaving out a channel value (not a poly pressure) it replaces on every part the value reached. Otherwise kept
  * values only go out later than in the file, in write order (see {@link KeptValues}).
  * A message the tracker can't follow first sends everything kept (see flushesAllKept). A reset forgets it all for a
- * device, the synthesizer gets it before the reset (see resetKept).
+ * device, the synthesizer gets it before the reset.
  * A SysEx escape carrying a whole SysEx goes to the tracker as a SysEx too, the device reads it.
  * At the end the target restores what the notes left ({@link SeekTarget.finish}).
  * A reset on any port forgets the kept values of every port, like the synthesizer (one device) and the hardware
@@ -348,7 +348,7 @@ export function seek(
 
     const { timeline, tracks } = midi;
     // The boundary rule of the playback
-    const stopIndex = this.seekStopIndex(time, ticks);
+    const stopIndex = seekStopIndex.call(this, time, ticks);
 
     for (; this.index < stopIndex; this.index++) {
         const { tr: trackIndex, ev } = timeline[this.index];
@@ -379,13 +379,8 @@ export function seek(
                 ),
                 trackIndex
             ).sysExAction;
-            if (
-                action === undefined ||
-                action === "apply" ||
-                action === "ignore"
-            )
-                kept.flushAll();
-            else kept.forgetAll();
+            if (isSystemReset(action)) kept.forgetAll();
+            else kept.flushAll();
             target.sendAtOnce(event, trackIndex, sendPort);
             continue;
         }
@@ -529,12 +524,13 @@ export function seek(
 
             case "sysex": {
                 const action = result.sysExAction;
-                if (
-                    action !== undefined &&
-                    action !== "apply" &&
-                    action !== "ignore"
-                ) {
-                    resetKept(target, kept);
+                if (isSystemReset(action)) {
+                    // A target that gets everything kept before every message (the synthesizer) gets it here too.
+                    // That is right whether it applies the reset or not: the tracker accepts every device ID,
+                    // The synthesizer may ignore a reset for another one.
+                    // Otherwise the reset makes everything kept before it meaningless, which saves messages
+                    if (target.flushesBeforeEveryMessage) kept.flushAll();
+                    else kept.forgetAll();
                     target.sendAtOnce(event, trackIndex, sendPort);
                     break;
                 }
@@ -600,20 +596,50 @@ export function seek(
         });
     }
 
-    return this.completeSeek(stopIndex, time);
+    this.index = stopIndex;
+    // Without an active loop, a seek that reached the song end leaves the position at the end,
+    // And the next tick finishes the song like playback
+    const finished = !this.loopActive && stopIndex >= this.timing.endIndex;
+    if (finished) {
+        // After every restored value, so the stop really stops
+        this.sendMIDIAllOff();
+        time = midi.duration;
+    }
+    if (this.paused) {
+        this.pausedTime = time;
+    }
+    this.recalculateStartTime(time);
+    return !finished;
 }
 
 /**
- * Before a reset: a target that gets everything kept before every message ({@link SeekTarget.flushesBeforeEveryMessage},
- * the synthesizer) gets it before the reset too. That is right whether it applies the reset or not: the tracker
- * accepts every device ID, the synthesizer may ignore a reset for another one.
- * Otherwise the reset makes everything kept before it meaningless and it is forgotten, which saves messages.
- * @param target The seek's target.
- * @param kept The seek's kept values.
+ * Where a seek stops, by the boundary rule of the playback (see processTick).
+ * The end is decided in ticks and indexes, never by comparing summed times.
+ * @param time the target time in seconds, used when ticks are not given.
+ * @param ticks the target MIDI ticks.
+ * @returns the first timeline index the seek leaves out.
+ * @internal
  */
-function resetKept(target: SeekTarget, kept: KeptValues) {
-    if (target.flushesBeforeEveryMessage) kept.flushAll();
-    else kept.forgetAll();
+export function seekStopIndex(
+    this: SpessaSynthSequencer,
+    time: number,
+    ticks: number | undefined
+) {
+    const m = this._midiData!;
+    const timing = this.timing;
+    timing.update();
+    const target =
+        ticks === undefined
+            ? timing.firstIndexAtTime(time)
+            : timing.firstIndexAtTick(ticks);
+    // A seek never applies an active loop's end tick, the next tick plays it (or loops before it)
+    if (this.loopActive) return Math.min(target, timing.loopSeekIndex);
+    // At the end, the whole last tick plays
+    if (
+        ticks === undefined ? time >= m.duration : ticks >= m.lastVoiceEventTick
+    )
+        return timing.endIndex;
+    return Math.min(target, timing.endIndex);
 }
 
 /**

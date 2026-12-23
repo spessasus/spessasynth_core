@@ -62,6 +62,7 @@ import {
     GS_PART_PARAMETER_BY_ADDRESS,
     type IgnoredParameterAddress,
     type PlainPartParameter,
+    rolandChecksum,
     XG_DRUM_PARAMETER_BY_ADDRESS,
     XG_PART_CONTROLLER_BY_ADDRESS,
     XG_PART_PARAMETER_BY_ADDRESS,
@@ -1745,20 +1746,14 @@ export function gs(
     data: number[],
     deviceID = 0x10
 ) {
-    // Calculate checksum
-    // SC 8850 manual, page 245
-    const sum = a1 + a2 + a3 + data.reduce((sum, cur) => sum + cur, 0);
-    const checksum = (128 - (sum % 128)) & 0x7f;
+    const body = [a1, a2, a3, ...data];
     return [
         0x41, // Roland
         deviceID, // Device ID (defaults to 16 on Roland)
         0x42, // GS
         0x12, // Command ID (DT1)
-        a1,
-        a2,
-        a3,
-        ...data,
-        checksum,
+        ...body,
+        rolandChecksum(body),
         0xf7 // End of exclusive
     ];
 }
