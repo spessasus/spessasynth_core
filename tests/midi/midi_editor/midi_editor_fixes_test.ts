@@ -22,7 +22,7 @@ import type { MIDISystem } from "../../../src/soundbank/types";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { scanEdit } from "../../../src/midi/midi_tools/midi_editor/edit_scan";
 import { parseModifications } from "../../../src/midi/midi_tools/midi_editor/edit_steps";
-import { openUnit } from "../../../src/midi/midi_tools/midi_editor/write_for_part";
+import { openUnit } from "../../../src/midi/midi_tools/midi_editor/open_units";
 import type { LockUnit } from "../../../src/midi/midi_tools/midi_editor/lock_units";
 import type { EditContext } from "../../../src/midi/midi_tools/midi_editor/types";
 import { check, finish } from "../../utils/check";

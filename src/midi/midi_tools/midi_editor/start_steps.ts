@@ -6,7 +6,7 @@ import type { EditStep } from "./edit_steps";
 import { outputSystem } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { lockedPatch, setLockOptions } from "./lock_units";
-import { openUnit, writeOpenedUnits } from "./write_for_part";
+import { openUnit, writeOpenedUnits } from "./open_units";
 
 /**
  * The tick of the last voice message or System Exclusive. A step after it changes nothing that can be heard.

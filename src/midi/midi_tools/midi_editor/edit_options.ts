@@ -4,7 +4,7 @@ import type {
     ModifyMIDIOptions
 } from "./types";
 import { EFFECT_OPTIONS } from "./edit_rules";
-import { checkLockedValues } from "./write_for_part";
+import { checkLockedValues } from "./unit_form";
 import { checkBlockedControllers } from "./blocked_controllers";
 import { checkSetupValues } from "./generate_setup";
 

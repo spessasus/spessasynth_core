@@ -14,7 +14,8 @@ import {
 import { warnOnce } from "./part_status";
 import { drumSetupReaches } from "../state_tracker/part_rules";
 import { MIDIControllers } from "../../enums";
-import { mapDrumWriteBacks, partSysExReaches } from "./write_for_part";
+import { partSysExReaches } from "./write_for_part";
+import { mapDrumWriteBacks } from "./open_units";
 import { drumOption } from "./lock_units";
 
 /**

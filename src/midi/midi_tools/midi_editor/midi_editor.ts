@@ -21,15 +21,15 @@ import { isSystemReset } from "../state_tracker/system_rules";
 import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
+import { writeProgramAgain } from "./write_for_part";
 import {
     openMovedKeyShifts,
     openMovedKits,
     openRxUnits,
     openWrittenUnits,
     warnOpenUnits,
-    writeOpenedUnits,
-    writeProgramAgain
-} from "./write_for_part";
+    writeOpenedUnits
+} from "./open_units";
 import type { PartPlacer } from "../place_for_part";
 import type { MIDIMessage } from "../../midi_message";
 

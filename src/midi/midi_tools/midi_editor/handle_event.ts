@@ -12,13 +12,13 @@ import {
     playingParts
 } from "./edit_rules";
 import { unitsOf } from "./lock_units";
+import { writeProgramAgain } from "./write_for_part";
 import {
     openMovedKeyShifts,
     tryUnit,
     writeBankLocks,
-    writeOpenUnits,
-    writeProgramAgain
-} from "./write_for_part";
+    writeOpenUnits
+} from "./open_units";
 import { fileFineTune, isDrumPart, noteShiftOf, warnOnce } from "./part_status";
 
 /**

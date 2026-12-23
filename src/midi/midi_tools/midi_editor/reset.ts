@@ -9,7 +9,7 @@ import { setsEffects } from "./edit_options";
 import type { decideReset } from "./edit_rules";
 import { generateSetup, setupPlacement } from "./generate_setup";
 import { locksBank } from "./lock_units";
-import { openRxUnits, warnOpenUnits } from "./write_for_part";
+import { openRxUnits, warnOpenUnits } from "./open_units";
 import { warnOnce } from "./part_status";
 
 /**
