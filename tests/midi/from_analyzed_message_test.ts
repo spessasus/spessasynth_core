@@ -3,6 +3,7 @@
 // The messages cover the whole GS and XG address space.
 // They also cover the Universal messages the analyzer knows, the RPNs and the NRPNs.
 // Usage: npx tsx tests/midi/from_analyzed_message_test.ts
+import { isDeepStrictEqual } from "node:util";
 import {
     type AnalyzedMessage,
     type MIDIController,
@@ -117,7 +118,7 @@ function analyzeMessages(messages: MIDIMessage[]) {
  */
 function checkEncoding(
     result: AnalyzedMessage.Any,
-    source: string,
+    source: string | number[],
     options: Partial<MIDIEncodeOptions>
 ) {
     // Other With Data is a plain copy of its bytes, checked once below instead of for every address
@@ -132,10 +133,9 @@ function checkEncoding(
         return;
     checked++;
     let reanalyzed: string;
-    let encoded = "";
+    let messages = new Array<MIDIMessage>();
     try {
-        const messages = MIDIUtils.fromAnalyzedMessage(result, options);
-        encoded = hexMessages(messages);
+        messages = MIDIUtils.fromAnalyzedMessage(result, options);
         const sysEx = messages.find(
             (m) => m.statusByte === MIDIMessageTypes.systemExclusive
         );
@@ -147,6 +147,8 @@ function checkEncoding(
         ) {
             reanalyzed = `device ID ${sysEx.data[1]}`;
         } else {
+            // Writing over a million results as JSON is slow, so only the different ones get there
+            if (isDeepStrictEqual(again, [result])) return;
             reanalyzed =
                 again.length === 1
                     ? normalize(again[0])
@@ -173,7 +175,7 @@ function checkEncoding(
     if (!failures.has(key)) {
         failures.set(
             key,
-            `${source}\n    analyzed: ${expected}\n    encoded:  ${encoded}\n    again:    ${reanalyzed}`
+            `${typeof source === "string" ? source : hex(source)}\n    analyzed: ${expected}\n    encoded:  ${hexMessages(messages)}\n    again:    ${reanalyzed}`
         );
     }
 }
@@ -188,7 +190,7 @@ function checkSysExEncoding(
 ) {
     const results = MIDIUtils.analyzeSysEx(syx);
     if (results.length !== 1) return;
-    checkEncoding(results[0], hex(syx), { preferredSystem, deviceID: syx[1] });
+    checkEncoding(results[0], syx, { preferredSystem, deviceID: syx[1] });
 }
 
 /**
@@ -211,7 +213,7 @@ function checkEachResult(
         return;
     }
     for (const result of results)
-        checkEncoding(result, hex(syx), { preferredSystem });
+        checkEncoding(result, syx, { preferredSystem });
 }
 
 // Data values: the edges and a few in between
@@ -305,7 +307,7 @@ for (const v of [0, 50, 100]) {
         failures.set(`model 16 volume ${v}`, normalize(result));
     }
     // It is written back as the GS master volume, 0 to 127, so only the ends come back exactly
-    if (v !== 50) checkEncoding(result, hex(syx), {});
+    if (v !== 50) checkEncoding(result, syx, {});
 }
 
 // GS scale tuning with several notes in one message, up to B
