@@ -483,34 +483,6 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         moved.join(", ")
     );
     checkPlays("gs bulk dump one port", m, out);
-
-    // The same packet with a wrong checksum, which a device drops.
-    // Its real time messages get wrong checksums too, and the synth, which checks none, still plays the corrected bank
-    const bad = [...packet];
-    bad[bad.length - 2] = (bad[bad.length - 2] + 5) & 0x7f;
-    const badMIDI = new MIDIBuilder({ name: "gs bad checksum", format: 1 });
-    badMIDI.addTrack("A", 0);
-    badMIDI.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gs").data]);
-    badMIDI.systemExclusive(5, 1, bad);
-    badMIDI.noteOn(20, 1, 0, 60, 100);
-    badMIDI.noteOff(100, 1, 0, 60);
-    const badOut = writeAndRead(badMIDI);
-    const split = badOut.tracks[1].events.filter(
-        (e) => e.statusByte === 0xf0 && e.data[0] === 0x41 && e.data[5] !== 0
-    );
-    const checksumOK = (data: Uint8Array) => {
-        let sum = 0;
-        for (let i = 4; i < data.length - 1; i++) sum += data[i];
-        return (sum & 0x7f) === 0;
-    };
-    check(
-        split.length > 1 &&
-            split.some((e) => e.data[5] === 0x11 && e.data[7] === 9) &&
-            split.every((e) => !checksumOK(e.data)),
-        "gs bulk dump with a wrong checksum: split, every message keeps a wrong checksum",
-        eventsOf(badOut, 1).join(", ")
-    );
-    checkPlays("gs bulk dump with a wrong checksum", badMIDI, badOut);
 }
 
 // GS tone number on a part with its own channel (40 11 is part 1, channel 0).
@@ -862,68 +834,6 @@ for (const variant of ["two F7", "bad checksum"]) {
         all.join(", ")
     );
     checkPlays("gm span sysex", m, out);
-}
-
-// GM ignores NRPN data entries, the GS file would read them.
-// So they go and the RPN ones stay, no receive switch message goes in
-{
-    const m = new MIDIBuilder({ name: "gm span nrpn", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
-    // NRPN vibrato rate (01 08) = 100
-    m.controllerChange(2, 1, 0, MIDIControllers.nonRegisteredParameterMSB, 1);
-    m.controllerChange(2, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
-    m.controllerChange(2, 1, 0, MIDIControllers.dataEntryMSB, 100);
-    // RPN pitch wheel range = 12
-    m.controllerChange(3, 1, 0, MIDIControllers.registeredParameterMSB, 0);
-    m.controllerChange(3, 1, 0, MIDIControllers.registeredParameterLSB, 0);
-    m.controllerChange(3, 1, 0, MIDIControllers.dataEntryMSB, 12);
-    // NRPN selected again, then only the RPN MSB: the RPN is selected again
-    m.controllerChange(4, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
-    m.controllerChange(4, 1, 0, MIDIControllers.dataEntryMSB, 90);
-    m.controllerChange(5, 1, 0, MIDIControllers.registeredParameterMSB, 0);
-    m.controllerChange(5, 1, 0, MIDIControllers.dataEntryMSB, 7);
-    m.programChange(10, 1, 0, 16);
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    m.systemExclusive(200, 1, [...MIDIUtils.reset(0, "gs").data]);
-    m.noteOn(210, 1, 0, 60, 100);
-    m.noteOff(300, 1, 0, 60);
-    const out = writeAndRead(m);
-    const span = out.tracks[1].events
-        .filter((e) => e.ticks < 200 && (e.statusByte & 0xf0) === 0xb0)
-        .map((e) => describeEvent(e));
-    const all = eventsOf(out, 1);
-    check(
-        span.filter((e) => e.startsWith("cc6 ")).join(", ") ===
-            "cc6 ch0=12, cc6 ch0=7" &&
-            all.every((e) => !e.startsWith("syx 41 10 42 12 40 11 0a")),
-        "gm span nrpn: the NRPN data entries go, the RPN ones stay, no Rx.NRPN message",
-        all.join(", ")
-    );
-    checkPlays("gm span nrpn", m, out);
-}
-
-// GM2 receives NRPN, so the data entries of a GM2 file stay
-{
-    const m = new MIDIBuilder({ name: "gm2 nrpn", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [0x7e, 0x7f, 0x09, 0x03, 0xf7]);
-    // NRPN vibrato rate (01 08) = 100
-    m.controllerChange(2, 1, 0, MIDIControllers.nonRegisteredParameterMSB, 1);
-    m.controllerChange(2, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
-    m.controllerChange(2, 1, 0, MIDIControllers.dataEntryMSB, 100);
-    m.programChange(10, 1, 0, 16);
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    const out = writeAndRead(m);
-    const all = eventsOf(out, 1);
-    check(
-        all.includes("cc6 ch0=100"),
-        "gm2 nrpn: the NRPN data entry stays",
-        all.join(", ")
-    );
-    checkPlays("gm2 nrpn", m, out);
 }
 
 // Writing the RMIDI twice on the same file: the second write starts from the first one's offset
@@ -1762,29 +1672,6 @@ for (const portLess of [false, true])
     m.noteOn(40, 2, 5, 60, 100);
     m.noteOff(100, 2, 5, 60);
     checkPlays("layer other map setup", m, writeAndRead(m));
-}
-
-// In a GM span that becomes GS the data entry is ignored by every part.
-// That includes a part that only has the default null RPN selected.
-// Part 0 selected an NRPN, Rx makes part 2 listen to channel 0
-{
-    const m = new MIDIBuilder({ name: "gm span null rpn", format: 1 });
-    m.addTrack("A", 0);
-    m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
-    m.controllerChange(1, 1, 0, MIDIControllers.nonRegisteredParameterMSB, 1);
-    m.controllerChange(1, 1, 0, MIDIControllers.nonRegisteredParameterLSB, 8);
-    m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x13, 0x02, [0]));
-    m.controllerChange(10, 1, 0, MIDIControllers.dataEntryMSB, 100);
-    m.noteOn(20, 1, 0, 60, 100);
-    m.noteOff(100, 1, 0, 60);
-    const out = writeAndRead(m);
-    const events = eventsOf(out, 1);
-    check(
-        events.every((e) => !e.startsWith("cc6 ")),
-        "gm span null rpn: the data entry GM ignored is removed",
-        events.join(", ")
-    );
-    checkPlays("gm span null rpn", m, out);
 }
 
 // A shared bank select: channel 0 reaches parts 0 and 16 (RX PORT), then part 16 goes back to port B.

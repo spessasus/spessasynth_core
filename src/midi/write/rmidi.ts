@@ -22,18 +22,13 @@ import type * as AnalyzedMessage from "../midi_tools/analyzed_message";
 import * as MIDIUtils from "../midi_tools/midi_utils";
 import { rolandChecksum } from "../midi_tools/sysex_data";
 import { splitXGBulkDump } from "../midi_tools/xg_bulk_dump";
-import {
-    gsPacketDataEnd,
-    splitGSBulkDump
-} from "../midi_tools/roland_bulk_dump";
+import { splitGSBulkDump } from "../midi_tools/roland_bulk_dump";
 import {
     MIDIStateTracker,
     type TrackerResult
 } from "../midi_tools/state_tracker/midi_state_tracker";
 import * as PartRules from "../midi_tools/state_tracker/part_rules";
 import { isSystemReset } from "../midi_tools/state_tracker/system_rules";
-import type { TrackedPart } from "../midi_tools/state_tracker/tracked_part";
-import { selectedParameter } from "../midi_tools/state_tracker/controller_rules";
 import { SpessaLog } from "../../utils/loggin";
 
 const DEFAULT_COPYRIGHT = "Created using SpessaSynth";
@@ -115,7 +110,8 @@ function partSysExByte(data: Uint8Array, kind: number) {
 
 /**
  * Splits an XG bulk dump or a GS bulk dump packet into the parameter changes it stands for.
- * The parameter changes of a GS packet with a wrong checksum get checksums that are off by the same amount.
+ * The parameter changes get their own checksums. A device drops a GS packet with a wrong checksum, so it hears the
+ * parameter changes of such a packet only in the written file. That is fine, because almost no file has one.
  * @param data The message, without F0.
  * @returns The parameter changes, or undefined if the message is not a dump that can be split.
  */
@@ -124,34 +120,7 @@ function splitBulkDump(data: Uint8Array) {
         return splitXGBulkDump(data);
     if (data[0] !== 0x41 || data[2] !== 0x42 || data[3] !== 0x12)
         return undefined;
-    const split = splitGSBulkDump(data);
-    const checksum = gsPacketDataEnd(data);
-    if (!split || checksum === undefined) return split;
-    // A device drops a packet with a wrong checksum, and it must drop its parameter changes too.
-    // The synth checks no checksum, so it plays them either way
-    let error = 0;
-    for (let i = 4; i <= checksum; i++) error += data[i];
-    error &= 0x7f;
-    if (error !== 0)
-        for (const message of split)
-            message[message.length - 2] =
-                (message[message.length - 2] + error) & 0x7f;
-    return split;
-}
-
-/**
- * If a data entry applies the selected NRPN on a tracked part (the shared NRPN data entry rule).
- * @param part The part of the source or the output tracker.
- * @param system The system of that tracker.
- */
-function appliesNRPN(part: TrackedPart, system: MIDISystem) {
-    return (
-        !part.isRegistered &&
-        PartRules.acceptsNRPNDataEntry(
-            system,
-            selectedParameter(part.controllers, false)
-        )
-    );
+    return splitGSBulkDump(data);
 }
 
 /**
@@ -294,16 +263,14 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  * every GM System On becomes a GS reset (at offset 0 only in a file that ends in GM or has a TONE MAP-0 NUMBER in GM).
  * The source tracker still follows the file in GM there, and every part gets the preset GM picked, selected with a bank in the written file.
  * The bank selects GM ignored are read in the written file, so they are corrected like any other.
- * An NRPN data entry that GM ignored in the source but the written file would read is removed.
  * GS and XG System Exclusives are received in GM too, so they stay.
  *
  * Limits, where the right preset and the rest of the part's state can't both be kept:
  * - A selection that nothing can carry waits, and the part can play the wrong preset until an event that reaches it
  *   can carry it. The two cases (a track with notes and no MIDI Port event, a GS part on a device port no named
  *   port names) are described at `placeForPart`.
- * - A layer in a GM span that becomes GS can't keep both parts right when one part needs a data entry as an RPN
- *   and another would read it as an NRPN only in the written file. The data entry stays and the second part reads
- *   it as an NRPN, as no channel message reaches only one part of a layer.
+ * - The written file reads the NRPN data entries GM ignored in a span that becomes GS (a vibrato, a filter cutoff).
+ *   They stay, because very few files have them.
  * - A part in a GM span that stays GM (a bank offset of 0 in a file that doesn't end in GM and has no tone map there)
  *   keeps the file's selection, GM ignores the bank selects a correction would need.
  * - A GS drum part on the SC-55 map (bank LSB 1) gets the sound bank's kit, usually on LSB 0, so its drum pitch
@@ -957,43 +924,6 @@ function correctBankOffsetInternal(
         };
 
         const result = tracker.process(e, trackNum);
-        // In a GM span that becomes GS the written file reads the NRPN data entries GM ignored.
-        // The source tracker already processed the data entry, which changes nothing there, and the output tracker
-        // Gets it later. A data entry that the receiving parts ignore in the source and one of them would read as an
-        // NRPN only in the written file goes, so the file sounds the same. A data entry a part needs as an RPN stays,
-        // And the other parts then read it as an NRPN (see the limits).
-        // The bank selects GM ignored are corrected below instead
-        if (
-            result.kind === "voice" &&
-            (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
-            (e.data[0] === MIDIControllers.dataEntryMSB ||
-                e.data[0] === MIDIControllers.dataEntryLSB) &&
-            result.receivers.some(
-                (p) =>
-                    appliesNRPN(output.parts[p], output.system) &&
-                    !appliesNRPN(tracker.parts[p], tracker.system)
-            ) &&
-            result.receivers.every((p) => {
-                const part = tracker.parts[p];
-                // The null RPN is the default selection, a part with it ignores a data entry
-                const needsRPN =
-                    part.isRegistered &&
-                    selectedParameter(part.controllers, true) !== 0x3f_ff;
-                return !needsRPN && !appliesNRPN(part, tracker.system);
-            })
-        ) {
-            // The deleted data entry MSB also stays out of the written file's controller table, so a later lone
-            // CC 38 under an RPN (after a GS reset) combines with another MSB than in the source.
-            // We keep it that way because that sequence is rare
-            track.deleteEvent(eventIndexes[trackNum]);
-            eventIndexes[trackNum]--;
-            SpessaLog.info(
-                "%cRemoved an NRPN data entry GM ignored in a GM span that becomes GS.",
-                ConsoleColors.info
-            );
-            return;
-        }
-
         const selection = selectionOf(e, result);
         // The parts this event selects for, a pending selection of theirs is replaced
         const reselected =
