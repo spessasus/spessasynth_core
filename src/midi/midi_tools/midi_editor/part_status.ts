@@ -293,8 +293,9 @@ export function lockedBankKit(
 }
 
 /**
- * The bank and program a locked patch selects in a system. XG gets the XG drum bank for a GS drum patch, a patch that
- * is on an XG drum bank keeps its own.
+ * The bank and program a locked patch selects in a system. A drum patch gets the drum bank of XG or GM2 there, one that
+ * is on it already keeps its bank LSB. In XG a patch on the GM2 drum bank (120) keeps its bank too: the synthesizer
+ * plays it, and applySnapshot gives a kit that was locked in GM2 no bank of its own.
  * @param patch The patch.
  * @param system The system.
  */
@@ -302,7 +303,9 @@ export function patchSelection(patch: MIDIPatch, system: MIDISystem) {
     // Best I can do is XG drums
     return BankSelectHacks.isSystemXG(system) &&
         patch.isGMGSDrum &&
-        !BankSelectHacks.isXGDrum(patch.bankMSB)
+        !(system === "xg"
+            ? BankSelectHacks.isXGDrum(patch.bankMSB)
+            : patch.bankMSB === BankSelectHacks.getDrumBank(system))
         ? {
               bankMSB: BankSelectHacks.getDrumBank(system),
               bankLSB: 0,

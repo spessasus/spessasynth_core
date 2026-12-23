@@ -1921,41 +1921,117 @@ for (const portLess of [false, true])
         }
 }
 
-// A GM section that stays GM gets no corrected selections, so it keeps its TONE MAP-0 NUMBER.
-// A reset keeps the map in effect, so the writer clears it right after the reset that ends the section
-for (const hasMap3 of [true, false])
-    for (const after of ["the program of the reset", "a program change"]) {
-        const patches: typeof DEFAULT_PATCHES = [
-            [0, 0, 0, false],
-            [0, 0, 5, false],
-            [0, 0, 0, true],
-            [0, 3, 5, false]
-        ];
-        if (hasMap3) patches.push([0, 3, 0, false]);
-        const embedded = makeBank("", patches);
-        const main = makeBank("decoy ", [...patches, [0, 3, 0, false]]);
-        const m = new MIDIBuilder({ name: "gm tone map", format: 1 });
-        m.addTrack("A", 0);
-        m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
-        m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x41, 0x01, [3]));
-        m.programChange(10, 1, 0, 5);
-        m.noteOn(20, 1, 0, 60, 100);
-        m.noteOff(100, 1, 0, 60);
-        m.systemExclusive(200, 1, [...MIDIUtils.reset(0, "gs").data]);
-        if (after === "a program change") m.programChange(210, 1, 0, 0);
-        m.noteOn(220, 1, 0, 60, 100);
-        m.noteOff(300, 1, 0, 60);
-        // In the GM section both banks have the same presets at the same place
-        const before = playedPresets(parse(m), embedded);
-        const out = writeAndRead(m, 0, embedded, embedded.writeSFe());
-        const played = playedPresets(out, main);
-        check(
-            `tone map in a GM section, then ${after}, ${hasMap3 ? "with" : "without"} a preset on that map: ` +
-                "plays the same presets",
-            before[0] === "0:0:3:5" && before.join(", ") === played.join(", "),
-            `expected [${before.join(", ")}], got [${played.join(", ")}] | ${eventsOf(out, 1).join(", ")}`
-        );
-    }
+// A TONE MAP-0 NUMBER in a GM section that is followed by another reset. GM ignores the bank selects of a corrected
+// Selection, so the section becomes GS at offset 0 too. A reset keeps the map in effect
+{
+    type Patches = typeof DEFAULT_PATCHES;
+    const patches: Patches = [
+        [0, 0, 0, false],
+        [0, 0, 5, false],
+        [0, 0, 0, true]
+    ];
+    const maps: Patches = [
+        [0, 3, 0, false],
+        [0, 3, 5, false]
+    ];
+    const main = makeBank("decoy ", [...patches, ...maps]);
+    const reset = (system: "gm" | "gs") => [...MIDIUtils.reset(0, system).data];
+    // Map 3 for the first part of the port
+    const toneMap = (deviceID = 0x10) =>
+        MIDIUtils.gs(0x40, 0x41, 0x01, [3], deviceID);
+    const note = (
+        m: MIDIBuilder,
+        ticks: number,
+        track: number,
+        channel: number
+    ) => {
+        m.noteOn(ticks, track, channel, 60, 100);
+        m.noteOff(ticks + 50, track, channel, 60);
+    };
+    const songs: [string, () => MIDIBuilder][] = [
+        ...[0x10, 0x90].flatMap((deviceID): typeof songs =>
+            [false, true].map((selects) => [
+                `device ${deviceID}, ${selects ? "a program change" : "the program of the reset"} after it`,
+                () => {
+                    const m = new MIDIBuilder({ name: "gm map", format: 1 });
+                    m.addTrack("A", 0);
+                    m.systemExclusive(0, 1, reset("gm"));
+                    m.systemExclusive(5, 1, toneMap(deviceID));
+                    m.programChange(10, 1, 0, 5);
+                    note(m, 20, 1, 0);
+                    m.systemExclusive(200, 1, reset("gs"));
+                    if (selects) m.programChange(210, 1, 0, 0);
+                    note(m, 220, 1, 0);
+                    return m;
+                }
+            ])
+        ),
+        [
+            "the map comes from a GS section before it",
+            () => {
+                const m = new MIDIBuilder({ name: "gs map", format: 1 });
+                m.addTrack("A", 0);
+                m.systemExclusive(0, 1, reset("gs"));
+                m.systemExclusive(5, 1, toneMap());
+                m.programChange(10, 1, 0, 5);
+                note(m, 20, 1, 0);
+                m.systemExclusive(100, 1, reset("gm"));
+                m.programChange(110, 1, 0, 5);
+                note(m, 120, 1, 0);
+                m.systemExclusive(200, 1, reset("gs"));
+                m.programChange(210, 1, 0, 5);
+                note(m, 220, 1, 0);
+                return m;
+            }
+        ],
+        [
+            "a part of port C, the resets on a track without a port",
+            () => {
+                const m = new MIDIBuilder({ name: "port map", format: 1 });
+                m.addTrack("A", 0);
+                m.addTrack("B", 1);
+                m.addTrack("C", 2);
+                m.systemExclusive(0, 1, reset("gm"));
+                note(m, 20, 1, 1);
+                note(m, 20, 2, 1);
+                m.systemExclusive(5, 3, toneMap());
+                m.programChange(10, 3, 0, 5);
+                note(m, 20, 3, 0);
+                m.systemExclusive(200, 1, reset("gs"));
+                m.programChange(210, 3, 0, 5);
+                note(m, 220, 3, 0);
+                m.flush();
+                dropPortEvents(m);
+                return m;
+            }
+        ]
+    ];
+    for (const [name, song] of songs)
+        for (const hasMaps of [true, false]) {
+            const embedded = makeBank(
+                "",
+                hasMaps ? [...patches, ...maps] : patches
+            );
+            let played: string[];
+            const before = playedPresets(parse(song()), embedded);
+            try {
+                // Only SFe keeps the bank LSB
+                played = playedPresets(
+                    writeAndRead(song(), 0, embedded, embedded.writeSFe()),
+                    main
+                );
+            } catch (error) {
+                played = [String(error)];
+            }
+            check(
+                `tone map in a GM section, ${name}, ${hasMaps ? "with" : "without"} presets on that map: ` +
+                    "plays the same presets",
+                before.some((preset) => preset.includes("0:3:")) === hasMaps &&
+                    before.join(", ") === played.join(", "),
+                `expected [${before.join(", ")}], got [${played.join(", ")}]`
+            );
+        }
+}
 
 // A leading GS reset goes before a track name that comes after tick 0, so it stays at tick 0 first
 {

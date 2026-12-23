@@ -498,7 +498,7 @@ function unitForm(
  * @param ctx The edit context.
  * @param part The part.
  * @param firstNote If it is the try at the part's first note (see {@link writeUnit}).
- * @param kit The kit, another one only for a locked bank select (see {@link writeProgramAgain}).
+ * @param kit The kit, another one only for a locked bank select (see {@link lockedBankKit}).
  * @returns False if a message had no place. The ones before it stay, the next try writes only the rest.
  */
 function writeKit(
@@ -506,7 +506,7 @@ function writeKit(
     part: number,
     firstNote: boolean,
     kit = wantedKit(ctx, part)
-) {
+): boolean {
     if (!kit) return true;
     const { drumMap, patch, isPatchLocked, nextBank, toneMap, nextToneMap } =
         kit;
@@ -564,6 +564,11 @@ function writeKit(
         );
         if (!write(parameterForm(part, "drumMap", drumMap, system)))
             return false;
+        // The map selected its first kit without a locked bank select. The kit has no patch to write after it here
+        if (!patch) {
+            const bankKit = lockedBankKit(ctx, part);
+            return !bankKit || writeKit(ctx, part, firstNote, bankKit);
+        }
     }
     if (!writePatch()) return false;
     if (

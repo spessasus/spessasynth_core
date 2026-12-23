@@ -63,8 +63,16 @@ export function applySnapshotInternal(
             if (
                 BankSelectHacks.isSystemXG(channelSnapshot.lockedSystem) &&
                 BankSelectHacks.isXGDrum(patch.bankMSB)
-            )
+            ) {
                 patch.isGMGSDrum = true;
+                // XG has another drum bank than GM2 (127 and 120), so the plain GM2 kits get the one of the file
+                if (
+                    channelSnapshot.lockedSystem === "gm2" &&
+                    patch.bankMSB === 120 &&
+                    patch.bankLSB === 0
+                )
+                    patch.bankMSB = 0;
+            }
         }
 
         const controllers = new Map<MIDIController, number>();

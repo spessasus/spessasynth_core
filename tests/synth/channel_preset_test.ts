@@ -571,6 +571,37 @@ for (const [name, system, part, partMode] of [
     }
 }
 
+// 10. A kit that is locked in XG or GM2 gets the drum bank of the file's system. The XG specification has 127 for
+// Drums, the GM2 one 78H (120), so another player may not find the kit on the other bank
+for (const [from, to, wanted] of [
+    ["gm2", "xg", 127],
+    ["xg", "gm2", 120],
+    ["gm2", "gm2", 120],
+    ["xg", "xg", 127]
+] as const)
+    for (const channel of [3, 9]) {
+        const synth = newSynth(xgBank);
+        synth.systemExclusive([...MIDIUtils.reset(0, from).data]);
+        synth.controllerChange(
+            channel,
+            MIDIControllers.bankSelect,
+            from === "xg" ? 127 : 120
+        );
+        synth.programChange(channel, 16);
+        synth.midiChannels[channel].setSystemParameter("presetLock", true);
+        const midi = makeFile(to, (m) => {
+            m.noteOn(20, 1, channel, 38, 100);
+            m.noteOff(1900, 1, channel, 38);
+        });
+        midi.applySnapshot(synth.getSnapshot());
+        const played = playTo(midi, 100, xgBank).synth;
+        check(
+            `kit 16 of channel ${channel} locked in ${from}: a ${to} song selects it on bank ${wanted}`,
+            presetOf(played, channel) === `${wanted}:0:16`,
+            presetOf(played, channel)
+        );
+    }
+
 if (failed > 0) {
     console.error(`${failed} check(s) failed`);
     process.exit(1);

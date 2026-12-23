@@ -3243,5 +3243,38 @@ for (const [name, ticks, bank] of [
     );
 }
 
+// 110. A locked drum map selects kit 0 on bank 0. The locked bank goes back in before the note, not after it
+for (const ticks of [0, 20]) {
+    const midi = newFile([]);
+    midi.programChange(5, 1, 0, 5);
+    addNotes(midi, 0, [10, 30, 480]);
+    midi.modify([
+        at(
+            ticks,
+            channel({
+                controllers: new Map([[MIDIControllers.bankSelectLSB, 3]]),
+                midiParams: { drumMap: 1 },
+                drumParams: new Map([[60, { level: 20 }]])
+            })
+        )
+    ]);
+    const tracker = new MIDIStateTracker(midi);
+    const kits = new Array<string>();
+    midi.iterate((e, trackNum) => {
+        tracker.process(e, trackNum);
+        if ((e.statusByte & 0xf0) !== MIDIMessageTypes.noteOn) return;
+        const { programBankLSB, patch } = tracker.parts[0];
+        kits.push(
+            `${programBankLSB}:${patch.program}${patch.isGMGSDrum ? " drums" : ""}`
+        );
+    });
+    const first = ticks === 0 ? "3:0 drums" : "0:5";
+    check(
+        `110. a drum map and a bank locked from ${ticks}: every note after it plays kit 0 on the locked bank`,
+        kits.join(", ") === `${first}, 3:0 drums, 3:0 drums`,
+        kits.join(", ")
+    );
+}
+
 console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
 if (failed > 0) process.exit(1);

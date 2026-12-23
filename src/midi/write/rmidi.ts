@@ -311,8 +311,8 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  * file's bank and each part that needs another preset gets its own selection right after it.
  *
  * GM ignores channel bank selects and NRPN, so the embedded bank can't be reached in GM. With a bank offset above 0
- * every GM System On becomes a GS reset (at offset 0 only in a file that ends in GM). The source tracker still
- * follows the file in GM there, and every part gets the preset GM picked, selected with a bank in the written file.
+ * every GM System On becomes a GS reset (at offset 0 only in a file that ends in GM or has a TONE MAP-0 NUMBER in GM).
+ * The source tracker still follows the file in GM there, and every part gets the preset GM picked, selected with a bank in the written file.
  * The bank selects GM ignored are read in the written file, so they are corrected like any other.
  * An NRPN data entry that GM ignored in the source but the written file would read is removed.
  * GS and XG System Exclusives are received in GM too, so they stay.
@@ -324,8 +324,8 @@ function selectionOf(e: MIDIMessage, result: TrackerResult) {
  * - A layer in a GM span that becomes GS can't keep both parts right when one part needs a data entry as an RPN
  *   and another would read it as an NRPN only in the written file. The data entry stays and the second part reads
  *   it as an NRPN, as no channel message reaches only one part of a layer.
- * - A part in a GM span that stays GM (a bank offset of 0 in a file that doesn't end in GM) keeps the file's
- *   selection, GM ignores the bank selects a correction would need.
+ * - A part in a GM span that stays GM (a bank offset of 0 in a file that doesn't end in GM and has no tone map there)
+ *   keeps the file's selection, GM ignores the bank selects a correction would need.
  * - A GS drum part on the SC-55 map (bank LSB 1) gets the sound bank's kit, usually on LSB 0, so its drum pitch
  *   edits move in half semitones instead of semitones.
  * - An XG melodic part on a drum kit bank (like the SFX kit bank 126) keeps that bank when the sound bank
@@ -341,8 +341,8 @@ function correctBankOffsetInternal(
 ) {
     if (mid.tracks.length === 0) return;
     // GM turns the bank select reception off, so the embedded bank can't be reached there. In a file that ends in GM
-    // (a GM System On after the last GS, XG or GM2 reset, or no reset at all), and in every file with a bank offset,
-    // Each GM System On becomes a GS reset. A file that ends in GM without a GM System On gets a GS reset at the start
+    // (a GM System On after the last GS, XG or GM2 reset, or no reset at all), in a file with a TONE MAP-0 NUMBER in GM
+    // And in every file with a bank offset, each GM System On becomes a GS reset. A file that ends in GM without a GM System On gets a GS reset at the start
     // Too, for the players that start in GM, and so does a file with voice messages before its first reset when it
     // Ends in GM (at any offset) or has a bank offset
     const scan = new MIDIStateTracker(mid);
@@ -350,6 +350,8 @@ function correctBankOffsetInternal(
     let hasGMOn = false;
     let hasReset = false;
     let voiceBeforeReset = false;
+    // The writer clears the tone maps (see sysExEntries), only a corrected selection plays the preset on one then
+    let hasToneMapInGM = false;
     // The device IDs of the part messages that go in: the first ones the file uses, 0x10 otherwise
     let gsDeviceID: number | undefined;
     let xgDeviceID: number | undefined;
@@ -366,6 +368,11 @@ function correctBankOffsetInternal(
         }
         const { kind, sysExAction: action } = scan.process(e, track);
         if (kind === "voice" && !hasReset) voiceBeforeReset = true;
+        // A GM System On keeps the map in effect
+        hasToneMapInGM ||=
+            kind === "sysex" &&
+            scan.system === "gm" &&
+            scan.parts.some((part) => part.toneMap0 !== 0);
         if (action === undefined || action === "apply" || action === "ignore")
             return;
         endsInGM = action === "gm";
@@ -386,7 +393,7 @@ function correctBankOffsetInternal(
             MIDIUtils.reset(0, "gs")
         );
     }
-    const replaceGM = bankOffset > 0 || endsInGM;
+    const replaceGM = bankOffset > 0 || endsInGM || hasToneMapInGM;
     const partCount = mid.midiChannelCount;
 
     // The file's own bank offset is taken off first. The XG drum banks (120 and 127) never move,
@@ -1116,51 +1123,8 @@ function correctBankOffsetInternal(
                 selection === "reset"
                     ? tracker.parts.map((_, p) => p)
                     : result.partModeParts;
-            // The reset kept the TONE MAP-0 NUMBER of a GM section, which would pick another map for bank LSB 0
-            const hadToneMap = new Set<number>();
-            if (selection === "reset") {
-                for (let p = 0; p < partCount; p++) {
-                    selectionCounts[p]++;
-                    if (
-                        output.system !== "gs" ||
-                        output.parts[p].activeToneMap === 0
-                    )
-                        continue;
-                    hadToneMap.add(p);
-                    const clearMap = (port: number, ticks: number) =>
-                        MIDIUtils.gsBlockFor(p, port) === -1
-                            ? undefined
-                            : MIDIUtils.fromAnalyzedMessage(
-                                  {
-                                      type: "Channel MIDI Param",
-                                      part: p,
-                                      parameter: "toneMap0",
-                                      value: 0
-                                  },
-                                  {
-                                      ticks,
-                                      preferredSystem: "gs",
-                                      port,
-                                      deviceID: gsDeviceID
-                                  }
-                              );
-                    if (
-                        !placeForPart(
-                            placer,
-                            p,
-                            { sysEx: clearMap },
-                            trackNum,
-                            walkIndexes[trackNum] + 1,
-                            e.ticks
-                        )
-                    )
-                        warnOnce(
-                            p,
-                            "tone map",
-                            `Part ${p} keeps the tone map of the GM section, it may play the wrong preset.`
-                        );
-                }
-            }
+            if (selection === "reset")
+                for (let p = 0; p < partCount; p++) selectionCounts[p]++;
             for (const p of parts) {
                 if (selection === "partMode") selectionCounts[p]++;
                 if (!heard.has(selectionCounts[p] * partCount + p)) continue;
@@ -1168,12 +1132,7 @@ function correctBankOffsetInternal(
                 const { bankMSB, bankLSB, program } = output.parts[p].patch;
                 const selected = { msb: bankMSB, lsb: bankLSB, program };
                 const target = targetOf(p, selected.msb, selected.lsb);
-                // The program of the reset plays the old map until the next program change
-                if (
-                    !target ||
-                    (sameSelection(target, selected) && !hadToneMap.has(p))
-                )
-                    continue;
+                if (!target || sameSelection(target, selected)) continue;
                 // Otherwise the selection waits for the first event that reaches the part
                 if (!placeSelection(p, target, trackNum, e.ticks, true))
                     pending[p] = target;
@@ -1325,9 +1284,7 @@ function correctBankOffsetInternal(
                 entry.type === "Channel MIDI Param" &&
                 entry.parameter === "toneMap0"
             ) {
-                // A GM section that stays GM gets no corrected selections (see targetOf), so it keeps its map.
-                // The reset after it clears the map
-                if (output.system !== "gm") writeByte(e, 7, 0);
+                writeByte(e, 7, 0);
                 continue;
             }
             const part = entry.part;
