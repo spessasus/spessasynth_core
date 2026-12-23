@@ -19,18 +19,9 @@ import {
     SpessaSynthSequencer
 } from "../../../src";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
+import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 const hex = (bytes: ArrayLike<number>) =>
     Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -162,20 +153,20 @@ function checkMap(
 ) {
     const r = play(steps, channel, prepare);
     check(
-        `${name}: synth plays bank LSB ${expected}`,
         r.synth === expected,
+        `${name}: synth plays bank LSB ${expected}`,
         String(r.synth)
     );
     if (trackerToo) {
         check(
-            `${name}: tracker picks bank LSB ${expected}`,
             r.tracker === expected,
+            `${name}: tracker picks bank LSB ${expected}`,
             String(r.tracker)
         );
         check(
-            `${name}: tracker and synth have the same patch and TONE MAP-0`,
             r.toneMap0 === r.trackerToneMap0 &&
                 r.patchLSB === r.trackerPatchLSB,
+            `${name}: tracker and synth have the same patch and TONE MAP-0`,
             `${r.toneMap0} ${r.trackerToneMap0} ${r.patchLSB} ${r.trackerPatchLSB}`
         );
     }
@@ -188,28 +179,28 @@ function checkMap(
     const results = MIDIUtils.analyzeSysEx(syx);
     const result = results[0];
     check(
-        "40 41 01 01: one Channel MIDI Param toneMap0 = 1 on part 0",
         results.length === 1 &&
             result.type === "Channel MIDI Param" &&
             result.parameter === "toneMap0" &&
             result.part === 0 &&
             result.value === 1,
+        "40 41 01 01: one Channel MIDI Param toneMap0 = 1 on part 0",
         JSON.stringify(results)
     );
     const encoded = MIDIUtils.fromAnalyzedMessage(result);
     check(
-        "40 41 01 01: encodes back",
         encoded.length === 1 && hex(encoded[0].data) === hex(syx),
+        "40 41 01 01: encodes back",
         encoded.map((e) => hex(e.data)).join(", ")
     );
     // Part 10 is 40 40 01, part 11 is 40 4A 01
     const part9 = MIDIUtils.analyzeSysEx(toneMap0(0, 2))[0];
     check(
-        "40 40 01 02: part 9",
         part9.type === "Channel MIDI Param" &&
             part9.parameter === "toneMap0" &&
             part9.part === 9 &&
             part9.value === 2,
+        "40 40 01 02: part 9",
         JSON.stringify(part9)
     );
     // Block B reaches the other port of the pair
@@ -217,10 +208,10 @@ function checkMap(
         MIDIUtils.gs(0x50, 0x41, 0x01, [3])
     )[0];
     check(
-        "50 41 01 03: part 16",
         blockB.type === "Channel MIDI Param" &&
             blockB.parameter === "toneMap0" &&
             blockB.part === 16,
+        "50 41 01 03: part 16",
         JSON.stringify(blockB)
     );
     // XG has no TONE MAP-0 NUMBER
@@ -230,7 +221,7 @@ function checkMap(
     } catch {
         threw = true;
     }
-    check("XG output writes it as GS", !threw);
+    check(!threw, "XG output writes it as GS");
 }
 
 // 2. The synthesizer and the tracker
@@ -240,7 +231,7 @@ function checkMap(
         [sysEx(GS_RESET), sysEx(toneMap0(1, 1)), program(0)],
         1
     );
-    check("the patch keeps its bank LSB 0", r.patchLSB === 0);
+    check(r.patchLSB === 0, "the patch keeps its bank LSB 0");
 }
 checkMap(
     "CC 32 = 2 before the program change wins",
@@ -253,7 +244,7 @@ checkMap(
         [sysEx(GS_RESET), program(3), sysEx(toneMap0(1, 1))],
         0
     );
-    check("no program change: the value is stored", r.toneMap0 === 1);
+    check(r.toneMap0 === 1, "no program change: the value is stored");
 }
 // Review Focus: both program changes pick the map, the GS reset keeps it and its own program 0 already uses it
 checkMap(
@@ -291,7 +282,7 @@ checkMap(
         [sysEx(GS_RESET), sysEx(toneMap0(1, 1)), sysEx(GS_RESET), program(3)],
         0
     );
-    check("the reset drops the unused value", r.toneMap0 === 0);
+    check(r.toneMap0 === 0, "the reset drops the unused value");
 }
 checkMap(
     "TONE MAP-0 1, GM System On, program change",
@@ -360,7 +351,7 @@ checkMap(
         ],
         0
     );
-    check("melodic part turned to drums plays a kit", r.synthDrum === true);
+    check(r.synthDrum === true, "melodic part turned to drums plays a kit");
 }
 {
     // Part 10 made melodic gets map 1 in effect. The GS reset plays program 0 on it while it is still melodic,
@@ -377,7 +368,7 @@ checkMap(
         0,
         9
     );
-    check("part 10 after the GS reset plays a kit", r.synthDrum === true);
+    check(r.synthDrum === true, "part 10 after the GS reset plays a kit");
 }
 checkMap(
     "XG: changes nothing",
@@ -412,9 +403,9 @@ checkMap(
     synth.reset();
     synth.programChange(0, 0);
     check(
-        "API reset clears it",
         synth.midiChannels[0].midiParameters.toneMap0 === 0 &&
             synth.midiChannels[0].preset?.bankLSB === 0,
+        "API reset clears it",
         String(synth.midiChannels[0].preset?.bankLSB)
     );
 }
@@ -433,11 +424,11 @@ checkMap(
     const before = ch.preset?.bankLSB;
     other.programChange(0, 5);
     check(
-        "snapshot: plays map 2, keeps the received 3 for the next program change",
         before === 2 &&
             ch.midiParameters.toneMap0 === 3 &&
             ch.preset?.bankLSB === 3 &&
             ch.patch.bankLSB === 0,
+        "snapshot: plays map 2, keeps the received 3 for the next program change",
         `${before} ${ch.midiParameters.toneMap0} ${ch.preset?.bankLSB} ${ch.patch.bankLSB}`
     );
 }
@@ -456,8 +447,8 @@ checkMap(
     };
     synth.systemExclusive(GS_RESET);
     check(
-        "reset event, then the kept TONE MAP-0 of part 0 only",
         events.join(",") === "reset,0:2",
+        "reset event, then the kept TONE MAP-0 of part 0 only",
         events.join(",")
     );
 }
@@ -486,18 +477,18 @@ checkMap(
     // Before the reset: the program change must come after the value, not before it
     seq.currentTime = midi.midiTicksToSeconds(25);
     check(
-        "seek: the program change after the value picks map 1",
         ch0.preset?.bankLSB === 1 && ch0.patch.program === 5,
+        "seek: the program change after the value picks map 1",
         `${ch0.preset?.bankLSB}:${ch0.patch.program}`
     );
     seq.currentTime = midi.midiTicksToSeconds(300);
     const ch1 = synth.midiChannels[1];
     check(
-        "seek: both parts keep their map over the reset, part 1 with its program change after it",
         ch0.preset?.bankLSB === 1 &&
             ch0.patch.program === 0 &&
             ch1.preset?.bankLSB === 2 &&
             ch1.patch.program === 3,
+        "seek: both parts keep their map over the reset, part 1 with its program change after it",
         `${ch0.preset?.bankLSB}:${ch0.patch.program} ${ch1.preset?.bankLSB}:${ch1.patch.program}`
     );
 }
@@ -535,8 +526,8 @@ checkMap(
         for (const message of sent) device.processMessage(message);
         const ch = device.midiChannels[0];
         check(
-            `external seek to tick ${ticks}: map 1, program ${program}`,
             ch.preset?.bankLSB === 1 && ch.patch.program === program,
+            `external seek to tick ${ticks}: map 1, program ${program}`,
             `${ch.preset?.bankLSB}:${ch.patch.program}`
         );
     }
@@ -564,8 +555,8 @@ const editorFile = () => {
     const names = [...used.keys()].map((p) => p.name);
     names.sort((a, b) => a.localeCompare(b));
     check(
-        "used programs: the maps in effect",
         names.join(",") === "0:2:7,0:3:5",
+        "used programs: the maps in effect",
         names.join(",")
     );
 }
@@ -604,7 +595,7 @@ const editorFile = () => {
         )
             toneMaps++;
     });
-    check("patch lock: the TONE MAP-0 messages are gone", toneMaps === 0);
+    check(toneMaps === 0, "patch lock: the TONE MAP-0 messages are gone");
     const synth = newSynth();
     const seq = new SpessaSynthSequencer(synth);
     seq.skipToFirstNoteOn = false;
@@ -613,8 +604,8 @@ const editorFile = () => {
     seq.currentTime = midi.midiTicksToSeconds(470);
     const preset = synth.midiChannels[0].preset;
     check(
-        "patch lock: the synth plays 0:0:48",
         preset?.bankLSB === 0 && preset.program === 48,
+        "patch lock: the synth plays 0:0:48",
         `${preset?.bankLSB}:${preset?.program}`
     );
     const tracker = new MIDIStateTracker(midi, { getPreset });
@@ -624,8 +615,8 @@ const editorFile = () => {
     });
     const pick = tracker.parts[0].preset;
     check(
-        "patch lock: the tracker picks 0:0:48",
         pick?.bankLSB === 0 && pick.program === 48,
+        "patch lock: the tracker picks 0:0:48",
         `${pick?.bankLSB}:${pick?.program}`
     );
 }
@@ -644,8 +635,8 @@ const editorFile = () => {
         message = (error as Error).message;
     }
     check(
-        "a TONE MAP-0 lock is refused",
         message.includes("TONE MAP-0"),
+        "a TONE MAP-0 lock is refused",
         message
     );
     const synth = newSynth();
@@ -667,8 +658,8 @@ const editorFile = () => {
     SpessaLog.setLogLevel(false, false, false);
     SpessaLog.logFunctions.warn = warn;
     check(
-        "applySnapshot skips a locked TONE MAP-0 with a warning",
         !threw && warnings.some((w) => w.includes("TONE MAP-0")),
+        "applySnapshot skips a locked TONE MAP-0 with a warning",
         `${threw} ${warnings.join(" | ")}`
     );
 }
@@ -690,14 +681,10 @@ const editorFile = () => {
     seq.currentTime = midi.midiTicksToSeconds(470);
     const preset = player.midiChannels[0].preset;
     check(
-        "snapshot preset lock: the file plays 0:3:48",
         preset?.bankLSB === 3 && preset.program === 48,
+        "snapshot preset lock: the file plays 0:3:48",
         `${preset?.bankLSB}:${preset?.program}`
     );
 }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed`);
-    process.exit(1);
-}
-console.info("All tone map checks passed");
+finish("tone_map_test");

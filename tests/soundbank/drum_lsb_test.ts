@@ -5,6 +5,7 @@ import {
     MIDIPatchTools,
     SpessaSynthProcessor
 } from "../../src";
+import { check, finish } from "../utils/check";
 
 // GS drum kits of one program, told apart by the bank LSB (the SC map)
 const kit = (bankLSB: number, name: string, bankMSB = 0): MIDIPatchFull => ({
@@ -22,19 +23,13 @@ const patches = [
     kit(0, "GM2", 120)
 ];
 
-let failed = false;
-const check = (name: string, ok: boolean) => {
-    console.info(`  ${ok ? "ok  " : "FAIL"} ${name}`);
-    if (!ok) failed = true;
-};
-
 for (const lsb of [0, 2, 3]) {
     const p = MIDIPatchTools.selectPatch(
         patches,
         { program: 0, bankMSB: 0, bankLSB: lsb, isGMGSDrum: true },
         "gs"
     );
-    check(`LSB ${lsb} selects its own kit`, p.bankLSB === lsb);
+    check(p.bankLSB === lsb, `LSB ${lsb} selects its own kit`);
 }
 // Unknown LSB falls back to a kit of the same program
 const fallback = MIDIPatchTools.selectPatch(
@@ -42,27 +37,27 @@ const fallback = MIDIPatchTools.selectPatch(
     { program: 0, bankMSB: 0, bankLSB: 9, isGMGSDrum: true },
     "gs"
 );
-check("unknown LSB still finds a kit", fallback.program === 0);
+check(fallback.program === 0, "unknown LSB still finds a kit");
 // A junk MSB still finds the kit of its LSB
 const msb = MIDIPatchTools.selectPatch(
     patches,
     { program: 0, bankMSB: 5, bankLSB: 2, isGMGSDrum: true },
     "gs"
 );
-check("junk MSB still finds the LSB kit", msb.bankLSB === 2);
+check(msb.bankLSB === 2, "junk MSB still finds the LSB kit");
 // GM2 kits (MSB 120, LSB 0) stay apart from the default kit
 const gm2 = MIDIPatchTools.selectPatch(
     patches,
     { program: 0, bankMSB: 120, bankLSB: 0, isGMGSDrum: true },
     "gs"
 );
-check("MSB 120 selects the GM2 kit", gm2.name === "GM2");
+check(gm2.name === "GM2", "MSB 120 selects the GM2 kit");
 const def = MIDIPatchTools.selectPatch(
     patches,
     { program: 0, bankMSB: 0, bankLSB: 0, isGMGSDrum: true },
     "gs"
 );
-check("MSB 0 LSB 0 selects the default kit", def.name === "SC-55");
+check(def.name === "SC-55", "MSB 0 LSB 0 selects the default kit");
 
 // The synthesizer's preset list must keep every kit,
 // Not only the first per program!
@@ -87,26 +82,22 @@ const kits = synth.soundBankManager.presetList.filter(
     (p) => p.isGMGSDrum && p.program === 0
 );
 check(
-    "preset list keeps all LSB kits",
     kits.map((k) => `${k.bankMSB}:${k.bankLSB}`).join(",") ===
-        "0:0,0:2,0:3,120:0"
+        "0:0,0:2,0:3,120:0",
+    "preset list keeps all LSB kits"
 );
 
 // MIDI string check, plus the older format without an LSB
 const str = MIDIPatchTools.toMIDIString(patches[1]);
 const parsed = MIDIPatchTools.fromMIDIString(str);
 check(
-    "MIDI string keeps the LSB",
-    str === "DRUM:0:2:0" && parsed.bankLSB === 2 && parsed.isGMGSDrum
+    str === "DRUM:0:2:0" && parsed.bankLSB === 2 && parsed.isGMGSDrum,
+    "MIDI string keeps the LSB"
 );
 const old = MIDIPatchTools.fromMIDIString("DRUM:5");
 check(
-    "older DRUM:program string still parses",
-    old.program === 5 && old.bankLSB === 0
+    old.program === 5 && old.bankLSB === 0,
+    "older DRUM:program string still parses"
 );
 
-if (failed) {
-    console.error("drum_lsb_test: FAILED");
-    process.exit(1);
-}
-console.info("drum_lsb_test: all checks passed!");
+finish("drum_lsb_test");

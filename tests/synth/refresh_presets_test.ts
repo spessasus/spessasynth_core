@@ -5,15 +5,7 @@ import {
     SpessaLog,
     SpessaSynthProcessor
 } from "../../src";
-
-// Checks the startup without a sound bank (no missing preset warnings)
-// Then SpessaSynthProcessor.refreshPresets after editing an added bank
-
-let failed = false;
-const check = (what: string, ok: boolean) => {
-    console.info(`${ok ? "PASS" : "FAIL"}: ${what}`);
-    if (!ok) failed = true;
-};
+import { check, finish } from "../utils/check";
 
 const warnings = new Array<string>();
 const originalWarn = SpessaLog.logFunctions.warn;
@@ -24,12 +16,12 @@ SpessaLog.logFunctions.warn = (...message: unknown[]) => {
 const rate = 44_100;
 const proc = new SpessaSynthProcessor(rate);
 check(
-    "no missing preset warnings before a bank is added",
-    warnings.every((w) => !w.includes("No preset found"))
+    warnings.every((w) => !w.includes("No preset found")),
+    "no missing preset warnings before a bank is added"
 );
 check(
-    "channels start without a preset",
-    proc.midiChannels.every((c) => c.preset === undefined)
+    proc.midiChannels.every((c) => c.preset === undefined),
+    "channels start without a preset"
 );
 
 const bank = SoundBankLoader.fromArrayBuffer(
@@ -37,8 +29,8 @@ const bank = SoundBankLoader.fromArrayBuffer(
 );
 proc.soundBankManager.addSoundBank(bank, "main");
 check(
-    "adding a bank gives the channels their presets",
-    proc.midiChannels[0].preset?.name === "Saw Wave"
+    proc.midiChannels[0].preset?.name === "Saw Wave",
+    "adding a bank gives the channels their presets"
 );
 
 const left = new Float32Array(128);
@@ -52,7 +44,7 @@ proc.controllerChange(0, 7, 50);
 proc.noteOn(0, 60, 100);
 render();
 const voicesBefore = proc.midiChannels[0].voiceCount;
-check("the note plays", voicesBefore > 0);
+check(voicesBefore > 0, "the note plays");
 
 // Add a preset at program 5 to the bank that is already added
 const inst = bank.instruments[0];
@@ -63,8 +55,8 @@ added.createZone(inst);
 bank.addPresets([added]);
 bank.flush();
 check(
-    "the new preset is not selectable before the refresh",
-    proc.soundBankManager.presetList.every((p) => p.program !== 5)
+    proc.soundBankManager.presetList.every((p) => p.program !== 5),
+    "the new preset is not selectable before the refresh"
 );
 
 // Replace the program 0 preset with a new object
@@ -85,30 +77,30 @@ proc.onEventCall = (e) => {
 proc.refreshPresets();
 
 check(
-    "the new preset is selectable after the refresh",
-    proc.soundBankManager.presetList.some((p) => p.program === 5)
+    proc.soundBankManager.presetList.some((p) => p.program === 5),
+    "the new preset is selectable after the refresh"
 );
-check("the preset list event is sent", presetListEvents === 1);
-check("no program change events are sent", programEvents === 0);
+check(presetListEvents === 1, "the preset list event is sent");
+check(programEvents === 0, "no program change events are sent");
 check(
-    "the channel points at the replacing preset",
-    proc.midiChannels[0].preset?.name === "Replaced Saw"
-);
-check(
-    "the playing voices keep going",
-    proc.midiChannels[0].voiceCount === voicesBefore
+    proc.midiChannels[0].preset?.name === "Replaced Saw",
+    "the channel points at the replacing preset"
 );
 check(
-    "controllers are not reset",
-    proc.midiChannels[0].midiControllers[7] >> 7 === 50
+    proc.midiChannels[0].voiceCount === voicesBefore,
+    "the playing voices keep going"
+);
+check(
+    proc.midiChannels[0].midiControllers[7] >> 7 === 50,
+    "controllers are not reset"
 );
 render();
-check("rendering continues", proc.midiChannels[0].voiceCount > 0);
+check(proc.midiChannels[0].voiceCount > 0, "rendering continues");
 
 proc.programChange(1, 5);
 check(
-    "a program change selects the new preset",
-    proc.midiChannels[1].preset?.name === "Added Saw"
+    proc.midiChannels[1].preset?.name === "Added Saw",
+    "a program change selects the new preset"
 );
 
 // A locked preset stays locked but moves to the new object of its patch
@@ -122,10 +114,10 @@ bank.addPresets([again]);
 bank.flush();
 proc.refreshPresets();
 check(
-    "a locked channel resolves its own patch again",
     lockedName === "Replaced Saw" &&
         proc.midiChannels[2].preset?.name === "Third Saw" &&
-        proc.midiChannels[2].systemParameters.presetLock
+        proc.midiChannels[2].systemParameters.presetLock,
+    "a locked channel resolves its own patch again"
 );
 
 // A bank change that resets the synth tells the host every channel's preset, the locked one included
@@ -138,20 +130,16 @@ proc.soundBankManager.addSoundBank(
     "main"
 );
 check(
-    "a locked channel sends a program change event after a bank change with reset",
     programEventChannels.has(2) &&
         programEventChannels.size === proc.midiChannels.length &&
-        proc.midiChannels[2].systemParameters.presetLock
+        proc.midiChannels[2].systemParameters.presetLock,
+    "a locked channel sends a program change event after a bank change with reset"
 );
 
 check(
-    "no missing preset warnings at all",
-    warnings.every((w) => !w.includes("No preset found"))
+    warnings.every((w) => !w.includes("No preset found")),
+    "no missing preset warnings at all"
 );
 SpessaLog.logFunctions.warn = originalWarn;
 
-if (failed) {
-    console.error("Some checks failed.");
-    process.exit(1);
-}
-console.info("All checks passed.");
+finish("refresh_presets_test");

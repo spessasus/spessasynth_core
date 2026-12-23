@@ -18,18 +18,9 @@ import {
     sineSample
 } from "../../synth/sfe/sfe_test_utils";
 import type { RenderEvent } from "../../synth/sfe/sfe_test_utils";
+import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 const hex = (bytes: ArrayLike<number>) =>
     Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -48,18 +39,18 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
     const results = MIDIUtils.analyzeSysEx(syx);
     const result = results[0];
     check(
-        "40 11 17 0F 08: one Channel MIDI Param pitchOffsetFine = 12 on part 0",
         results.length === 1 &&
             result.type === "Channel MIDI Param" &&
             result.parameter === "pitchOffsetFine" &&
             result.part === 0 &&
             result.value === 12,
+        "40 11 17 0F 08: one Channel MIDI Param pitchOffsetFine = 12 on part 0",
         JSON.stringify(results)
     );
     const encoded = MIDIUtils.fromAnalyzedMessage(result);
     check(
-        "40 11 17 0F 08: encodes back",
         encoded.length === 1 && hex(encoded[0].data) === hex(syx),
+        "40 11 17 0F 08: encodes back",
         encoded.map((e) => hex(e.data)).join(", ")
     );
     for (const [byte, value] of [
@@ -70,16 +61,16 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
     ]) {
         const read = MIDIUtils.analyzeSysEx(offset(1, byte))[0];
         check(
-            `byte ${byte.toString(16)} is ${value} Hz`,
             read.type === "Channel MIDI Param" &&
                 read.parameter === "pitchOffsetFine" &&
                 Math.abs(read.value - value) < 1e-9,
+            `byte ${byte.toString(16)} is ${value} Hz`,
             JSON.stringify(read)
         );
         const back = MIDIUtils.fromAnalyzedMessage(read);
         check(
-            `byte ${byte.toString(16)} encodes back`,
             hex(back[0].data) === hex(offset(1, byte)),
+            `byte ${byte.toString(16)} encodes back`,
             hex(back[0].data)
         );
     }
@@ -92,24 +83,24 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
     ]) {
         const read = MIDIUtils.analyzeSysEx(offset(1, byte))[0];
         check(
-            `byte ${byte.toString(16)} is clamped to ${value} Hz`,
             read.type === "Channel MIDI Param" &&
                 read.parameter === "pitchOffsetFine" &&
                 read.value === value,
+            `byte ${byte.toString(16)} is clamped to ${value} Hz`,
             JSON.stringify(read)
         );
     }
     // The second nibble is missing
     const cut = MIDIUtils.analyzeSysEx(MIDIUtils.gs(0x40, 0x11, 0x17, [0x0f]));
     check(
-        "one data byte is not recognized",
         cut.length === 1 && cut[0].type !== "Channel MIDI Param",
+        "one data byte is not recognized",
         JSON.stringify(cut)
     );
     const part9 = MIDIUtils.analyzeSysEx(offset(0, 0xf8))[0];
     check(
-        "40 10 17: part 10 is channel 9",
         part9.type === "Channel MIDI Param" && part9.part === 9,
+        "40 10 17: part 10 is channel 9",
         JSON.stringify(part9)
     );
     // XG has no pitch offset fine
@@ -119,7 +110,7 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
     } catch {
         threw = true;
     }
-    check("XG output writes it as GS", !threw);
+    check(!threw, "XG output writes it as GS");
 }
 
 // 2. The synthesizer value and the resets
@@ -127,18 +118,18 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
     const synth = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
     const value = (channel = 0) =>
         synth.midiChannels[channel].midiParameters.pitchOffsetFine;
-    check("default is 0", value() === 0);
+    check(value() === 0, "default is 0");
     synth.systemExclusive(offset(1, 0xf8));
     check(
-        "the message sets 12 Hz on part 1 only",
-        value() === 12 && value(1) === 0
+        value() === 12 && value(1) === 0,
+        "the message sets 12 Hz on part 1 only"
     );
     synth.systemExclusive(offset(1, 0x08));
-    check("-12 Hz", value() === -12);
+    check(value() === -12, "-12 Hz");
     synth.midiChannels[0].setMIDIParameter("pitchOffsetFine", 20);
-    check("the API clamps 20 to 12", value() === 12, String(value()));
+    check(value() === 12, "the API clamps 20 to 12", String(value()));
     synth.midiChannels[0].setMIDIParameter("pitchOffsetFine", -20);
-    check("the API clamps -20 to -12", value() === -12, String(value()));
+    check(value() === -12, "the API clamps -20 to -12", String(value()));
     for (const [name, reset] of [
         ["GS reset", GS_RESET],
         ["XG reset", XG_RESET],
@@ -148,26 +139,26 @@ const hz = (value: number) => 0x80 + Math.round(value * 10);
         synth.systemExclusive(offset(2, hz(-3)));
         synth.systemExclusive(reset);
         check(
-            `${name} sets it back to 0`,
             value(0) === 0 && value(1) === 0,
+            `${name} sets it back to 0`,
             `${value(0)} ${value(1)}`
         );
     }
     synth.systemExclusive(offset(1, hz(5)));
     synth.reset();
-    check("the API reset sets it back to 0", value() === 0);
+    check(value() === 0, "the API reset sets it back to 0");
     // A lock holds the value
     synth.midiChannels[0].lockMIDIParameter("pitchOffsetFine", true);
     synth.systemExclusive(offset(1, hz(7)));
-    check("a locked value ignores the message", value() === 0);
+    check(value() === 0, "a locked value ignores the message");
     synth.midiChannels[0].lockMIDIParameter("pitchOffsetFine", false);
     // The snapshot keeps it
     synth.systemExclusive(offset(3, hz(2.5)));
     const copy = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
     copy.applySnapshot(synth.getSnapshot());
     check(
-        "the snapshot keeps it",
         copy.midiChannels[2].midiParameters.pitchOffsetFine === 2.5,
+        "the snapshot keeps it",
         String(copy.midiChannels[2].midiParameters.pitchOffsetFine)
     );
 }
@@ -195,33 +186,33 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
 
 {
     const plain = await pitchOf([noteOn(0, 69)]);
-    check("no offset: 440 Hz", Math.abs(plain - 440) < 0.5, String(plain));
+    check(Math.abs(plain - 440) < 0.5, "no offset: 440 Hz", String(plain));
     const up = await pitchOf([sysex(0, offset(1, 0xf8)), noteOn(0, 69)]);
-    check("+12 Hz on key 69: 452 Hz", Math.abs(up - 452) < 0.5, String(up));
+    check(Math.abs(up - 452) < 0.5, "+12 Hz on key 69: 452 Hz", String(up));
     const down = await pitchOf([sysex(0, offset(1, 0x08)), noteOn(0, 69)]);
     check(
-        "-12 Hz on key 69: 428.6 Hz",
         Math.abs(down - 428.6) < 0.5,
+        "-12 Hz on key 69: 428.6 Hz",
         String(down)
     );
     // The 88emu measurement of the SC-88Pro: 65.77 Hz and 45.96 Hz on key 33 (55 Hz)
     const low = await pitchOf([sysex(0, offset(1, 0xf8)), noteOn(0, 33)]);
-    check("+12 Hz on key 33: 65.8 Hz", Math.abs(low - 65.8) < 0.4, String(low));
+    check(Math.abs(low - 65.8) < 0.4, "+12 Hz on key 33: 65.8 Hz", String(low));
     const lowDown = await pitchOf([sysex(0, offset(1, 0x08)), noteOn(0, 33)]);
     check(
-        "-12 Hz on key 33: 46 Hz",
         Math.abs(lowDown - 46) < 0.4,
+        "-12 Hz on key 33: 46 Hz",
         String(lowDown)
     );
     // The same Hz is more cents on a low key
     check(
-        "the low key moves more cents than the high key",
-        Math.log2(low / keyHz(33)) > 4 * Math.log2(up / 440)
+        Math.log2(low / keyHz(33)) > 4 * Math.log2(up / 440),
+        "the low key moves more cents than the high key"
     );
     const other = await pitchOf([sysex(0, offset(2, 0xf8)), noteOn(0, 69)]);
     check(
-        "another part's offset does not reach part 1",
         Math.abs(other - 440) < 0.5,
+        "another part's offset does not reach part 1",
         String(other)
     );
     // A reset ends it
@@ -231,8 +222,8 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
         noteOn(0, 69)
     ]);
     check(
-        "a GS reset ends the offset",
         Math.abs(reset - 440) < 0.5,
+        "a GS reset ends the offset",
         String(reset)
     );
     // A held note follows a change of the offset
@@ -246,16 +237,16 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
         0.45
     );
     check(
-        "a held note follows the offset",
         Math.abs(held - 452) < 0.5,
+        "a held note follows the offset",
         String(held)
     );
     // The drum part (part 10) ignores it, a melodic part switched to drums too
     const drumOn = await pitchOf([sysex(0, offset(0, 0xf8)), noteOn(9, 69)]);
     const drumOff = await pitchOf([noteOn(9, 69)]);
     check(
-        "a drum part ignores it",
         Math.abs(drumOn - drumOff) < 0.1,
+        "a drum part ignores it",
         `${drumOn} against ${drumOff}`
     );
     const toDrums = await pitchOf([
@@ -268,8 +259,8 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
         { time: 0.02, run: (s) => s.noteOn(0, 69, 127) }
     ]);
     check(
-        "a melodic part switched to drums ignores it",
         toDrums > 0 && Math.abs(toDrums - toDrumsPlain) < 0.1,
+        "a melodic part switched to drums ignores it",
         `${toDrums} against ${toDrumsPlain}`
     );
     // A key shift of -12 sounds key 69 as key 57 (220 Hz), where +12 Hz is +88.7 cents: 231.5 Hz.
@@ -286,8 +277,8 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
             noteOn(0, 69)
         ]);
         check(
-            `key shift -12 with +12 Hz, pitch based ${pitchBased}: 231.5 Hz`,
             Math.abs(shifted - 231.5) < 0.5,
+            `key shift -12 with +12 Hz, pitch based ${pitchBased}: 231.5 Hz`,
             String(shifted)
         );
     }
@@ -298,8 +289,8 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
         noteOn(0, 69)
     ]);
     check(
-        "the offset plays again when the part goes back to melodic",
         Math.abs(backToMelodic - 452) < 0.5,
+        "the offset plays again when the part goes back to melodic",
         String(backToMelodic)
     );
 }
@@ -336,14 +327,10 @@ const keyHz = (key: number) => 440 * 2 ** ((key - 69) / 12);
             atNote = synth.midiChannels[0].midiParameters.pitchOffsetFine;
     }
     check(
-        "a locked offset of 5 Hz holds over the file's own 3 Hz",
         atNote === 5,
+        "a locked offset of 5 Hz holds over the file's own 3 Hz",
         String(atNote)
     );
 }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed`);
-    process.exit(1);
-}
-console.info("pitch_offset_test: all checks passed");
+finish("pitch_offset_test");

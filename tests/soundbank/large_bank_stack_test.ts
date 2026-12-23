@@ -7,12 +7,7 @@ import {
     ModulatorSource,
     SoundBankLoader
 } from "../../src";
-
-let failed = false;
-const check = (what: string, ok: boolean) => {
-    console.info(`${ok ? "PASS" : "FAIL"}: ${what}`);
-    if (!ok) failed = true;
-};
+import { check, finish } from "../utils/check";
 
 // More than V8 takes as call arguments with its default stack
 const PRESET_COUNT = 400_000;
@@ -36,11 +31,11 @@ try {
     const added = new BasicSoundBank();
     added.addCompletePresets(presets);
     check(
-        "addCompletePresets takes them all",
-        added.presets.length === PRESET_COUNT
+        added.presets.length === PRESET_COUNT,
+        "addCompletePresets takes them all"
     );
 } catch (error) {
-    check(`addCompletePresets takes them all (${String(error)})`, false);
+    check(false, `addCompletePresets takes them all (${String(error)})`);
 }
 
 const curvePresets = new Array<BasicPreset>();
@@ -72,26 +67,26 @@ try {
     const before = added.customCurves.length;
     added.addCompletePresets(curvePresets);
     check(
-        "addCompletePresets takes all the curves",
-        added.customCurves.length === before + PRESET_COUNT
+        added.customCurves.length === before + PRESET_COUNT,
+        "addCompletePresets takes all the curves"
     );
     const listed = new BasicSoundBank("sfe", false);
     listed.addPresets(curvePresets);
     listed.addCustomCurves(presetCurves);
     check(
-        "the add methods take long arrays",
         listed.presets.length === PRESET_COUNT &&
-            listed.customCurves.length === PRESET_COUNT
+            listed.customCurves.length === PRESET_COUNT,
+        "the add methods take long arrays"
     );
     const merged = BasicSoundBank.mergeSoundBanks(added);
     const mergedCurves = new Set(merged.customCurves);
     check(
-        "mergeSoundBanks keeps all the curves",
         merged.customCurves.length === added.customCurves.length &&
-            presetCurves.every((c) => mergedCurves.has(c))
+            presetCurves.every((c) => mergedCurves.has(c)),
+        "mergeSoundBanks keeps all the curves"
     );
 } catch (error) {
-    check(`the curves are added and merged (${String(error)})`, false);
+    check(false, `the curves are added and merged (${String(error)})`);
 }
 
 for (const batchSize of [63, 64]) {
@@ -110,9 +105,9 @@ for (const batchSize of [63, 64]) {
     target.addCustomCurves(batch);
     const expected = [...present, ...fresh.slice(10)];
     check(
-        `a batch of ${batch.length} curves skips the ones already added`,
         target.customCurves.length === expected.length &&
-            expected.every((c, index) => target.customCurves[index] === c)
+            expected.every((c, index) => target.customCurves[index] === c),
+        `a batch of ${batch.length} curves skips the ones already added`
     );
 }
 
@@ -123,15 +118,11 @@ try {
     const file = bank.writeSFe();
     const loaded = SoundBankLoader.fromArrayBuffer(file);
     check(
-        "the written bank loads with every preset",
-        loaded.presets.length === bank.presets.length
+        loaded.presets.length === bank.presets.length,
+        "the written bank loads with every preset"
     );
 } catch (error) {
-    check(`the written bank loads with every preset (${String(error)})`, false);
+    check(false, `the written bank loads with every preset (${String(error)})`);
 }
 
-if (failed) {
-    console.error("Some checks failed.");
-    process.exit(1);
-}
-console.info("All checks passed.");
+finish("large_bank_stack_test");

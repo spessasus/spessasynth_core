@@ -11,37 +11,15 @@ import {
     SpessaLog,
     SpessaSynthProcessor
 } from "../../../src";
+import { check } from "../../utils/check";
+
+export { check, finish } from "../../utils/check";
 
 // The channels look for a preset before the bank is added, which warns on every render
 SpessaLog.warnEnabled = false;
 
 export const SAMPLE_RATE = 44_100;
 export const QUANTUM = 128;
-
-let failures = 0;
-
-/**
- * Logs a check and counts it as failed if the condition is false.
- */
-export function check(condition: boolean, message: string) {
-    if (condition) {
-        console.info(`  ok   ${message}`);
-    } else {
-        failures++;
-        console.error(`  FAIL ${message}`);
-    }
-}
-
-/**
- * Prints the result and exits with code 1 if any check failed.
- */
-export function finish(name: string) {
-    if (failures > 0) {
-        console.error(`${name}: ${failures} check(s) failed!`);
-        process.exit(1);
-    }
-    console.info(`${name}: all checks passed!`);
-}
 
 /**
  * A looped sine at 440 Hz, root key 69.

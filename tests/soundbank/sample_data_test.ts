@@ -8,22 +8,13 @@ import {
 } from "../../src";
 import fs from "node:fs/promises";
 import { joinBytes } from "./sfe_file_builder";
+import { check, finish } from "../utils/check";
 
 // Checks loading without sample data, loading with views, sample lengths and stored data
 // Usage: tsx sample_data_test.ts <bank paths...> (SF2, SF3, SFe or DLS)
 
 SpessaLog.setLogLevel(false, false, false);
 await BasicSoundBank.ready;
-
-let failures = 0;
-const check = (ok: boolean, message: string) => {
-    if (ok) {
-        return;
-    }
-
-    failures++;
-    console.error("FAIL:", message);
-};
 
 const sameArray = (a: ArrayLike<number>, b: ArrayLike<number>) => {
     if (a.length !== b.length) return false;
@@ -368,8 +359,4 @@ for (const path of process.argv.slice(2)) {
     );
 }
 
-if (failures > 0) {
-    console.error(`${failures} checks failed`);
-    process.exit(1);
-}
-console.info("All sample data checks passed.");
+finish("sample_data_test");

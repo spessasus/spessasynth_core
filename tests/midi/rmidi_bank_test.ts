@@ -17,18 +17,9 @@ import {
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../src";
+import { check, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 // A bank built in code: melodic 0:0:0, 8:0:0 (bank 8) and 0:0:16, GM/GS kits 0 and 16, an XG kit and a GM2 kit
 const DEFAULT_PATCHES: [number, number, number, boolean][] = [
@@ -156,16 +147,16 @@ function checkPlays(
     const before = playedPresets(parse(m), embedded);
     const after = playedPresets(out, main);
     check(
-        `${name}: plays the same presets from the embedded bank`,
         before.length > 0 && before.join(", ") === after.join(", "),
+        `${name}: plays the same presets from the embedded bank`,
         `expected [${before.join(", ")}], got [${after.join(", ")}]`
     );
     const stateBefore = playedPresets(parse(m), embedded, true);
     const stateAfter = playedPresets(out, main, true);
     const differs = stateBefore.findIndex((v, i) => v !== stateAfter[i]);
     check(
-        `${name}: keeps the drum flag, the MIDI parameters and the drum parameters`,
         differs === -1 && stateBefore.length === stateAfter.length,
+        `${name}: keeps the drum flag, the MIDI parameters and the drum parameters`,
         `expected ${stateBefore[differs]}, got ${stateAfter[differs]}`
     );
 }
@@ -236,9 +227,9 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const out = writeAndRead(m);
     const events = eventsOf(out, 1).join(", ");
     check(
-        "shared bank: a bank select before each program change with its own value",
         events.includes("cc0 ch0=9, pc ch0=0") &&
             events.includes("cc0 ch0=1, pc ch0=16"),
+        "shared bank: a bank select before each program change with its own value",
         events
     );
     checkPlays("shared bank", m, out);
@@ -253,10 +244,10 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const before = playedPresets(parse(m), bank);
     const after = playedPresets(again, decoy);
     check(
-        "shared bank: written again at offset 2, plays the same presets",
         out.bankOffset === OFFSET &&
             again.bankOffset === 2 &&
             before.join(", ") === after.join(", "),
+        "shared bank: written again at offset 2, plays the same presets",
         `expected [${before.join(", ")}], got [${after.join(", ")}]`
     );
 }
@@ -278,8 +269,8 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const a = eventsOf(out, 1).join(", ");
     const b = eventsOf(out, 2).join(", ");
     check(
-        "xg sysex bank: the SysEx stays with the corrected bank byte",
         b.includes("syx 43 10 4c 08 00 01 09 f7") && !a.includes("cc0 ch0"),
+        "xg sysex bank: the SysEx stays with the corrected bank byte",
         `A: ${a} B: ${b}`
     );
     checkPlays("xg sysex bank", m, out);
@@ -319,22 +310,22 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const out = writeAndRead(m);
     const b = eventsOf(out, 2);
     check(
-        "xg bulk dump bank: part 1's dump becomes parameter changes with the corrected bank",
         !b.includes(describe(multiPart)) &&
             b.includes("syx 43 10 4c 08 01 01 01 f7") &&
             b.includes("syx 43 10 4c 08 01 03 00 f7"),
+        "xg bulk dump bank: part 1's dump becomes parameter changes with the corrected bank",
         b.join(", ")
     );
     check(
-        "xg bulk dump bank: the dump without a bank or program stays one message",
         b.includes(describe(receive)),
+        "xg bulk dump bank: the dump without a bank or program stays one message",
         b.join(", ")
     );
     checkPlays("xg bulk dump bank", m, out);
     const same = eventsOf(writeAndRead(m, 0), 2);
     check(
-        "xg bulk dump bank: at offset 0 both dumps stay",
         same.includes(describe(multiPart)) && same.includes(describe(receive)),
+        "xg bulk dump bank: at offset 0 both dumps stay",
         same.join(", ")
     );
 }
@@ -368,18 +359,18 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     m.noteOff(100, 1, 1, 60);
     const kept = eventsOf(writeAndRead(m, 0), 1);
     check(
-        "xg bulk dump one port: at offset 0 the dump is written back as one event",
         kept.filter((e) => e.startsWith("syx 43")).length === 2 &&
             kept.includes(dumpText) &&
             kept.every((e) => !e.startsWith("cc") && !e.startsWith("pc")),
+        "xg bulk dump one port: at offset 0 the dump is written back as one event",
         kept.join(", ")
     );
     const out = writeAndRead(m);
     const moved = eventsOf(out, 1);
     check(
-        "xg bulk dump one port: at offset 1 the dump is split with the corrected bank",
         !moved.includes(dumpText) &&
             moved.includes("syx 43 10 4c 08 01 01 01 f7"),
+        "xg bulk dump one port: at offset 1 the dump is split with the corrected bank",
         moved.join(", ")
     );
     checkPlays("xg bulk dump one port", m, out);
@@ -416,16 +407,16 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         m.noteOff(100, 1, 1, 60);
         const kept = eventsOf(writeAndRead(m, 0), 1);
         check(
-            `xg ${name} dump: at offset 0 the dump is written back as one event`,
             kept.includes(dumpText),
+            `xg ${name} dump: at offset 0 the dump is written back as one event`,
             kept.join(", ")
         );
         const out = writeAndRead(m);
         const moved = eventsOf(out, 1);
         check(
-            `xg ${name} dump: at offset 1 the dump is split with the corrected bank`,
             !moved.includes(dumpText) &&
                 moved.includes("syx 43 10 4c 08 01 01 01 f7"),
+            `xg ${name} dump: at offset 1 the dump is split with the corrected bank`,
             moved.join(", ")
         );
         checkPlays(`xg ${name} dump`, m, out);
@@ -472,21 +463,21 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     m.noteOff(100, 1, 0, 60);
     const kept = eventsOf(writeAndRead(m, 0), 1);
     check(
-        "gs bulk dump one port: at offset 0 the packet is written back as one event",
         kept.filter((e) => e.startsWith("syx 41")).length === 2 &&
             kept.includes(packetText) &&
             kept.every((e) => !e.startsWith("cc") && !e.startsWith("pc")),
+        "gs bulk dump one port: at offset 0 the packet is written back as one event",
         kept.join(", ")
     );
     const out = writeAndRead(m);
     const moved = eventsOf(out, 1);
     check(
-        "gs bulk dump one port: at offset 1 the packet is split with the corrected bank",
         !moved.includes(packetText) &&
             moved.some((e) =>
                 e.startsWith("syx 41 10 42 12 40 11 00 09 00 ")
             ) &&
             moved.every((e) => !e.startsWith("cc") && !e.startsWith("pc")),
+        "gs bulk dump one port: at offset 1 the packet is split with the corrected bank",
         moved.join(", ")
     );
     checkPlays("gs bulk dump one port", m, out);
@@ -511,10 +502,10 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
         return (sum & 0x7f) === 0;
     };
     check(
-        "gs bulk dump with a wrong checksum: split, every message keeps a wrong checksum",
         split.length > 1 &&
             split.some((e) => e.data[5] === 0x11 && e.data[7] === 9) &&
             split.every((e) => !checksumOK(e.data)),
+        "gs bulk dump with a wrong checksum: split, every message keeps a wrong checksum",
         eventsOf(badOut, 1).join(", ")
     );
     checkPlays("gs bulk dump with a wrong checksum", badMIDI, badOut);
@@ -536,9 +527,9 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     );
     const pairs = events.join(", ").includes("cc0 ch0=1, pc ch0=16");
     check(
-        "tone number: a channel pair or a corrected SysEx, never both",
         pairs !== toneNumbers.length > 0 &&
             (pairs || toneNumbers.some((e) => e.includes(" 40 11 00 01 10 "))),
+        "tone number: a channel pair or a corrected SysEx, never both",
         events.join(", ")
     );
     checkPlays("tone number", m, out);
@@ -564,15 +555,15 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const tone2 = events.find((e) => e.startsWith("syx 41 10 42 12 50 12 00"));
     const sysex = out.tracks[2].events.filter((e) => e.statusByte === 0xf0);
     check(
-        "multi-entry: both entries kept and corrected",
         tone1?.startsWith("syx 41 10 42 12 50 11 00 01 10 ") === true &&
             tone2?.startsWith("syx 41 10 42 12 50 12 00 01 00 ") === true &&
             events.every((e) => e !== "pc ch0=16"),
+        "multi-entry: both entries kept and corrected",
         events.join(", ")
     );
     check(
-        "multi-entry: the GS checksums are valid",
-        sysex.every((e) => e.data[0] !== 0x41 || isGSChecksumValid(e.data))
+        sysex.every((e) => e.data[0] !== 0x41 || isGSChecksumValid(e.data)),
+        "multi-entry: the GS checksums are valid"
     );
     checkPlays("multi-entry", m, out);
 }
@@ -595,9 +586,9 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
             `syx ${[...MIDIUtils.reset(0, "gs").data].map((b) => b.toString(16).padStart(2, "0")).join(" ")}`
     );
     check(
-        "gm file: no GM System On, one GS reset",
         all.every((e) => !e.startsWith("syx 7e 7f 09 01")) &&
             gsResets.length === 1,
+        "gm file: no GM System On, one GS reset",
         all.join(", ")
     );
     checkPlays("gm file", m, out);
@@ -622,13 +613,13 @@ const isGSChecksumValid = (data: ArrayLike<number>) => {
     const out = writeAndRead(m);
     const b = eventsOf(out, 2).join(", ");
     check(
-        "xg sysex shared bank: the first bank select corrected, another one before the second program",
         b.includes(
             "syx 43 10 4c 08 00 01 09 f7, syx 43 10 4c 08 00 03 00 f7"
         ) &&
             b.includes(
                 "syx 43 10 4c 08 00 01 01 f7, syx 43 10 4c 08 00 03 10 f7"
             ),
+        "xg sysex shared bank: the first bank select corrected, another one before the second program",
         b
     );
     checkPlays("xg sysex shared bank", m, out);
@@ -688,8 +679,8 @@ for (const variant of ["two F7", "bad checksum"]) {
             e.data[6] === 0x00
     );
     check(
-        `kept tone number ${variant}: the message keeps every byte`,
         written?.data.join(" ") === tone.join(" "),
+        `kept tone number ${variant}: the message keeps every byte`,
         `${written?.data.join(" ")} against ${tone.join(" ")}`
     );
 }
@@ -710,15 +701,14 @@ for (const variant of ["two F7", "bad checksum"]) {
     const out = writeAndRead(m);
     const all = out.tracks.flatMap((_, i) => eventsOf(out, i));
     check(
-        "gm span: no GM System On left",
         all.every((e) => !e.startsWith("syx 7e 7f 09 01")),
+        "gm span: no GM System On left",
         all.join(", ")
     );
     checkPlays("gm span", m, out);
     // At offset 0 a GM span before a GS reset stays GM
     const zero = writeAndRead(m, 0);
     check(
-        "gm span: kept at offset 0",
         zero.tracks.some((t) =>
             t.events.some(
                 (e) =>
@@ -726,7 +716,8 @@ for (const variant of ["two F7", "bad checksum"]) {
                     e.data[0] === 0x7e &&
                     e.data[3] === 0x01
             )
-        )
+        ),
+        "gm span: kept at offset 0"
     );
 }
 
@@ -763,12 +754,12 @@ for (const variant of ["two F7", "bad checksum"]) {
         events.indexOf("syx 43 10 4c 08 03 07 02 f7") + 1
     );
     check(
-        "xg part mode fallback: part 3 keeps its drum bank",
         afterPartMode.every(
             (e) =>
                 !e.startsWith("syx 43 10 4c 08 03 01") &&
                 !e.startsWith("cc0 ch3")
         ),
+        "xg part mode fallback: part 3 keeps its drum bank",
         events.join(", ")
     );
 }
@@ -793,8 +784,8 @@ for (const variant of ["two F7", "bad checksum"]) {
             )
     );
     check(
-        "wide lsb: no data byte above 127",
         bytes.every((b) => b <= 127),
+        "wide lsb: no data byte above 127",
         bytes.filter((b) => b > 127).join(", ")
     );
 }
@@ -811,9 +802,9 @@ for (const variant of ["two F7", "bad checksum"]) {
     const out = writeAndRead(m, 1, melodicOnly, melodicOnly.writeSF2());
     const events = eventsOf(out, 1);
     check(
-        "xg drum part refuses: PC 25 stays, no bank select on channel 10",
         events.includes("pc ch9=25") &&
             events.every((e) => !e.startsWith("cc0 ch9")),
+        "xg drum part refuses: PC 25 stays, no bank select on channel 10",
         events.join(", ")
     );
 }
@@ -840,10 +831,10 @@ for (const variant of ["two F7", "bad checksum"]) {
         )
     );
     check(
-        "late gm on: a GS reset at tick 0 and one in place of the GM System On",
         resets.length === 2 &&
             resets.some((e) => e.ticks === 0) &&
             resets.some((e) => e.ticks === 200),
+        "late gm on: a GS reset at tick 0 and one in place of the GM System On",
         resets.map((e) => e.ticks).join(", ")
     );
 }
@@ -863,8 +854,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     const all = out.tracks.flatMap((_, i) => eventsOf(out, i));
     const keyShiftEvent = `syx ${keyShift.map((b) => b.toString(16).padStart(2, "0")).join(" ")}`;
     check(
-        "gm span sysex: the GS key shift stays",
         all.filter((e) => e === keyShiftEvent).length === 1,
+        "gm span sysex: the GS key shift stays",
         all.join(", ")
     );
     checkPlays("gm span sysex", m, out);
@@ -901,10 +892,10 @@ for (const variant of ["two F7", "bad checksum"]) {
         .map((e) => describeEvent(e));
     const all = eventsOf(out, 1);
     check(
-        "gm span nrpn: the NRPN data entries go, the RPN ones stay, no Rx.NRPN message",
         span.filter((e) => e.startsWith("cc6 ")).join(", ") ===
             "cc6 ch0=12, cc6 ch0=7" &&
             all.every((e) => !e.startsWith("syx 41 10 42 12 40 11 0a")),
+        "gm span nrpn: the NRPN data entries go, the RPN ones stay, no Rx.NRPN message",
         all.join(", ")
     );
     checkPlays("gm span nrpn", m, out);
@@ -925,8 +916,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     const out = writeAndRead(m);
     const all = eventsOf(out, 1);
     check(
-        "gm2 nrpn: the NRPN data entry stays",
         all.includes("cc6 ch0=100"),
+        "gm2 nrpn: the NRPN data entry stays",
         all.join(", ")
     );
     checkPlays("gm2 nrpn", m, out);
@@ -950,8 +941,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     const a = playedPresets(first, decoy).join(", ");
     const b = playedPresets(second, decoy).join(", ");
     check(
-        "write twice: the second output plays like the first",
         a === b,
+        "write twice: the second output plays like the first",
         `${a} / ${b}`
     );
 }
@@ -974,9 +965,9 @@ for (const variant of ["two F7", "bad checksum"]) {
         (e) => e.startsWith("syx 41 ") && e.includes(" 42 12 50 12 00 ")
     );
     check(
-        "device id: the inserted tone number uses device 11",
         inserted.length > 0 &&
             inserted.every((e) => e.startsWith("syx 41 11 ")),
+        "device id: the inserted tone number uses device 11",
         eventsOf(out, 2).join(", ")
     );
     checkPlays("device id", m, out);
@@ -1031,7 +1022,7 @@ for (const variant of ["two F7", "bad checksum"]) {
                 e.data.every((b, i) => b === gsReset[i])
         )
     );
-    check("voice before reset: a GS reset at tick 0", first.length === 1);
+    check(first.length === 1, "voice before reset: a GS reset at tick 0");
     checkPlays("voice before reset", m, out);
 }
 
@@ -1085,8 +1076,8 @@ for (const variant of ["two F7", "bad checksum"]) {
         v.slice(v.search(/ (true|false) \{/))
     );
     check(
-        "xg kit class: the part keeps its drum setup",
         before.join(", ") === after.join(", "),
+        "xg kit class: the part keeps its drum setup",
         `expected ${before.join(", ")}, got ${after.join(", ")}`
     );
 }
@@ -1145,14 +1136,14 @@ for (const variant of ["two F7", "bad checksum"]) {
     const events = eventsOf(out, 1);
     const bank = events.indexOf("cc0 ch0=1");
     check(
-        "follows rx: the program change of channel 0 gets the corrected bank before it",
         bank !== -1 && bank < events.indexOf("pc ch0=16"),
+        "follows rx: the program change of channel 0 gets the corrected bank before it",
         events.join(", ")
     );
     check(
-        "follows rx: the program change nobody receives stays as it is",
         events.includes("pc ch1=16") &&
             events.every((e) => !e.startsWith("cc0 ch1")),
+        "follows rx: the program change nobody receives stays as it is",
         events.join(", ")
     );
     checkPlays("follows rx", m, out);
@@ -1172,9 +1163,9 @@ for (const variant of ["two F7", "bad checksum"]) {
     const out = writeAndRead(m);
     const events = eventsOf(out, 1);
     check(
-        "rx off: nothing is added or corrected for the part",
         events.includes("pc ch1=16") &&
             events.every((e) => !e.startsWith("cc0 ch1")),
+        "rx off: nothing is added or corrected for the part",
         events.join(", ")
     );
     checkPlays("rx off", m, out);
@@ -1193,9 +1184,9 @@ for (const variant of ["two F7", "bad checksum"]) {
     const out = writeAndRead(m);
     const events = eventsOf(out, 1);
     check(
-        "rx keeps sysex: the reverb send stays a part System Exclusive",
         events.some((e) => e.startsWith("syx 41 10 42 12 40 12 22 64 ")) &&
             events.every((e) => !e.startsWith("cc91 ")),
+        "rx keeps sysex: the reverb send stays a part System Exclusive",
         events.join(", ")
     );
 }
@@ -1224,21 +1215,21 @@ for (const portLess of [false, true]) {
     const bank = b.indexOf("cc0 ch0=1");
     if (portLess)
         check(
-            "pending selection port-less: the corrected bank goes in on track B before its note",
             out.midiChannelCount === 80 &&
                 bank !== -1 &&
                 bank < b.indexOf("on ch0") &&
                 !a.includes("port"),
+            "pending selection port-less: the corrected bank goes in on track B before its note",
             `${out.midiChannelCount} channels: ${a} | ${b.join(", ")}`
         );
     else
         check(
-            "pending selection: the corrected bank goes in on track A right after the reset, on port E",
             out.midiChannelCount === 80 &&
                 /^port 0, syx 41 10 42 12 40 00 7f 00 41 f7, (cc0 ch\d+=1, pc ch\d+=0, )*port 4, cc0 ch0=1, pc ch0=0, port 0/.test(
                     a
                 ) &&
                 bank === -1,
+            "pending selection: the corrected bank goes in on track A right after the reset, on port E",
             `${out.midiChannelCount} channels: ${a} | ${b.join(", ")}`
         );
     checkPlays(`pending selection ${portLess}`, m, out);
@@ -1271,7 +1262,6 @@ for (const layer of [false, true]) {
     const note = events.indexOf("on ch0");
     if (layer)
         check(
-            "pending selection rx layer: part tone numbers for both parts go in on track B before the note",
             events.some((e) =>
                 e.startsWith("syx 41 10 42 12 40 11 00 01 00 ")
             ) &&
@@ -1283,12 +1273,13 @@ for (const layer of [false, true]) {
                         e.startsWith("syx 41 10 42 12 40 12 02 00")
                     ) &&
                 events.every((e) => !e.startsWith("cc0 ch0")),
+            "pending selection rx layer: part tone numbers for both parts go in on track B before the note",
             events.join(", ")
         );
     else
         check(
-            "pending selection rx: the channel selection goes in on track B before the note",
             events.includes("cc0 ch0=1") && events.indexOf("cc0 ch0=1") < note,
+            "pending selection rx: the channel selection goes in on track B before the note",
             events.join(", ")
         );
     checkPlays(`pending selection rx ${layer}`, m, out);
@@ -1307,9 +1298,9 @@ for (const layer of [false, true]) {
     const out = writeAndRead(m);
     const b = eventsOf(out, 2);
     check(
-        "rx layer: the part 16 volume stays a SysEx",
         b.some((e) => e.startsWith("syx 41 10 42 12 40 11 19 5a")) &&
             b.every((e) => !e.startsWith("cc7")),
+        "rx layer: the part 16 volume stays a SysEx",
         b.join(", ")
     );
     checkPlays("rx layer", m, out);
@@ -1332,15 +1323,15 @@ for (const layer of [false, true]) {
     const out = writeAndRead(m);
     const a = eventsOf(out, 1).join(", ");
     check(
-        "layer conflict: the file's bank select and program stay",
         a.includes("cc0 ch0=8, pc ch0=0"),
+        "layer conflict: the file's bank select and program stay",
         a
     );
     check(
-        "layer conflict: each part gets a part tone number after the program change",
         a.includes("syx 41 10 42 12 40 11 00 09 00") &&
             a.includes("syx 41 10 42 12 50 11 00 01 00") &&
             a.indexOf("pc ch0=0") < a.indexOf("syx 41 10 42 12 40 11 00 09 00"),
+        "layer conflict: each part gets a part tone number after the program change",
         a
     );
     checkPlays("layer conflict", m, out);
@@ -1384,10 +1375,10 @@ for (const layer of [false, true]) {
         e.startsWith("syx 41 10 42 12 40 12 02")
     );
     check(
-        "rx layer after program: part 2 gets its selection on channel 1 before the Rx message",
         rxMessage !== -1 &&
             events.includes("cc0 ch1=1") &&
             events.indexOf("cc0 ch1=1") < rxMessage,
+        "rx layer after program: part 2 gets its selection on channel 1 before the Rx message",
         events.join(", ")
     );
     checkPlays("rx layer after program", m, out);
@@ -1421,11 +1412,11 @@ for (const layer of [false, true]) {
     const events = eventsOf(out, 1);
     const change = events.indexOf("pc ch0=0");
     check(
-        "xg layer conflict: part 0 gets its bank as part System Exclusives after the program change",
         change !== -1 &&
             events.some(
                 (e, i) => i > change && e.startsWith("syx 43 10 4c 08 00 01 01")
             ),
+        "xg layer conflict: part 0 gets its bank as part System Exclusives after the program change",
         events.join(", ")
     );
     checkPlays("xg layer conflict", m, out);
@@ -1446,12 +1437,12 @@ for (const layer of [false, true]) {
     const events = eventsOf(out, 1);
     const change = events.indexOf("pc ch0=0");
     check(
-        "silent port layer: part 16 gets its bank as part System Exclusives after the program change",
         out.midiChannelCount === 32 &&
             change !== -1 &&
             events.some(
                 (e, i) => i > change && e.startsWith("syx 43 10 4c 08 10 01 01")
             ),
+        "silent port layer: part 16 gets its bank as part System Exclusives after the program change",
         `${out.midiChannelCount}: ${events.join(", ")}`
     );
     checkPlays("silent port layer", m, out);
@@ -1477,10 +1468,10 @@ for (const layer of [false, true]) {
     const out = writeAndRead(m);
     const a = eventsWithPortsOf(out).join(", ");
     check(
-        "layer other port: the part 32 selection goes on track A after the program change, on port C",
         /pc ch0=0, .*port 2, syx 41 10 42 12 40 11 00 01 00 [0-9a-f]{2} f7, port 0, on ch0/.test(
             a
         ),
+        "layer other port: the part 32 selection goes on track A after the program change, on port C",
         a
     );
     checkPlays("layer other port", m, out);
@@ -1506,10 +1497,10 @@ for (const layer of [false, true]) {
     const out = writeAndRead(m);
     const a = eventsWithPortsOf(out).join(", ");
     check(
-        "layer other port drum hit: the part 32 tone number goes on track A before the drum hit",
         /pc ch0=0, .*port 2, syx 41 10 42 12 40 11 00 01 00 [0-9a-f]{2} f7, port 0, on ch9/.test(
             a
         ),
+        "layer other port drum hit: the part 32 tone number goes on track A before the drum hit",
         a
     );
     checkPlays("layer other port drum hit", m, out);
@@ -1545,8 +1536,8 @@ for (const layer of [false, true]) {
             e.data[6] === 0x00
     );
     check(
-        "layer other port two changes: no tone number on track C that the later program change would undo",
         tones.length === 0,
+        "layer other port two changes: no tone number on track C that the later program change would undo",
         [1, 2, 3].map((t) => eventsOf(out, t).join(", ")).join(" | ")
     );
     checkPlays("layer other port two changes", m, out);
@@ -1572,9 +1563,9 @@ for (const layer of [false, true]) {
     const a = eventsWithPortsOf(out).join(", ");
     const c = eventsOf(out, 3);
     check(
-        "inserted channel checked: the part 32 selection goes in on track A after both resets, nothing on track C",
         a.split("port 2, cc0 ch0=1, pc ch0=0, port 0").length === 3 &&
             c.every((e) => !e.startsWith("cc0") && !e.startsWith("pc")),
+        "inserted channel checked: the part 32 selection goes in on track A after both resets, nothing on track C",
         `${a} | ${c.join(", ")}`
     );
     checkPlays("inserted channel checked", m, out);
@@ -1604,11 +1595,11 @@ for (const layer of [false, true]) {
     const rx = c.findIndex((e) => e.startsWith("syx 41 10 42 12 40 11 02 01"));
     const bank = c.indexOf("cc0 ch0=1");
     check(
-        "waiting selection moved: a channel 0 selection before the Rx message, none on channel 1",
         rx !== -1 &&
             bank !== -1 &&
             bank < rx &&
             c.every((e) => !e.startsWith("cc0 ch1")),
+        "waiting selection moved: a channel 0 selection before the Rx message, none on channel 1",
         c.join(", ")
     );
     checkPlays("waiting selection moved", m, out);
@@ -1652,17 +1643,17 @@ for (const portLess of [false, true])
                     e.data[4] === 0x40
             );
             check(
-                `${name}: the part tone number of part 32 goes in on track C at tick 100`,
                 tone?.ticks === 100,
+                `${name}: the part tone number of part 32 goes in on track C at tick 100`,
                 String(tone?.ticks)
             );
         } else {
             const a = eventsWithPortsOf(out).join(", ");
             check(
-                `${name}: the part tone number of part 32 goes in on track A before the note`,
                 /pc ch0=0, .*port 2, syx 41 10 42 12 40 11 00 01 00 [0-9a-f]{2} f7, port 0, on ch0/.test(
                     a
                 ),
+                `${name}: the part tone number of part 32 goes in on track A before the note`,
                 a
             );
             checkPlays(name, m, out);
@@ -1691,10 +1682,10 @@ for (const portLess of [false, true])
     const out = writeAndRead(m);
     const a = eventsWithPortsOf(out).join(", ");
     check(
-        "layer port change between: the part 32 tone number goes in on track A right after the program change, on port C",
         /pc ch0=0, .*port 2, syx 41 10 42 12 40 11 00 01 00 [0-9a-f]{2} f7, port 0$/.test(
             a
         ),
+        "layer port change between: the part 32 tone number goes in on track A right after the program change, on port C",
         a
     );
     checkPlays("layer port change between", m, out);
@@ -1735,8 +1726,8 @@ for (const portLess of [false, true])
         makeBank("decoy ", patches)
     );
     check(
-        "layer reset between: plays the same presets from the embedded bank",
         before.join(", ") === after.join(", "),
+        "layer reset between: plays the same presets from the embedded bank",
         `expected [${before.join(", ")}], got [${after.join(", ")}]`
     );
 }
@@ -1775,8 +1766,8 @@ for (const portLess of [false, true])
     const out = writeAndRead(m);
     const events = eventsOf(out, 1);
     check(
-        "gm span null rpn: the data entry GM ignored is removed",
         events.every((e) => !e.startsWith("cc6 ")),
+        "gm span null rpn: the data entry GM ignored is removed",
         events.join(", ")
     );
     checkPlays("gm span null rpn", m, out);
@@ -1803,10 +1794,10 @@ for (const portLess of [false, true])
     const a = eventsOf(out, 1);
     const b = eventsOf(out, 2);
     check(
-        "shared bank select: part 0 gets its own bank select, part 16 changes the shared one",
         a.filter((e) => e === "cc0 ch0=9").length === 1 &&
             a.includes("cc0 ch0=1") &&
             b.every((e) => !e.startsWith("cc0 ")),
+        "shared bank select: part 0 gets its own bank select, part 16 changes the shared one",
         `${a.join(", ")} | ${b.join(", ")}`
     );
     checkPlays("shared bank select", m, out);
@@ -1840,8 +1831,8 @@ for (const portLess of [false, true])
     const out = writeAndRead(m);
     const all = out.tracks.flatMap((_, i) => eventsOf(out, i));
     check(
-        "gm span layer: no GM System On left",
         all.every((e) => !e.startsWith("syx 7e 7f 09 01")),
+        "gm span layer: no GM System On left",
         all.join(", ")
     );
     checkPlays("gm span layer", m, out);
@@ -1914,8 +1905,8 @@ for (const portLess of [false, true])
             const out = writeAndRead(m, offset, embedded, embeddedBinary);
             const played = playedPresets(out, main);
             check(
-                `tone map, ${name}, offset ${offset}: plays the embedded preset`,
                 played.join(", ") === "0:0:0:33",
+                `tone map, ${name}, offset ${offset}: plays the embedded preset`,
                 `${played.join(", ")} | ${eventsOf(out, 1).join(", ")}`
             );
         }
@@ -2024,10 +2015,10 @@ for (const portLess of [false, true])
                 played = [String(error)];
             }
             check(
-                `tone map in a GM section, ${name}, ${hasMaps ? "with" : "without"} presets on that map: ` +
-                    "plays the same presets",
                 before.some((preset) => preset.includes("0:3:")) === hasMaps &&
                     before.join(", ") === played.join(", "),
+                `tone map in a GM section, ${name}, ${hasMaps ? "with" : "without"} presets on that map: ` +
+                    "plays the same presets",
                 `expected [${before.join(", ")}], got [${played.join(", ")}]`
             );
         }
@@ -2050,11 +2041,10 @@ for (const portLess of [false, true])
     );
     const first = out.tracks[0].events[0];
     check(
-        "late name: the GS reset is the first event, at tick 0",
         first.statusByte === 0xf0 && first.ticks === 0,
+        "late name: the GS reset is the first event, at tick 0",
         `${first.statusByte.toString(16)} at ${first.ticks}`
     );
 }
 
-console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
-if (failed > 0) process.exit(1);
+finish("rmidi_bank_test");

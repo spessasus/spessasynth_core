@@ -19,18 +19,9 @@ import {
     splitXGBulkDump,
     XG_BULK_BLOCKS
 } from "../../../src/midi/midi_tools/xg_bulk_dump";
+import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 // A dump without F0, with its checksum and F7
 function dump(device: number, address: number[], data: number[]) {
@@ -79,50 +70,51 @@ const joined = (singles: number[][], port: number) =>
 
 // 1. MULTI PART dump: the results of the single messages, among them the program and the volume
 {
-    check("MULTI PART data is 41 bytes", MULTI_PART.length === 0x29);
+    check(MULTI_PART.length === 0x29, "MULTI PART data is 41 bytes");
     const results = MIDIUtils.analyzeSysEx(multiPartDump());
     const expected = joined(multiPartSingles(), 0);
     check(
-        "MULTI PART dump: same results as the single messages",
         JSON.stringify(results) === JSON.stringify(expected),
+        "MULTI PART dump: same results as the single messages",
         JSON.stringify(results)
     );
     check(
-        "MULTI PART dump: no Other With Data",
-        results.length > 0 && results.every((r) => r.type !== "Other With Data")
+        results.length > 0 &&
+            results.every((r) => r.type !== "Other With Data"),
+        "MULTI PART dump: no Other With Data"
     );
     check(
-        "MULTI PART dump: Program Change part 1 value 0x10",
         results.some(
             (r) =>
                 r.type === "Program Change" && r.part === 1 && r.value === 0x10
-        )
+        ),
+        "MULTI PART dump: Program Change part 1 value 0x10"
     );
     check(
-        "MULTI PART dump: volume 0x50 on part 1",
         results.some(
             (r) =>
                 r.type === "Controller Change" &&
                 r.part === 1 &&
                 r.controller === MIDIControllers.mainVolume &&
                 r.value === 0x50
-        )
+        ),
+        "MULTI PART dump: volume 0x50 on part 1"
     );
     check(
-        "MULTI PART dump: the detune is one Ignored Param with both bytes",
         results.some(
             (r) =>
                 r.type === "Ignored Param" &&
                 r.parameter === "detune" &&
                 JSON.stringify(r.data) === "[8,0]"
-        )
+        ),
+        "MULTI PART dump: the detune is one Ignored Param with both bytes"
     );
     // The split itself
     const split = splitXGBulkDump(multiPartDump(3));
     check(
-        "split: 40 parameter changes with the device number",
         split?.length === 40 &&
             split.every((m) => m[1] === 0x13 && m.at(-1) === 0xf7),
+        "split: 40 parameter changes with the device number",
         JSON.stringify(split)
     );
 }
@@ -133,16 +125,16 @@ const joined = (singles: number[][], port: number) =>
     for (const port of [1, 2, 4, 5, -1]) {
         const results = MIDIUtils.analyzeSysEx(multiPartDump(), port);
         check(
-            `port ${port}: same results as the single messages from it`,
             JSON.stringify(results) ===
                 JSON.stringify(joined(multiPartSingles(), port)),
+            `port ${port}: same results as the single messages from it`,
             JSON.stringify(results)
         );
     }
     const fromPort4 = MIDIUtils.analyzeSysEx(multiPartDump(), 4);
     check(
-        "port 4: the program change reaches part 65",
-        fromPort4.some((r) => r.type === "Program Change" && r.part === 65)
+        fromPort4.some((r) => r.type === "Program Change" && r.part === 65),
+        "port 4: the program change reaches part 65"
     );
 }
 
@@ -161,8 +153,8 @@ const joined = (singles: number[][], port: number) =>
         { type: "Global MIDI Param", parameter: "keyShift", value: 3 }
     ];
     check(
-        "SYSTEM dump: master tune, joined volume, transpose",
         JSON.stringify(results) === JSON.stringify(expected),
+        "SYSTEM dump: master tune, joined volume, transpose",
         JSON.stringify(results)
     );
     // Volume 0x40 with attenuator 0 plays at half volume, not at full volume
@@ -173,10 +165,10 @@ const joined = (singles: number[][], port: number) =>
         (r) => r.type === "Global MIDI Param" && r.parameter === "volume"
     );
     check(
-        "SYSTEM dump: volume 0x40 with attenuator 0 is one volume of 0x40",
         volumes.length === 1 &&
             volumes[0].type === "Global MIDI Param" &&
             volumes[0].value === 0x40 / 127,
+        "SYSTEM dump: volume 0x40 with attenuator 0 is one volume of 0x40",
         JSON.stringify(half)
     );
     const synth = new SpessaSynthProcessor(44_100);
@@ -184,8 +176,8 @@ const joined = (singles: number[][], port: number) =>
         dump(0, [0x00, 0x00, 0x00], [0x00, 0x04, 0x00, 0x00, 0x40, 0x00, 0x40])
     );
     check(
-        "SYSTEM dump: the synth plays volume 0x40",
         synth.midiParameters.volume === 0x40 / 127,
+        "SYSTEM dump: the synth plays volume 0x40",
         String(synth.midiParameters.volume)
     );
     // A dump is never a reset, the tracker and the synth apply it
@@ -197,8 +189,8 @@ const joined = (singles: number[][], port: number) =>
         const result = tracker.process(e, track);
         if (e.statusByte === 0xf0)
             check(
-                "SYSTEM dump: applied, not a reset",
                 result.sysExAction === "apply",
+                "SYSTEM dump: applied, not a reset",
                 String(result.sysExAction)
             );
     });
@@ -230,8 +222,8 @@ const joined = (singles: number[][], port: number) =>
     for (const [name, syx] of cases) {
         const results = MIDIUtils.analyzeSysEx(syx);
         check(
-            `ignored, ${name}: Other With Data`,
             otherWithData(results),
+            `ignored, ${name}: Other With Data`,
             JSON.stringify(results)
         );
     }
@@ -244,8 +236,8 @@ const joined = (singles: number[][], port: number) =>
     const same = (name: string, syx: number[]) => {
         const results = MIDIUtils.analyzeSysEx(syx);
         check(
-            `${name}: same results as the single messages`,
             JSON.stringify(results) === expected,
+            `${name}: same results as the single messages`,
             JSON.stringify(results)
         );
     };
@@ -266,7 +258,6 @@ const joined = (singles: number[][], port: number) =>
         dump(0, [0x08, 0x01, 0x0b], MULTI_PART.slice(0x0b))
     );
     check(
-        "start at the volume: same results as the single messages from there",
         JSON.stringify(fromVolume) ===
             JSON.stringify(
                 joined(
@@ -274,6 +265,7 @@ const joined = (singles: number[][], port: number) =>
                     0
                 )
             ),
+        "start at the volume: same results as the single messages from there",
         JSON.stringify(fromVolume)
     );
     // The end of the data cuts the detune (09 0A): the values before it are kept, the detune is left out
@@ -281,8 +273,8 @@ const joined = (singles: number[][], port: number) =>
         dump(0, [0x08, 0x01, 0x00], MULTI_PART.slice(0, 0x0a))
     );
     check(
-        "data cut in the detune: 00-08 kept, no detune",
         cut?.length === 9 && cut.at(-1)?.[5] === 0x08,
+        "data cut in the detune: 00-08 kept, no detune",
         JSON.stringify(cut)
     );
 }
@@ -292,26 +284,26 @@ const joined = (singles: number[][], port: number) =>
     const variation = new Array<number>(0x20).fill(0x00);
     variation[0] = 0x41;
     const syx = dump(0, [0x02, 0x01, 0x40], variation);
-    check("variation dump: count 0x20", syx[4] === 0x20);
+    check(syx[4] === 0x20, "variation dump: count 0x20");
     const split = splitXGBulkDump(syx);
     check(
-        "variation dump of 32 bytes: 21 parameters up to 02 01 5F",
         split?.length === 21 &&
             split.at(-1)?.[5] === 0x5f &&
             split.every((m) => m[5] !== 0x60),
+        "variation dump of 32 bytes: 21 parameters up to 02 01 5F",
         JSON.stringify(split)
     );
     const results = MIDIUtils.analyzeSysEx(syx);
     check(
-        "variation dump of 32 bytes: decoded",
         results.length > 0 &&
             results.every((r) => r.type !== "Other With Data"),
+        "variation dump of 32 bytes: decoded",
         JSON.stringify(results)
     );
     const singles = split?.map((m) => [...m]) ?? [];
     check(
-        "variation dump of 32 bytes: same results as the single messages",
-        JSON.stringify(results) === JSON.stringify(joined(singles, 0))
+        JSON.stringify(results) === JSON.stringify(joined(singles, 0)),
+        "variation dump of 32 bytes: same results as the single messages"
     );
 }
 
@@ -329,8 +321,8 @@ const joined = (singles: number[][], port: number) =>
         0
     );
     check(
-        "drum setup pair: same results as the 16 single messages",
         pair.length === 16 && JSON.stringify(pair) === JSON.stringify(singles),
+        "drum setup pair: same results as the 16 single messages",
         JSON.stringify(pair)
     );
 }
@@ -341,7 +333,6 @@ const joined = (singles: number[][], port: number) =>
         dump(0, [0x00, 0x00, 0x05], [0x10, 0x43])
     );
     check(
-        "SYSTEM dump from 00 00 05: same results as the single messages",
         JSON.stringify(results) ===
             JSON.stringify(
                 joined(
@@ -352,6 +343,7 @@ const joined = (singles: number[][], port: number) =>
                     0
                 )
             ),
+        "SYSTEM dump from 00 00 05: same results as the single messages",
         JSON.stringify(results)
     );
     // From the master volume, the volume and the attenuator still become one volume
@@ -362,10 +354,10 @@ const joined = (singles: number[][], port: number) =>
         (r) => r.type === "Global MIDI Param" && r.parameter === "volume"
     );
     check(
-        "SYSTEM dump from 00 00 04: one volume of 0x40",
         volumes.length === 1 &&
             volumes[0].type === "Global MIDI Param" &&
             volumes[0].value === 0x40 / 127,
+        "SYSTEM dump from 00 00 04: one volume of 0x40",
         JSON.stringify(fromVolume)
     );
 }
@@ -377,32 +369,32 @@ const joined = (singles: number[][], port: number) =>
     data[0x04] = 0x40;
     const syx = multiPartDump(0, data);
     check(
-        "Rcv CHANNEL 0x40 alone is Other With Data",
-        otherWithData(MIDIUtils.analyzeSysEx(xg(0, 0x08, 0x01, 0x04, 0x40)))
+        otherWithData(MIDIUtils.analyzeSysEx(xg(0, 0x08, 0x01, 0x04, 0x40))),
+        "Rcv CHANNEL 0x40 alone is Other With Data"
     );
     check(
-        "a dump with Rcv CHANNEL 0x40: Other With Data",
-        otherWithData(MIDIUtils.analyzeSysEx(syx))
+        otherWithData(MIDIUtils.analyzeSysEx(syx)),
+        "a dump with Rcv CHANNEL 0x40: Other With Data"
     );
     const synth = new SpessaSynthProcessor(44_100);
     synth.systemExclusive(xg(0, 0x00, 0x00, 0x7e, 0x00));
     synth.systemExclusive(syx);
     check(
-        "a dump with Rcv CHANNEL 0x40: the synth keeps program 0",
         synth.midiChannels[1].patch.program === 0,
+        "a dump with Rcv CHANNEL 0x40: the synth keeps program 0",
         String(synth.midiChannels[1].patch.program)
     );
     const ad = new Array<number>(0x15).fill(0x00);
     check(
-        "an A/D part dump for part 0x40: Other With Data",
-        otherWithData(MIDIUtils.analyzeSysEx(dump(0, [0x10, 0x40, 0x00], ad)))
+        otherWithData(MIDIUtils.analyzeSysEx(dump(0, [0x10, 0x40, 0x00], ad))),
+        "an A/D part dump for part 0x40: Other With Data"
     );
     check(
-        "an A/D part dump for part 0x3F: decoded",
         MIDIUtils.analyzeSysEx(dump(0, [0x10, 0x3f, 0x00], ad)).every(
             (r) =>
                 r.type === "Ignored Param" && "adPart" in r && r.adPart === 0x3f
-        )
+        ),
+        "an A/D part dump for part 0x3F: decoded"
     );
 }
 
@@ -416,7 +408,7 @@ const joined = (singles: number[][], port: number) =>
             .join(" ");
         let offset = 0;
         while (offset < block.size) offset += block.wide?.[a3 + offset] ?? 1;
-        check(`block ${name}: parameters fill the size`, offset === block.size);
+        check(offset === block.size, `block ${name}: parameters fill the size`);
         const number =
             block.kind === "fixed" ? a2 : block.kind === "drum" ? 0x24 : 0x01;
         const address = [a1, number, a3];
@@ -424,9 +416,9 @@ const joined = (singles: number[][], port: number) =>
             dump(0, address, new Array<number>(block.size).fill(0))
         );
         check(
-            `block ${name}: decoded`,
             results.length > 0 &&
                 results.every((r) => r.type !== "Other With Data"),
+            `block ${name}: decoded`,
             JSON.stringify(results)
         );
     }
@@ -438,11 +430,11 @@ const joined = (singles: number[][], port: number) =>
         dump(0, [0x06, 0x00, 0x00], letters)
     );
     check(
-        "display letters: one Display Data with all the letters",
         display.length === 1 &&
             display[0].type === "Display Data" &&
             JSON.stringify([...display[0].data]) ===
                 JSON.stringify(xg(0, 0x06, 0x00, 0x00, ...letters)),
+        "display letters: one Display Data with all the letters",
         JSON.stringify(display)
     );
 }
@@ -467,28 +459,28 @@ const joined = (singles: number[][], port: number) =>
     for (const type of [0x05, 0x06, 0x07, 0x08]) {
         const results = insertion(type);
         check(
-            `insertion type ${type}: no parameters 1-10 from 02-0B`,
             results.length > 0 &&
                 results.every((r) => r.type !== "Other With Data") &&
                 numbered(results).length === 0,
+            `insertion type ${type}: no parameters 1-10 from 02-0B`,
             JSON.stringify(results)
         );
     }
     const chorus = insertion(0x41);
     check(
-        "insertion type 0x41: parameters 1-10 from 02-0B",
         numbered(chorus).length === 10,
+        "insertion type 0x41: parameters 1-10 from 02-0B",
         JSON.stringify(chorus)
     );
     // The 14-bit block of a delay type keeps all ten
     const wide = new Array<number>(0x14).fill(0x01);
     const delayWide = MIDIUtils.analyzeSysEx(dump(0, [0x03, 0x00, 0x30], wide));
     check(
-        "insertion 03 n 30: ten 14-bit parameters",
         numbered(delayWide).length === 10 &&
             numbered(delayWide).every(
                 (r) => r.type === "XG Insertion Param" && r.value === 0x81
             ),
+        "insertion 03 n 30: ten 14-bit parameters",
         JSON.stringify(delayWide)
     );
     // The variation block with a delay type: the ten 14-bit parameters
@@ -504,11 +496,11 @@ const joined = (singles: number[][], port: number) =>
             r.parameter < 10
     );
     check(
-        "variation with a delay type: ten 14-bit parameters",
         delayVariation.length === 10 &&
             delayVariation.every(
                 (r) => r.type === "XG Variation Param" && r.value === 0x22
             ),
+        "variation with a delay type: ten 14-bit parameters",
         JSON.stringify(delayVariation)
     );
 }
@@ -520,13 +512,13 @@ const joined = (singles: number[][], port: number) =>
     synth.systemExclusive(multiPartDump());
     const channel = synth.midiChannels[1];
     check(
-        "synth: part 1 program 0x10",
         channel.patch.program === 0x10,
+        "synth: part 1 program 0x10",
         String(channel.patch.program)
     );
     check(
-        "synth: part 1 volume 0x50",
         channel.midiControllers[MIDIControllers.mainVolume] >> 7 === 0x50,
+        "synth: part 1 volume 0x50",
         String(channel.midiControllers[MIDIControllers.mainVolume] >> 7)
     );
 }
@@ -552,8 +544,8 @@ const joined = (singles: number[][], port: number) =>
         synth.systemExclusive(dump(0, [0x08, part, 0x00], data));
         const { patch } = synth.midiChannels[part];
         check(
-            `synth: ${name} keeps ${bankMSB}:0:${program}`,
             patch.bankMSB === bankMSB && patch.program === program,
+            `synth: ${name} keeps ${bankMSB}:0:${program}`,
             `${patch.bankMSB}:${patch.bankLSB}:${patch.program}`
         );
     }
@@ -571,21 +563,21 @@ const joined = (singles: number[][], port: number) =>
     const other = make();
     other.systemExclusive(multiPartDump(1));
     check(
-        "device 1 dump on device ID 0x10: ignored",
         other.midiChannels[1].patch.program === 0,
+        "device 1 dump on device ID 0x10: ignored",
         String(other.midiChannels[1].patch.program)
     );
     const otherSingle = make();
     otherSingle.systemExclusive(xg(1, 0x08, 0x01, 0x03, 0x10));
     check(
-        "device 1 parameter change on device ID 0x10: ignored too",
-        otherSingle.midiChannels[1].patch.program === 0
+        otherSingle.midiChannels[1].patch.program === 0,
+        "device 1 parameter change on device ID 0x10: ignored too"
     );
     const same = make();
     same.systemExclusive(multiPartDump(0));
     check(
-        "device 0 dump on device ID 0x10: applied",
         same.midiChannels[1].patch.program === 0x10,
+        "device 0 dump on device ID 0x10: applied",
         String(same.midiChannels[1].patch.program)
     );
 }
@@ -612,18 +604,14 @@ const joined = (singles: number[][], port: number) =>
     const fromDump = trackParts([multiPartDump()]);
     const fromSingles = trackParts(multiPartSingles());
     check(
-        "tracker: the dump sets the parts like its single messages",
-        JSON.stringify(fromDump) === JSON.stringify(fromSingles)
+        JSON.stringify(fromDump) === JSON.stringify(fromSingles),
+        "tracker: the dump sets the parts like its single messages"
     );
     check(
-        "tracker: part 1 program 0x10",
         fromDump[1].patch.program === 0x10,
+        "tracker: part 1 program 0x10",
         String(fromDump[1].patch.program)
     );
 }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed`);
-    process.exit(1);
-}
-console.info("All checks passed");
+finish("xg_bulk_dump_test");

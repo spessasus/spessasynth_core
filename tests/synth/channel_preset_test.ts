@@ -15,18 +15,9 @@ import {
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../src";
+import { check, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 // A bank with presets given as bank MSB, bank LSB, program and GM/GS drum flag. They are named after these
 type Patch = [number, number, number, boolean];
@@ -131,19 +122,19 @@ function checkSnapshot(
     ticks: number
 ) {
     check(
-        `${name}: the channel plays ${wanted}`,
         presetOf(synth, 0) === wanted,
+        `${name}: the channel plays ${wanted}`,
         presetOf(synth, 0)
     );
     const exported = file();
     exported.applySnapshot(synth.getSnapshot());
     const played = presetOf(playTo(exported, ticks, gsBank).synth, 0);
-    check(`${name}: the exported file plays it`, played === wanted, played);
+    check(played === wanted, `${name}: the exported file plays it`, played);
     const other = newSynth(gsBank);
     other.applySnapshot(synth.getSnapshot());
     check(
-        `${name}: a synth with the snapshot plays it`,
         presetOf(other, 0) === wanted,
+        `${name}: a synth with the snapshot plays it`,
         presetOf(other, 0)
     );
     return other;
@@ -174,8 +165,8 @@ const toneMapFile = () =>
     synth.reset();
     playTo(next, 100, gsBank, synth);
     check(
-        "tone map lock: the next song has no map after the unlock",
         presetOf(synth, 0) === "0:0:16",
+        "tone map lock: the next song has no map after the unlock",
         presetOf(synth, 0)
     );
 }
@@ -211,20 +202,20 @@ const toneMapFile = () =>
     const other = newSynth(gsBank);
     other.applySnapshot(open.getSnapshot());
     check(
-        "waiting bank select: a synth with the snapshot plays 0:0:5",
         presetOf(other, 0) === "0:0:5",
+        "waiting bank select: a synth with the snapshot plays 0:0:5",
         presetOf(other, 0)
     );
     other.programChange(0, 5);
     check(
-        "waiting bank select: the next program change of that synth takes it",
         presetOf(other, 0) === "8:0:5",
+        "waiting bank select: the next program change of that synth takes it",
         presetOf(other, 0)
     );
     open.refreshPresets();
     check(
-        "waiting bank select: a preset refresh keeps 0:0:5",
         presetOf(open, 0) === "0:0:5",
+        "waiting bank select: a preset refresh keeps 0:0:5",
         presetOf(open, 0)
     );
 }
@@ -249,11 +240,11 @@ for (const locked of ["xg", "gm2"] as const)
                 midi.applySnapshot(synth.getSnapshot());
                 const part = playTo(midi, 100, bank).synth.midiChannels[9];
                 check(
-                    `${locked} kit 16 in a ${target ?? "no reset"} song${mapLock ? ", drum map locked" : ""}, ` +
-                        `bank with ${bank === gsBank ? "GS" : "XG"} kits: plays kit 16`,
                     part.drumChannel &&
                         part.preset?.isDrum === true &&
                         part.preset.program === 16,
+                    `${locked} kit 16 in a ${target ?? "no reset"} song${mapLock ? ", drum map locked" : ""}, ` +
+                        `bank with ${bank === gsBank ? "GS" : "XG"} kits: plays kit 16`,
                     `${part.preset?.name} drums ${part.drumChannel}`
                 );
             }
@@ -268,9 +259,9 @@ for (const locked of ["xg", "gm2"] as const)
     const before = presetOf(synth, 9);
     synth.refreshPresets();
     check(
-        "a preset refresh keeps the kit of XG channel 10",
         synth.midiChannels[9].preset?.isDrum === true &&
             presetOf(synth, 9) === before,
+        "a preset refresh keeps the kit of XG channel 10",
         `${before} became ${presetOf(synth, 9)}`
     );
 }
@@ -329,14 +320,14 @@ for (const locked of ["xg", "gm2"] as const)
         const snapshot = synth.getSnapshot();
         playTo(file(), 100, bank, synth);
         check(
-            `${name}: the synth plays ${wanted}`,
             presetOf(synth, part) === wanted,
+            `${name}: the synth plays ${wanted}`,
             presetOf(synth, part)
         );
         const exported = file();
         exported.applySnapshot(snapshot);
         const played = presetOf(playTo(exported, 100, bank).synth, part);
-        check(`${name}: the exported file too`, played === wanted, played);
+        check(played === wanted, `${name}: the exported file too`, played);
     }
     // A part mode message selects a kit or program 0 with a bank of its own, before the first note and later
     for (const [system, cc, value, wanted] of [
@@ -368,8 +359,8 @@ for (const locked of ["xg", "gm2"] as const)
             playTo(file(), 1000, bank, synth);
             const played = presetOf(playTo(exported, 1000, bank).synth, 0);
             check(
-                `CC ${cc} locked to ${value} stays over an ${system} part mode at ${ticks}`,
                 presetOf(synth, 0) === wanted && played === wanted,
+                `CC ${cc} locked to ${value} stays over an ${system} part mode at ${ticks}`,
                 `${presetOf(synth, 0)}, exported ${played}`
             );
         }
@@ -378,8 +369,8 @@ for (const locked of ["xg", "gm2"] as const)
         synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x15, [value]));
     synth.programChange(0, 5);
     check(
-        "CC 32 locked to 3 stays over a GS part mode",
         presetOf(synth, 0) === "0:3:5",
+        "CC 32 locked to 3 stays over a GS part mode",
         presetOf(synth, 0)
     );
 }
@@ -504,8 +495,8 @@ for (const locked of ["xg", "gm2"] as const)
             );
             const played = presetOf(playTo(exported, ticks, bank).synth, 0);
             check(
-                `CC ${cc} locked to ${value}, ${name}: plays ${preset} at ${ticks}`,
                 live === preset && played === preset,
+                `CC ${cc} locked to ${value}, ${name}: plays ${preset} at ${ticks}`,
                 `${live}, exported ${played}`
             );
         }
@@ -533,10 +524,10 @@ for (const [name, system, part, partMode] of [
     playTo(file(), 100, xgBank, synth);
     const played = playTo(exported, 100, xgBank).synth;
     check(
-        `CC 0 locked on ${name}: plays its kit after a restart`,
         synth.midiChannels[part].drumChannel &&
             presetOf(synth, part) === before &&
             presetOf(played, part) === before,
+        `CC 0 locked on ${name}: plays its kit after a restart`,
         `${before} became ${presetOf(synth, part)}, exported ${presetOf(played, part)}`
     );
 }
@@ -564,8 +555,8 @@ for (const [name, system, part, partMode] of [
         const played = presetOf(playTo(midi, 100, bank).synth, 9);
         const wanted = `${bankMSB}:${bankLSB}:16`;
         check(
-            `XG kit ${wanted} locked: the exported XG song plays it`,
             presetOf(synth, 9) === wanted && played === wanted,
+            `XG kit ${wanted} locked: the exported XG song plays it`,
             `${presetOf(synth, 9)}, exported ${played}`
         );
     }
@@ -596,14 +587,10 @@ for (const [from, to, wanted] of [
         midi.applySnapshot(synth.getSnapshot());
         const played = playTo(midi, 100, xgBank).synth;
         check(
-            `kit 16 of channel ${channel} locked in ${from}: a ${to} song selects it on bank ${wanted}`,
             presetOf(played, channel) === `${wanted}:0:16`,
+            `kit 16 of channel ${channel} locked in ${from}: a ${to} song selects it on bank ${wanted}`,
             presetOf(played, channel)
         );
     }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed`);
-    process.exit(1);
-}
-console.info("All checks passed");
+finish("channel_preset_test");

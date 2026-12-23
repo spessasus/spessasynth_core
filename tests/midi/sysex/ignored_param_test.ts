@@ -13,18 +13,9 @@ import {
     SpessaSynthProcessor
 } from "../../../src";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
+import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 const hex = (bytes: ArrayLike<number>) =>
     Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -45,8 +36,8 @@ function checkIgnored(
     const results = MIDIUtils.analyzeSysEx(syx, port);
     const result = results[0];
     check(
-        `${name}: one Ignored Param`,
         results.length === 1 && result.type === "Ignored Param",
+        `${name}: one Ignored Param`,
         JSON.stringify(results)
     );
     if (result.type !== "Ignored Param") return;
@@ -55,7 +46,7 @@ function checkIgnored(
             JSON.stringify(result[key as keyof typeof result]) !==
             JSON.stringify(value)
     );
-    check(`${name}: fields`, wrong.length === 0, JSON.stringify(result));
+    check(wrong.length === 0, `${name}: fields`, JSON.stringify(result));
     // Only the fields of its address
     for (const field of [
         "part",
@@ -68,8 +59,8 @@ function checkIgnored(
     ])
         if (!Object.hasOwn(expected, field))
             check(
-                `${name}: no ${field}`,
                 !Object.hasOwn(result, field),
+                `${name}: no ${field}`,
                 JSON.stringify(result)
             );
     const encoded = MIDIUtils.fromAnalyzedMessage(result, {
@@ -77,8 +68,8 @@ function checkIgnored(
         deviceID: syx[1]
     });
     check(
-        `${name}: encodes back`,
         encoded.length === 1 && hex(encoded[0].data) === hex(syx),
+        `${name}: encodes back`,
         encoded.map((e) => hex(e.data)).join(", ")
     );
 }
@@ -171,16 +162,16 @@ function checkIgnored(
     ] as const) {
         const results = MIDIUtils.analyzeSysEx([...syx]);
         check(
-            `${name}: Other With Data`,
             results.length === 1 && results[0].type === "Other With Data",
+            `${name}: Other With Data`,
             JSON.stringify(results)
         );
     }
     // A part number above 63 reaches no part, like the other part parameters
     const high = MIDIUtils.analyzeSysEx(xg(0x08, 0x41, 0x72, 0x40))[0];
     check(
-        "part EQ bass of part 41: part -1",
         high.type === "Ignored Param" && "part" in high && high.part === -1,
+        "part EQ bass of part 41: part -1",
         JSON.stringify(high)
     );
 }
@@ -194,7 +185,7 @@ function checkIgnored(
         } catch {
             threw = true;
         }
-        check(`encoder refuses ${name}`, threw);
+        check(threw, `encoder refuses ${name}`);
     };
     throws("a wrong data length", {
         type: "Ignored Param",
@@ -254,15 +245,15 @@ function checkIgnored(
     SpessaLog.setLogLevel(false, false, false);
     SpessaLog.logFunctions.info = info;
     check(
-        "synth: no unsupported or unrecognized log",
         logs.every(
             (l) => !l.includes("Unsupported") && !l.includes("Other With Data")
         ),
+        "synth: no unsupported or unrecognized log",
         logs.join("\n")
     );
     check(
-        "synth: snapshot unchanged",
-        JSON.stringify(synth.getSnapshot()) === before
+        JSON.stringify(synth.getSnapshot()) === before,
+        "synth: snapshot unchanged"
     );
 }
 
@@ -291,24 +282,24 @@ function checkIgnored(
         const result = tracker.process(e, track);
         checked = true;
         check(
-            "tracker: sysExAction apply",
             result.sysExAction === "apply",
+            "tracker: sysExAction apply",
             String(result.sysExAction)
         );
         check(
-            "tracker: analyzed as Ignored Param",
             result.analyzed.length === 1 &&
                 result.analyzed[0].type === "Ignored Param",
+            "tracker: analyzed as Ignored Param",
             JSON.stringify(result.analyzed)
         );
         check(
-            "tracker: no part reached",
             result.parts.length === 0,
+            "tracker: no part reached",
             JSON.stringify(result.parts)
         );
-        check("tracker: no part state changed", state() === before);
+        check(state() === before, "tracker: no part state changed");
     });
-    check("tracker: the message was found", checked);
+    check(checked, "tracker: the message was found");
 }
 
 // 6. XG SCALE TUNING decodes to Scale Tuning like the GS one and writes back as XG when the preferred system is XG.
@@ -318,21 +309,21 @@ function checkIgnored(
     const results = MIDIUtils.analyzeSysEx(syx);
     const result = results[0];
     check(
-        "XG scale tuning C: one Scale Tuning",
         results.length === 1 &&
             result.type === "Scale Tuning" &&
             result.part === 0 &&
             result.note === 0 &&
             result.value === 20,
+        "XG scale tuning C: one Scale Tuning",
         JSON.stringify(results)
     );
     const b = MIDIUtils.analyzeSysEx(xg(0x08, 0x02, 0x4c, 0x40 - 10))[0];
     check(
-        "XG scale tuning B: note 11, -10 cents",
         b.type === "Scale Tuning" &&
             b.part === 2 &&
             b.note === 11 &&
             b.value === -10,
+        "XG scale tuning B: note 11, -10 cents",
         JSON.stringify(b)
     );
     if (result.type === "Scale Tuning") {
@@ -341,16 +332,16 @@ function checkIgnored(
             deviceID: 0x10
         });
         check(
-            "XG scale tuning: encodes back as XG",
             asXG.length === 1 && hex(asXG[0].data) === hex(syx),
+            "XG scale tuning: encodes back as XG",
             asXG.map((e) => hex(e.data)).join(", ")
         );
         // The GS form is the default, part 0 is GS part 1 (40 11 40)
         const asGS = MIDIUtils.fromAnalyzedMessage(result);
         check(
-            "XG scale tuning: GS form by default",
             asGS.length === 1 &&
                 hex(asGS[0].data.slice(0, 8)) === "41 10 42 12 40 11 40 54",
+            "XG scale tuning: GS form by default",
             asGS.map((e) => hex(e.data)).join(", ")
         );
     }
@@ -360,8 +351,8 @@ function checkIgnored(
     synth.systemExclusive(syx);
     const after = synth.getSnapshot().midiChannels[0].octaveTuning[60];
     check(
-        "XG scale tuning C +20: key 60 of channel 0 is 20 cents higher",
         after - before === 20,
+        "XG scale tuning C +20: key 60 of channel 0 is 20 cents higher",
         `${before} -> ${after}`
     );
 }
@@ -378,8 +369,8 @@ function checkIgnored(
         data: [0]
     });
     check(
-        "GS Rx PROGRAM CHANGE: the example bytes",
         hex(gsMsg(0x40, 0x11, 0x05, 0)) === "41 10 42 12 40 11 05 00 2a f7",
+        "GS Rx PROGRAM CHANGE: the example bytes",
         hex(gsMsg(0x40, 0x11, 0x05, 0))
     );
     // GS part 11 (0x1A) is channel 10
@@ -417,8 +408,8 @@ function checkIgnored(
     // Block B from position 2 of a group reaches nothing at all
     const dropped = MIDIUtils.analyzeSysEx(gsMsg(0x50, 0x11, 0x0d, 0), 2);
     check(
-        "GS Rx PANPOT, block B from port 2: Other With Data",
         dropped.length === 1 && dropped[0].type === "Other With Data",
+        "GS Rx PANPOT, block B from port 2: Other With Data",
         JSON.stringify(dropped)
     );
     const reserve = [10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0];
@@ -489,8 +480,8 @@ function checkIgnored(
                 allDecoded = false;
         }
     check(
-        "GS: the 16 receive switches of the 16 parts decode and encode",
-        allDecoded
+        allDecoded,
+        "GS: the 16 receive switches of the 16 parts decode and encode"
     );
 
     // Cut off, or a data byte above 127
@@ -501,8 +492,8 @@ function checkIgnored(
     ] as const) {
         const results = MIDIUtils.analyzeSysEx([...syx]);
         check(
-            `GS ${name}: Other With Data`,
             results.length === 1 && results[0].type === "Other With Data",
+            `GS ${name}: Other With Data`,
             JSON.stringify(results)
         );
     }
@@ -514,7 +505,7 @@ function checkIgnored(
         } catch {
             threw = true;
         }
-        check(`encoder refuses ${name}`, threw);
+        check(threw, `encoder refuses ${name}`);
     };
     throwsGS("a GS part parameter without a part", {
         type: "Ignored Param",
@@ -590,14 +581,10 @@ function checkIgnored(
     synth.systemExclusive(gsMsg(0x40, 0x01, 0x10, ...reserve));
     synth.programChange(0, 5);
     check(
-        "synth: Rx PROGRAM CHANGE off still changes the program",
         synth.midiChannels[0].patch.program === 5,
+        "synth: Rx PROGRAM CHANGE off still changes the program",
         String(synth.midiChannels[0].patch.program)
     );
 }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed`);
-    process.exit(1);
-}
-console.info("All checks passed");
+finish("ignored_param_test");

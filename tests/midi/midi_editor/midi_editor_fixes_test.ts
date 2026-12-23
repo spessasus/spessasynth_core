@@ -25,18 +25,9 @@ import { parseModifications } from "../../../src/midi/midi_tools/midi_editor/edi
 import { openUnit } from "../../../src/midi/midi_tools/midi_editor/write_for_part";
 import type { LockUnit } from "../../../src/midi/midi_tools/midi_editor/lock_units";
 import type { EditContext } from "../../../src/midi/midi_tools/midi_editor/types";
+import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 /**
  * Edits the whole song.
@@ -163,7 +154,7 @@ function newFile() {
     } catch (error_) {
         error = String(error_);
     }
-    check("1. mid-track port change does not throw", error === "", error);
+    check(error === "", "1. mid-track port change does not throw", error);
     const events = midi.tracks[1].events;
     const volumeBefore = (ticks: number) => {
         const note = events.findIndex((e) => isNoteOn(e) && e.ticks === ticks);
@@ -173,8 +164,8 @@ function newFile() {
             : undefined;
     };
     check(
-        "1. each port's locked controller goes before its first note",
         volumeBefore(0) === 40 && volumeBefore(960) === 50,
+        "1. each port's locked controller goes before its first note",
         `tick 0: ${volumeBefore(0)}, tick 960: ${volumeBefore(960)}`
     );
 }
@@ -196,8 +187,8 @@ function newFile() {
         isCC(e, MIDIControllers.registeredParameterMSB)
     );
     check(
-        "2. replacement RPN stays after the note on the same tick",
         note !== -1 && rpn > note,
+        "2. replacement RPN stays after the note on the same tick",
         `note ${note}, rpn ${rpn}`
     );
 }
@@ -221,7 +212,6 @@ function newFile() {
         )
         .map((e) => e.data[0]);
     check(
-        "2. replacement RPN at the start of a track keeps its order",
         ccs.join(",") ===
             [
                 MIDIControllers.registeredParameterMSB,
@@ -229,12 +219,13 @@ function newFile() {
                 MIDIControllers.dataEntryMSB,
                 MIDIControllers.dataEntryLSB
             ].join(","),
+        "2. replacement RPN at the start of a track keeps its order",
         `got ${ccs.join(",")}`
     );
     const note = midi.tracks[2].events.find((e) => isNoteOn(e));
     check(
-        "2. the event after it is still processed",
         note?.data[0] === 67,
+        "2. the event after it is still processed",
         `note ${note?.data[0]}`
     );
 }
@@ -261,8 +252,8 @@ function newFile() {
         r.results.some((x) => x.type === "GS Reverb Param")
     );
     check(
-        "3. requested reverb is written before the notes",
         reverb.length === 6 && reverb.every((r) => r.e.ticks === 0),
+        "3. requested reverb is written before the notes",
         `${reverb.length} messages`
     );
 }
@@ -313,9 +304,9 @@ function newFile() {
     const locked = synth.midiChannels[3].drumParams[38].pitchCoarse;
     const file = synth.midiChannels[9].drumParams[38].pitchCoarse;
     check(
-        "4. a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its lock back",
         // The steps are half semitones on the SC-88 maps
         mapEdits.length === 1 && locked === 1 && file === 2.5,
+        "4. a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its lock back",
         `${mapEdits.length} map edits, part 4 ${locked}, part 10 ${file}`
     );
 }
@@ -334,8 +325,8 @@ function newFile() {
     });
     const all = sysExResults(midi);
     check(
-        "5. the bulk dump packet is gone",
-        all.every((r) => r.results.length === 1)
+        all.every((r) => r.results.length === 1),
+        "5. the bulk dump packet is gone"
     );
     const levelOf = (note: number) =>
         all
@@ -349,13 +340,13 @@ function newFile() {
             )
             .map((x) => (x as { value: number }).value);
     check(
-        "5. unlocked notes keep their level",
         levelOf(36).join(",") === "86" && levelOf(0).join(",") === "50",
+        "5. unlocked notes keep their level",
         `36: ${levelOf(36).join(",")}, 0: ${levelOf(0).join(",")}`
     );
     check(
-        "5. the locked note only gets the requested level",
         levelOf(38).join(",") === "100",
+        "5. the locked note only gets the requested level",
         `38: ${levelOf(38).join(",")}`
     );
 }
@@ -383,8 +374,8 @@ function newFile() {
         error = String(error_);
     }
     check(
-        "6. notes above 127 in a bulk dump do not throw",
         error === "",
+        "6. notes above 127 in a bulk dump do not throw",
         error
     );
 }
@@ -439,8 +430,8 @@ function newFile() {
     const locked = synth.midiChannels[2].drumParams[36].level;
     const file = synth.midiChannels[9].drumParams[36].level;
     check(
-        "7. a map 1 drum edit reaches a part locked to map 1, it gets its lock back",
         mapEdits.length === 1 && locked === 120 && file === 20,
+        "7. a map 1 drum edit reaches a part locked to map 1, it gets its lock back",
         `${mapEdits.length} map edits, part 3 ${locked}, part 10 ${file}`
     );
 }
@@ -474,8 +465,8 @@ function newFile() {
         isCC(e, MIDIControllers.bankSelect)
     );
     check(
-        "8. channel setup uses XG drums when an XG reset gets added",
         bank?.data[1] === 127,
+        "8. channel setup uses XG drums when an XG reset gets added",
         `bank MSB ${bank?.data[1]}`
     );
 }
@@ -522,7 +513,7 @@ function newFile() {
                 x.value === 0
         )
     );
-    check("9. the drum channel stays on drums", !drumsOff);
+    check(!drumsOff, "9. the drum channel stays on drums");
 }
 
 // 10. A setup file: a reset and no notes.
@@ -555,8 +546,8 @@ function newFile() {
         )
     );
     check(
-        "10. no extra reset is added, the setup goes after the file's reset",
         resets.length === 1 && firstReverb > resetIndex,
+        "10. no extra reset is added, the setup goes after the file's reset",
         `${resets.length} resets, reset ${resetIndex}, reverb ${firstReverb}`
     );
 }
@@ -608,8 +599,8 @@ function newFile() {
     const locked = synth.midiChannels[16].drumParams[38].level;
     const file = synth.midiChannels[9].drumParams[38].level;
     check(
-        "11. port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its value back",
         mapEdits.length === 1 && locked === 120 && file === 20,
+        "11. port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its value back",
         `${mapEdits.length} map edits, part 17 ${locked}, part 10 ${file}`
     );
 }
@@ -642,8 +633,8 @@ function newFile() {
         isCC(e, MIDIControllers.bankSelect)
     );
     check(
-        "12. setups after a replaced GM reset use the fallback system",
         bank?.data[1] === 127,
+        "12. setups after a replaced GM reset use the fallback system",
         `bank MSB ${bank?.data[1]}`
     );
 }
@@ -688,8 +679,8 @@ function newFile() {
         )
     );
     check(
-        "13. the file's drum mode change is removed, only the setup's stays",
         drumMaps.length === 1 && (drumMaps[0] as { value: number }).value === 1,
+        "13. the file's drum mode change is removed, only the setup's stays",
         `${drumMaps.length} drum map messages`
     );
 }
@@ -704,7 +695,7 @@ function newFile() {
     } catch (error_) {
         error = String(error_);
     }
-    check("14. a file without tracks does not throw", error === "", error);
+    check(error === "", "14. a file without tracks does not throw", error);
 }
 
 // 15. A GM setup file (a GM reset and no notes) gets its GM reset replaced like a meaningful one.
@@ -732,8 +723,8 @@ function newFile() {
         .map((x) => x.value);
     const reverb = results.findIndex((x) => x.type === "GS Reverb Param");
     check(
-        "15. the GM reset of a setup file becomes GS, followed by the reverb",
         systems.join(",") === "gs" && reverb > 0,
+        "15. the GM reset of a setup file becomes GS, followed by the reverb",
         `${systems.join(",")}, reverb at ${reverb}`
     );
 }
@@ -752,8 +743,8 @@ function newFile() {
         error = String(error_);
     }
     check(
-        "15b. GM can't be requested as the system",
         error.includes("GM can't be requested"),
+        "15b. GM can't be requested as the system",
         error
     );
 }
@@ -781,8 +772,8 @@ function newFile() {
         )
     );
     check(
-        '16. patch "clear" keeps the file\'s drum mode',
-        drumMaps.length === 1
+        drumMaps.length === 1,
+        '16. patch "clear" keeps the file\'s drum mode'
     );
 }
 
@@ -816,8 +807,8 @@ function newFile() {
         isCC(e, MIDIControllers.bankSelect)
     );
     check(
-        "17. setups before the file's GS reset stay GS",
         firstBank?.ticks === 0 && firstBank.data[1] === 0,
+        "17. setups before the file's GS reset stay GS",
         `bank MSB ${firstBank?.data[1]} at ${firstBank?.ticks}`
     );
 }
@@ -840,8 +831,8 @@ function newFile() {
         .filter((x) => x.parameter === "system")
         .map((x) => x.value);
     check(
-        "18. the added reset is XG and the XG reverb is written",
         systems[0] === "xg" && all.some((x) => x.type === "XG Reverb Param"),
+        "18. the added reset is XG and the XG reverb is written",
         systems.join(",")
     );
 }
@@ -855,8 +846,8 @@ function newFile() {
     midi.flush();
     modify(midi, { userDrumParams: new Map([[0, "clear"]]) });
     check(
-        "19. no reset is added for a removal",
         sysExResults(midi).length === 0,
+        "19. no reset is added for a removal",
         `${sysExResults(midi).length} SysEx`
     );
 }
@@ -879,8 +870,8 @@ function newFile() {
     });
     const all = sysExResults(midi).flatMap((r) => r.results);
     check(
-        "20. XG reverb is written when the only notes after the reset get cleared",
-        all.some((x) => x.type === "XG Reverb Param")
+        all.some((x) => x.type === "XG Reverb Param"),
+        "20. XG reverb is written when the only notes after the reset get cleared"
     );
 }
 
@@ -922,10 +913,10 @@ function newFile() {
                 x.parameter !== "rxNoteOn"
         );
         check(
-            `21. a bulk dump ${name} keeps all but the locked entry`,
             all.every((r) => r.results.length === 1) &&
                 fromDump.length === expected &&
                 lockedLeft.length === 0,
+            `21. a bulk dump ${name} keeps all but the locked entry`,
             `${fromDump.length} entries, ${lockedLeft.length} locked left`
         );
     }
@@ -949,9 +940,9 @@ function newFile() {
         .filter((x) => x.parameter === "system")
         .map((x) => x.value);
     check(
-        "22. the GM reset becomes XG and the XG reverb is written",
         systems.join(",") === "xg" &&
             all.some((x) => x.type === "XG Reverb Param"),
+        "22. the GM reset becomes XG and the XG reverb is written",
         systems.join(",")
     );
 }
@@ -972,8 +963,8 @@ function newFile() {
     ]);
     modify(midi, { userDrumParams: new Map([[0, notes]]) });
     check(
-        "23. no reset is added for note level removals",
         sysExResults(midi).length === 0,
+        "23. no reset is added for note level removals",
         `${sysExResults(midi).length} SysEx`
     );
 }
@@ -993,8 +984,8 @@ function newFile() {
         .filter((x) => x.parameter === "system")
         .map((x) => x.value);
     check(
-        "24. no XG reset is added to a GS setup file",
         systems.join(",") === "gs",
+        "24. no XG reset is added to a GS setup file",
         systems.join(",")
     );
 }
@@ -1010,8 +1001,8 @@ function newFile() {
         userDrumParams: new Map([[0, new Map([[36, { pitchFine: 10 }]])]])
     });
     check(
-        "25. no reset is added when nothing can be written",
         sysExResults(midi).length === 0,
+        "25. no reset is added when nothing can be written",
         `${sysExResults(midi).length} SysEx`
     );
 }
@@ -1032,8 +1023,8 @@ function newFile() {
         (x) => x.type === "Global MIDI Param" && x.parameter === "keyShift"
     );
     check(
-        "26. a reset is added and the key shift follows it",
         reset !== -1 && keyShift > reset,
+        "26. a reset is added and the key shift follows it",
         `reset ${reset}, key shift ${keyShift}`
     );
 }
@@ -1072,8 +1063,8 @@ function newFile() {
     );
     const xgReverb = results.some((x) => x.type === "XG Reverb Param");
     check(
-        "27. a cleared system writes a locked drum patch for GS, no XG setup",
         gsDrumPart && !xgDrumBank && !xgReverb,
+        "27. a cleared system writes a locked drum patch for GS, no XG setup",
         `GS drum part ${gsDrumPart}, XG drum bank ${xgDrumBank}, XG reverb ${xgReverb}`
     );
 }
@@ -1087,8 +1078,8 @@ function newFile() {
         .filter((x) => x.type === "User Drum Setup")
         .map((x) => `${x.midiNote}:${String(x.value)}`);
     check(
-        "28. a dump starting at key 16 is decoded onto keys 16 and up",
         keys.join(",") === "16:90,17:91,18:92,19:93",
+        "28. a dump starting at key 16 is decoded onto keys 16 and up",
         keys.join(",")
     );
     // Flags: bit 0 Rx NOTE OFF, bit 4 Rx NOTE ON, bit 3 internal
@@ -1098,9 +1089,9 @@ function newFile() {
         x.type === "User Drum Setup" ? `${x.parameter}=${String(x.value)}` : ""
     );
     check(
-        "28. flags with the internal bit set decode both Rx flags",
         flags.join(",") ===
             "rxNoteOff=true,rxNoteOn=true,rxNoteOff=false,rxNoteOn=false",
+        "28. flags with the internal bit set decode both Rx flags",
         flags.join(",")
     );
     const name = MIDIUtils.analyzeSysEx(
@@ -1113,8 +1104,8 @@ function newFile() {
         ]).data
     );
     check(
-        "28. the name packet is a single message, not per key",
         name.length === 1 && name[0].type === "Display Data",
+        "28. the name packet is a single message, not per key",
         JSON.stringify(name)
     );
 
@@ -1130,13 +1121,13 @@ function newFile() {
     synth.systemExclusive(dump.data);
     synth.systemExclusive(MIDIUtils.gsMessage(0, 0x29, 0x06, 40, [0x09]).data);
     check(
-        "28. the synth decodes the start key and the flag bits",
         changes.includes("16:level=90") &&
             changes.includes("19:level=93") &&
             !changes.includes("0:level=90") &&
             // 0x09: bit 0 set (Rx NOTE OFF on) with the internal bit 3, bit 4 clear
             changes.includes("40:rxNoteOff=true") &&
             changes.includes("40:rxNoteOn=false"),
+        "28. the synth decodes the start key and the flag bits",
         changes.join(",")
     );
 }
@@ -1181,8 +1172,8 @@ for (const lockPatch of [false, true]) {
         r.results.some((x) => x.type === "Map Drum Setup" && x.drumMap === 3)
     );
     check(
-        `29. the file's Drum Setup 2 edit is removed (${lockPatch ? "locked patch" : "the file's bank 127"})`,
         setup2.length === 0,
+        `29. the file's Drum Setup 2 edit is removed (${lockPatch ? "locked patch" : "the file's bank 127"})`,
         `${setup2.length} left`
     );
 }
@@ -1214,8 +1205,8 @@ for (const lockPatch of [false, true]) {
         synth.process(l, r, 0, 128);
     }
     check(
-        "30. the synth keeps the locked melodic map after the file's bank 127 program change",
         synth.midiChannels[3].midiParameters.drumMap === 0,
+        "30. the synth keeps the locked melodic map after the file's bank 127 program change",
         `map ${synth.midiChannels[3].midiParameters.drumMap}`
     );
 }
@@ -1240,10 +1231,10 @@ for (const lockPatch of [false, true]) {
                 r.type === "Channel MIDI Param" && r.parameter === "rxChannel"
         );
     check(
-        "31. the locked receive channel is written once, relative to the port",
         rx.length === 1 &&
             rx[0].type === "Channel MIDI Param" &&
             rx[0].value === 4,
+        "31. the locked receive channel is written once, relative to the port",
         JSON.stringify(rx)
     );
 }
@@ -1273,13 +1264,13 @@ for (const lockPatch of [false, true]) {
         (e) => isCC(e, MIDIControllers.bankSelect) && e.data[1] === 5
     );
     check(
-        "32. the tone number keeps its program change without the locked bank select",
         program.length === 1 &&
             program[0].ticks === 10 &&
             fileBank.length === 0 &&
             sysExResults(midi).every((r) =>
                 r.results.every((x) => x.type !== "Program Change")
             ),
+        "32. the tone number keeps its program change without the locked bank select",
         `${program.length} programs at ${program[0]?.ticks}, ${fileBank.length} file banks`
     );
 }
@@ -1358,13 +1349,13 @@ const wrapSummary = (midi: BasicMIDI) =>
         .flatMap((t) => t.events)
         .filter((e) => e.statusByte === MIDIMessageTypes.programChange);
     check(
-        "33. a block B tone number with a locked bank select keeps its program as a tone number from port A",
         error === "" &&
             at10 === "bank 16 8, bank 16 8 + program 16 33, bank 16 8" &&
             programs.length === 0 &&
             !midi.tracks[0].events.some((e) => isPort(e)) &&
             midi.tracks[0].port === 0 &&
             midi.getPortOffset(1) === 16,
+        "33. a block B tone number with a locked bank select keeps its program as a tone number from port A",
         error ||
             `at 10: ${at10}, ${programs.length} program changes, track port ${midi.tracks[0].port}`
     );
@@ -1397,8 +1388,8 @@ const wrapSummary = (midi: BasicMIDI) =>
     );
     const before = events[range - 1];
     check(
-        "34. no redundant RPN MSB before the data entry after a corrected fine tune",
         range > 0 && isCC(before, MIDIControllers.registeredParameterLSB),
+        "34. no redundant RPN MSB before the data entry after a corrected fine tune",
         `before the range: CC ${before?.data[0]}`
     );
 }
@@ -1421,8 +1412,8 @@ const wrapSummary = (midi: BasicMIDI) =>
         t.events.filter((e) => e.statusByte === MIDIMessageTypes.programChange)
     );
     check(
-        "35. a one-byte tone number does not turn its checksum into a program change",
         programs.map((e) => `${e.data[0]}@${e.ticks}`).join(",") === "0@480",
+        "35. a one-byte tone number does not turn its checksum into a program change",
         programs.map((e) => `${e.data[0]}@${e.ticks}`).join(",")
     );
 }
@@ -1451,10 +1442,10 @@ const wrapSummary = (midi: BasicMIDI) =>
         .filter((x) => x.parameter === "system")
         .map((x) => x.value);
     check(
-        "36. a snapshot locked to GM applies, the GM reset gets the GS fallback",
         error === "" &&
             synth.midiParameters.system === "gm" &&
             systems.join(",") === "gs",
+        "36. a snapshot locked to GM applies, the GM reset gets the GS fallback",
         error || `${synth.midiParameters.system}: ${systems.join(",")}`
     );
 }
@@ -1503,17 +1494,17 @@ const wrapSummary = (midi: BasicMIDI) =>
         (e) => isCC(e, MIDIControllers.dataEntryMSB) && e.data[1] === 70
     );
     check(
-        "37. a block B fine tune is written again as a part SysEx with the relative tune",
         at900.length === 1 &&
             fineTunes.length === 1 &&
             fineTunes[0].type === "Channel MIDI Param" &&
             fineTunes[0].part === 16 &&
             Math.round(fineTunes[0].value) === -56,
+        "37. a block B fine tune is written again as a part SysEx with the relative tune",
         `${at900.length} events at 900, fine tunes ${JSON.stringify(fineTunes)}`
     );
     check(
-        "37. the NRPN data entry after it needs no selection back",
         data > 0 && isCC(events[data - 1], MIDIControllers.dataEntryMSB),
+        "37. the NRPN data entry after it needs no selection back",
         `before the data entry: CC ${events[data - 1]?.data[0]}`
     );
 }
@@ -1543,9 +1534,9 @@ const wrapSummary = (midi: BasicMIDI) =>
     });
     const summary = wrapSummary(midi);
     check(
-        "38. two locks for port C at two ticks share one wrap",
         summary ===
             "port 0@0, port 2@5, lock@5, port 0@5, pan@10, port 2@10, lock@10, lock@20, port 0@20",
+        "38. two locks for port C at two ticks share one wrap",
         summary
     );
 }
@@ -1575,11 +1566,11 @@ const wrapSummary = (midi: BasicMIDI) =>
             (x) => x.type === "Channel MIDI Param" && x.parameter === "drumMap"
         );
     check(
-        "39. the locked drum map of a block B part is written again for that part",
         relock.length === 1 &&
             relock[0].type === "Channel MIDI Param" &&
             relock[0].part === 16 &&
             relock[0].value === 2,
+        "39. the locked drum map of a block B part is written again for that part",
         JSON.stringify(relock)
     );
 }
@@ -1623,13 +1614,13 @@ const wrapSummary = (midi: BasicMIDI) =>
             : []
     );
     check(
-        "40. no port wrap on a note track without a port event, the program goes back as a tone number",
         !track1.some((e) => isPort(e)) &&
             programs.length === 1 &&
             programs[0].type === "Program Change" &&
             programs[0].part === 16 &&
             programs[0].value === 33 &&
             offsetsBefore.join(",") === offsetsAfter.join(","),
+        "40. no port wrap on a note track without a port event, the program goes back as a tone number",
         `ports ${track1.filter((e) => isPort(e)).length}, ${programs.length} programs, offsets ${offsetsBefore.join(",")} -> ${offsetsAfter.join(",")}`
     );
 }
@@ -1661,9 +1652,9 @@ const wrapSummary = (midi: BasicMIDI) =>
         .filter((x) => !x.endsWith("@5"))
         .join(", ");
     check(
-        "41. an event between two wraps keeps them apart",
         summary ===
             "port 0@0, pan@10, port 2@10, lock@10, port 0@10, pan@20, port 2@20, lock@20, port 0@20",
+        "41. an event between two wraps keeps them apart",
         summary
     );
 }
@@ -1690,8 +1681,8 @@ const wrapSummary = (midi: BasicMIDI) =>
     const conductorEnd = midi.tracks[0].events.at(-1)?.ticks;
     const back = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
     check(
-        "42. a format 2 setup goes on the first note's track and the timing survives a write",
         conductorEnd === 96 && noteTicks(back) === before && before === "112",
+        "42. a format 2 setup goes on the first note's track and the timing survives a write",
         `conductor end ${conductorEnd}, notes ${before} -> ${noteTicks(back)}`
     );
 }
@@ -1710,8 +1701,8 @@ const wrapSummary = (midi: BasicMIDI) =>
         t.events.some((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
     );
     check(
-        "43. a velocity 0 note on doesn't decide where a format 2 setup goes",
         setupTrack === 1 && midi.tracks[0].events.at(-1)?.ticks === 96,
+        "43. a velocity 0 note on doesn't decide where a format 2 setup goes",
         `setup on track ${setupTrack}, track 0 ends at ${midi.tracks[0].events.at(-1)?.ticks}`
     );
 }
@@ -1745,8 +1736,8 @@ const wrapSummary = (midi: BasicMIDI) =>
             )
     );
     check(
-        "30. a GS 50 reset from port C doesn't count, a reset is added to track 0",
-        reset?.ticks === 0
+        reset?.ticks === 0,
+        "30. a GS 50 reset from port C doesn't count, a reset is added to track 0"
     );
 }
 
@@ -1777,7 +1768,7 @@ const wrapSummary = (midi: BasicMIDI) =>
                     r.type === "Global MIDI Param" && r.parameter === "system"
             )
     );
-    check("30b. a GS 50 reset from port B counts, no reset is added", !added);
+    check(!added, "30b. a GS 50 reset from port B counts, no reset is added");
 }
 
 // 31. A locked Rx channel of a part in another group than the value can't be written there:
@@ -1802,8 +1793,8 @@ const wrapSummary = (midi: BasicMIDI) =>
                 r.type === "Channel MIDI Param" && r.parameter === "rxChannel"
         );
     check(
-        "31. a cross-group Rx lock is not written as another channel",
         rx.length === 0,
+        "31. a cross-group Rx lock is not written as another channel",
         rx.map((r) => JSON.stringify(r)).join(" ")
     );
 }
@@ -1835,8 +1826,8 @@ const wrapSummary = (midi: BasicMIDI) =>
             (r) => r.type === "Channel MIDI Param" && r.parameter === "rxPort"
         );
     check(
-        "32. the RX PORT of a part with a locked Rx channel is removed",
         rxPorts.length === 0,
+        "32. the RX PORT of a part with a locked Rx channel is removed",
         rxPorts.map((r) => JSON.stringify(r)).join(" ")
     );
 }
@@ -1899,9 +1890,9 @@ function entriesFromPorts(midi: BasicMIDI) {
         );
     const synth = playTo(midi, midi.duration * 0.9);
     check(
-        "32b. an Rx lock on another port of the group is written as RX PORT, then Rx",
         rx.join(", ") === "rxPort 0, rxChannel 2" &&
             synth.midiChannels[16].midiParameters.rxChannel === 2,
+        "32b. an Rx lock on another port of the group is written as RX PORT, then Rx",
         `${rx.join(", ")}, synth part 16 receives ${synth.midiChannels[16].midiParameters.rxChannel}`
     );
 }
@@ -1930,8 +1921,8 @@ for (const system of ["gm2", "gm"] as const) {
     });
     const level = playHalf(midi).midiChannels[9].drumParams[38].level;
     check(
-        `44. ${system}: the drum level edit takes effect`,
         level === 50,
+        `44. ${system}: the drum level edit takes effect`,
         `level ${level}`
     );
 }
@@ -1979,8 +1970,8 @@ for (const [name, setup] of [
         });
         const patch = playHalf(midi).midiChannels[0].patch;
         check(
-            `46. ${name}: the locked ${viaController ? "bank select controller" : "patch"} selects bank 8`,
             patch.bankMSB === 8 && (viaController || patch.program === 25),
+            `46. ${name}: the locked ${viaController ? "bank select controller" : "patch"} selects bank 8`,
             `${patch.bankMSB}:${patch.program}`
         );
     }
@@ -2007,8 +1998,8 @@ for (const [name, setup] of [
         )
         .map((e) => e.data[7]);
     check(
-        "47. GS exit is replaced with a GS reset when GS is requested",
         modeSets.length === 2 && modeSets.every((v) => v === 0x00),
+        "47. GS exit is replaced with a GS reset when GS is requested",
         modeSets.join(", ")
     );
 }
@@ -2037,8 +2028,8 @@ for (const [name, setup] of [
         )
         .map(({ e }) => e.ticks);
     check(
-        "48. the setup goes before the first note on, also a note on a part with Rx OFF",
         setupTicks.length > 0 && setupTicks.every((t) => t <= 30),
+        "48. the setup goes before the first note on, also a note on a part with Rx OFF",
         `master volume at ${setupTicks.join(", ")}`
     );
 }
@@ -2207,10 +2198,10 @@ for (const [name, setup] of [
             scan.meaningfulResets.has(e) ? i : []
         );
         check(
-            `49. ${c.name}: the scan`,
             scanned.join(",") === c.meaningful.join(",") &&
                 JSON.stringify(scan.clearedSystemSetup) ===
                     JSON.stringify(c.clearedSetup),
+            `49. ${c.name}: the scan`,
             `meaningful ${scanned.join(",")}, ` +
                 `setup ${JSON.stringify(scan.clearedSystemSetup)}`
         );
@@ -2226,7 +2217,6 @@ for (const [name, setup] of [
                 .map((e) => ({ track, ticks: e.ticks }))
         );
         check(
-            `49. ${c.name}: the walk`,
             walked.join(",") === c.meaningful.join(",") &&
                 systems.join(",") === c.systems.join(",") &&
                 (c.added === undefined ||
@@ -2236,6 +2226,7 @@ for (const [name, setup] of [
                 (c.clearedSetup === undefined ||
                     JSON.stringify(volumes) ===
                         JSON.stringify([c.clearedSetup])),
+            `49. ${c.name}: the walk`,
             `setups after ${walked.join(",")}, systems ${systems.join(",")}, ` +
                 `added ${added && systemOf(added.e)}, volumes ${JSON.stringify(volumes)}`
         );
@@ -2295,8 +2286,8 @@ for (const part of [1, 0]) {
     const kept = dataEntries.includes(100) && dataEntries.includes(70);
     const deleted = !dataEntries.includes(100) && !dataEntries.includes(70);
     check(
-        `50. channel 0's NRPN data entries follow the locks of the part that receives it (locks on part ${part})`,
         part === 1 ? deleted : kept,
+        `50. channel 0's NRPN data entries follow the locks of the part that receives it (locks on part ${part})`,
         `data entries ${dataEntries.join(", ")}`
     );
 }
@@ -2328,8 +2319,8 @@ for (const part of [1, 0]) {
         )
     );
     check(
-        "51. the locked reverb is written on a track the walk emptied",
         reverbs.length === 1 && reverbs[0].value === 100,
+        "51. the locked reverb is written on a track the walk emptied",
         `reverb levels ${reverbs.map((r) => r.value).join(", ")}`
     );
 }
@@ -2430,11 +2421,11 @@ for (const part of [1, 0]) {
                       .map((f) => f.split(" ", 1)[0])
                       .join(", ");
         check(
-            `52. ${name}: the editor's tracker part state equals a tracker over the output`,
             tracker !== undefined &&
                 editorState.length === outputState.length &&
                 differs === -1 &&
                 tracker.system === fresh.system,
+            `52. ${name}: the editor's tracker part state equals a tracker over the output`,
             tracker === undefined
                 ? "no tracker"
                 : `system ${tracker.system}/${fresh.system}, part ${differs} differs in ${fieldDiff}`
@@ -2446,7 +2437,6 @@ for (const part of [1, 0]) {
             .map(({ e }) => `${e.data[0]}@${e.ticks}`)
             .join(" ");
         check(
-            "52. the output has the bank lock, the relock, the GS reset and no port wrap",
             fresh.parts[2].controllers[MIDIControllers.bankSelect] >> 7 === 3 &&
                 fresh.parts[1].controllers[MIDIControllers.expression] >> 7 ===
                     90 &&
@@ -2454,6 +2444,7 @@ for (const part of [1, 0]) {
                 fresh.parts[17].patch.program === 34 &&
                 fresh.system === "gs" &&
                 wraps === "0@0",
+            "52. the output has the bank lock, the relock, the GS reset and no port wrap",
             `wraps ${wraps}, system ${fresh.system}`
         );
     }
@@ -2507,8 +2498,8 @@ for (const [name, change] of [
             (e) => e.ticks >= 55 && (e.statusByte & 0xf) === 3 && isCC(e, nrpn)
         );
     check(
-        `53. ${name}: no selection is written for layered parts`,
         msbs.length === 0,
+        `53. ${name}: no selection is written for layered parts`,
         `${msbs.length} NRPN MSB writes on channel 3`
     );
 }
@@ -2543,8 +2534,8 @@ for (const [name, change] of [
             (e) => e.ticks >= 55 && (e.statusByte & 0xf) === 0 && isCC(e, nrpn)
         );
     check(
-        "54. no selection is written for data entries nothing receives",
         msbs.length === 0,
+        "54. no selection is written for data entries nothing receives",
         `${msbs.length} NRPN MSB writes on channel 0`
     );
 }
@@ -2578,8 +2569,8 @@ for (const [name, change] of [
         error = String(error_);
     }
     check(
-        "55. clearing a selection controller throws",
         error.includes("Controller 99 (NRPN MSB)"),
+        "55. clearing a selection controller throws",
         error || "no error"
     );
 }
@@ -2626,8 +2617,8 @@ for (const [name, change] of [
         }
     });
     check(
-        "56. the Rx locks go in before channel 0's selection, part 3 reads it without a restore",
         msbs.length === 0 && part3MSB === 1 && part3Rx === 0,
+        "56. the Rx locks go in before channel 0's selection, part 3 reads it without a restore",
         `NRPN MSB writes on channel 0: ${msbs.map((e) => e.data[1]).join(", ")}, part 3 MSB ${part3MSB} Rx ${part3Rx}`
     );
 }
@@ -2678,8 +2669,8 @@ for (const [name, change] of [
             (e) => e.ticks >= 55 && (e.statusByte & 0xf) === 3 && isCC(e, nrpn)
         );
     check(
-        "57. no selection of another channel is written on the channel",
         msbs.every((e) => e.data[1] === 20),
+        "57. no selection of another channel is written on the channel",
         `NRPN MSB writes on channel 3: ${msbs.map((e) => e.data[1]).join(", ")}`
     );
 }
@@ -2739,8 +2730,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     const range = playTo(midi, midi.duration * 0.9).midiChannels[16]
         .midiParameters.pitchWheelRange;
     check(
-        "58. part 16 ends with its locked pitch bend range",
         range === 7,
+        "58. part 16 ends with its locked pitch bend range",
         `range ${range}`
     );
 }
@@ -2781,8 +2772,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
             MIDIControllers.expression
         ] >> 7;
     check(
-        "59. the part that shares the channel keeps the file's reset",
         expression === 127,
+        "59. the part that shares the channel keeps the file's reset",
         `part 16 expression ${expression}`
     );
 }
@@ -2840,8 +2831,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
             e.data[1] === 1
     );
     check(
-        "60. the fine tune lock of part 32 goes in before its next note",
         note !== -1 && tune.length === 1,
+        "60. the fine tune lock of part 32 goes in before its next note",
         `${tune.length} fine tune selections`
     );
 }
@@ -2884,13 +2875,13 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     );
     const patch = playTo(midi, midi.duration * 0.9).midiChannels[0].patch;
     check(
-        "61. the locked patch goes in whole once the part receives the channel",
         banks.length === 1 &&
             programs.length === 1 &&
             banks[0].e.ticks === 1200 &&
             programs[0].index > banks[0].index &&
             patch.bankMSB === 8 &&
             patch.program === 5,
+        "61. the locked patch goes in whole once the part receives the channel",
         `banks at ${banks.map(({ e }) => e.ticks).join(",")}, programs at ${programs.map(({ e }) => e.ticks).join(",")}, ` +
             `synth bank ${patch.bankMSB} program ${patch.program}`
     );
@@ -2918,8 +2909,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         isCC(e, MIDIControllers.nonRegisteredParameterMSB)
     );
     check(
-        "62. the drum level lock goes in once the part receives the channel",
         nrpn.length === 1 && nrpn[0].e.ticks === 1200,
+        "62. the drum level lock goes in once the part receives the channel",
         `NRPN selections at ${nrpn.map(({ e }) => e.ticks).join(",")}`
     );
 }
@@ -2962,12 +2953,12 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         ({ e }) => isCC(e, MIDIControllers.expression) && e.ticks === 300
     );
     check(
-        "63. the pitch wheel, pressure and expression locks come back right after the reset, once",
         reset !== -1 &&
             after === expected &&
             events[reset + 1].index === events[reset].index + 1 &&
             expression.length === 1 &&
             expression[0].e.data[1] === 80,
+        "63. the pitch wheel, pressure and expression locks come back right after the reset, once",
         `after the reset: ${after}`
     );
 }
@@ -3006,8 +2997,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
                 )
         );
     check(
-        "64. the locked drum map comes back right after the program change, once",
         program !== -1 && maps.length === 1 && maps[0].index === program + 1,
+        "64. the locked drum map comes back right after the program change, once",
         `${maps.length} drum map writes, at ${maps.map(({ index }) => index).join(",")}, program at ${program}`
     );
 }
@@ -3036,8 +3027,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
                 isCC(e, MIDIControllers.bankSelect)
         );
     check(
-        "65. the locked bank select is written before the program change and at the first note",
         banks.map((e) => `${e.data[1]}@${e.ticks}`).join(",") === "8@10,8@480",
+        "65. the locked bank select is written before the program change and at the first note",
         `banks ${banks.map((e) => `${e.data[1]}@${e.ticks}`).join(",")}`
     );
 }
@@ -3090,8 +3081,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     const range = playTo(midi, seconds).midiChannels[32].midiParameters
         .pitchWheelRange;
     check(
-        "66. the file's data entry after a lock still sets the pitch bend range",
         range === 5,
+        "66. the file's data entry after a lock still sets the pitch bend range",
         `range ${range}`
     );
 }
@@ -3141,8 +3132,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         )
         .map((e) => e.ticks);
     check(
-        "67. no drum mode without its patch",
         drumModes.join(",") === "200",
+        "67. no drum mode without its patch",
         `drum mode messages at ${drumModes.join(",")}`
     );
 }
@@ -3199,10 +3190,10 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         .map(({ e }) => e.ticks);
     const synth = playTo(midi, seconds);
     check(
-        "68. the locked patch comes back once, after the file's program change",
         programs.join(",") === "50,200" &&
             synth.midiChannels[16].patch.program === 24 &&
             synth.midiChannels[0].patch.program === 5,
+        "68. the locked patch comes back once, after the file's program change",
         `part 16 programs at ${programs.join(",")}, parts 0 and 16 play ${synth.midiChannels[0].patch.program} ` +
             `and ${synth.midiChannels[16].patch.program}`
     );
@@ -3259,8 +3250,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         );
     const tunes = [tuneAt(500, 5), tuneAt(750, 5), tuneAt(1300, 0)];
     check(
-        "69. part 0's relative fine tune goes on its own file tune, part 5 keeps the file's",
         keys.join(",") === "60@480,61@1200" && tunes.join(",") === "30,20,50",
+        "69. part 0's relative fine tune goes on its own file tune, part 5 keeps the file's",
         `notes ${keys.join(",")}, tunes ${tunes.join(",")}`
     );
 }
@@ -3289,8 +3280,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     const pitchWheel = playTo(midi, midi.midiTicksToSeconds(450))
         .midiChannels[3].midiParameters.pitchWheel;
     check(
-        "70. the pitch wheel lock comes back before a note that only reaches the part in the output",
         pitchWheel === 1000,
+        "70. the pitch wheel lock comes back before a note that only reaches the part in the output",
         `part 3 pitch wheel ${pitchWheel}`
     );
 }
@@ -3349,8 +3340,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
         playTo(midi, midi.midiTicksToSeconds(350)).midiChannels[32]
             .midiControllers[MIDIControllers.mainVolume] >> 7;
     check(
-        "71. the volume lock goes in while the patch lock still waits",
         volume === 90,
+        "71. the volume lock goes in while the patch lock still waits",
         `part 32 volume ${volume}`
     );
 }
@@ -3396,8 +3387,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
             .midiParameters.fineTune
     );
     check(
-        "72. a waiting fine tune unit keeps the file's -100 cents",
         tune === -100,
+        "72. a waiting fine tune unit keeps the file's -100 cents",
         `part 5 fine tune ${tune}`
     );
 }
@@ -3432,8 +3423,8 @@ const channelEvents = (midi: BasicMIDI, channel: number) =>
     const randomPan = playTo(midi, midi.midiTicksToSeconds(150))
         .midiChannels[32].midiParameters.randomPan;
     check(
-        "73. the random pan lock comes back right after the pan, wrapped for port C",
         randomPan,
+        "73. the random pan lock comes back right after the pan, wrapped for port C",
         `part 32 random pan ${randomPan}`
     );
 }
@@ -3476,8 +3467,8 @@ const rxPortA16 = () => rxPortA(16);
     const synth = playTo(midi, seconds);
     const tune = Math.round(synth.midiChannels[16].midiParameters.fineTune);
     check(
-        "74. part 16 keeps its fine tune lock after part 0's corrected fine tune",
         tune === 30,
+        "74. part 16 keeps its fine tune lock after part 0's corrected fine tune",
         `part 16 fine tune ${tune}`
     );
 }
@@ -3517,8 +3508,8 @@ const rxPortA16 = () => rxPortA(16);
     });
     const program = playTo(midi, seconds).midiChannels[0].patch.program;
     check(
-        "75. part 0 keeps the file's program, part 16's patch doesn't go on channel 0",
         program === 5,
+        "75. part 0 keeps the file's program, part 16's patch doesn't go on channel 0",
         `part 0 program ${program}`
     );
 }
@@ -3550,8 +3541,8 @@ const rxPortA16 = () => rxPortA(16);
     const time = performance.now() - start;
     // About 30 ms when the failed tries are skipped, seconds when each one runs again
     check(
-        "76. 20 000 write backs that can't be placed stay fast",
         time < 1000,
+        "76. 20 000 write backs that can't be placed stay fast",
         `${Math.round(time)} ms`
     );
 }
@@ -3591,8 +3582,8 @@ const rxPortA16 = () => rxPortA(16);
         playTo(midi, seconds).midiChannels[0].midiParameters.fineTune
     );
     check(
-        "78. a cleared fine tune adds the relative one to 0",
         tune === 20 && keys.join(",") === "60,60",
+        "78. a cleared fine tune adds the relative one to 0",
         `part 0 fine tune ${tune}, notes ${keys.join(",")}`
     );
 }
@@ -3643,8 +3634,8 @@ const rxPortA16 = () => rxPortA(16);
     const drumMap = playTo(midi, seconds).midiChannels[2].midiParameters
         .drumMap;
     check(
-        "79. the drum map lock comes back after the patch lock it was overwritten by",
         drumMap === 2,
+        "79. the drum map lock comes back after the patch lock it was overwritten by",
         `part 2 drum map ${drumMap}`
     );
 }
@@ -3709,8 +3700,8 @@ const rxPortA16 = () => rxPortA(16);
             e.data[6] === 51
     );
     check(
-        "80. part 3's patch lock goes in before the note that part 0's first note locks reach it with",
         program !== -1 && program < note,
+        "80. part 3's patch lock goes in before the note that part 0's first note locks reach it with",
         `part 3 program at ${program}, note at ${note}`
     );
 }
@@ -3741,8 +3732,8 @@ const rxPortA16 = () => rxPortA(16);
     const part3 = synth.midiChannels[3].midiParameters.pitchWheel;
     const part5 = synth.midiChannels[5].midiParameters.pitchWheel;
     check(
-        "81. the Rx lock goes in last, so the other locks don't reach the parts of the new channel",
         same && part3 === 1000 && part5 !== 1000,
+        "81. the Rx lock goes in last, so the other locks don't reach the parts of the new channel",
         `same file ${same}, part 3 pitch wheel ${part3}, part 5 pitch wheel ${part5}`
     );
 }
@@ -3791,13 +3782,13 @@ const rxPortA16 = () => rxPortA(16);
     const synth = playTo(midi, seconds);
     const parameter = (part: number) => synth.midiChannels[part].midiParameters;
     check(
-        "82. the part that plays another part's channel gets the difference as its key shift, no warning",
         notes === "62,64" &&
             parameter(0).keyShift === 1 &&
             Math.round(parameter(0).fineTune) === 50 &&
             parameter(2).keyShift === 0 &&
             Math.round(parameter(2).fineTune) === 0 &&
             warnings.every((w) => !w.includes("semitones")),
+        "82. the part that plays another part's channel gets the difference as its key shift, no warning",
         `notes ${notes}, part 0 ${parameter(0).keyShift}/${parameter(0).fineTune}, ` +
             `part 2 ${parameter(2).keyShift}/${parameter(2).fineTune}, warnings ${warnings.join(" | ")}`
     );
@@ -3858,10 +3849,10 @@ const rxPortA16 = () => rxPortA(16);
         t.events.filter((e) => isCC(e, MIDIControllers.mainVolume))
     );
     check(
-        "83. a blocked controller throws for a lock and a clear, a normal one still works",
         failures.length === 0 &&
             normalError === "" &&
             volume.some((e) => e.data[1] === 90),
+        "83. a blocked controller throws for a lock and a clear, a normal one still works",
         `no throw for ${failures.join(",")} ${normalError}`
     );
 
@@ -3898,10 +3889,10 @@ const rxPortA16 = () => rxPortA(16);
         t.events.filter((e) => isCC(e, MIDIControllers.dataEntryMSB))
     );
     check(
-        "83. a snapshot with a locked CC 6 applies, writes none and warns",
         dataEntry.error === "" &&
             writtenData.length === 0 &&
             dataEntry.warnings.some((w) => w.includes("Channel 0")),
+        "83. a snapshot with a locked CC 6 applies, writes none and warns",
         `${dataEntry.error} ${writtenData.length} written, ${dataEntry.warnings.length} warnings`
     );
     // A locked CC 126 warns and is skipped, the file's mode messages stay as they are
@@ -3916,11 +3907,11 @@ const rxPortA16 = () => rxPortA(16);
                 isCC(e, MIDIControllers.monoModeOn)
         );
     check(
-        "83. a snapshot with a locked CC 126 warns and leaves the file's mode messages",
         mono.error === "" &&
             mono.warnings.some((w) => w.includes("Channel 0")) &&
             modes.length === 1 &&
             modes.filter((e) => e.ticks === 100).length === 1,
+        "83. a snapshot with a locked CC 126 warns and leaves the file's mode messages",
         `${mono.error} ${modes.length} mode messages, ${mono.warnings.length} warnings`
     );
 
@@ -3956,9 +3947,9 @@ const rxPortA16 = () => rxPortA(16);
         )
     );
     check(
-        "83. a cleared poly mode removes the file's CC 126 and 127 and leaves an all notes off at their ticks",
         left.length === 0 &&
             notesOff.map((e) => e.ticks).join(",") === "100,110",
+        "83. a cleared poly mode removes the file's CC 126 and 127 and leaves an all notes off at their ticks",
         `${left.length} mode messages left, all notes off at ${notesOff.map((e) => e.ticks).join(",")}`
     );
 }
@@ -4026,7 +4017,6 @@ for (const earlier of [true, false]) {
     const note = at((e) => isNoteOn(e));
     const tracker = outputTracker(midi);
     check(
-        `84. an Rx lock routes the part's other locks (${earlier ? "message before the note" : "note first"})`,
         (earlier
             ? rxIndex < pan && volumeSysEx > pan && volumeSysEx < note
             : volumeCC(2) !== -1 && volumeCC(2) < rxIndex && rxIndex < note) &&
@@ -4036,6 +4026,7 @@ for (const earlier of [true, false]) {
                 90 &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] >> 7 !==
                 90,
+        `84. an Rx lock routes the part's other locks (${earlier ? "message before the note" : "note first"})`,
         `Rx at ${rxIndex}, volume SysEx ${volumeSysEx}, CC on 2 ${volumeCC(2)}, CC on 0 ${volumeCC(0)}, pan ${pan}, note ${note}`
     );
 }
@@ -4124,11 +4115,11 @@ const volumeLock = (value = 90): ChannelModification => ({
         .flatMap((t) => t.events)
         .filter((e) => isCC(e, MIDIControllers.mainVolume));
     check(
-        "85. first note per part: one part volume for part 16 before the first note on channel 0, no CC 7",
         volumes.length === 1 &&
             volumes[0].value === 90 &&
             volumes[0].index === note - 1 &&
             cc.length === 0,
+        "85. first note per part: one part volume for part 16 before the first note on channel 0, no CC 7",
         `${JSON.stringify(volumes)}, note at ${note}, ${cc.length} CC 7`
     );
 }
@@ -4152,11 +4143,11 @@ const volumeLock = (value = 90): ChannelModification => ({
                 )
         );
     check(
-        "86. own channel: b3 07 before the first note on channel 3, no SysEx",
         isCC(events[note - 1], MIDIControllers.mainVolume) &&
             (events[note - 1].statusByte & 0xf) === 3 &&
             events[note - 1].data[1] === 90 &&
             sysEx.length === 0,
+        "86. own channel: b3 07 before the first note on channel 3, no SysEx",
         `before the note ${events[note - 1].statusByte.toString(16)}, ${sysEx.length} SysEx`
     );
 }
@@ -4195,8 +4186,8 @@ const volumeLock = (value = 90): ChannelModification => ({
             e.data[6] === 90
     );
     check(
-        "87. xg layer: part 17's volume lock is an XG part volume",
         xg.length === 1,
+        "87. xg layer: part 17's volume lock is an XG part volume",
         `${xg.length} XG part volumes`
     );
 }
@@ -4225,8 +4216,8 @@ const volumeLock = (value = 90): ChannelModification => ({
         )
         .map((e) => e.ticks);
     check(
-        "88. reset restores Rx: part SysEx in the first span, b2 07 after the reset",
         volumes.join(",") === "100" && cc.join(",") === "600",
+        "88. reset restores Rx: part SysEx in the first span, b2 07 after the reset",
         `part volumes at ${volumes.join(",")}, b2 07 at ${cc.join(",")}`
     );
 }
@@ -4267,11 +4258,11 @@ function layeredVolumeFile() {
             ] / 128
         );
     check(
-        "89. lock on a layer: the file's CC 7 stays, part 2 gets 90 back right after each",
         fileCC.map(({ e }) => e.data[1]).join(",") === "50,60" &&
             after &&
             volumeOf(0) === 60 &&
             volumeOf(2) === 90,
+        "89. lock on a layer: the file's CC 7 stays, part 2 gets 90 back right after each",
         `file CC 7 ${fileCC.map(({ e }) => e.data[1]).join(",")}, part volumes ${JSON.stringify(volumes)}, ` +
             `synth ${volumeOf(0)}/${volumeOf(2)}`
     );
@@ -4292,8 +4283,8 @@ function layeredVolumeFile() {
             (e.data[1] === 50 || e.data[1] === 60)
     );
     check(
-        "90. all locked: the file's CC 7 goes",
         fileCC.length === 0,
+        "90. all locked: the file's CC 7 goes",
         `${fileCC.length} file CC 7 left`
     );
 }
@@ -4328,7 +4319,6 @@ for (const cleared of [0, 1]) {
     const firstNote = events.findIndex((e) => isNoteOn(e));
     const tracker = outputTracker(midi);
     check(
-        `91. clear on a layer: clearing part ${cleared} of a layered channel`,
         cleared === 0
             ? notes.join(",") === "0,1" &&
                   rxOff !== -1 &&
@@ -4338,6 +4328,7 @@ for (const cleared of [0, 1]) {
             : notes.join(",") === "0" &&
                   rxOff === -1 &&
                   tracker.parts[1].rxChannel === 1,
+        `91. clear on a layer: clearing part ${cleared} of a layered channel`,
         `notes on ${notes.join(",")}, Rx OFF at ${rxOff}, Rx ${tracker.parts[0].rxChannel}/${tracker.parts[1].rxChannel}`
     );
 }
@@ -4358,11 +4349,11 @@ for (const cleared of [0, 1]) {
     );
     const shared = warnings.filter((w) => w.startsWith("Part 16 shares"));
     check(
-        "92. no form: the pitch wheel goes on channel 0 once, with one warning",
         wheels.length === 1 &&
             wheels[0].ticks === 100 &&
             (wheels[0].data[1] << 7) + wheels[0].data[0] === 1000 &&
             shared.length === 1,
+        "92. no form: the pitch wheel goes on channel 0 once, with one warning",
         `${wheels.length} pitch wheels, warnings: ${warnings.join(" | ")}`
     );
 }
@@ -4432,13 +4423,13 @@ for (const later of [false, true]) {
     );
     const ends = warnings.filter((w) => w.includes("ends without"));
     check(
-        `93. lock waits: ${later ? "written before the later port C message" : "one warning at the end"}`,
         midi.getPortOffset(midi.tracks[2].port) === 32 &&
             (later
                 ? written.length === 1 &&
                   written[0].ticks === 200 &&
                   ends.length === 0
                 : written.length === 0 && ends.length === 1),
+        `93. lock waits: ${later ? "written before the later port C message" : "one warning at the end"}`,
         `${written.length} part volumes, warnings: ${warnings.join(" | ")}`
     );
 }
@@ -4472,8 +4463,8 @@ for (const later of [false, true]) {
         playTo(midi, seconds).midiChannels[1].midiParameters.fineTune
     );
     check(
-        "94. part 1 gets its relative fine tune on top of the file's tune from channel 0",
         tune === 50,
+        "94. part 1 gets its relative fine tune on top of the file's tune from channel 0",
         `part 1 fine tune ${tune}`
     );
 }
@@ -4510,8 +4501,8 @@ for (const later of [false, true]) {
     const tune = (part: number) =>
         Math.round(synth.midiChannels[part].midiParameters.fineTune);
     check(
-        "95. an Rx-locked part keeps its own tune, the moved channel's fine tune is for the part there",
         tune(0) === 50 && tune(1) === 60,
+        "95. an Rx-locked part keeps its own tune, the moved channel's fine tune is for the part there",
         `fine tunes ${tune(0)}/${tune(1)}`
     );
 }
@@ -4536,8 +4527,8 @@ for (const later of [false, true]) {
     const cents = (part: number) =>
         Math.round(synth.midiChannels[part].midiParameters.fineTune);
     check(
-        "96. split halves: part 1 ends on the file's 60 cents plus its 30",
         cents(0) === 60 && cents(1) === 90,
+        "96. split halves: part 1 ends on the file's 60 cents plus its 30",
         `fine tunes ${cents(0)}/${cents(1)}`
     );
 }
@@ -4573,11 +4564,11 @@ for (const later of [false, true]) {
         .filter((e) => isCC(e, MIDIControllers.bankSelect) && e.data[1] === 50);
     const tracker = outputTracker(midi);
     check(
-        "97. a bank select locked for every receiving part goes",
         fileBank.length === 0 &&
             tracker.parts[0].patch.bankMSB === 8 &&
             tracker.parts[16].controllers[MIDIControllers.bankSelect] >> 7 ===
                 3,
+        "97. a bank select locked for every receiving part goes",
         `${fileBank.length} file bank selects, part 0 bank ${tracker.parts[0].patch.bankMSB}, ` +
             `part 16 bank select ${tracker.parts[16].controllers[MIDIControllers.bankSelect] >> 7}`
     );
@@ -4616,8 +4607,8 @@ for (const later of [false, true]) {
     const fineTune = playHalf(midi).midiChannels[0].midiParameters.fineTune;
     const rpnCents = ((80 << 7) + 64 - 8192) / 81.92;
     check(
-        "98. the RPN's second half after a part fine tune SysEx still completes the RPN",
         Math.abs(fineTune - (rpnCents + 20)) < 0.1,
+        "98. the RPN's second half after a part fine tune SysEx still completes the RPN",
         `fine tune ${fineTune}, expected ${rpnCents + 20}`
     );
 }
@@ -4667,10 +4658,10 @@ for (const later of [false, true]) {
     });
     const tracker = outputTracker(midi);
     check(
-        "99. XG: the part keeps its locked kit and drum map after another part's program change",
         tracker.parts[1].drumMap === 3 &&
             tracker.parts[1].patch.program === 5 &&
             tracker.parts[17].patch.program === 10,
+        "99. XG: the part keeps its locked kit and drum map after another part's program change",
         `part 1 map ${tracker.parts[1].drumMap} program ${tracker.parts[1].patch.program}, part 17 program ${tracker.parts[17].patch.program}`
     );
 }
@@ -4718,11 +4709,11 @@ for (const later of [false, true]) {
     const synth = playTo(midi, seconds);
     const program = (part: number) => synth.midiChannels[part].patch.program;
     check(
-        "100. patch on a layer: the file's program changes stay, part 2 gets its patch as a tone number",
         filePrograms === "10@200,20@300" &&
             toneNumbers === "100,200,300" &&
             program(0) === 20 &&
             program(2) === 24,
+        "100. patch on a layer: the file's program changes stay, part 2 gets its patch as a tone number",
         `file programs ${filePrograms}, tone numbers at ${toneNumbers}, synth ${program(0)}/${program(2)}`
     );
 }
@@ -4749,8 +4740,8 @@ for (const later of [false, true]) {
     const part0 = synth.midiChannels[0].midiParameters.fineTune;
     const part16 = synth.midiChannels[16].midiParameters.fineTune;
     check(
-        "101. the corrected part fine tune goes back as a part SysEx for part 0 alone",
         Math.abs(part0 - 50) < 0.1 && Math.abs(part16) < 0.1,
+        "101. the corrected part fine tune goes back as a part SysEx for part 0 alone",
         `fine tunes ${part0}/${part16}`
     );
 }
@@ -4779,10 +4770,10 @@ for (const later of [false, true]) {
         .join(" ");
     const fineTune = playHalf(midi).midiChannels[0].midiParameters.fineTune;
     check(
-        "102. the corrected fine tune is an RPN on the part's own channel",
         sysEx.length === 0 &&
             rpn.startsWith("101=0 100=1 6=") &&
             Math.abs(fineTune - 50) < 0.1,
+        "102. the corrected fine tune is an RPN on the part's own channel",
         `${sysEx.length} SysEx, CC at 600: ${rpn}, synth ${fineTune}`
     );
 }
@@ -4835,8 +4826,8 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     modify(midi, { channels: new Map([[0, { fineTune: 20 }]]) });
     const tuning = tuningOf(midi, seconds);
     check(
-        "103. a part on the lead's channel keeps the file's fine tune of the channel",
         tuning(0) === "0/60" && tuning(2) === "0/40",
+        "103. a part on the lead's channel keeps the file's fine tune of the channel",
         `part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
@@ -4859,8 +4850,8 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
         .join(",");
     const tuning = tuningOf(midi, seconds);
     check(
-        "104. each part on a channel plays its own key shift",
         notes === "62,62" && tuning(0) === "0/0" && tuning(2) === "3/0",
+        "104. each part on a channel plays its own key shift",
         `notes ${notes}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
@@ -4897,7 +4888,6 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
             : [];
     const tuning = tuningOf(midi, seconds);
     check(
-        "105. the file's key shift stays, the layered part's difference follows right after it",
         coarse !== -1 &&
             entries.length === 1 &&
             entries[0].type === "Channel MIDI Param" &&
@@ -4906,6 +4896,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
             entries[0].value === 4 &&
             tuning(0) === "1/0" &&
             tuning(2) === "4/0",
+        "105. the file's key shift stays, the layered part's difference follows right after it",
         `file key shift at ${coarse}, after it ${JSON.stringify(entries)}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
@@ -4923,8 +4914,8 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
         .join(",");
     const tuning = tuningOf(midi, seconds);
     check(
-        "106. the layered part doesn't take the lead's whole semitone",
         notes === "61,61" && tuning(0) === "0/50" && tuning(2) === "-1/0",
+        "106. the layered part doesn't take the lead's whole semitone",
         `notes ${notes}, part 0 ${tuning(0)}, part 2 ${tuning(2)}`
     );
 }
@@ -4952,8 +4943,8 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
         .map((e) => e.statusByte.toString(16))
         .join(",");
     check(
-        "107. nothing layered: no part SysEx, nothing new on channel 1",
         sysEx === 0 && channel1 === "91,81",
+        "107. nothing layered: no part SysEx, nothing new on channel 1",
         `${sysEx} SysEx on track 1, channel 1: ${channel1}`
     );
 }
@@ -4981,8 +4972,8 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
     const before = tuningOf(midi, layered)(2);
     const after = tuningOf(midi, seconds)(2);
     check(
-        "108. a part that moves onto another part's channel gets the key shift difference, and loses it moving back",
         notes === "2:63,0:60,2:63" && before === "3/0" && after === "0/0",
+        "108. a part that moves onto another part's channel gets the key shift difference, and loses it moving back",
         `notes ${notes}, part 2 on channel 0 ${before}, back on channel 2 ${after}`
     );
 }
@@ -5015,13 +5006,13 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     );
     const shifts = keyShiftEntries(midi, 9);
     check(
-        "109. a drum part on a shifted lead's channel gets no key shift, with a warning",
         shifts.length === 0 &&
             warnings.some((w) =>
                 w.startsWith(
                     "Drum part 9 plays channel 0 with part 0's key shift"
                 )
             ),
+        "109. a drum part on a shifted lead's channel gets no key shift, with a warning",
         `key shifts of part 9: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5056,10 +5047,10 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     );
     const shifts = keyShiftEntries(midi, 2);
     check(
-        "110. a key shift difference beyond 24 semitones is limited to 24, with a warning",
         shifts.length > 0 &&
             shifts.every((value) => value === 24) &&
             warnings.some((w) => w.includes("parts take -24 to 24")),
+        "110. a key shift difference beyond 24 semitones is limited to 24, with a warning",
         `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5077,8 +5068,8 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         error = (error_ as Error).message;
     }
     check(
-        "111. a key shift of 1.5 semitones throws",
         error.includes("must be a whole number of semitones"),
+        "111. a key shift of 1.5 semitones throws",
         `error: ${error || "none"}`
     );
 }
@@ -5102,8 +5093,8 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         .map((e) => e.data[0])
         .join(",");
     check(
-        "112. a snapshot key shift of 1.5 applies as 1",
         error === "" && notes === "61",
+        "112. a snapshot key shift of 1.5 applies as 1",
         `error: ${error || "none"}, notes ${notes}`
     );
 }
@@ -5142,8 +5133,8 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
     modify(midi, { channels: new Map([[0, { keyShift: 2 }]]) });
     const shifts = keyShiftEntries(midi, 2);
     check(
-        "113. a part that becomes a drum part loses the key shift difference, and gets it back as melodic",
         shifts.join(",") === "-2,0,-2",
+        "113. a part that becomes a drum part loses the key shift difference, and gets it back as melodic",
         `key shifts of part 2: ${shifts.join(",") || "none"}`
     );
 }
@@ -5169,8 +5160,8 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
         .map((o) => o.unit)
         .join(",");
     check(
-        "114. a key shift tried in the pass opens again, a controller lock doesn't",
         waiting === "keyShift",
+        "114. a key shift tried in the pass opens again, a controller lock doesn't",
         `waiting: ${waiting || "none"}`
     );
 }
@@ -5220,11 +5211,11 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const tuning = tuningOf(midi, seconds);
     check(
-        "115. XG: the lead's fine tune stays on the shared channel, the other part's lock is reported",
         tuning(0) === "0/20" &&
             warnings.some((w) =>
                 w.startsWith("Part 2 ends without its fineTune lock")
             ),
+        "115. XG: the lead's fine tune stays on the shared channel, the other part's lock is reported",
         `part 0 ${tuning(0)}, part 2 ${tuning(2)}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5245,11 +5236,11 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const wheels = pitchWheelsBeforeNote(midi);
     check(
-        "116. the lead's pitch wheel lock stays on the shared channel, the other part's lock is reported",
         wheels.at(-1) === 1000 &&
             warnings.some((w) =>
                 w.startsWith("Part 2 ends without its pitchWheel lock")
             ),
+        "116. the lead's pitch wheel lock stays on the shared channel, the other part's lock is reported",
         `pitch wheels up to the first note: ${wheels.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5266,10 +5257,10 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const wheels = pitchWheelsBeforeNote(midi);
     check(
-        "117. a lock the lead has no value for goes on the shared channel with a warning",
         wheels.at(-1) === 3000 &&
             warnings.every((w) => !w.includes("ends without")) &&
             warnings.length > 0,
+        "117. a lock the lead has no value for goes on the shared channel with a warning",
         `pitch wheels up to the first note: ${wheels.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5286,9 +5277,9 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const shifts = keyShiftEntries(midi, 2);
     check(
-        "118. a locked key shift of a part on another part's channel is written",
         shifts.join(",") === "5" &&
             warnings.every((w) => !w.includes("ends without")),
+        "118. a locked key shift of a part on another part's channel is written",
         `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5335,13 +5326,13 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const tuning = tuningOf(midi, seconds);
     check(
-        "119. a waiting key shift goes in after the lead's first note, before the note",
         keyShiftEntries(midi, 2).join(",") === "4" &&
             leadTune !== -1 &&
             leadTune < keyShift &&
             keyShift < note &&
             tuning(2) === "4/0" &&
             warnings.every((w) => !w.includes("ends without")),
+        "119. a waiting key shift goes in after the lead's first note, before the note",
         `lead tune at ${leadTune}, key shift at ${keyShift}, note at ${note}, part 2 ${tuning(2)}, ` +
             `warnings: ${warnings.join(" | ") || "none"}`
     );
@@ -5378,8 +5369,8 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const shifts = keyShiftEntries(midi, 2);
     check(
-        "120. the XG SFX kit off channel 10 is a drum part, it gets no key shift difference and the warning",
         shifts.at(-1) === 0 && warnings.some((w) => w.includes("Drum part 2")),
+        "120. the XG SFX kit off channel 10 is a drum part, it gets no key shift difference and the warning",
         `key shifts of part 2: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5413,8 +5404,8 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     );
     const shifts = keyShiftEntries(midi, 9);
     check(
-        "121. part 10 keeps its drum flag with bank 0, it gets no key shift difference and the warning",
         shifts.length === 0 && warnings.some((w) => w.includes("Drum part 9")),
+        "121. part 10 keeps its drum flag with bank 0, it gets no key shift difference and the warning",
         `key shifts of part 9: ${shifts.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5463,11 +5454,11 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
     }
     const ch = synth.midiChannels[9];
     check(
-        "122. a melodic patch on GS part 10 turns its drums off, the synth plays the program",
         drumModes.length === 1 &&
             drumModes[0] === 0 &&
             !ch.drumChannel &&
             ch.patch.program === 5,
+        "122. a melodic patch on GS part 10 turns its drums off, the synth plays the program",
         `drum modes ${drumModes.join(",") || "none"}, drums ${ch.drumChannel}, program ${ch.patch.program}`
     );
 }
@@ -5516,8 +5507,8 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         )
         .filter(({ x }) => x.type === "Map Drum Setup");
     check(
-        "123. a map 1 edit before the first note of a part that gets a drum patch stays for part 10",
         mapEdits.length === 1 && mapEdits[0].ticks === 0,
+        "123. a map 1 edit before the first note of a part that gets a drum patch stays for part 10",
         `${mapEdits.length} map edits`
     );
 }
@@ -5570,8 +5561,8 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
         .filter((r) => r.type === "Map Drum Setup")
         .map((r) => (r as { drumMap: number }).drumMap);
     check(
-        "124. a cleared part's drum map message goes, the map edits are decided by the parts left on each map",
         drumModes.length === 0 && maps.length === 1 && maps[0] === 2,
+        "124. a cleared part's drum map message goes, the map edits are decided by the parts left on each map",
         `${drumModes.length} drum map messages, map edits on ${maps.join(",") || "none"}`
     );
 }
@@ -5662,11 +5653,11 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     const file = synth.midiChannels[9].drumParams[38].level;
     const locked = synth.midiChannels[10].drumParams[38].level;
     check(
-        "125. a map edit that part 10 needs stays, part 11 gets its lock back right after it",
         edit !== -1 &&
             after[0] === "38=100@480" &&
             file === 50 &&
             locked === 100,
+        "125. a map edit that part 10 needs stays, part 11 gets its lock back right after it",
         `map edit at ${edit}, NRPNs after it ${after.join(",") || "none"}, part 10 ${file}, part 11 ${locked}`
     );
 }
@@ -5690,10 +5681,10 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     );
     const synth = playStart(midi);
     check(
-        "126. a map edit that every part on the map locks goes",
         mapEdits.length === 0 &&
             synth.midiChannels[9].drumParams[38].level === 90 &&
             synth.midiChannels[10].drumParams[38].level === 100,
+        "126. a map edit that every part on the map locks goes",
         `${mapEdits.length} map edits`
     );
 }
@@ -5720,12 +5711,12 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     );
     const after = drumLevelNRPNs(midi, 0, 9).filter((n) => n.startsWith("38="));
     check(
-        "127. a map edit stays over a cleared key, with a warning and nothing written back",
         mapEdits.length === 1 &&
             after.length === 0 &&
             warnings.filter((w) =>
                 w.includes("Part 9 hears the file's drum setup of key 38")
             ).length === 1,
+        "127. a map edit stays over a cleared key, with a warning and nothing written back",
         `${mapEdits.length} map edits, key 38 NRPNs ${after.join(",") || "none"}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5776,8 +5767,8 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
             w.includes("Parts 25 lose")
     );
     check(
-        "128. a map edit goes when a locking part shares its channel, with a warning naming the part that loses it",
         mapEdits.length === 0 && locked === 100 && warned,
+        "128. a map edit goes when a locking part shares its channel, with a warning naming the part that loses it",
         `${mapEdits.length} map edits, part 10 ${locked}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5845,13 +5836,13 @@ function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     const file = synth.midiChannels[9].drumParams[38].level;
     const locked = synth.midiChannels[16].drumParams[38].level;
     check(
-        "129. a map edit stays when the locking part has a channel of its own, its lock goes in before its next note",
         mapEdits.length === 1 &&
             writeBack !== -1 &&
             writeBack < note &&
             file === 50 &&
             locked === 100 &&
             warnings.every((w) => !w.includes("removes the file's drum setup")),
+        "129. a map edit stays when the locking part has a channel of its own, its lock goes in before its next note",
         `${mapEdits.length} map edits, write back at ${writeBack} (${track3[writeBack]?.ticks}), note at ${note}, ` +
             `part 10 ${file}, part 17 ${locked}, warnings: ${warnings.join(" | ") || "none"}`
     );
@@ -5917,10 +5908,10 @@ function rxOffMapEditFile(rxBack: number | undefined) {
 {
     const { mapEdits, part11, warnings } = rxOffMapEditFile(undefined);
     check(
-        "130. a map edit stays when the only locking part has Rx OFF",
         mapEdits === 1 &&
             part11 === 50 &&
             warnings.every((w) => !w.includes("removes the file's drum setup")),
+        "130. a map edit stays when the only locking part has Rx OFF",
         `${mapEdits} map edits, part 11 ${part11}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5929,8 +5920,8 @@ function rxOffMapEditFile(rxBack: number | undefined) {
 {
     const { mapEdits, part10, part11, warnings } = rxOffMapEditFile(9);
     check(
-        "131. a part that gets Rx back after a map edit gets its drum lock back",
         mapEdits === 1 && part10 === 100 && part11 === 50,
+        "131. a part that gets Rx back after a map edit gets its drum lock back",
         `${mapEdits} map edits, part 10 ${part10}, part 11 ${part11}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -5940,7 +5931,6 @@ function rxOffMapEditFile(rxBack: number | undefined) {
 {
     const { mapEdits, part10, warnings } = rxOffMapEditFile(10);
     check(
-        "132. a part that comes back on a shared channel after a map edit loses its drum lock, with a warning",
         mapEdits === 1 &&
             part10 === 50 &&
             warnings.some((w) =>
@@ -5948,6 +5938,7 @@ function rxOffMapEditFile(rxBack: number | undefined) {
                     "Part 9 ends without its drum lock of key 38 (level): a map's drum setup changed it"
                 )
             ),
+        "132. a part that comes back on a shared channel after a map edit loses its drum lock, with a warning",
         `${mapEdits} map edits, part 10 ${part10}, warnings: ${warnings.join(" | ") || "none"}`
     );
 }
@@ -6113,12 +6104,12 @@ const LOCKED_PROGRAM = {
     const poly = partResult(results, 1, "Channel MIDI Param", "polyMode");
     const synth = playStart(midi);
     check(
-        "133. XG dump with a locked program: the poly mode comes back as XG SysEx, no CC 126/127 or CC 0 from the dump",
         !oldProgram &&
             poly?.system === "xg" &&
             !allEvents.some((e) => isModeChange(e)) &&
             channelMessages.every((e) => !isBankSelect(e)) &&
             synth.midiChannels[1].patch.program === 0x20,
+        "133. XG dump with a locked program: the poly mode comes back as XG SysEx, no CC 126/127 or CC 0 from the dump",
         `old program ${oldProgram}, poly ${poly?.system}, channel messages at the dump ` +
             `${channelMessages.map((e) => `${e.statusByte.toString(16)}:${e.data[0]}`).join(",")}, ` +
             `program ${synth.midiChannels[1].patch.program}`
@@ -6151,7 +6142,6 @@ const LOCKED_PROGRAM = {
     const allEvents = midi.tracks[0].events;
     const synth = playStart(midi);
     check(
-        "134. XG dump with a locked volume: the bank selects come back as XG SysEx, no CC 0/32 or CC 126/127",
         msb?.system === "xg" &&
             lsb?.system === "xg" &&
             !allEvents.some((e) => isBankSelect(e) || isModeChange(e)) &&
@@ -6159,6 +6149,7 @@ const LOCKED_PROGRAM = {
             synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >>
                 7 ===
                 90,
+        "134. XG dump with a locked volume: the bank selects come back as XG SysEx, no CC 0/32 or CC 126/127",
         `bank ${msb?.system}/${lsb?.system}, program ${synth.midiChannels[1].patch.program}`
     );
 }
@@ -6183,12 +6174,12 @@ const LOCKED_PROGRAM = {
     const poly = partResult(results, 0, "Channel MIDI Param", "polyMode");
     const synth = playStart(midi);
     check(
-        "135. GS packet with a locked program: the poly mode comes back as GS SysEx, no CC 126/127 or CC 0 from it",
         !oldProgram &&
             poly?.system === "gs" &&
             !allEvents.some((e) => isModeChange(e)) &&
             channelMessages.every((e) => !isBankSelect(e)) &&
             synth.midiChannels[0].patch.program === 0x20,
+        "135. GS packet with a locked program: the poly mode comes back as GS SysEx, no CC 126/127 or CC 0 from it",
         `old program ${oldProgram}, poly ${poly?.system}, channel messages at the packet ` +
             `${channelMessages.map((e) => `${e.statusByte.toString(16)}:${e.data[0]}`).join(",")}, ` +
             `program ${synth.midiChannels[0].patch.program}`
@@ -6217,7 +6208,6 @@ const LOCKED_PROGRAM = {
     );
     const synth = playStart(midi);
     check(
-        "136. a cleared part loses its entries of a GS packet, the other part keeps its own",
         partOne.length === 0 &&
             channelMessages.every((e) => (e.statusByte & 0x0f) !== 0) &&
             bank?.system === "gs" &&
@@ -6228,6 +6218,7 @@ const LOCKED_PROGRAM = {
             synth.midiChannels[1].midiControllers[MIDIControllers.mainVolume] >>
                 7 ===
                 100,
+        "136. a cleared part loses its entries of a GS packet, the other part keeps its own",
         `part 1 results ${partOne.length}, bank ${bank?.system}, program ${synth.midiChannels[1].patch.program}`
     );
 }
@@ -6253,8 +6244,8 @@ for (const system of ["xg", "gs"] as const) {
             e.data.every((b, i) => b === dump[i])
     );
     check(
-        `137. an untouched ${system.toUpperCase()} dump keeps its bytes`,
         kept.length === 1 && kept[0].ticks === 10,
+        `137. an untouched ${system.toUpperCase()} dump keeps its bytes`,
         `${kept.length} copies`
     );
 }
@@ -6290,12 +6281,12 @@ for (const system of ["xg", "gs"] as const) {
             MIDIControllers.bankSelectLSB
         );
     check(
-        "138. a locked patch removes the part's tone map entries of a GS packet, the other part keeps them",
         toneMap0(0) === undefined &&
             toneMap(0) === undefined &&
             toneMap0(1)?.system === "gs" &&
             toneMap(1)?.system === "gs" &&
             atDump(midi).channelMessages.every((e) => !isBankSelect(e)),
+        "138. a locked patch removes the part's tone map entries of a GS packet, the other part keeps them",
         `part 1 ${toneMap(0)?.system}/${toneMap0(0)?.system}, part 2 ${toneMap(1)?.system}/${toneMap0(1)?.system}`
     );
 }
@@ -6328,13 +6319,13 @@ for (const system of ["xg", "gs"] as const) {
     );
     const synth = playStart(midi);
     check(
-        "139. an XG dump in a GS output: the poly mode and the bank come back as GS part SysEx",
         poly?.system === "gs" &&
             msb?.system === "gs" &&
             !midi.tracks[0].events.some(
                 (e) => isBankSelect(e) || isModeChange(e)
             ) &&
             synth.midiChannels[1].patch.program === 0x10,
+        "139. an XG dump in a GS output: the poly mode and the bank come back as GS part SysEx",
         `poly ${poly?.system}, bank ${msb?.system}, program ${synth.midiChannels[1].patch.program}`
     );
 }
@@ -6365,7 +6356,6 @@ for (const system of ["xg", "gs"] as const) {
         const { results } = atDump(midi);
         const synth = playStart(midi);
         check(
-            `140. a ${name} XG dump with a locked program: the dump and its program go, the rest comes back as XG SysEx`,
             partResult(results, 1, "Program Change") === undefined &&
                 partResult(results, 1, "Controller Change") === undefined &&
                 !midi.tracks[0].events.some(
@@ -6377,6 +6367,7 @@ for (const system of ["xg", "gs"] as const) {
                     partResult(results, 1, "Channel MIDI Param", "polyMode")
                         ?.system === "xg") &&
                 synth.midiChannels[1].patch.program === 0x20,
+            `140. a ${name} XG dump with a locked program: the dump and its program go, the rest comes back as XG SysEx`,
             `program ${synth.midiChannels[1].patch.program}`
         );
         const untouched = dumpFile(
@@ -6397,9 +6388,9 @@ for (const system of ["xg", "gs"] as const) {
                 e.data.every((b, i) => b === dump[i])
         );
         check(
-            `140. an untouched ${name} XG dump keeps its bytes`,
             kept.length === 1 &&
                 playStart(untouched).midiChannels[1].patch.program === 0x10,
+            `140. an untouched ${name} XG dump keeps its bytes`,
             `${kept.length} copies`
         );
     }
@@ -6442,23 +6433,22 @@ for (const system of ["xg", "gs"] as const) {
     const { level, pan } = playStart(changed, drums).midiChannels[9]
         .drumParams[38];
     check(
-        "141. locked drum parameters come back after the file's program change",
         level === 20 && pan === 30 && drumWrites(changed) === "240,240,480,480",
+        "141. locked drum parameters come back after the file's program change",
         `level ${level}, pan ${pan}, written at ${drumWrites(changed)}`
     );
     const before = drumWrites(drumFile(9, [0]));
     check(
-        "141. a program change before the first note writes them only once",
         before === "240,240",
+        "141. a program change before the first note writes them only once",
         `written at ${before}`
     );
     const melodic = drumWrites(drumFile(0, [480]));
     check(
-        "141. a program change on a melodic part writes nothing again",
         melodic === "240,240",
+        "141. a program change on a melodic part writes nothing again",
         `written at ${melodic}`
     );
 }
 
-console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
-if (failed > 0) process.exit(1);
+finish("midi_editor_fixes_test");

@@ -15,18 +15,9 @@ import {
 } from "../../../src";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { splitGSBulkDump } from "../../../src/midi/midi_tools/roland_bulk_dump";
+import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 const otherWithData = (results: AnalyzedMessage.SysEx[]) =>
     results.length === 1 && results[0].type === "Other With Data";
@@ -150,80 +141,80 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
 {
     const split = splitGSBulkDump(recordPacket());
     check(
-        "group A: the packet splits into the real time messages",
         same(split, recordSingles(0x40)),
+        "group A: the packet splits into the real time messages",
         JSON.stringify(split?.length)
     );
     for (const port of [0, 1]) {
         const results = MIDIUtils.analyzeSysEx(recordPacket(), port);
         check(
-            `group A from port ${port}: same results as the single messages`,
-            same(results, joined(recordSingles(0x40), port))
+            same(results, joined(recordSingles(0x40), port)),
+            `group A from port ${port}: same results as the single messages`
         );
         check(
-            `group A from port ${port}: program 76 on channel ${port * 16}`,
             results.some(
                 (r) =>
                     r.type === "Program Change" &&
                     r.part === port * 16 &&
                     r.value === 76
-            )
+            ),
+            `group A from port ${port}: program 76 on channel ${port * 16}`
         );
     }
     const results = MIDIUtils.analyzeSysEx(recordPacket());
     check(
-        "group A: the program change is the last result",
-        results.at(-1)?.type === "Program Change"
+        results.at(-1)?.type === "Program Change",
+        "group A: the program change is the last result"
     );
     check(
-        "group A: scale tuning drops the bit 7 flag (C is +2)",
         results.some(
             (r) => r.type === "Scale Tuning" && r.note === 0 && r.value === 2
-        )
+        ),
+        "group A: scale tuning drops the bit 7 flag (C is +2)"
     );
     check(
-        "group A: fine tune 41 05",
         results.some(
             (r) =>
                 r.type === "Channel MIDI Param" &&
                 r.parameter === "fineTune" &&
                 r.value === ((0x41 << 7) + 0x05 - 8192) / 81.92
-        )
+        ),
+        "group A: fine tune 41 05"
     );
     check(
-        "group A: p02 bit 6 is Rx pitch bend off",
         results.some(
             (r) =>
                 r.type === "Ignored Param" &&
                 r.parameter === "rxPitchBend" &&
                 r.data[0] === 0
-        )
+        ),
+        "group A: p02 bit 6 is Rx pitch bend off"
     );
     check(
-        "group A: p03 bit 0 is Rx RPN off",
         results.some(
             (r) =>
                 r.type === "Ignored Param" &&
                 r.parameter === "rxRPN" &&
                 r.data[0] === 0
-        )
+        ),
+        "group A: p03 bit 0 is Rx RPN off"
     );
     check(
-        "group A: p02 bit 0 is Rx soft on",
         results.some(
             (r) =>
                 r.type === "Ignored Param" &&
                 r.parameter === "rxSoft" &&
                 r.data[0] === 1
-        )
+        ),
+        "group A: p02 bit 0 is Rx soft on"
     );
 }
 
 // 2. Group B (58) reaches the other port of the sender's pair, like the block B messages (50) from the same port
 {
     check(
-        "group B: the packet splits into block B messages",
-        same(splitGSBulkDump(recordPacket(0x58)), recordSingles(0x50))
+        same(splitGSBulkDump(recordPacket(0x58)), recordSingles(0x50)),
+        "group B: the packet splits into block B messages"
     );
     for (const [port, channel] of [
         [0, 16],
@@ -232,34 +223,33 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     ]) {
         const results = MIDIUtils.analyzeSysEx(recordPacket(0x58), port);
         check(
-            `group B from port ${port}: same results as the 50 messages`,
-            same(results, joined(recordSingles(0x50), port))
+            same(results, joined(recordSingles(0x50), port)),
+            `group B from port ${port}: same results as the 50 messages`
         );
         check(
-            `group B from port ${port}: program 76 on channel ${channel}`,
             results.some(
                 (r) =>
                     r.type === "Program Change" &&
                     r.part === channel &&
                     r.value === 76
-            )
+            ),
+            `group B from port ${port}: program 76 on channel ${channel}`
         );
     }
     check(
-        "group B from port 2: reaches nothing, like the 50 messages",
-        otherWithData(MIDIUtils.analyzeSysEx(recordPacket(0x58), 2))
+        otherWithData(MIDIUtils.analyzeSysEx(recordPacket(0x58), 2)),
+        "group B from port 2: reaches nothing, like the 50 messages"
     );
     // The common block and the extension header of group B are left out
     check(
-        "group B: the common packet gives Other With Data",
         otherWithData(
             MIDIUtils.analyzeSysEx(
                 packet(0x58, 0, new Array<number>(0x40).fill(0x40))
             )
-        )
+        ),
+        "group B: the common packet gives Other With Data"
     );
     check(
-        "group A: the common packet sets the master volume",
         MIDIUtils.analyzeSysEx(
             packet(0x48, 0, new Array<number>(0x40).fill(0x40))
         ).some(
@@ -267,21 +257,22 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
                 r.type === "Global MIDI Param" &&
                 r.parameter === "volume" &&
                 r.value === 0x40 / 127
-        )
+        ),
+        "group A: the common packet sets the master volume"
     );
     // The synth plays the group B dump on the parts of the other port
     const synth = new SpessaSynthProcessor(44_100, { eventsEnabled: false });
     while (synth.midiChannels.length < 32) synth.createMIDIChannel();
     synth.systemExclusive(recordPacket(0x58));
     check(
-        "synth: group B from port 0 sets channel 17 to program 76",
         synth.midiChannels[16].patch.program === 76 &&
-            synth.midiChannels[0].patch.program === 0
+            synth.midiChannels[0].patch.program === 0,
+        "synth: group B from port 0 sets channel 17 to program 76"
     );
     synth.systemExclusive(recordPacket(0x58), { port: 1 });
     check(
-        "synth: group B from port 1 sets channel 1 to program 76",
-        synth.midiChannels[0].patch.program === 76
+        synth.midiChannels[0].patch.program === 76,
+        "synth: group B from port 1 sets channel 1 to program 76"
     );
 }
 
@@ -313,8 +304,8 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     for (const [name, syx] of cases) {
         const results = MIDIUtils.analyzeSysEx(syx);
         check(
-            `malformed, ${name}: Other With Data`,
             otherWithData(results),
+            `malformed, ${name}: Other With Data`,
             JSON.stringify(results).slice(0, 200)
         );
     }
@@ -323,16 +314,15 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
         i === good.length - 2 ? (b + 1) & 0x7f : b
     );
     check(
-        "bad checksum: same results as the good packet",
         JSON.stringify(MIDIUtils.analyzeSysEx(badChecksum)) ===
             JSON.stringify(MIDIUtils.analyzeSysEx(good)) &&
-            !otherWithData(MIDIUtils.analyzeSysEx(good))
+            !otherWithData(MIDIUtils.analyzeSysEx(good)),
+        "bad checksum: same results as the good packet"
     );
     // Without the checksum test, a packet cut off with no F7 reads like a shorter packet: its last byte is taken as
     // The checksum, the bytes before it are data. Here 32 nibbles stay, the first 16 bytes of the record
     const cut = MIDIUtils.analyzeSysEx(good.slice(0, 40));
     check(
-        "cut off without F7: same results as a packet of the first 16 bytes",
         !otherWithData(cut) &&
             JSON.stringify(cut) ===
                 JSON.stringify(
@@ -340,34 +330,35 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
                         packet(0x48, PART_ONE, RECORD.slice(0, 16))
                     )
                 ),
+        "cut off without F7: same results as a packet of the first 16 bytes",
         JSON.stringify(cut).slice(0, 200)
     );
     // The program in a packet that can't be read is not applied
     const synth = new SpessaSynthProcessor(44_100, { eventsEnabled: false });
     synth.systemExclusive(packet(0x48, PART_ONE, badLevel));
     check(
-        "a packet with a level of 0x80: the program is not applied",
-        synth.midiChannels[0].patch.program === 0
+        synth.midiChannels[0].patch.program === 0,
+        "a packet with a level of 0x80: the program is not applied"
     );
     check(
-        "the hand-made 48 02 72 packet starts on the program of part 1",
-        same(packet(0x48, PART_ONE + 1, [0]).slice(4, 7), [0x48, 0x02, 0x72])
+        same(packet(0x48, PART_ONE + 1, [0]).slice(4, 7), [0x48, 0x02, 0x72]),
+        "the hand-made 48 02 72 packet starts on the program of part 1"
     );
     // A packet without F7 but with a good checksum is read
     check(
-        "no F7: decoded",
         same(
             MIDIUtils.analyzeSysEx(good.slice(0, -1)),
             MIDIUtils.analyzeSysEx(good)
-        )
+        ),
+        "no F7: decoded"
     );
     // A file can write two F7 bytes
     check(
-        "two F7 bytes: decoded",
         same(
             MIDIUtils.analyzeSysEx([...good, 0xf7]),
             MIDIUtils.analyzeSysEx(good)
-        )
+        ),
+        "two F7 bytes: decoded"
     );
 }
 
@@ -390,12 +381,11 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     ];
     const results = MIDIUtils.analyzeSysEx(common);
     check(
-        "real common packet: decoded",
         !otherWithData(results) && results.length > 20,
+        "real common packet: decoded",
         JSON.stringify(results).slice(0, 200)
     );
     check(
-        "real common packet: the reverb send to chorus is an Ignored Param",
         results.some(
             (r) =>
                 r.type === "Ignored Param" &&
@@ -403,11 +393,12 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
                 "devicePort" in r &&
                 r.devicePort === 0 &&
                 r.data[0] === 0
-        )
+        ),
+        "real common packet: the reverb send to chorus is an Ignored Param"
     );
     check(
-        "real common packet: the same results as its single messages",
-        same(results, joined(splitGSBulkDump(common) ?? [], 0))
+        same(results, joined(splitGSBulkDump(common) ?? [], 0)),
+        "real common packet: the same results as its single messages"
     );
 }
 
@@ -423,27 +414,27 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     system[0x48 + 0x05] = 0x30;
     for (const [i, value] of RECORD.entries()) system[PART_ONE + i] = value;
     const packets = makePackets(0x48, system);
-    check("system block is 30 packets", packets.length === 30);
+    check(packets.length === 30, "system block is 30 packets");
     check(
-        "no packet of the block is Other With Data",
-        packets.every((p) => !otherWithData(MIDIUtils.analyzeSysEx(p)))
+        packets.every((p) => !otherWithData(MIDIUtils.analyzeSysEx(p))),
+        "no packet of the block is Other With Data"
     );
     const synth = new SpessaSynthProcessor(44_100, { eventsEnabled: false });
     for (const p of packets) synth.systemExclusive(p);
     check(
-        "synth: master volume 64",
-        Math.abs(synth.midiParameters.volume - 64 / 127) < 1e-9
+        Math.abs(synth.midiParameters.volume - 64 / 127) < 1e-9,
+        "synth: master volume 64"
     );
     const channel = synth.midiChannels[0];
-    check("synth: part 1 program 76", channel.patch.program === 76);
+    check(channel.patch.program === 76, "synth: part 1 program 76");
     check(
-        "synth: part 1 level 90",
-        channel.midiControllers[MIDIControllers.mainVolume] >> 7 === 90
+        channel.midiControllers[MIDIControllers.mainVolume] >> 7 === 90,
+        "synth: part 1 level 90"
     );
-    check("synth: part 1 poly", channel.midiParameters.polyMode);
+    check(channel.midiParameters.polyMode, "synth: part 1 poly");
     check(
-        "synth: part 10 is MAP1 rhythm",
-        synth.midiChannels[9].midiParameters.drumMap === 1
+        synth.midiChannels[9].midiParameters.drumMap === 1,
+        "synth: part 10 is MAP1 rhythm"
     );
 }
 
@@ -454,38 +445,38 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     // MAP2 plane C (receive note flags) key 3: note on (bit 4), note off (bit 0) and the internal bit 3
     drums[0x4_00 + 12 * 64 + 3] = 0x19;
     const drumPackets = makePackets(0x49, drums);
-    check("drum block is 32 packets", drumPackets.length === 32);
+    check(drumPackets.length === 32, "drum block is 32 packets");
     const messages = drumPackets.flatMap((p) => splitGSBulkDump(p) ?? []);
     const has = (a2: number, a3: number, value: number) =>
         messages.some(
             (m) => m[4] === 0x41 && m[5] === a2 && m[6] === a3 && m[7] === value
         );
-    check("MAP1 level of key 36 is 41 02 24 = 100", has(0x02, 36, 100));
-    check("MAP2 Rx note on of key 3 is 41 18 03 = 1", has(0x18, 3, 1));
-    check("MAP2 Rx note off of key 3 is 41 17 03 = 1", has(0x17, 3, 1));
+    check(has(0x02, 36, 100), "MAP1 level of key 36 is 41 02 24 = 100");
+    check(has(0x18, 3, 1), "MAP2 Rx note on of key 3 is 41 18 03 = 1");
+    check(has(0x17, 3, 1), "MAP2 Rx note off of key 3 is 41 17 03 = 1");
     check(
-        "no drum packet is Other With Data",
-        drumPackets.every((p) => !otherWithData(MIDIUtils.analyzeSysEx(p)))
+        drumPackets.every((p) => !otherWithData(MIDIUtils.analyzeSysEx(p))),
+        "no drum packet is Other With Data"
     );
 
     const delay = new Array<number>(128).fill(0);
     delay[100] = 90;
     const raw = gs(0x49, 0x1f, 0x00, ...delay);
     const delayMessages = splitGSBulkDump(raw) ?? [];
-    check("raw delay plane gives 128 messages", delayMessages.length === 128);
+    check(delayMessages.length === 128, "raw delay plane gives 128 messages");
     check(
-        "MAP2 delay send of key 100 is 41 19 64 = 90",
-        delayMessages.some((m) => m[5] === 0x19 && m[6] === 100 && m[7] === 90)
+        delayMessages.some((m) => m[5] === 0x19 && m[6] === 100 && m[7] === 90),
+        "MAP2 delay send of key 100 is 41 19 64 = 90"
     );
     check(
-        "raw delay plane: the same results as its single messages",
         same(
             MIDIUtils.analyzeSysEx(raw),
             joined(
                 delay.map((v, key) => gs(0x41, 0x19, key, v)),
                 0
             )
-        )
+        ),
+        "raw delay plane: the same results as its single messages"
     );
 }
 
@@ -503,10 +494,10 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     for (const p of makePackets(0x59, defaults)) synth.systemExclusive(p);
     const afterB = JSON.stringify(synth.midiChannels[10].drumParams);
     check(
-        "49 then 59: group A's MAP1 edit of key 36 stays",
         afterA === afterB &&
             JSON.stringify(synth.midiChannels[10].drumParams[36]) !==
-                JSON.stringify(synth.midiChannels[10].drumParams[35])
+                JSON.stringify(synth.midiChannels[10].drumParams[35]),
+        "49 then 59: group A's MAP1 edit of key 36 stays"
     );
 }
 
@@ -516,33 +507,33 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     const flags = gs(0x29, 0x06, 0x00, ...new Array<number>(16).fill(0x19));
     const results = MIDIUtils.analyzeSysEx(flags);
     check(
-        "user drum flags 19: Rx note off and on are both on",
         results.length === 32 &&
             results.every(
                 (r) => r.type === "User Drum Setup" && r.value === true
-            )
+            ),
+        "user drum flags 19: Rx note off and on are both on"
     );
     check(
-        "user drum, bad checksum: 32 results",
         MIDIUtils.analyzeSysEx(
             flags.map((b, i) => (i === flags.length - 2 ? (b + 1) & 0x7f : b))
-        ).length === 32
+        ).length === 32,
+        "user drum, bad checksum: 32 results"
     );
     check(
-        "user drum, cut off without F7: the four keys before the last byte",
-        MIDIUtils.analyzeSysEx(flags.slice(0, 12)).length === 8
+        MIDIUtils.analyzeSysEx(flags.slice(0, 12)).length === 8,
+        "user drum, cut off without F7: the four keys before the last byte"
     );
     check(
-        "user drum, cut before the data: Other With Data",
-        otherWithData(MIDIUtils.analyzeSysEx(flags.slice(0, 7)))
+        otherWithData(MIDIUtils.analyzeSysEx(flags.slice(0, 7))),
+        "user drum, cut before the data: Other With Data"
     );
     check(
-        "user drum, no F7: 32 results",
-        MIDIUtils.analyzeSysEx(flags.slice(0, -1)).length === 32
+        MIDIUtils.analyzeSysEx(flags.slice(0, -1)).length === 32,
+        "user drum, no F7: 32 results"
     );
     check(
-        "user drum, two F7 bytes: 32 results",
-        MIDIUtils.analyzeSysEx([...flags, 0xf7]).length === 32
+        MIDIUtils.analyzeSysEx([...flags, 0xf7]).length === 32,
+        "user drum, two F7 bytes: 32 results"
     );
 }
 
@@ -552,8 +543,8 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     synth.setSystemParameter("deviceID", 0x11);
     synth.systemExclusive(recordPacket());
     check(
-        "a device 10 dump on device ID 0x11: ignored",
-        synth.midiChannels[0].patch.program === 0
+        synth.midiChannels[0].patch.program === 0,
+        "a device 10 dump on device ID 0x11: ignored"
     );
 }
 
@@ -578,18 +569,14 @@ const recordPacket = (block = 0x48) => packet(block, PART_ONE, RECORD);
     const fromDump = trackParts([recordPacket(0x58)]);
     const fromSingles = trackParts(recordSingles(0x50));
     check(
-        "tracker: the dump sets the parts like its single messages",
-        same(fromDump, fromSingles)
+        same(fromDump, fromSingles),
+        "tracker: the dump sets the parts like its single messages"
     );
     check(
-        "tracker: group B from port B sets part 1 (channel 1) to program 76",
         fromDump[0].patch.program === 76 && fromDump[16].patch.program === 0,
+        "tracker: group B from port B sets part 1 (channel 1) to program 76",
         `${fromDump[0].patch.program} ${fromDump[16]?.patch.program}`
     );
 }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed`);
-    process.exit(1);
-}
-console.info("All checks passed");
+finish("roland_bulk_dump_test");

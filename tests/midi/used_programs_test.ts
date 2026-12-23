@@ -15,18 +15,9 @@ import {
     SpessaLog,
     SpessaSynthProcessor
 } from "../../src";
+import { check, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 // A bank built in code: melodic 0:0:0, 8:0:0 (bank 8) and 0:0:16, GM/GS kits 0 and 16, an XG kit and a GM2 kit
 function makeTestBank() {
@@ -96,8 +87,8 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(600, 1, 0, 64);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "layer: both parts' presets with the same keys",
         used.get("0:0:0") === "60,64" && used.get("0:0:16") === "60,64",
+        "layer: both parts' presets with the same keys",
         describe(used)
     );
 }
@@ -114,8 +105,8 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(480, 1, 1, 62);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "rx off: the part's preset is absent",
         describe(used) === "0:0:0 [62]",
+        "rx off: the part's preset is absent",
         describe(used)
     );
 }
@@ -144,17 +135,17 @@ const describe = (used: Map<string, string>) =>
     const used = usedOf(parsed.getUsedProgramsAndKeys(bank));
     const keys = channels.map((c) => 60 + c).join(",");
     check(
-        "silent port layer: 32 channels, the parts of port B get the notes",
         parsed.midiChannelCount === 32 &&
             parsed.usedParts.size === channels.length * 2 &&
             channels.every(
                 (c) => parsed.usedParts.has(c) && parsed.usedParts.has(16 + c)
             ),
+        "silent port layer: 32 channels, the parts of port B get the notes",
         `${parsed.midiChannelCount} ${[...parsed.usedParts].join(",")}`
     );
     check(
-        "silent port layer: both programs with the same keys",
         used.get("0:0:0") === keys && used.get("0:0:16") === keys,
+        "silent port layer: both programs with the same keys",
         describe(used)
     );
 }
@@ -169,8 +160,8 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(480, 1, 0, 60);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "reset program: program 0 is used, 16 is not",
         describe(used) === "0:0:0 [60]",
+        "reset program: program 0 is used, 16 is not",
         describe(used)
     );
 }
@@ -185,8 +176,8 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(480, 1, 0, 60);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "bank after program: the preset of the last program change",
         describe(used) === "0:0:0 [60]",
+        "bank after program: the preset of the last program change",
         describe(used)
     );
 }
@@ -204,8 +195,8 @@ const describe = (used: Map<string, string>) =>
     m.noteOff(480, 1, 3, 36);
     const used = usedOf(parse(m).getUsedProgramsAndKeys(bank));
     check(
-        "xg drum: the XG kit at the unshifted key",
         used.get("127:0:0") === "36" && used.size === 1,
+        "xg drum: the XG kit at the unshifted key",
         describe(used)
     );
 }
@@ -228,10 +219,10 @@ const userDrumFile = () => {
 {
     const used = usedOf(userDrumFile().getUsedProgramsAndKeys(bank));
     check(
-        "user drum: the source presets at the source keys",
         used.get("0:0:16 drums") === "38" &&
             used.get("0:0:0 drums") === "40" &&
             used.size === 2,
+        "user drum: the source presets at the source keys",
         describe(used)
     );
 }
@@ -272,13 +263,12 @@ const userDrumFile = () => {
     }
     const fromBank = usedOf(midi.getUsedProgramsAndKeys(bank));
     check(
-        "manager: preloading counts the same presets as the bank",
         describe(fromManager) === describe(fromBank) &&
             fromBank.get("0:0:16 drums") === "36" &&
             fromBank.get("0:0:16") === "60",
+        "manager: preloading counts the same presets as the bank",
         `${describe(fromManager)} / ${describe(fromBank)}`
     );
 }
 
-console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
-if (failed > 0) process.exit(1);
+finish("used_programs_test");

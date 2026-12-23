@@ -9,18 +9,13 @@ import {
     SpessaLog
 } from "../../src";
 import fs from "node:fs/promises";
+import { check, finish } from "../utils/check";
 
 // Checks the clone options and SoundBankCloner
 // Usage: tsx clone_test.ts [sf2 path for the copyFrom check]
 
 SpessaLog.setLogLevel(false, false, false);
 await BasicSoundBank.ready;
-
-let failures = 0;
-const check = (ok: boolean, message: string) => {
-    console.info(ok ? "PASS:" : "FAIL:", message);
-    if (!ok) failures++;
-};
 
 const makeSample = (name: string) => {
     const s = new BasicSample(
@@ -210,8 +205,4 @@ if (path) {
     console.info("Written sizes:", a.length, b.length);
 }
 
-if (failures > 0) {
-    console.error(`${failures} checks failed!`);
-    process.exit(1);
-}
-console.info("All clone checks passed!");
+finish("clone_test");

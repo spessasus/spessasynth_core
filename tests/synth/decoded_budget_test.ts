@@ -5,6 +5,7 @@ import {
     SpessaSynthProcessor
 } from "../../src";
 import fs from "node:fs/promises";
+import { check, finish } from "../utils/check";
 
 // Checks SynthProcessorOptions.decodedSampleBudget: the decoded data stays under the budget
 // And the output is the same as without a budget (released samples decode to the same data)
@@ -62,12 +63,6 @@ const renderSong = (decodedSampleBudget: number) => {
 const free = renderSong(Infinity);
 const limited = renderSong(budget);
 
-let failures = 0;
-const check = (ok: boolean, message: string) => {
-    console.info(ok ? "PASS:" : "FAIL:", message);
-    if (!ok) failures++;
-};
-
 check(free.peak === 0, "no budget means no tracking");
 check(
     limited.peak <= budget + 4 * 1024 * 1024,
@@ -90,8 +85,4 @@ for (let i = 0; same && i < free.out.length; i++) {
 }
 check(same, "the output is the same with and without the budget");
 
-if (failures > 0) {
-    console.error(`${failures} checks failed`);
-    process.exit(1);
-}
-console.info("All decoded budget checks passed.");
+finish("decoded_budget_test");

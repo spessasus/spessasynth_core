@@ -1,18 +1,9 @@
 // Assertion tests for reading and writing Standard MIDI Files, built from raw bytes (damaged files included).
 // Usage: npx tsx tests/midi/smf_read_write_test.ts
 import { BasicMIDI, IndexedByteArray, MIDIMessage, SpessaLog } from "../../src";
+import { check, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 const u32 = (n: number) => [
     (n >>> 24) & 0xff,
@@ -75,15 +66,15 @@ const END = [0x00, 0xff, 0x2f, 0x00];
     const midi = smf([{ body, declared: 4000 }]);
     const evs = events(midi);
     check(
-        "a truncated track keeps the complete events and drops the cut one",
         valid(midi) && evs.length === 2 && evs.every((e) => e.data.length <= 2),
+        "a truncated track keeps the complete events and drops the cut one",
         evs.map((e) => describe(e)).join(" ")
     );
     check(
-        "a truncated track writes and reads back the same events",
         events(BasicMIDI.fromArrayBuffer(midi.writeMIDI()))
             .map((e) => describe(e))
-            .join(" ") === evs.map((e) => describe(e)).join(" ")
+            .join(" ") === evs.map((e) => describe(e)).join(" "),
+        "a truncated track writes and reads back the same events"
     );
 }
 
@@ -93,15 +84,15 @@ const END = [0x00, 0xff, 0x2f, 0x00];
     const midi = smf([{ body, declared: 40 }], 2);
     const evs = events(midi);
     check(
-        "a file cut before its last track loads the tracks it has",
         valid(midi) && midi.tracks.length === 1 && evs.length === 2,
+        "a file cut before its last track loads the tracks it has",
         evs.map((e) => describe(e)).join(" ")
     );
     check(
-        "a cut voice message is kept with its missing data byte as 0",
         evs[1]?.statusByte === 0x80 &&
             evs[1].data[0] === 0x3c &&
-            evs[1].data[1] === 0
+            evs[1].data[1] === 0,
+        "a cut voice message is kept with its missing data byte as 0"
     );
 }
 
@@ -111,9 +102,9 @@ const END = [0x00, 0xff, 0x2f, 0x00];
         { body: [0x00, 0x90, 0x3c, 0x64, 0x00, 0xff, 0x51, 0x80] }
     ]);
     check(
-        "a track cut inside a meta length drops the event",
         events(cutLength).length === 1 &&
-            cutLength.tempoChanges.every((t) => Number.isFinite(t.tempo))
+            cutLength.tempoChanges.every((t) => Number.isFinite(t.tempo)),
+        "a track cut inside a meta length drops the event"
     );
     // A damaged meta type that looks like a note on, with a length past the end
     const fakeVoice = smf([
@@ -124,12 +115,12 @@ const END = [0x00, 0xff, 0x2f, 0x00];
         }
     ]);
     check(
-        "a cut meta event with a voice-like type is dropped, not padded",
-        events(fakeVoice).length === 1
+        events(fakeVoice).length === 1,
+        "a cut meta event with a voice-like type is dropped, not padded"
     );
     // A cut pitch bend would bend everything down
     const bend = smf([{ body: [0x00, 0x90, 0x3c, 0x64, 0x60, 0xe0, 0x00] }]);
-    check("a cut pitch bend is dropped", events(bend).length === 1);
+    check(events(bend).length === 1, "a cut pitch bend is dropped");
     // Junk after the last track, shorter than a chunk header
     // The declared size leaves the last 3 bytes (a cut "MTr") outside the chunk
     const junk = smf(
@@ -142,8 +133,8 @@ const END = [0x00, 0xff, 0x2f, 0x00];
         2
     );
     check(
-        "a few bytes after the last track don't fail the file",
-        junk.tracks.length === 1
+        junk.tracks.length === 1,
+        "a few bytes after the last track don't fail the file"
     );
     let threw = false;
     try {
@@ -151,13 +142,13 @@ const END = [0x00, 0xff, 0x2f, 0x00];
     } catch {
         threw = true;
     }
-    check("a file that ends right after its header throws", threw);
+    check(threw, "a file that ends right after its header throws");
 
     const tempo = smf([{ body: [0x00, 0x90, 0x3c, 0x64, 0x00, 0xff, 0x51] }]);
     const sysex = smf([{ body: [0x00, 0x90, 0x3c, 0x64, 0x00, 0xf0] }]);
     check(
-        "a track cut inside a meta or SysEx event header drops it",
         events(tempo).length === 1 && events(sysex).length === 1,
+        "a track cut inside a meta or SysEx event header drops it",
         [...events(tempo), ...events(sysex)].map((e) => describe(e)).join(" ")
     );
 }
@@ -166,8 +157,8 @@ const END = [0x00, 0xff, 0x2f, 0x00];
 {
     const midi = smf([{ body: [0x00, 0x90, 0x3c, 0x64, 0x60] }]);
     check(
-        "a track ending after a delta time adds no event",
-        valid(midi) && events(midi).length === 1
+        valid(midi) && events(midi).length === 1,
+        "a track ending after a delta time adds no event"
     );
 }
 
@@ -198,12 +189,12 @@ const END = [0x00, 0xff, 0x2f, 0x00];
     const midi = smf([{ body }]);
     const evs = events(midi);
     check(
-        "a 5 byte delta time keeps ticks positive and the following events intact",
         valid(midi) &&
             evs.length === 3 &&
             evs[1].statusByte === 0x51 &&
             evs[2].statusByte === 0x80 &&
             evs[1].ticks === 0x0f_ff_ff_ff,
+        "a 5 byte delta time keeps ticks positive and the following events intact",
         evs.map((e) => describe(e)).join(" ")
     );
 }
@@ -215,10 +206,10 @@ const END = [0x00, 0xff, 0x2f, 0x00];
     ];
     const midi = smf([{ body }, { body: [0x00, 0x91, 0x3c, 0x64, ...END] }]);
     check(
-        "a SysEx longer than its track is dropped and the next track still parses",
         valid(midi) &&
             midi.tracks[0].events.length === 1 &&
             (midi.tracks[1].events[0]?.statusByte as number) === 0x91,
+        "a SysEx longer than its track is dropped and the next track still parses",
         events(midi)
             .map((e) => describe(e))
             .join(" ")
@@ -247,10 +238,10 @@ const allEvents = (midi: BasicMIDI) =>
     const back = reparse(midi);
     const end = back.tracks[0].events.at(-1);
     check(
-        "End of Track keeps its tick through a write",
         end?.statusByte === 0x2f &&
             end.ticks === 96 + 384 &&
             back.duration === midi.duration,
+        "End of Track keeps its tick through a write",
         allEvents(back)
     );
 }
@@ -271,8 +262,9 @@ const allEvents = (midi: BasicMIDI) =>
         BasicMIDI.fromArrayBuffer(first.buffer).writeMIDI()
     );
     check(
-        "a second write gives the same bytes",
-        first.length === second.length && first.every((b, i) => b === second[i])
+        first.length === second.length &&
+            first.every((b, i) => b === second[i]),
+        "a second write gives the same bytes"
     );
 }
 
@@ -301,8 +293,8 @@ const allEvents = (midi: BasicMIDI) =>
     const midi = smf([{ body }]);
     const back = reparse(midi);
     check(
-        "a data byte of 0x80 or higher survives a write with running status",
         allEvents(back) === allEvents(midi),
+        "a data byte of 0x80 or higher survives a write with running status",
         `${allEvents(midi)} -> ${allEvents(back)}`
     );
 }
@@ -315,8 +307,8 @@ const allEvents = (midi: BasicMIDI) =>
     const midi = smf([track, track, track], 3, 2);
     const back = reparse(midi);
     check(
-        "a format 2 file read back keeps every tick and the duration",
         allEvents(back) === allEvents(midi) && back.duration === midi.duration,
+        "a format 2 file read back keeps every tick and the duration",
         `${allEvents(midi)} -> ${allEvents(back)}`
     );
 }
@@ -342,8 +334,8 @@ const allEvents = (midi: BasicMIDI) =>
         written = undefined;
     }
     check(
-        "a 1 MB SysEx is written",
-        written?.tracks[0].events[0]?.data.length === length
+        written?.tracks[0].events[0]?.data.length === length,
+        "a 1 MB SysEx is written"
     );
 }
 
@@ -367,8 +359,8 @@ const allEvents = (midi: BasicMIDI) =>
     const midi = smf([{ body }]);
     const back = reparse(midi);
     check(
-        "two realtime messages in a row survive a write",
         allEvents(back) === allEvents(midi),
+        "two realtime messages in a row survive a write",
         `${allEvents(midi)} -> ${allEvents(back)}`
     );
 }
@@ -394,11 +386,11 @@ const allEvents = (midi: BasicMIDI) =>
     const midi = smf([{ body }]);
     const voice = events(midi).filter((e) => e.statusByte >= 0x80);
     check(
-        "a meta event with an invalid type is skipped and the events after it keep their timing",
         allEvents(midi) === allEvents(reparse(midi)) &&
             voice.length === 2 &&
             voice[0].ticks === 16 &&
             voice[1].ticks === 32,
+        "a meta event with an invalid type is skipped and the events after it keep their timing",
         allEvents(midi)
     );
 }
@@ -411,7 +403,6 @@ const allEvents = (midi: BasicMIDI) =>
     const midi = smf([track, { body: [] }, track], 3, 2);
     const first = midi.tracks[2].events[0];
     check(
-        "a format 2 track after an empty one starts where the last track ended",
         first?.ticks === 96 &&
             events(reparse(midi))
                 .map((e) => describe(e))
@@ -419,6 +410,7 @@ const allEvents = (midi: BasicMIDI) =>
                 events(midi)
                     .map((e) => describe(e))
                     .join(" "),
+        "a format 2 track after an empty one starts where the last track ended",
         allEvents(midi)
     );
 }
@@ -440,10 +432,10 @@ const allEvents = (midi: BasicMIDI) =>
     ];
     const midi = smf([{ body }]);
     check(
-        "a stray song select byte doesn't take the next event's bytes",
         events(midi)
             .map((e) => describe(e))
             .join(" ") === "0:144:60,100 16:243: 16:128:60,64",
+        "a stray song select byte doesn't take the next event's bytes",
         allEvents(midi)
     );
 }
@@ -460,10 +452,10 @@ const allEvents = (midi: BasicMIDI) =>
     midi.flush();
     const back = reparse(midi);
     check(
-        "a song position with data is written without it and the track stays in step",
         events(back)
             .map((e) => describe(e))
             .join(" ") === "0:144:60,100 5:242: 16:128:60,64",
+        "a song position with data is written without it and the track stays in step",
         allEvents(back)
     );
 }
@@ -491,8 +483,8 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         { type: MTRK, body: noteTrack }
     ]);
     check(
-        "a header longer than 6 bytes is read, its extra bytes skipped",
-        midi.timeDivision === 96 && events(midi).length === 2
+        midi.timeDivision === 96 && events(midi).length === 2,
+        "a header longer than 6 bytes is read, its extra bytes skipped"
     );
 }
 
@@ -505,8 +497,8 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         { type: MTRK, body: noteTrack }
     ]);
     check(
-        "an unknown chunk between tracks is skipped",
-        midi.tracks.length === 2 && events(midi).length === 4
+        midi.tracks.length === 2 && events(midi).length === 4,
+        "an unknown chunk between tracks is skipped"
     );
 }
 
@@ -523,8 +515,8 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
     for (let i = 0; i < 16; i++) bytes.push(0);
     const midi = BasicMIDI.fromArrayBuffer(new Uint8Array(bytes).buffer);
     check(
-        "zero padding instead of the promised tracks keeps the tracks read",
-        midi.tracks.length === 1
+        midi.tracks.length === 1,
+        "zero padding instead of the promised tracks keeps the tracks read"
     );
 }
 
@@ -556,13 +548,13 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         }
     ]);
     check(
-        "zero padding after End of Track adds no events",
         events(padded).length === 2,
+        "zero padding after End of Track adds no events",
         allEvents(padded)
     );
     check(
-        "events after an early End of Track are kept",
         events(late).length === 2 && events(late)[1].ticks === 96,
+        "events after an early End of Track are kept",
         allEvents(late)
     );
 }
@@ -579,10 +571,10 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         { type: MTRK, body: noteTrack }
     ]);
     check(
-        "a data byte with no running status only drops the rest of its track",
         midi.tracks.length === 3 &&
             midi.tracks[0].events.length > 1 &&
             midi.tracks[2].events.length > 1,
+        "a data byte with no running status only drops the rest of its track",
         allEvents(midi)
     );
 }
@@ -606,14 +598,15 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
     const second = new Uint8Array(back.writeMIDI());
     const third = new Uint8Array(reparse(back).writeMIDI());
     check(
-        "a gap past the delta maximum keeps its ticks in format 2",
         back.tracks[0].events.at(-1)?.ticks === gap &&
             voice(back) === voice(midi),
+        "a gap past the delta maximum keeps its ticks in format 2",
         `${voice(midi)} -> ${voice(back)}`
     );
     check(
-        "a split long gap writes the same bytes again",
-        second.length === third.length && second.every((b, k) => b === third[k])
+        second.length === third.length &&
+            second.every((b, k) => b === third[k]),
+        "a split long gap writes the same bytes again"
     );
 }
 
@@ -632,9 +625,9 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         }
         return threw && performance.now() - start < 1000;
     };
-    check("an infinite tick throws on write", fails(Infinity));
-    check("a NaN tick throws on write instead of becoming delta 0", fails(NaN));
-    check("a gap too big for a track throws quickly on write", fails(1e19));
+    check(fails(Infinity), "an infinite tick throws on write");
+    check(fails(NaN), "a NaN tick throws on write instead of becoming delta 0");
+    check(fails(1e19), "a gap too big for a track throws quickly on write");
 }
 
 // A track header with the wrong letter case is read as a track, not skipped as an alien chunk
@@ -645,8 +638,8 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         { type: MTRK, body: noteTrack }
     ]);
     check(
-        "a damaged MTrK header is read as a track",
-        midi.tracks.length === 2 && events(midi).length === 4
+        midi.tracks.length === 2 && events(midi).length === 4,
+        "a damaged MTrK header is read as a track"
     );
 }
 
@@ -660,7 +653,7 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
     } catch {
         threw = true;
     }
-    check("a time division over 16 bits throws on write", threw);
+    check(threw, "a time division over 16 bits throws on write");
 }
 
 // A format 2 track that starts before the previous one ends (an edit made it longer) moves later as a whole
@@ -675,9 +668,9 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
         return t.map((e) => e.ticks - t[0].ticks).join(",");
     };
     check(
-        "a format 2 track overlapped by the previous one keeps its spacing",
         spacing(back) === spacing(midi) &&
             back.tracks[1].events[0].ticks === 146,
+        "a format 2 track overlapped by the previous one keeps its spacing",
         `${spacing(midi)} -> ${spacing(back)}, starts at ${back.tracks[1].events[0]?.ticks}`
     );
 }
@@ -699,14 +692,10 @@ const noteTrack = [0x00, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, ...END];
     const first2 =
         back.tracks[2].events.find((e) => e.statusByte >= 0x80)?.ticks ?? 0;
     check(
-        "a format 2 track after a moved one keeps its leading silence",
         first2 - end1 === 50,
+        "a format 2 track after a moved one keeps its leading silence",
         `track 1 ends ${end1}, track 2 starts ${first2}`
     );
 }
 
-if (failed > 0) {
-    console.error(`${failed} check(s) failed!`);
-    process.exit(1);
-}
-console.info("smf_read_write_test: all checks passed!");
+finish("smf_read_write_test");

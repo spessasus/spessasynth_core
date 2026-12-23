@@ -30,18 +30,9 @@ import {
     POLY_MODE_PARAMETER,
     PRESSURE_PARAMETER
 } from "../../src/midi/midi_tools/state_tracker/part_parameters";
+import { check, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
-
-let failed = 0;
-function check(name: string, condition: boolean, detail = "") {
-    if (condition) {
-        console.info(`ok   ${name}`);
-    } else {
-        failed++;
-        console.error(`FAIL ${name} ${detail}`);
-    }
-}
 
 const GM_ON = [0x7e, 0x7f, 0x09, 0x01, 0xf7];
 const GM_OFF = [0x7e, 0x7f, 0x09, 0x02, 0xf7];
@@ -126,8 +117,8 @@ function rxPortLayerFile() {
     const before = [...tracker.receiversOf(0)];
     walk(tracker, midi);
     check(
-        "receivers follow Rx",
         same(before, [0, 1]) && same(tracker.receiversOf(0), [0]),
+        "receivers follow Rx",
         `${before.join(",")} / ${tracker.receiversOf(0).join(",")}`
     );
 }
@@ -138,13 +129,13 @@ function rxPortLayerFile() {
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
-        "RX PORT layer",
         tracker.parts.length === 32 &&
             tracker.parts[16].rxPort === 0 &&
             same(tracker.receiversOf(0), [0, 16]) &&
             tracker.soleChannelOf(16) === undefined &&
             tracker.soleChannelOf(0) === undefined &&
             tracker.soleChannelOf(17) === 17,
+        "RX PORT layer",
         `${tracker.parts[16]?.rxPort} ${tracker.receiversOf(0).join(",")} ${tracker.soleChannelOf(16)} ${tracker.soleChannelOf(0)} ${tracker.soleChannelOf(17)}`
     );
 }
@@ -167,13 +158,13 @@ function rxPortLayerFile() {
         if (r.kind === "voice") seen.push(r.receivers.join("+"));
     }
     check(
-        "layer",
         same(tracker.receiversOf(0), [0, 10]) &&
             seen.join(",") === "0+10,0+10,0+10" &&
             tracker.parts[0].portamentoNote === 60 &&
             tracker.parts[10].portamentoNote === 60 &&
             tracker.parts[10].controllers[MIDIControllers.mainVolume] ===
                 50 << 7,
+        "layer",
         `${seen.join(",")} ${tracker.parts[0].portamentoNote} ${tracker.parts[10].portamentoNote}`
     );
 }
@@ -193,13 +184,13 @@ function rxPortLayerFile() {
     walk(tracker, midi);
     const t = tracker.parts;
     check(
-        "off values",
         t[15].rxChannel === -1 &&
             same(tracker.receiversOf(15), []) &&
             t[2].rxChannel === -1 &&
             t[3].rxChannel === 3 &&
             t[3].rxPort === 0 &&
             t[15].portamentoNote === -1,
+        "off values",
         `${t[15].rxChannel} ${t[2].rxChannel} ${t[3].rxChannel} ${t[3].rxPort}`
     );
 }
@@ -225,10 +216,10 @@ function rxPortLayerFile() {
             seen.push(r.receivers.join("+"));
     }
     check(
-        "mid-song",
         seen.join(",") === "0,1" &&
             tracker.parts[0].portamentoNote === 60 &&
             tracker.parts[1].portamentoNote === 62,
+        "mid-song",
         seen.join(",")
     );
 }
@@ -266,11 +257,11 @@ function rxPortLayerFile() {
             t[2].rxChannel === -1;
         walk(tracker, midi);
         check(
-            `resets: ${name}`,
             isMoved &&
                 t.every((p) => p.rxChannel === p.channel) &&
                 t.every((p) => p.rxPort === p.channel >> 4) &&
                 same(tracker.receiversOf(0), [0]),
+            `resets: ${name}`,
             `${isMoved} ${t[0].rxChannel} ${t[0].rxPort} ${t[1].rxChannel} ${t[2].rxChannel}`
         );
     }
@@ -287,12 +278,12 @@ function rxPortLayerFile() {
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
-        "rx past the channels",
         midi.midiChannelCount === 16 &&
             tracker.parts[1].rxChannel === 17 &&
             same(tracker.receiversOf(1), []) &&
             tracker.soleChannelOf(1) === undefined &&
             tracker.parts[1].portamentoNote === -1,
+        "rx past the channels",
         `${tracker.parts[1].rxChannel} ${tracker.soleChannelOf(1)}`
     );
 }
@@ -317,7 +308,6 @@ function rxPortLayerFile() {
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
-        "sole moved",
         midi.midiChannelCount === 48 &&
             tracker.soleChannelOf(0) === undefined &&
             tracker.soleChannelOf(1) === undefined &&
@@ -325,6 +315,7 @@ function rxPortLayerFile() {
             tracker.soleChannelOf(3) === undefined &&
             tracker.soleChannelOf(4) === 4 &&
             tracker.soleChannelOf(7) === undefined,
+        "sole moved",
         [0, 1, 2, 3, 4, 7].map((p) => tracker.soleChannelOf(p)).join(",")
     );
 }
@@ -349,7 +340,6 @@ function rxPortLayerFile() {
     const gmSystem = tracker.system;
     walk(tracker, midi);
     check(
-        "gm sysex",
         gmSystem === "gm" &&
             action === "apply" &&
             parts === 1 &&
@@ -357,6 +347,7 @@ function rxPortLayerFile() {
             analyzed === 1 &&
             tracker.system === "gs" &&
             tracker.parts[1].rxChannel === 1,
+        "gm sysex",
         `${gmSystem} ${action} ${parts} ${rxInGM} ${tracker.system}`
     );
 }
@@ -376,8 +367,8 @@ function rxPortLayerFile() {
     const action = result.sysExAction;
     walk(tracker, midi);
     check(
-        "device ID",
         action === "ignore" && tracker.system === "gm",
+        "device ID",
         `${action} ${tracker.system}`
     );
 }
@@ -432,13 +423,13 @@ function rxPortLayerFile() {
     }
     // The XG Rcv in GS mode applies too, it is routing
     check(
-        "routing flag",
         same(
             flags.map((f) => (f ? 1 : 0)),
             [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]
         ) &&
             kinds.at(-1) === "voice" &&
             kinds[0] === "sysex",
+        "routing flag",
         flags.join(",")
     );
 }
@@ -468,8 +459,8 @@ function rxPortLayerFile() {
             reported.push(r.partModeParts.join(" "));
     }
     check(
-        "part mode parts",
         reported.join(",") === ",10,,,,3,3",
+        "part mode parts",
         reported.join(",")
     );
 }
@@ -501,8 +492,8 @@ function rxPortLayerFile() {
             reported.push(r.parts.join(" "));
     }
     check(
-        "drum setup parts",
         reported.join(",") === "9,9 11,9 11",
+        "drum setup parts",
         reported.join(",")
     );
 }
@@ -523,10 +514,10 @@ function rxPortLayerFile() {
         replaceSystem: (s) => (s === "gs" ? "gm2" : s)
     });
     check(
-        "replace system",
         tracker.system === "xg" &&
             tracker.parts[9].patch.bankMSB === 127 &&
             fresh.system === "gm2",
+        "replace system",
         `${tracker.system} ${fresh.system}`
     );
 }
@@ -553,11 +544,11 @@ function rxPortLayerFile() {
             seen.push(`voice ${r.channel} ${r.receivers.length}`);
     }
     check(
-        "dropped",
         midi.midiChannelCount === 16 &&
             seen.join(",") === "sysex ignore 0,voice -1 0" &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
                 100 << 7,
+        "dropped",
         seen.join(",")
     );
 }
@@ -583,11 +574,11 @@ function rxPortLayerFile() {
             seen.push(`${r.channel}:${r.receivers.length}`);
     }
     check(
-        "voice channel",
         midi.midiChannelCount === 16 &&
             seen.join(",") === "0:0,-1:0" &&
             tracker.parts[0].controllers[MIDIControllers.mainVolume] ===
                 100 << 7,
+        "voice channel",
         seen.join(",")
     );
 }
@@ -606,12 +597,12 @@ function rxPortLayerFile() {
     const tracker = new MIDIStateTracker(midi);
     walk(tracker, midi);
     check(
-        "sole channel on an unnamed port",
         midi.midiChannelCount === 48 &&
             tracker.soleChannelOf(1) === 1 &&
             tracker.soleChannelOf(17) === undefined &&
             tracker.soleChannelOf(33) === 33 &&
             tracker.soleChannelOf(48) === undefined,
+        "sole channel on an unnamed port",
         `${midi.midiChannelCount} ${tracker.soleChannelOf(1)} ${tracker.soleChannelOf(17)} ${tracker.soleChannelOf(33)}`
     );
 }
@@ -632,11 +623,11 @@ function rxPortLayerFile() {
         1
     );
     check(
-        "reset event",
         xg === "xg" &&
             r.kind === "other" &&
             r.sysExAction === undefined &&
             tracker.system === "xg",
+        "reset event",
         `${xg} ${r.kind} ${r.sysExAction} ${tracker.system}`
     );
 }
@@ -681,7 +672,6 @@ function rxPortLayerFile() {
     const unlocked = tracker.parts[5].rxChannel;
     walk(tracker, midi);
     check(
-        "locked rx: start, ignored messages, reset",
         same(start, [0, 3]) &&
             !ignoredRoute &&
             ignoredWrites === 0 &&
@@ -691,6 +681,7 @@ function rxPortLayerFile() {
             same(tracker.receiversOf(3), [3, 16]) &&
             tracker.parts[16].rxPort === 0 &&
             tracker.parts[5].rxChannel === 5,
+        "locked rx: start, ignored messages, reset",
         `start ${start.join(",")}, routing ${ignoredRoute}, written ${ignoredWrites}, ` +
             `after moves ${afterMoves.join(",")}, part 5 ${unlocked}, ` +
             `receivers ${tracker.receiversOf(0).join(",")} / ${tracker.receiversOf(3).join(",")}`
@@ -732,10 +723,10 @@ function makeTestBank() {
 }
 const bank = makeTestBank();
 check(
-    "helper bank is XG with an XG kit",
     bank.isXGBank &&
         bank.presets.some((p) => p.bankMSB === 127 && p.isDrum) &&
-        bank.presets.some((p) => p.bankMSB === 120 && p.isDrum)
+        bank.presets.some((p) => p.bankMSB === 120 && p.isDrum),
+    "helper bank is XG with an XG kit"
 );
 
 interface ProtectedChannel {
@@ -1440,15 +1431,15 @@ for (const [name, make] of cases) {
     const midi = make();
     const diffs = synthDiffs(midi, true, bankOptions);
     check(
-        `synth comparison: ${name}`,
         diffs.length === 0,
+        `synth comparison: ${name}`,
         diffs.slice(0, 8).join("; ")
     );
     // Without a lookup: the bank has a kit for every drum request of the cases
     const plain = synthDiffs(midi, true, {});
     check(
-        `synth comparison without a lookup: ${name}`,
         plain.length === 0,
+        `synth comparison without a lookup: ${name}`,
         plain.slice(0, 8).join("; ")
     );
 }
@@ -1507,7 +1498,7 @@ function writtenGaps(
 
 for (const [name, make] of cases) {
     const gaps = writtenGaps(make(), bankOptions);
-    check(`written: ${name}`, gaps.length === 0, gaps.slice(0, 8).join("; "));
+    check(gaps.length === 0, `written: ${name}`, gaps.slice(0, 8).join("; "));
 }
 
 // No bank: the synth has no sound bank, the tracker's lookup finds nothing
@@ -1529,8 +1520,8 @@ for (const [name, make] of cases) {
     m.noteOff(480, 1, 0, 60);
     const diffs = synthDiffs(parse(m), false, { getPreset: () => undefined });
     check(
-        "synth comparison: no bank",
         diffs.length === 0,
+        "synth comparison: no bank",
         diffs.slice(0, 8).join("; ")
     );
 }
@@ -1572,11 +1563,10 @@ for (const [name, make] of cases) {
         }
     );
     check(
-        "synth comparison: locked rx",
         diffs.length === 0,
+        "synth comparison: locked rx",
         diffs.slice(0, 8).join("; ")
     );
 }
 
-console.info(failed === 0 ? "\nAll passed." : `\n${failed} failed.`);
-if (failed > 0) process.exit(1);
+finish("state_tracker_test");
