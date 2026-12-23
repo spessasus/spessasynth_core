@@ -1,6 +1,5 @@
 // Checks for the MIDI tools: reading the tempo, User Drum Set bulk dumps in the MIDI editor,
 // Songs exported with the User Drum lock, and the log group of getUsedProgramsAndKeys.
-// Usage: npx tsx tests/midi/midi_tools_test.ts
 import {
     BasicSoundBank,
     MIDIBuilder,

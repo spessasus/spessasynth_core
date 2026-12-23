@@ -21,7 +21,6 @@ import {
  * Checks the song list and playback state of the sequencer: empty song lists, songs with a duration of 0,
  * short songs, playing a finished song again, event listeners that seek, change the song or pause
  * in the middle of a tick, and the F5 port select.
- * Usage: tsx sequencer_test.ts
  */
 SpessaLog.setLogLevel(false, false, false);
 

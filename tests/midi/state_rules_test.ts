@@ -1,5 +1,4 @@
 // Assertion tests for the shared synth rules (system, part, controller and receive rules).
-// Usage: npx tsx tests/midi/state_rules_test.ts
 import {
     gsIgnoredFromPort,
     sysExDeviceMatches,

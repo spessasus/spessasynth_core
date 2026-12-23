@@ -1,5 +1,4 @@
 // Assertion tests for reading and writing Standard MIDI Files, built from raw bytes (damaged files included).
-// Usage: npx tsx tests/midi/smf_read_write_test.ts
 import { BasicMIDI, IndexedByteArray, MIDIMessage, SpessaLog } from "../../src";
 import { check, finish } from "../utils/check";
 

@@ -1,7 +1,6 @@
 // Assertion tests for the GS PITCH OFFSET FINE (40 1x 17, two nibbles, 0x80 is 0 Hz, 0.1 Hz steps).
 // A melodic part plays it as a pitch offset in Hz, a drum part ignores it, every reset sets it back to 0
 // (verified on 88emu, which also gave the cents per key).
-// Usage: npx tsx tests/midi/sysex/pitch_offset_test.ts
 import {
     BasicMIDI,
     BasicPreset,

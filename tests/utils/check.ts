@@ -1,4 +1,6 @@
-let failures = 0;
+import { expect, test } from "vitest";
+
+const failures = new Array<string>();
 
 /**
  * Logs a check and counts it as failed if the condition is false.
@@ -10,7 +12,7 @@ export function check(condition: boolean, message: string, detail = "") {
     if (condition) {
         console.info(`  ok   ${message}`);
     } else {
-        failures++;
+        failures.push(`${message} ${detail}`.trim());
         console.error(`  FAIL ${message} ${detail}`);
     }
 }
@@ -41,13 +43,11 @@ export function checkEqual(
 }
 
 /**
- * Prints the result and exits with code 1 if any check failed.
+ * Ends a test file with a test that fails if any of its checks did.
  * @param name The name of the test.
  */
 export function finish(name: string) {
-    if (failures > 0) {
-        console.error(`${name}: ${failures} check(s) failed!`);
-        process.exit(1);
-    }
-    console.info(`${name}: all checks passed!`);
+    test(name, () => {
+        expect(failures).toEqual([]);
+    });
 }

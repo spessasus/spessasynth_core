@@ -1,7 +1,8 @@
 # This is the tests' folder.
 
 It contains focused tests and test assets for `spessasynth_core`.
-Run a test with `npx tsx <path>`. It exits with code 1 if a check failed.
+Run all tests with `npm test`, or some of them with `npx vitest run <part of the path>`.
+`npm run test:watch` keeps running and tests again after every change.
 
 - `midi` - `BasicMIDI` parsing, creation, conversion, editor and other tests.
 - `needs_files` - scripts to run by hand with your own MIDI files and sound banks, see its README.

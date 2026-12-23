@@ -125,6 +125,16 @@ export default defineConfig(
         }
     },
     {
+        files: ["tests/**/*.ts"],
+        rules: {
+            // Small functions stay in the test that uses them
+            "unicorn/consistent-function-scoping": [
+                "error",
+                { checkArrowFunctions: false }
+            ]
+        }
+    },
+    {
         files: ["src/**/*.ts"],
         rules: {
             "no-restricted-globals": [

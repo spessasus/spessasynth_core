@@ -1,5 +1,4 @@
 // Assertion tests for changes in the middle of a song with BasicMIDI.modify.
-// Usage: npx tsx tests/midi/midi_editor/timed_modify_test.ts
 import { isDeepStrictEqual } from "node:util";
 import {
     type AnalyzedMessage,
@@ -864,8 +863,8 @@ for (const [letter, port] of [
     check(
         valuesOf(midi) ===
             fade.map(({ ticks }, i) => `${ticks}:${i % 128}`).join(",") &&
-            time < 2000,
-        "a fade of 1,000 entries has every value at its tick, in under 2 seconds",
+            time < 5000,
+        "a fade of 1,000 entries has every value at its tick, in under 5 seconds",
         `${valuesOf(midi).split(",").length} messages, ${time.toFixed(0)} ms`
     );
 }

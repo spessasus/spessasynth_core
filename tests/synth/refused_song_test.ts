@@ -10,7 +10,6 @@ import { check, finish, makeBank, sineSample } from "./sfe/sfe_test_utils";
 
 /*
  * Checks that a song whose embedded sound bank can't be loaded doesn't play.
- * Usage: tsx refused_song_test.ts
  */
 SpessaLog.setLogLevel(false, false, false);
 

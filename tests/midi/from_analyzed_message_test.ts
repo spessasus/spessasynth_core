@@ -2,8 +2,8 @@
 // Analyze a message, encode the result and analyze the encoded messages again, the results must match.
 // The messages cover the whole GS and XG address space.
 // They also cover the Universal messages the analyzer knows, the RPNs and the NRPNs.
-// Usage: npx tsx tests/midi/from_analyzed_message_test.ts
 import { isDeepStrictEqual } from "node:util";
+import { expect, test } from "vitest";
 import {
     type AnalyzedMessage,
     type MIDIController,
@@ -874,12 +874,11 @@ for (const type of ["GS Reverb Param", "GS Chorus Param"] as const) {
     }
 }
 
-for (const [key, example] of failures) {
-    console.error(`FAIL ${key}\n    ${example}`);
-}
-if (failed > 0) {
-    console.error(`${failed} of ${checked} failed.`);
-    process.exitCode = 1;
-} else {
-    console.info(`All ${checked} passed.`);
-}
+test("every message is the same after encoding and analyzing it again", () => {
+    expect(
+        Array.from(failures, ([key, example]) => `${key}\n    ${example}`)
+    ).toEqual([]);
+    expect(failed).toBe(0);
+    // An analyzer that recognizes nothing would leave nothing to check
+    expect(checked).toBeGreaterThan(1_400_000);
+});

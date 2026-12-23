@@ -1,5 +1,4 @@
 // Assertion tests for BasicMIDI.getUsedProgramsAndKeys and the preloading that uses it.
-// Usage: npx tsx tests/midi/used_programs_test.ts
 import {
     BasicInstrument,
     BasicMIDI,

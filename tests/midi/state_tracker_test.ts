@@ -1,5 +1,4 @@
 // Assertion tests for the MIDI state tracker, and checks that compare it with the synthesizer.
-// Usage: npx tsx tests/midi/state_tracker_test.ts
 import {
     BasicInstrument,
     BasicMIDI,

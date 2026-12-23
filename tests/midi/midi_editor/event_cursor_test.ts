@@ -1,5 +1,4 @@
 // Assertion tests for the MIDI editor's event cursor, without the editor.
-// Usage: npx tsx tests/midi/midi_editor/event_cursor_test.ts
 import { MIDIBuilder, MIDIMessage, MIDIMessageTypes } from "../../../src";
 import { EventCursor } from "../../../src/midi/midi_tools/midi_editor/event_cursor";
 import {

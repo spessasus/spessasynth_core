@@ -4,7 +4,6 @@
 // The data stops at the block end.
 // A dump that doesn't start on a parameter, or one with a byte that can't be read, is one Other With Data.
 // Nothing of such a dump applies.
-// Usage: npx tsx tests/midi/sysex/xg_bulk_dump_test.ts
 import {
     type AnalyzedMessage,
     BasicMIDI,

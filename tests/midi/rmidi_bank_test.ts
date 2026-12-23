@@ -2,7 +2,6 @@
 // Each file is written with a bank offset of 1 and read back.
 // The written file is then played with the embedded bank at that offset and a decoy main bank.
 // So a part that misses the embedded bank plays a decoy preset.
-// Usage: npx tsx tests/midi/rmidi_bank_test.ts
 import {
     BasicInstrument,
     BasicMIDI,

@@ -3,7 +3,6 @@
 // The synthesizer and the state tracker pass them by.
 // XG SCALE TUNING is not one of them, it decodes to Scale Tuning (section 6).
 // The GS ones are in section 7.
-// Usage: npx tsx tests/midi/sysex/ignored_param_test.ts
 import {
     type AnalyzedMessage,
     MIDIBuilder,

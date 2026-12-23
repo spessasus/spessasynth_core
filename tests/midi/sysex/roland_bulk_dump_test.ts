@@ -3,7 +3,6 @@
 // Group B SYSTEM/PATCH (58) stands for the block B messages (50). Group B DRUM SETUP (59) is not read.
 // The checksum isn't checked, it only marks the end of the data.
 // A malformed packet, or one with a byte that can't be read, is one Other With Data and nothing of it applies.
-// Usage: npx tsx tests/midi/sysex/roland_bulk_dump_test.ts
 import {
     type AnalyzedMessage,
     BasicMIDI,

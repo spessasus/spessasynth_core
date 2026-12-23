@@ -3,7 +3,6 @@
 // Bank LSB 0 on a melodic GS or GM part then selects the map in effect, the patch keeps its own bank LSB.
 // A MIDI reset keeps the map in effect and drops a received value no program change used.
 // A reset from the API clears both (verified on 88emu).
-// Usage: npx tsx tests/midi/sysex/tone_map_test.ts
 import {
     BasicInstrument,
     BasicMIDI,

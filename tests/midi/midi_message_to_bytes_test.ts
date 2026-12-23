@@ -1,5 +1,4 @@
 // Assertion tests for MIDIMessage.toBytes.
-// Usage: npx tsx tests/midi/midi_message_to_bytes_test.ts
 import {
     MIDIControllers,
     MIDIMessage,

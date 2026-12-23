@@ -1,5 +1,4 @@
 // Assertion tests for single cases of the MIDI editor, one block per case.
-// Usage: npx tsx tests/midi/midi_editor/midi_editor_fixes_test.ts
 import {
     BasicMIDI,
     BasicSoundBank,

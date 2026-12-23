@@ -1,6 +1,5 @@
 // Assertion tests for the preset a channel keeps: in a snapshot, in a file exported from a snapshot
 // (BasicMIDI.applySnapshot) and after SpessaSynthProcessor.refreshPresets.
-// Usage: npx tsx tests/synth/channel_preset_test.ts
 import {
     BasicInstrument,
     BasicMIDI,

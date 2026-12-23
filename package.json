@@ -19,12 +19,13 @@
         "format:check": "prettier --check .",
         "lint": "eslint",
         "prepare": "husky",
-        "prepublishOnly": "node -e \"const l=Object.entries(require('./package.json').dependencies).filter(([,v])=>/^(file|link):/.test(v));if(l.length){console.error('Linked locally: '+l.map(([k])=>k).join(', ')+'. Run npm run deps:npm before publishing.');process.exit(1)}\" && npm run format:check && npm run build",
-        "test": "echo \"Error: no test specified\" && exit 1",
+        "prepublishOnly": "node -e \"const l=Object.entries(require('./package.json').dependencies).filter(([,v])=>/^(file|link):/.test(v));if(l.length){console.error('Linked locally: '+l.map(([k])=>k).join(', ')+'. Run npm run deps:npm before publishing.');process.exit(1)}\" && npm run format:check && npm run build && npm test",
+        "test": "vitest run",
         "test:midi:build-renderer": "tsx tests/needs_files/vst/renderer/build.ts",
         "test:midi:clean": "tsx tests/needs_files/vst/clean.ts",
         "test:midi:generate": "tsx tests/needs_files/vst/generate_midi.ts",
-        "test:midi:render": "tsx tests/needs_files/vst/render_audio.ts"
+        "test:midi:render": "tsx tests/needs_files/vst/render_audio.ts",
+        "test:watch": "vitest"
     },
     "repository": {
         "type": "git",
@@ -90,6 +91,7 @@
         "typescript": "^6.0.3",
         "typescript-eslint": "^8.73.0",
         "typescript7": "npm:typescript@^7.0.2",
+        "vitest": "^5.1.2",
         "wasm-media-encoders": "^0.7.0"
     },
     "lint-staged": {

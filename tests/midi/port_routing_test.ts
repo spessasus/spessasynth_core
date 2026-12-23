@@ -1,5 +1,4 @@
 // Assertion tests for MIDI port routing in BasicMIDI and the sequencer (playback and seeking).
-// Usage: npx tsx tests/midi/port_routing_test.ts
 import {
     BasicMIDI,
     MIDIBuilder,
