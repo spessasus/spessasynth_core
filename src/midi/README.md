@@ -40,9 +40,14 @@ To add a new tracker format, extend `TrackerModule` (or an existing format) and 
 The `write/` directory.
 
 - `midi.ts` - Standard MIDI File (SMF).
-- `rmidi.ts` - RIFF MIDI (RMIDI) with an embedded sound bank. The bank offset correction runs one `MIDIStateTracker`
-  over the source with the embedded bank's preset lookup and one over the written stream, and makes every part select
-  the picked preset at the new offset where the synth selects a preset (program changes, resets, part modes).
+- `rmidi.ts` - RIFF MIDI (RMIDI) with an embedded sound bank.
+- `bank_offset/` - the bank offset correction of RMIDI files. It runs one `MIDIStateTracker` over the source with the
+  embedded bank's preset lookup and one over the written stream, and makes every part select the picked preset at the
+  new offset where the synth selects a preset (program changes, resets, part modes).
+    - `correct_bank_offset.ts` - the steps of the correction in order, with how it works and its limits.
+    - `bank_corrector.ts` - `BankCorrector`, corrects each event of the file.
+    - `written_file.ts` - `WrittenFile`, follows what the written file selects and puts selections in.
+    - `selection_messages.ts` - reads and writes the messages that select a preset.
 
 ### MIDI tools
 

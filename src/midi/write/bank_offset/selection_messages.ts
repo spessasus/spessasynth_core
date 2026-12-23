@@ -10,11 +10,27 @@ import type { TrackerResult } from "../../midi_tools/state_tracker/midi_state_tr
 import * as PartRules from "../../midi_tools/state_tracker/part_rules";
 import { isSystemReset } from "../../midi_tools/state_tracker/system_rules";
 
+/**
+ * What a part selects its preset with.
+ */
 export interface Selection {
     msb: number;
     lsb: number;
     program: number;
 }
+
+/**
+ * The bank selects of a {@link Selection}.
+ */
+export type BankKey = "msb" | "lsb";
+
+/**
+ * The controller of each bank select.
+ */
+export const BANK_CONTROLLERS = {
+    msb: MIDIControllers.bankSelect,
+    lsb: MIDIControllers.bankSelectLSB
+} as const;
 
 // A selection every byte of which a MIDI message can hold
 export const isSelectionByte = (s: Selection) =>
@@ -28,26 +44,47 @@ export const sameSelection = (a: Selection, b: Selection) =>
     Object.is(a.program, b.program);
 
 /**
+ * Finds out which bank select of a part a controller change sets.
+ * @param fromSysEx If it comes from a part System Exclusive, not a channel message.
+ * @param system The MIDI system.
+ * @param part The part.
+ * @param controller The controller number.
+ * @param value The controller value.
+ * @returns The bank select, or undefined if it is another controller or the part refuses the bank.
+ */
+export function bankKeyOf(
+    fromSysEx: boolean,
+    system: MIDISystem,
+    part: number,
+    controller: number,
+    value: number
+): BankKey | undefined {
+    if (controller === MIDIControllers.bankSelect)
+        return PartRules.acceptsBankMSB(fromSysEx, system, part, value)
+            ? "msb"
+            : undefined;
+    return controller === MIDIControllers.bankSelectLSB &&
+        PartRules.acceptsBankLSB(fromSysEx, system)
+        ? "lsb"
+        : undefined;
+}
+
+/**
  * The data byte of a part System Exclusive that holds a bank select or a program:
  * the XG MULTI PART bank select MSB, LSB and program (08 nn 01, 02 and 03),
  * the GS TONE NUMBER (40 1x 00, the bank MSB then the program) and the GS TONE MAP NUMBER (40 4x 00, the bank LSB).
  * @param data The message data, without the F0 byte.
- * @param kind The controller number of the bank select, or -1 for the program.
+ * @param key The bank select or the program.
  * @returns The index of the byte, or undefined if the message has none.
  */
-export function partSysExByte(data: Uint8Array, kind: number) {
+export function partSysExByte(data: Uint8Array, key: keyof Selection) {
     if (
         data[0] === 0x43 &&
         (data[1] & 0xf0) === 0x10 &&
         data[2] === 0x4c &&
         data[3] === 0x08
     ) {
-        const address =
-            kind === MIDIControllers.bankSelect
-                ? 0x01
-                : kind === MIDIControllers.bankSelectLSB
-                  ? 0x02
-                  : 0x03;
+        const address = { msb: 0x01, lsb: 0x02, program: 0x03 }[key];
         return data[5] === address ? 6 : undefined;
     }
     if (
@@ -58,12 +95,11 @@ export function partSysExByte(data: Uint8Array, kind: number) {
         data[6] === 0x00
     ) {
         const block = data[5] & 0xf0;
-        if (block === 0x40)
-            return kind === MIDIControllers.bankSelectLSB ? 7 : undefined;
+        if (block === 0x40) return key === "lsb" ? 7 : undefined;
         if (block !== 0x10) return undefined;
-        if (kind === MIDIControllers.bankSelect) return 7;
+        if (key === "msb") return 7;
         // The program is there when the message has two data bytes (the analyzer counts the F7 too)
-        if (kind === -1 && data.length >= 11) return 8;
+        if (key === "program" && data.length >= 11) return 8;
     }
     return undefined;
 }
@@ -96,7 +132,7 @@ export function writeByte(event: MIDIMessage, index: number, value: number) {
     const isRoland =
         event.statusByte === MIDIMessageTypes.systemExclusive &&
         data[0] === 0x41;
-    // The checksum is the byte before the first F7 after the data (a file can end with more than one F7),
+    // The checksum is the byte before the first F7 after the data. A file can end with more than one F7.
     // It covers the address and the data
     let end = data.indexOf(0xf7, index + 1);
     if (end === -1) end = data.length;
@@ -176,11 +212,36 @@ export function partSelectionSysEx(
 }
 
 /**
- * The parts an event makes select a preset, and if it is a reset (every part) or a part mode change.
- * A program change is corrected in place, the others are selection points: the synthesizer selects
- * the preset there, so the corrected selection can follow right after.
+ * The same part message as a program change, with a bank select in place of the program:
+ * the XG bank select MSB or LSB, the GS tone number with one data byte (the bank MSB) or the tone map number (the LSB).
+ * @param e The message that has the program.
+ * @param key The bank select.
+ * @param value The bank.
+ */
+export function bankSysEx(e: MIDIMessage, key: BankKey, value: number) {
+    const { data, ticks } = e;
+    const isMSB = key === "msb";
+    return MIDIMessage.systemExclusive(
+        ticks,
+        data[0] === 0x43
+            ? MIDIUtils.xg(0x08, data[4], isMSB ? 0x01 : 0x02, [value], data[1])
+            : MIDIUtils.gs(
+                  data[4],
+                  (isMSB ? 0x10 : 0x40) | (data[5] & 0x0f),
+                  0x00,
+                  [value],
+                  data[1]
+              )
+    );
+}
+
+/**
+ * Finds out how an event makes parts select a preset.
+ * A program change is corrected in place. After a reset (every part) or a part mode change the synthesizer selects
+ * the preset by itself, so the corrected selection can follow right after it.
  * @param e The event.
  * @param result What the tracker found out about it.
+ * @returns Undefined if no part selects a preset.
  */
 export function selectionOf(e: MIDIMessage, result: TrackerResult) {
     if (isSystemReset(result.sysExAction)) return "reset";
@@ -192,4 +253,36 @@ export function selectionOf(e: MIDIMessage, result: TrackerResult) {
     )
         return "program";
     return undefined;
+}
+
+/**
+ * The parts that select a preset at an event.
+ * @param selection How they select it (see {@link selectionOf}).
+ * @param result What the tracker found out about the event.
+ * @param partCount The number of parts.
+ */
+export function selectingParts(
+    selection: ReturnType<typeof selectionOf>,
+    result: TrackerResult,
+    partCount: number
+): readonly number[] {
+    switch (selection) {
+        case "reset": {
+            return Array.from({ length: partCount }, (_, p) => p);
+        }
+        case "partMode": {
+            return result.partModeParts;
+        }
+        case "program": {
+            return result.kind === "voice"
+                ? result.receivers
+                : result.analyzed
+                      .filter((entry) => entry.type === "Program Change")
+                      .map((entry) => entry.part)
+                      .filter((p) => p >= 0 && p < partCount);
+        }
+        default: {
+            return [];
+        }
+    }
 }
