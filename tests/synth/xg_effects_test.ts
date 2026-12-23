@@ -11,6 +11,7 @@ import {
     type XGEffectBlock
 } from "../../src";
 import { XG_EFFECT_TYPES } from "../../src/synthesizer/audio_engine/effects/xg/implementation/dsp/effect_list";
+import { checkQuiet, finish } from "../utils/check";
 
 const QUANTUM = 128;
 // Tones over a few octaves, the same at every rate
@@ -27,15 +28,6 @@ interface Setup {
     name: string;
     types: number[];
     create: (rate: number) => { block: XGEffectBlock; process: Process };
-}
-
-let checks = 0;
-let failures = 0;
-function check(condition: boolean, message: string) {
-    checks++;
-    if (condition) return;
-    failures++;
-    console.error(`FAIL ${message}`);
 }
 
 // What a block sends to the other blocks, which the test does not look at
@@ -203,11 +195,11 @@ for (const setup of SETUPS) {
             const { block, process } = setup.create(rate);
             block.setType(type);
             const { peak, level } = render(process, rate, 8, 1);
-            check(peak < 4, `${name}: peak ${peak} at ${rate} Hz`);
+            checkQuiet(peak < 4, `${name}: peak ${peak} at ${rate} Hz`);
             const playing = level(0.5, 1);
             const tail = level(7.5, 8);
             // CANYON has the longest default decay, about 12 s
-            check(
+            checkQuiet(
                 tail <= 0.03 * playing,
                 `${name}: ${decibels(tail / playing).toFixed(1)} dB left after 7 s`
             );
@@ -215,7 +207,7 @@ for (const setup of SETUPS) {
         }
         if (levels[0] > 0) {
             const difference = decibels(levels[1] / levels[0]);
-            check(
+            checkQuiet(
                 Math.abs(difference) < 1,
                 `${name}: 48 kHz is ${difference.toFixed(2)} dB over 44.1 kHz`
             );
@@ -226,7 +218,7 @@ for (const setup of SETUPS) {
             block.setType(type);
             for (let i = 0; i < 16; i++) block.setParameter(i, value);
             const { peak } = render(process, 48_000, 0.5, 0.5);
-            check(
+            checkQuiet(
                 peak < 30,
                 `${name}: peak ${peak} with every parameter at ${value}`
             );
@@ -242,7 +234,7 @@ for (const type of INSERTION.types) {
             block.setType(type);
             for (let i = 0; i < 16; i++) block.setParameter(i, value);
             const { peak } = render(process, rate, 1, 0.5);
-            check(
+            checkQuiet(
                 peak < 60,
                 `Insertion type ${type.toString(16)} with every parameter at ${value}: peak ${peak} at ${rate} Hz`
             );
@@ -261,7 +253,7 @@ for (const [name, type, values] of [
         for (const [parameter, value] of Object.entries(values))
             block.setParameter(Number(parameter), value);
         const { peak } = render(process, rate, 4, 0.5);
-        check(peak < 4, `${name} grows: peak ${peak} at ${rate} Hz`);
+        checkQuiet(peak < 4, `${name} grows: peak ${peak} at ${rate} Hz`);
     }
 }
 
@@ -277,7 +269,7 @@ for (const [setup, type, tolerance] of [
     const difference = decibels(
         render(process, 48_000, 0.5, 0.5).level(0.1, 0.4) / dry
     );
-    check(
+    checkQuiet(
         Math.abs(difference) < tolerance,
         `${setup.name}: THRU is ${difference.toFixed(2)} dB over the input`
     );
@@ -327,7 +319,7 @@ for (const [name, change, stays] of [
         render(process, 48_000, 0.3, 0.3);
         change(insertion);
         const level = render(process, 48_000, 1, 0).level(0, 1);
-        check(
+        checkQuiet(
             level > 0 === stays,
             `${setup.name}: the old echo is ${stays ? "gone" : "still there"} after ${name}`
         );
@@ -345,7 +337,7 @@ for (const [name, change, stays] of [
     render(process, 48_000, 0.3, 0.3);
     Object.assign(block, change);
     const level = render(process, 48_000, 1, 0).level(0, 1);
-    check(
+    checkQuiet(
         level > 0 === stays,
         `The old echo is ${stays ? "gone" : "still there"} after ${name}`
     );
@@ -359,7 +351,7 @@ for (const setup of SETUPS) {
     for (let i = 0; i < 16; i++) block.setParameter(i, 30 + i);
     const copy = setup.create(48_000).block;
     copy.applySnapshot(block.getSnapshot());
-    check(
+    checkQuiet(
         copy.getType() === type &&
             copy.getSnapshot().params.join(",") ===
                 block.getSnapshot().params.join(","),
@@ -373,12 +365,10 @@ for (const setup of SETUPS) {
     const late = () => block.getSnapshot().params.slice(9).join(",");
     const defaults = late();
     for (let i = 0; i < 16; i++) block.setParameter(i, 64 + i);
-    check(late() === defaults, "The chorus block ignores parameters 10-16");
+    checkQuiet(
+        late() === defaults,
+        "The chorus block ignores parameters 10-16"
+    );
 }
 
-if (failures > 0) {
-    console.error(`XG effects: ${failures} of ${checks} checks failed!`);
-    process.exitCode = 1;
-} else {
-    console.info(`XG effects: all ${checks} checks passed!`);
-}
+finish("xg_effects_test");

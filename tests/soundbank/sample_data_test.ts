@@ -8,7 +8,7 @@ import {
 } from "../../src";
 import fs from "node:fs/promises";
 import { joinBytes } from "./sfe_file_builder";
-import { check, finish } from "../utils/check";
+import { check, checkQuiet, finish } from "../utils/check";
 
 // Checks loading without sample data, loading with views, sample lengths and stored data
 // Usage: tsx sample_data_test.ts <bank paths...> (SF2, SF3, SFe or DLS)
@@ -69,12 +69,12 @@ for (const path of process.argv.slice(2)) {
     const emptyTime = performance.now() - start - fullTime - viewTime;
 
     // Same structure and order
-    check(
+    checkQuiet(
         full.samples.length === empty.samples.length &&
             full.samples.length === views.samples.length,
         `${path}: sample counts differ`
     );
-    check(
+    checkQuiet(
         full.presets.map((p) => p.name).join(",") ===
             empty.presets.map((p) => p.name).join(",") &&
             full.instruments.map((i) => i.name).join(",") ===
@@ -88,7 +88,7 @@ for (const path of process.argv.slice(2)) {
     for (const [i, f] of full.samples.entries()) {
         const v = views.samples[i];
         const e = empty.samples[i];
-        check(
+        checkQuiet(
             describe(f) === describe(e) && describe(f) === describe(v),
             `${path}: sample ${i} metadata differs: ${describe(f)} / ${describe(e)} / ${describe(v)}`
         );
@@ -101,7 +101,7 @@ for (const path of process.argv.slice(2)) {
         } catch {
             silentCount++;
         }
-        check(
+        checkQuiet(
             f.sampleLength === emptyLength,
             `${path}: ${f.name} no data length differs`
         );
@@ -126,7 +126,7 @@ for (const path of process.argv.slice(2)) {
         }
 
         // Views decode the same
-        check(
+        checkQuiet(
             decoded
                 ? sameArray(v.getAudioData(), decoded)
                 : throws(() => v.getAudioData()),
@@ -134,8 +134,11 @@ for (const path of process.argv.slice(2)) {
         );
 
         // No data
-        check(!e.hasData && f.hasData, `${path}: hasData wrong for ${f.name}`);
-        check(
+        checkQuiet(
+            !e.hasData && f.hasData,
+            `${path}: hasData wrong for ${f.name}`
+        );
+        checkQuiet(
             throws(() => e.getAudioData()) && e.getRawData() === undefined,
             `${path}: reading a sample without data did not throw`
         );
@@ -146,18 +149,18 @@ for (const path of process.argv.slice(2)) {
         else if (rawData) e.setRawData(rawData, f.sampleLength);
         else e.setAudioData(f.getAudioData(), f.sampleRate);
     }
-    check(
+    checkQuiet(
         lengthMismatches === 0,
         `${path}: ${lengthMismatches} length mismatches`
     );
 
     // Writing the copied, viewed and restored banks gives the same file
     const fullOut = write(full);
-    check(
+    checkQuiet(
         sameArray(fullOut, write(views)),
         `${path}: view bank writes differently`
     );
-    check(
+    checkQuiet(
         sameArray(fullOut, write(empty)),
         `${path}: restored bank writes differently`
     );
@@ -166,7 +169,7 @@ for (const path of process.argv.slice(2)) {
     const s = full.samples[0];
     const length = s.sampleLength;
     s.releaseData();
-    check(
+    checkQuiet(
         !s.hasData && s.sampleLength === length,
         `${path}: releaseData lost the length`
     );
@@ -194,7 +197,7 @@ for (const path of process.argv.slice(2)) {
     s.setRawData(wav, 2);
     check(
         sameArray(s.getAudioData(), [0.5, 0.25]) && s.sampleLength === 2,
-        "longer data is not cut"
+        "longer data is cut"
     );
     s.setRawData(wav, 3 + 8192);
     const filled = s.getAudioData();
@@ -202,7 +205,7 @@ for (const path of process.argv.slice(2)) {
         filled.length === 3 + 8192 &&
             filled[2] === -1 &&
             filled.subarray(3).every((v) => v === 0),
-        "missing points are not zeros"
+        "missing points are zeros"
     );
     // There's no limit on how many points can be missing
     s.setRawData(wav, 3 + 100_000);
@@ -211,7 +214,7 @@ for (const path of process.argv.slice(2)) {
         long.length === 3 + 100_000 &&
             long[2] === -1 &&
             long.subarray(3).every((v) => v === 0),
-        "many missing points are not zeros"
+        "many missing points are zeros"
     );
     // 16-bit points are as long as the sample, even with a length passed from JavaScript
     const untyped = s as unknown as {
@@ -220,14 +223,14 @@ for (const path of process.argv.slice(2)) {
     untyped.setRawData(new Int16Array([16_384, 8192, -32_768]), 3 + 8193);
     check(
         s.sampleLength === 3 && sameArray(s.getAudioData(), [0.5, 0.25, -1]),
-        `16-bit points get a length other than their own (${s.sampleLength})`
+        `16-bit points get their own length (${s.sampleLength})`
     );
     s.setAudioData(new Float32Array(7), 22_050);
     check(
         s.sampleLength === 7 &&
             s.sampleRate === 22_050 &&
             s.getRawData() === undefined,
-        "new audio does not replace the data and its length"
+        "new audio replaces the data and its length"
     );
 }
 
@@ -245,17 +248,17 @@ for (const path of process.argv.slice(2)) {
         throws(() => s.getAudioData()) &&
             throws(() => s.getAudioData()) &&
             warnings.length === 1,
-        `data that can't be decoded is decoded more than once (${warnings.length} warnings)`
+        `data that can't be decoded is decoded only once (${warnings.length} warnings)`
     );
     s.setRawData(new Int16Array([16_384, 8192]));
     check(
         sameArray(s.getAudioData(), [0.5, 0.25]),
-        "new data is not decoded after a failure"
+        "new data is decoded after a failure"
     );
     s.setRawData(flac, 4);
     check(
         throws(() => s.getAudioData()) && warnings.length === 2,
-        "new data that can't be decoded does not fail again"
+        "new data that can't be decoded fails again"
     );
     SpessaLog.warn = warn;
 }
@@ -267,13 +270,13 @@ for (const path of process.argv.slice(2)) {
     for (const rate of [0, -1, NaN]) {
         check(
             throws(() => s.resampleData(rate)),
-            `resampling to ${rate} Hz did not throw`
+            `resampling to ${rate} Hz throws`
         );
     }
     check(
         sameArray(s.getAudioData(), [0.5, 0.25, 0.125]) &&
             s.sampleRate === 44_100,
-        "a refused resample changed the sample"
+        "a refused resample leaves the sample alone"
     );
 }
 
@@ -341,7 +344,7 @@ for (const path of process.argv.slice(2)) {
     );
     check(
         warnings.every((w) => !w.includes("plays as silence")),
-        `a DLS file loaded without sample data warns about samples that play as silence (${warnings.join(", ")})`
+        `a DLS file loaded without sample data doesn't warn about samples that play as silence (${warnings.join(", ")})`
     );
 
     const full = SoundBankLoader.fromArrayBuffer(dls);

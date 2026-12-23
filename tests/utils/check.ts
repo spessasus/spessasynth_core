@@ -16,6 +16,15 @@ export function check(condition: boolean, message: string, detail = "") {
 }
 
 /**
+ * A check that is only logged when it fails, for the ones in long loops.
+ * @param condition If the check passes.
+ * @param message What went wrong.
+ */
+export function checkQuiet(condition: boolean, message: string) {
+    if (!condition) check(condition, message);
+}
+
+/**
  * Checks that two values are the same when written as JSON.
  * @param actual The value the test got.
  * @param expected The value it should get.
