@@ -8,7 +8,7 @@ import type { MIDISystem } from "../../soundbank/types";
  */
 export const VOICE_CAP = 350;
 /**
- * The highest MIDI port live input may use (processMessage), like the MIDI Port meta event.
+ * The highest MIDI port, for live input (processMessage) and for the MIDI Port meta event.
  * @internal
  */
 export const MAX_MIDI_PORT = 127;
@@ -105,23 +105,8 @@ export const DEFAULT_RPN = 0x7f;
 export const DEFAULT_NRPN = 127;
 
 /**
- * The program number of GS User Drum Set 1.
- * @internal
- */
-export const GS_USER_DRUM_1 = 64;
-
-/**
- * The program number of GS User Drum Set 2.
- * @internal
- */
-export const GS_USER_DRUM_2 = 65;
-
-/**
  * The programs of the GS User Drum Sets, in the order of the sound bank manager's user drum sets
  * (index 0 is User Drum Set 1).
  * @internal
  */
-export const GS_USER_DRUM_SET_PROGRAMS: readonly [number, number] = [
-    GS_USER_DRUM_1,
-    GS_USER_DRUM_2
-];
+export const GS_USER_DRUM_SET_PROGRAMS: readonly [number, number] = [64, 65];

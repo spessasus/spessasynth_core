@@ -382,7 +382,7 @@ function applyAnalyzed(
         }
 
         case "User Drum Setup": {
-            // The address allows sets 0 to 7, but the Sound Canvas only has two (programs 65 and 66)
+            // The address allows sets 0 to 7, but the Sound Canvas only has two (programs 64 and 65)
             if (
                 message.drumSet >= this.soundBankManager.userDrumSets.length ||
                 system.userDrumLock

@@ -72,11 +72,6 @@ import type { Voice } from "../voice/voice";
 import { SpessaLog } from "../../../utils/loggin";
 import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
 
-// The pitch offset fine in cents is this many cents per Hz, divided by the key's frequency plus the shift in Hz.
-// Fitted to the SC-88Pro from key 24 to 66 within 2.5 cents (verified on 88emu)
-const PITCH_OFFSET_CENTS_PER_HZ = 1706.5;
-const PITCH_OFFSET_FREQUENCY_SHIFT = 11;
-
 /**
  * This class represents a single MIDI channel within a {@link SpessaSynthProcessor}.
  *
@@ -1036,16 +1031,16 @@ export class MIDIChannel {
         if (pitchOffsetHz !== this.pitchOffsetBuilt) {
             this.pitchOffsetBuilt = pitchOffsetHz;
             const table = this.pitchOffsetCents;
-            // The measured offset is linear in Hz over the key's frequency plus 11 Hz (verified on 88emu).
+            // The measured offset is linear in Hz over the key's frequency plus 11 Hz.
             // Low keys get a little less than a pure frequency ratio would give.
+            // Fitted to the SC-88Pro from key 24 to 66 within 2.5 cents (verified on 88emu).
             // The table is read at the key that sounds, with the whole-semitone key shift of the part.
             // The fine tuning, the pitch wheel and the bank's coarse tune are not counted.
             // On the hardware a pitch wheel bend moves the offset, a bent note here keeps the cents of its key.
             for (let key = 0; key < 128; key++) {
                 table[key] =
-                    (PITCH_OFFSET_CENTS_PER_HZ * pitchOffsetHz) /
-                    (440 * Math.pow(2, (key - 69) / 12) +
-                        PITCH_OFFSET_FREQUENCY_SHIFT);
+                    (1706.5 * pitchOffsetHz) /
+                    (440 * Math.pow(2, (key - 69) / 12) + 11);
             }
         }
 

@@ -45,7 +45,7 @@ export class SoundBankManager {
      */
     public soundBankList: SoundBankManagerListEntry[] = [];
     /**
-     * The two GS user drum sets, available on programs 65 and 66.
+     * The two GS user drum sets, available on programs 64 and 65 (counted from 0).
      * These override any sound bank presets at those program numbers.
      * Note that these are not selectable in XG mode (implied by the bank selection system)
      * @internal

@@ -5,6 +5,7 @@ import { MIDIMessageTypes } from "../enums";
 import type * as AnalyzedMessage from "./analyzed_message";
 import type { SysExAcceptedArray } from "../types";
 import { analyzeSysEx } from "./midi_utils";
+import { MAX_MIDI_PORT } from "../../synthesizer/audio_engine/synth_constants";
 
 /**
  * A MIDI Port event.
@@ -139,7 +140,7 @@ export class PortTracker {
         let port: number | undefined;
         if (e.statusByte === MIDIMessageTypes.midiPort) port = e.data[0];
         else if (PortTracker.isYamahaPortEvent(e)) port = e.data[3];
-        return port !== undefined && port <= 0x7f ? port : undefined;
+        return port !== undefined && port <= MAX_MIDI_PORT ? port : undefined;
     }
 
     /**

@@ -98,15 +98,6 @@ const GAIN_SMOOTHING_FACTOR = 0.01;
  */
 const PAN_SMOOTHING_FACTOR = 0.05;
 /**
- * The names of the systems in the reset log.
- */
-const SYSTEM_NAMES: Record<MIDISystem, string> = {
-    gm: "General MIDI 1",
-    gm2: "General MIDI 2",
-    gs: "Roland GS",
-    xg: "Yamaha XG"
-};
-/**
  * A list of voices for a given key:velocity.
  */
 type CachedVoiceList = CachedVoice[];
@@ -875,7 +866,15 @@ export class SpessaSynthProcessor {
         // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
         // Double module only means two sets of system effects (SC-88Pro manual p.115-116)
         if (action !== "apply") {
-            SpessaLog.coolInfo("MIDI System", SYSTEM_NAMES[action]);
+            SpessaLog.coolInfo(
+                "MIDI System",
+                {
+                    gm: "General MIDI 1",
+                    gm2: "General MIDI 2",
+                    gs: "Roland GS",
+                    xg: "Yamaha XG"
+                }[action]
+            );
             this.resetInternal(action, false);
             return;
         }
