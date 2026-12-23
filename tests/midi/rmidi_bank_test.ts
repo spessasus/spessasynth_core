@@ -1921,6 +1921,42 @@ for (const portLess of [false, true])
         }
 }
 
+// A GM section that stays GM gets no corrected selections, so it keeps its TONE MAP-0 NUMBER.
+// A reset keeps the map in effect, so the writer clears it right after the reset that ends the section
+for (const hasMap3 of [true, false])
+    for (const after of ["the program of the reset", "a program change"]) {
+        const patches: typeof DEFAULT_PATCHES = [
+            [0, 0, 0, false],
+            [0, 0, 5, false],
+            [0, 0, 0, true],
+            [0, 3, 5, false]
+        ];
+        if (hasMap3) patches.push([0, 3, 0, false]);
+        const embedded = makeBank("", patches);
+        const main = makeBank("decoy ", [...patches, [0, 3, 0, false]]);
+        const m = new MIDIBuilder({ name: "gm tone map", format: 1 });
+        m.addTrack("A", 0);
+        m.systemExclusive(0, 1, [...MIDIUtils.reset(0, "gm").data]);
+        m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x41, 0x01, [3]));
+        m.programChange(10, 1, 0, 5);
+        m.noteOn(20, 1, 0, 60, 100);
+        m.noteOff(100, 1, 0, 60);
+        m.systemExclusive(200, 1, [...MIDIUtils.reset(0, "gs").data]);
+        if (after === "a program change") m.programChange(210, 1, 0, 0);
+        m.noteOn(220, 1, 0, 60, 100);
+        m.noteOff(300, 1, 0, 60);
+        // In the GM section both banks have the same presets at the same place
+        const before = playedPresets(parse(m), embedded);
+        const out = writeAndRead(m, 0, embedded, embedded.writeSFe());
+        const played = playedPresets(out, main);
+        check(
+            `tone map in a GM section, then ${after}, ${hasMap3 ? "with" : "without"} a preset on that map: ` +
+                "plays the same presets",
+            before[0] === "0:0:3:5" && before.join(", ") === played.join(", "),
+            `expected [${before.join(", ")}], got [${played.join(", ")}] | ${eventsOf(out, 1).join(", ")}`
+        );
+    }
+
 // A leading GS reset goes before a track name that comes after tick 0, so it stays at tick 0 first
 {
     const m = new MIDIBuilder({ name: "late name", format: 0 });

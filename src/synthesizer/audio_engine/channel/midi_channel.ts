@@ -726,7 +726,7 @@ export class MIDIChannel {
     /**
      * Locks or unlocks a given MIDI controller.
      * This prevents any changes to it until it's unlocked.
-     * A locked bank select (0 and 32) also stays over a reset and a part mode message,
+     * A locked bank select (0 and 32) holds the bank the channel has. It also stays over a reset and a part mode message,
      * and every program change after it uses that bank.
      * @param controller The MIDI controller number (0-127).
      * @param isLocked If the controller should be locked.
@@ -736,6 +736,28 @@ export class MIDIChannel {
         controller: MIDIController,
         isLocked: boolean
     ) {
+        // Resets, part modes and drum switches select a bank without a bank select, so the controller table can have
+        // Another one. GM has only its default bank, the table keeps the value for the next system there
+        if (
+            isLocked &&
+            !this.lockedControllers[controller] &&
+            (controller === MIDIControllers.bankSelect ||
+                controller === MIDIControllers.bankSelectLSB) &&
+            this.channelSystem !== "gm"
+        ) {
+            const value =
+                controller === MIDIControllers.bankSelect
+                    ? this.patch.bankMSB
+                    : this.patch.bankLSB;
+            if (this._midiControllers[controller] >> 7 !== value) {
+                this._midiControllers[controller] = value << 7;
+                this.synthCore.callEvent("controllerChange", {
+                    channel: this.channel,
+                    controller,
+                    value
+                });
+            }
+        }
         this.lockedControllers[controller] = isLocked;
     }
 

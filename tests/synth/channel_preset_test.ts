@@ -384,6 +384,193 @@ for (const locked of ["xg", "gm2"] as const)
     );
 }
 
+// 7. A locked bank select in songs that select banks and programs in other ways.
+// The synthesizer and its exported file play the same preset at each tick
+{
+    const bank = makeBank([
+        ...MELODIC,
+        ...GS_KITS,
+        ...XG_KITS,
+        [8, 0, 0, false],
+        [8, 1, 0, false],
+        [8, 1, 5, false],
+        [8, 3, 0, false],
+        [8, 3, 5, false],
+        [0, 1, 0, false],
+        [0, 3, 0, false],
+        [0, 3, 5, false]
+    ]);
+    const MSB = MIDIControllers.bankSelect;
+    const LSB = MIDIControllers.bankSelectLSB;
+    // A MULTI PART dump of part 1 up to the part mode: bank 0:0, program 5, channel 1
+    const dump = (mode: number) => {
+        const data = [0, 8, 8, 0, 0, 2, 0, 0, 5, 0, 1, 1, mode];
+        const checksum = (128 - (data.reduce((a, b) => a + b) % 128)) % 128;
+        return [0x43, 0x00, 0x4c, ...data, checksum, 0xf7];
+    };
+    const drumPartMode = MIDIUtils.xg(0x08, 0x00, 0x07, [1]);
+    const cases: [
+        string,
+        "gs" | "xg",
+        MIDIController,
+        number,
+        (midi: MIDIBuilder) => void,
+        [number, string][]
+    ][] = [
+        ...[0, 1].map((mode): (typeof cases)[number] => [
+            `a part dump with part mode ${mode}`,
+            "xg",
+            MSB,
+            8,
+            (midi) => midi.systemExclusive(5, 1, dump(mode)),
+            [[100, "8:0:5"]]
+        ]),
+        [
+            "a part dump after the first note",
+            "xg",
+            MSB,
+            8,
+            (midi) => midi.systemExclusive(480, 1, dump(1)),
+            [
+                [100, "8:0:0"],
+                [1000, "8:0:5"]
+            ]
+        ],
+        [
+            "a part mode that the song has already",
+            "xg",
+            MSB,
+            8,
+            (midi) => {
+                midi.systemExclusive(5, 1, drumPartMode);
+                midi.programChange(10, 1, 0, 5);
+                midi.systemExclusive(480, 1, drumPartMode);
+            },
+            [
+                [100, "8:0:5"],
+                [1000, "8:0:0"]
+            ]
+        ],
+        [
+            "a waiting bank MSB",
+            "gs",
+            LSB,
+            3,
+            (midi) => {
+                midi.controllerChange(5, 1, 0, MSB, 8);
+                midi.programChange(480, 1, 0, 5);
+            },
+            [
+                [100, "0:3:0"],
+                [1000, "8:3:5"]
+            ]
+        ],
+        [
+            "a waiting tone map",
+            "gs",
+            MSB,
+            8,
+            (midi) => {
+                midi.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x41, 1, [1]));
+                midi.programChange(480, 1, 0, 5);
+            },
+            [
+                [100, "8:0:0"],
+                [1000, "8:1:5"]
+            ]
+        ]
+    ];
+    for (const [name, system, cc, value, add, wanted] of cases) {
+        const file = () =>
+            makeFile(system, (midi) => {
+                add(midi);
+                midi.noteOn(20, 1, 0, 60, 100);
+                midi.noteOff(400, 1, 0, 60);
+                midi.noteOn(960, 1, 0, 60, 100);
+                midi.noteOff(1900, 1, 0, 60);
+            });
+        const locked = () => {
+            const synth = newSynth(bank);
+            synth.controllerChange(0, cc, value);
+            synth.midiChannels[0].lockController(cc, true);
+            return synth;
+        };
+        const exported = file();
+        exported.applySnapshot(locked().getSnapshot());
+        for (const [ticks, preset] of wanted) {
+            const live = presetOf(
+                playTo(file(), ticks, bank, locked()).synth,
+                0
+            );
+            const played = presetOf(playTo(exported, ticks, bank).synth, 0);
+            check(
+                `CC ${cc} locked to ${value}, ${name}: plays ${preset} at ${ticks}`,
+                live === preset && played === preset,
+                `${live}, exported ${played}`
+            );
+        }
+    }
+}
+
+// 8. A lock on a bank select that never came keeps the bank the channel has, a reset or a part mode selected it
+for (const [name, system, part, partMode] of [
+    ["GM2 channel 10", "gm2", 9, undefined],
+    ["XG channel 10", "xg", 9, undefined],
+    ["an XG drum part", "xg", 3, MIDIUtils.xg(0x08, 0x03, 0x07, [1])]
+] as const) {
+    const file = () =>
+        makeFile(system, (midi) => {
+            if (partMode) midi.systemExclusive(5, 1, partMode);
+            midi.programChange(10, 1, part, 16);
+            midi.noteOn(20, 1, part, 38, 100);
+            midi.noteOff(1900, 1, part, 38);
+        });
+    const { synth } = playTo(file(), 100, xgBank);
+    const before = presetOf(synth, part);
+    synth.midiChannels[part].lockController(MIDIControllers.bankSelect, true);
+    const exported = file();
+    exported.applySnapshot(synth.getSnapshot());
+    playTo(file(), 100, xgBank, synth);
+    const played = playTo(exported, 100, xgBank).synth;
+    check(
+        `CC 0 locked on ${name}: plays its kit after a restart`,
+        synth.midiChannels[part].drumChannel &&
+            presetOf(synth, part) === before &&
+            presetOf(played, part) === before,
+        `${before} became ${presetOf(synth, part)}, exported ${presetOf(played, part)}`
+    );
+}
+
+// 9. An XG kit that is locked in XG keeps its own bank in an XG song
+{
+    const bank = makeBank([...MELODIC, ...XG_KITS, [127, 1, 16, false]]);
+    for (const [bankMSB, bankLSB] of [
+        [127, 1],
+        [120, 0],
+        [127, 0]
+    ]) {
+        const synth = newSynth(bank);
+        synth.systemExclusive([...MIDIUtils.reset(0, "xg").data]);
+        synth.controllerChange(9, MIDIControllers.bankSelect, bankMSB);
+        synth.controllerChange(9, MIDIControllers.bankSelectLSB, bankLSB);
+        synth.programChange(9, 16);
+        synth.midiChannels[9].setSystemParameter("presetLock", true);
+        const midi = makeFile("xg", (m) => {
+            m.programChange(10, 1, 9, 0);
+            m.noteOn(20, 1, 9, 38, 100);
+            m.noteOff(1900, 1, 9, 38);
+        });
+        midi.applySnapshot(synth.getSnapshot());
+        const played = presetOf(playTo(midi, 100, bank).synth, 9);
+        const wanted = `${bankMSB}:${bankLSB}:16`;
+        check(
+            `XG kit ${wanted} locked: the exported XG song plays it`,
+            presetOf(synth, 9) === wanted && played === wanted,
+            `${presetOf(synth, 9)}, exported ${played}`
+        );
+    }
+}
+
 if (failed > 0) {
     console.error(`${failed} check(s) failed`);
     process.exit(1);

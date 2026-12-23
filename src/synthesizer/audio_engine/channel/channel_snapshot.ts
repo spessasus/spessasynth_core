@@ -7,7 +7,6 @@ import type { MIDIChannel } from "./midi_channel";
 import type { ChannelGenerators } from "./awe32_nrpn";
 import type { ChannelSystemParameter } from "./parameters/system";
 import type { ChannelMIDIParameter } from "./parameters/midi";
-import type { MIDIController } from "../../../midi/enums";
 import type { MIDISystem } from "../../../soundbank/types";
 import { CONTROLLER_TABLE_SIZE } from "../synth_constants";
 import type { DrumParameter } from "../../../midi/types";
@@ -174,7 +173,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
 export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     this._midiControllers.set(snapshot.midiControllers);
     for (let i = 0; i < CONTROLLER_TABLE_SIZE; i++)
-        this.lockController(i as MIDIController, snapshot.lockedControllers[i]);
+        this.lockedControllers[i] = snapshot.lockedControllers[i];
 
     this.pitchWheels.set(snapshot.pitchWheels);
     this.octaveTuning.set(snapshot.octaveTuning);

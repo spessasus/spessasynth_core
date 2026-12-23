@@ -255,13 +255,54 @@ export function missingBankLocks(
 }
 
 /**
- * The bank and program a locked patch selects in a system. XG gets the XG drum bank for a drum patch.
+ * The program a part has in the output, with its locked bank selects in place of the ones it was selected with.
+ * Everything else stays as the output has it, like in the synthesizer, which only puts the locked bank back.
+ * @param ctx The edit context.
+ * @param part The part.
+ * @returns The kit, undefined if the part plays its locked bank already.
+ */
+export function lockedBankKit(
+    ctx: EditContext,
+    part: number
+): PartKit | undefined {
+    if (missingBankLocks(ctx, part, "last program").length === 0)
+        return undefined;
+    const controllers = ctx.options.channelChanges.get(part)?.controllers;
+    const msb = controllers?.get(MIDIControllers.bankSelect);
+    const lsb = controllers?.get(MIDIControllers.bankSelectLSB);
+    const has = ctx.output.parts[part];
+    // A damaged file can hold values above 127, which no message takes
+    const bank = (bankMSB: number, bankLSB: number) => ({
+        bankMSB: typeof msb === "number" ? msb : bankMSB & 0x7f,
+        bankLSB: typeof lsb === "number" ? lsb : bankLSB & 0x7f
+    });
+    // The TONE MAP-0 NUMBER would pick another map than the locked bank LSB
+    const locksMap = typeof lsb === "number";
+    return {
+        drumMap: undefined,
+        patch: {
+            ...bank(has.programBankMSB, has.programBankLSB),
+            program: has.patch.program & 0x7f,
+            isGMGSDrum: has.patch.isGMGSDrum
+        },
+        isPatchLocked: false,
+        nextBank: bank(has.patch.bankMSB, has.patch.bankLSB),
+        toneMap: locksMap ? 0 : has.activeToneMap,
+        nextToneMap: locksMap ? 0 : has.toneMap0
+    };
+}
+
+/**
+ * The bank and program a locked patch selects in a system. XG gets the XG drum bank for a GS drum patch, a patch that
+ * is on an XG drum bank keeps its own.
  * @param patch The patch.
  * @param system The system.
  */
 export function patchSelection(patch: MIDIPatch, system: MIDISystem) {
     // Best I can do is XG drums
-    return BankSelectHacks.isSystemXG(system) && patch.isGMGSDrum
+    return BankSelectHacks.isSystemXG(system) &&
+        patch.isGMGSDrum &&
+        !BankSelectHacks.isXGDrum(patch.bankMSB)
         ? {
               bankMSB: BankSelectHacks.getDrumBank(system),
               bankLSB: 0,

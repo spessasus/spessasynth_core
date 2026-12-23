@@ -1116,8 +1116,51 @@ function correctBankOffsetInternal(
                 selection === "reset"
                     ? tracker.parts.map((_, p) => p)
                     : result.partModeParts;
-            if (selection === "reset")
-                for (let p = 0; p < partCount; p++) selectionCounts[p]++;
+            // The reset kept the TONE MAP-0 NUMBER of a GM section, which would pick another map for bank LSB 0
+            const hadToneMap = new Set<number>();
+            if (selection === "reset") {
+                for (let p = 0; p < partCount; p++) {
+                    selectionCounts[p]++;
+                    if (
+                        output.system !== "gs" ||
+                        output.parts[p].activeToneMap === 0
+                    )
+                        continue;
+                    hadToneMap.add(p);
+                    const clearMap = (port: number, ticks: number) =>
+                        MIDIUtils.gsBlockFor(p, port) === -1
+                            ? undefined
+                            : MIDIUtils.fromAnalyzedMessage(
+                                  {
+                                      type: "Channel MIDI Param",
+                                      part: p,
+                                      parameter: "toneMap0",
+                                      value: 0
+                                  },
+                                  {
+                                      ticks,
+                                      preferredSystem: "gs",
+                                      port,
+                                      deviceID: gsDeviceID
+                                  }
+                              );
+                    if (
+                        !placeForPart(
+                            placer,
+                            p,
+                            { sysEx: clearMap },
+                            trackNum,
+                            walkIndexes[trackNum] + 1,
+                            e.ticks
+                        )
+                    )
+                        warnOnce(
+                            p,
+                            "tone map",
+                            `Part ${p} keeps the tone map of the GM section, it may play the wrong preset.`
+                        );
+                }
+            }
             for (const p of parts) {
                 if (selection === "partMode") selectionCounts[p]++;
                 if (!heard.has(selectionCounts[p] * partCount + p)) continue;
@@ -1125,7 +1168,12 @@ function correctBankOffsetInternal(
                 const { bankMSB, bankLSB, program } = output.parts[p].patch;
                 const selected = { msb: bankMSB, lsb: bankLSB, program };
                 const target = targetOf(p, selected.msb, selected.lsb);
-                if (!target || sameSelection(target, selected)) continue;
+                // The program of the reset plays the old map until the next program change
+                if (
+                    !target ||
+                    (sameSelection(target, selected) && !hadToneMap.has(p))
+                )
+                    continue;
                 // Otherwise the selection waits for the first event that reaches the part
                 if (!placeSelection(p, target, trackNum, e.ticks, true))
                     pending[p] = target;
@@ -1277,7 +1325,9 @@ function correctBankOffsetInternal(
                 entry.type === "Channel MIDI Param" &&
                 entry.parameter === "toneMap0"
             ) {
-                writeByte(e, 7, 0);
+                // A GM section that stays GM gets no corrected selections (see targetOf), so it keeps its map.
+                // The reset after it clears the map
+                if (output.system !== "gm") writeByte(e, 7, 0);
                 continue;
             }
             const part = entry.part;

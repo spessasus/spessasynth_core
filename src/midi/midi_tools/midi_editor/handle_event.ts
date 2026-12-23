@@ -44,7 +44,7 @@ export function handleEvent(
         if (result.sysExAction === "apply")
             for (const entry of result.analyzed)
                 if (entry.type === "Program Change" && "part" in entry)
-                    writeBankLocks(ctx, entry.part, "before");
+                    writeBankLocks(ctx, entry.part);
         handleSysEx(ctx, e, ctx.ports.devicePort(trackNum), result.analyzed);
         return;
     }
@@ -70,7 +70,7 @@ export function handleEvent(
         });
     if (kept && (e.statusByte & 0xf0) === MIDIMessageTypes.programChange)
         for (const part of ctx.output.receiversOf(channel))
-            writeBankLocks(ctx, part, "before");
+            writeBankLocks(ctx, part);
     // A cleared channel's message, or a locked controller, program change, pitch wheel or pressure.
     // It reads and selects nothing, so there is nothing to track
     if (decision.kind === "delete") {

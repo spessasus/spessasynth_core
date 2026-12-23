@@ -12,14 +12,14 @@ import { generateSetup, setupPlacement } from "./generate_setup";
 import { type EditStep, optionsAt, parseModifications } from "./edit_steps";
 import { lateXGWarning } from "./reset";
 import { finishSteps, lastStepTick, startSteps } from "./start_steps";
-import { createPartStatus } from "./part_status";
+import { createPartStatus, missingBankLocks } from "./part_status";
 import {
     PART_PARAMETER_COUNT,
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
 import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
-import { createLockState, locksBank, type UnitWrite } from "./lock_units";
+import { createLockState, type UnitWrite } from "./lock_units";
 import {
     openMovedKeyShifts,
     openMovedKits,
@@ -155,6 +155,8 @@ export class MIDIEditor {
         const outputPorts = new PortTracker(midi);
         const output = new MIDIStateTracker(midi, { ports: outputPorts });
         const locks = createLockState(options, parts.length);
+        // The parts that got a program without their locked bank select from the current event
+        const wrongBanks = new Set<number>();
         // An event in the output can write a part parameter that the options lock.
         // The lock is written again right after it, unless the event was written for that lock (see openWrittenUnits)
         const process = (
@@ -171,10 +173,10 @@ export class MIDIEditor {
                     if (written % PART_PARAMETER_COUNT === PROGRAM_PARAMETER) {
                         const part = Math.floor(written / PART_PARAMETER_COUNT);
                         parts[part].rewritesPatch = false;
-                        // A part mode selects the program with a bank of its own
                         parts[part].needsLockedBank =
-                            result.partModeParts.includes(part) &&
-                            locksBank(ctx.options.channelChanges.get(part));
+                            missingBankLocks(ctx, part, "last program").length >
+                            0;
+                        if (parts[part].needsLockedBank) wrongBanks.add(part);
                     }
             if (
                 result.routingChanged ||
@@ -293,14 +295,17 @@ export class MIDIEditor {
             writeOpenedUnits(ctx, "before");
             cursor.passEvent();
             openMovedKits(ctx, result.written);
-            for (const part of result.partModeParts)
-                if (
-                    parts[part].needsLockedBank &&
-                    !parts[part].isFirstNoteOn &&
-                    // Another message after the last voice message would make the song longer
-                    e.ticks <= scan.lastVoiceTick
-                )
-                    writeProgramAgain(ctx, part, "after");
+            if (wrongBanks.size > 0) {
+                for (const part of wrongBanks)
+                    if (
+                        parts[part].needsLockedBank &&
+                        !parts[part].isFirstNoteOn &&
+                        // Another message after the last voice message would make the song longer
+                        e.ticks <= scan.lastVoiceTick
+                    )
+                        writeProgramAgain(ctx, part);
+                wrongBanks.clear();
+            }
             writeOpenedUnits(ctx, "after");
             if (e === scan.lastEvent) finishSteps(ctx);
             cursor.finishStep();

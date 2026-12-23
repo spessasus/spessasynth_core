@@ -438,9 +438,9 @@ export interface PartStatus {
     rewritesPatch: boolean;
 
     /**
-     * If something that selects a bank of its own gave the part its program while a bank select is locked: the start of
-     * the file, a reset or a part mode. The synthesizer keeps the locked bank there, so the edit writes that program
-     * again (see writeProgramAgain). Any program change in the output ends it.
+     * If the part has a program without its locked bank select in the output. The start of the file, a reset and a part
+     * mode select a bank of their own with it. The synthesizer keeps the locked bank there, so the edit writes that
+     * program again (see writeProgramAgain). A program change that plays the locked bank ends it.
      */
     needsLockedBank: boolean;
 }

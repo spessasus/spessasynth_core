@@ -23,7 +23,7 @@ export function firstNoteOn(ctx: EditContext, part: number) {
     ctx.locks.openParts.delete(part);
     status.fineTuneWritten = false;
     // Before the other units, a program change resets the drum values
-    if (status.needsLockedBank) writeProgramAgain(ctx, part, "before");
+    if (status.needsLockedBank) writeProgramAgain(ctx, part);
     for (const unit of unitsOf(ctx.options, part))
         if (unit !== "rx" || rxOpen) tryUnit(ctx, part, unit, "first note");
     // The file's fine tune before the first note was left to the fine tune unit (see retune).
