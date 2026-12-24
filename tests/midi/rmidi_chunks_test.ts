@@ -1,7 +1,9 @@
-// RMIDI files with odd chunk layouts: zeros after the chunks, a 64-bit bank and an INFO size past the end
+// RMIDI files with odd chunk layouts: zeros after the chunks, a 64-bit bank and an INFO size past the end,
+// And the bank offset of files with a DLS bank
 import { describe, expect, test } from "vitest";
-import { BasicMIDI, SpessaLog } from "../../src";
+import { BasicMIDI, MIDIControllers, MIDIMessage, SpessaLog } from "../../src";
 import { computingTime } from "../utils/computing_time";
+import { addNote, midiFile } from "../utils/midi_file";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -45,10 +47,11 @@ const smf = [
     ...track
 ];
 
-function rmid(...parts: number[][]) {
-    const body = [...text("RMID"), ...chunk("data", smf), ...parts.flat()];
+function rmidOf(song: number[], ...parts: number[][]) {
+    const body = [...text("RMID"), ...chunk("data", song), ...parts.flat()];
     return new Uint8Array([...text("RIFF"), ...le(body.length, 4), ...body]);
 }
+const rmid = (...parts: number[][]) => rmidOf(smf, ...parts);
 
 function load(file: Uint8Array) {
     return BasicMIDI.fromArrayBuffer(file.buffer as ArrayBuffer, "test.rmi");
@@ -120,4 +123,40 @@ test("an INFO list that claims to be much larger than the file loads in under a 
         expect(name(load(broken))).toBe("Song");
     });
     expect(time).toBeLessThan(1000);
+});
+
+// Without a DBNK chunk the song decides about it
+describe("the bank offset of a DLS file", () => {
+    const { bankSelect } = MIDIControllers;
+    const dbnk = chunk("LIST", [...text("INFO"), ...chunk("DBNK", [0, 0])]);
+    // One note after a bank select
+    const songWith = (bankMSB: number) => {
+        const midi = midiFile([0], (m) => {
+            m.controllerChange(0, 1, 0, bankSelect, bankMSB);
+            addNote(m, 0, 100, 1, 0);
+        });
+        return [...new Uint8Array(midi.writeMIDI())];
+    };
+
+    test.each([
+        ["1 when the song selects bank 8", 8, [bank], 1],
+        ["0 when it only selects bank 0", 0, [bank], 0],
+        ["0 when it only selects the drum bank 127", 127, [bank], 0],
+        ["the one of the DBNK chunk", 8, [bank, dbnk], 0]
+    ])("is %s", (_, bankMSB, parts, expected) => {
+        const midi = load(rmidOf(songWith(bankMSB), ...parts));
+        expect(midi.bankOffset).toBe(expected);
+        midi.flush();
+        expect(midi.bankOffset).toBe(expected);
+    });
+
+    test("stays when an edit adds a bank select", () => {
+        const midi = load(rmid(bank));
+        midi.tracks[0].addEvents(
+            0,
+            MIDIMessage.controllerChange(0, 0, bankSelect, 8)
+        );
+        midi.flush();
+        expect(midi.bankOffset).toBe(0);
+    });
 });

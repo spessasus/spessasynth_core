@@ -9,6 +9,7 @@ import {
 import { RIFFChunk } from "../../utils/riff_chunk";
 import { parseSMFInternal } from "./midi";
 import type { RMIDInfoFourCC } from "../types";
+import { MIDIControllers, MIDIMessageTypes } from "../enums";
 import { readLittleEndian } from "../../utils/byte_functions/little_endian";
 
 /**
@@ -91,7 +92,6 @@ export function parseRMIDIInternal(
                     startIndex + currentChunk.headerSize + currentChunk.size
                 ).buffer;
                 if (type === "DLS ") {
-                    // Assume bank offset of 0 by default. If we find any bank selects, then the offset is 1.
                     outputMIDI.isDLSRMIDI = true;
                 } else {
                     isSF2RMIDI = true;
@@ -245,6 +245,9 @@ export function parseRMIDIInternal(
         }
     }
 
+    // Send the extracted SMF to the parser
+    parseSMFInternal(outputMIDI, smfFileBinary, fileName);
+
     if (outputMIDI.embeddedSoundBank === undefined) {
         // If no embedded bank, assume 0
         outputMIDI.bankOffset = 0;
@@ -253,17 +256,22 @@ export function parseRMIDIInternal(
     } else if (isSF2RMIDI) {
         // Defaults to 1 according to the spec
         outputMIDI.bankOffset = 1;
-    } else if (outputMIDI.isDLSRMIDI) {
-        // Assume bank offset of 0 by default. If we find any bank selects (in the SMF parser),
-        // Then the offset is 1.
-        outputMIDI.bankOffset = 0;
-    }
-
-    // Send the extracted SMF to the parser
-    parseSMFInternal(outputMIDI, smfFileBinary, fileName);
-
-    // The DBNK chunk overrides the bank offset detected by the SMF parser
-    if (outputMIDI.embeddedSoundBank !== undefined && dbnk !== undefined) {
-        outputMIDI.bankOffset = dbnk;
+    } else {
+        // DLS: assume bank offset of 0 by default. If the song has any bank selects, then the offset is 1.
+        const selectsBank = outputMIDI.tracks.some(({ events }) =>
+            events.some(
+                ({ statusByte, data }) =>
+                    (statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
+                    data[0] === MIDIControllers.bankSelect &&
+                    data[1] !== 0 &&
+                    data[1] !== 127
+            )
+        );
+        if (selectsBank)
+            SpessaLog.info(
+                "%cDLS RMIDI with offset 1 detected!",
+                ConsoleColors.recognized
+            );
+        outputMIDI.bankOffset = selectsBank ? 1 : 0;
     }
 }

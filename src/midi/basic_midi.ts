@@ -1314,21 +1314,6 @@ export class BasicMIDI {
                                     loopType = "hard";
                                     break;
                                 }
-
-                                case MIDIControllers.bankSelect: {
-                                    // Check RMID
-                                    if (
-                                        this.isDLSRMIDI &&
-                                        e.data[1] !== 0 &&
-                                        e.data[1] !== 127
-                                    ) {
-                                        SpessaLog.info(
-                                            "%cDLS RMIDI with offset 1 detected!",
-                                            ConsoleColors.recognized
-                                        );
-                                        this.bankOffset = 1;
-                                    }
-                                }
                             }
                             break;
                         }
