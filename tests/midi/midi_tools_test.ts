@@ -22,6 +22,7 @@ import {
     sineSample,
     synthWith
 } from "../utils/render_bank";
+import { playFor } from "../utils/run_sequencer";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -207,6 +208,17 @@ describe("a song exported with a global key shift and fine tune has the pitches 
             const wanted = [6530, 6500, 6930, 6500, 6930];
             expect(pitchesIn(synth, song)).toEqual(wanted);
             expect(pitchesIn(synthWith(bank), exported)).toEqual(wanted);
+            // Our synthesizer ignores the fine tune of a drum part, other players may not
+            const player = synthWith(bank);
+            const seq = new SpessaSynthSequencer(player);
+            seq.loadNewSongList([exported]);
+            seq.play();
+            const fineTunes = NOTES.map(([channel], i) => {
+                playFor(seq, i / 2 + 0.1 - seq.currentTime);
+                const { midiParameters } = player.midiChannels[channel];
+                return Math.round(midiParameters.fineTune);
+            });
+            expect(fineTunes).toEqual([30, 0, 30, 0, 30]);
         });
 });
 

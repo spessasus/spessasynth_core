@@ -634,7 +634,8 @@ export function decideChannelParam(
     )
         return "delete";
     // The file's fine tune is written again with the relative tune added
-    return data.parameter === "fineTune" && change?.fineTune
+    return data.parameter === "fineTune" &&
+        (change?.fineTune || change?.melodicFineTune)
         ? "retune"
         : "keep";
 }

@@ -15,14 +15,15 @@ import {
     drumKeyUnit,
     drumOption,
     lockedPatch,
-    setsFineTune,
     type LockUnit,
     type UnitWrite
 } from "./lock_units";
 import {
+    hasOtherFineTune,
     isDrumPart,
     missingBankLocks,
     missingFromKit,
+    setsFineTune,
     tuningUnitValue,
     wantedKit,
     warnOnce
@@ -270,13 +271,20 @@ export function openWrittenUnits(
     let keyShiftInput = false;
     for (const written of result.written) {
         const parameter = written % PART_PARAMETER_COUNT;
-        keyShiftInput ||=
-            parameter === channelParameterId("fineTune") ||
-            parameter === DRUM_MAP_PARAMETER ||
-            parameter === PROGRAM_PARAMETER;
+        const isKit =
+            parameter === DRUM_MAP_PARAMETER || parameter === PROGRAM_PARAMETER;
+        keyShiftInput ||= isKit || parameter === channelParameterId("fineTune");
         const part = Math.floor(written / PART_PARAMETER_COUNT);
         const unit = ctx.locks.writeBackUnits[written];
         if (unit !== undefined) openUnit(ctx, part, unit, owner);
+        // Drums don't get the global fine tune of a snapshot, so a part that starts or stops playing them needs another
+        if (
+            isKit &&
+            ctx.locks.unitOrder[part]?.has("fineTune") === true &&
+            !ctx.parts[part].isFirstNoteOn &&
+            hasOtherFineTune(ctx, part)
+        )
+            openUnit(ctx, part, "fineTune", owner);
         // A melodic part has no drum parameters to reset, and the first note writes every drum lock
         if (
             parameter === PROGRAM_PARAMETER &&
@@ -443,7 +451,7 @@ export function warnOpenUnits(ctx: EditContext, resetTicks?: number) {
             // The tuning units also run without an option, for the part's own tuning from the file
             // (or the key shift difference to the lead of its channel)
             let hasOption = true;
-            if (unit === "fineTune") hasOption = setsFineTune(change);
+            if (unit === "fineTune") hasOption = setsFineTune(ctx, part);
             else if (unit === "keyShift")
                 hasOption = typeof change?.midiParams?.keyShift === "number";
             // A drum key lock is open only after a map's drum setup or a step (see mapDrumWriteBacks and writeStep)

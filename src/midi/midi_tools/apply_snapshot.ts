@@ -49,7 +49,6 @@ export function applySnapshotInternal(
         // So the editor leaves them out
         const melodicKeyShift =
             Math.trunc(systemParameters.keyShift + globalKeyShift) - keyShift;
-        const fineTune = systemParameters.fineTune + globalFineTune;
         let patch: MIDIPatch | undefined;
         if (
             channelSnapshot.systemParameters.presetLock &&
@@ -119,7 +118,8 @@ export function applySnapshotInternal(
         channels.set(channelNumber, {
             keyShift,
             melodicKeyShift,
-            fineTune,
+            fineTune: systemParameters.fineTune,
+            melodicFineTune: globalFineTune,
             patch,
             controllers,
             midiParams,

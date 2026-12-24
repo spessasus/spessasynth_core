@@ -143,6 +143,12 @@ export interface ChannelModification {
     fineTune?: number;
 
     /**
+     * A `fineTune` that drum parts ignore, for the global fine tune of a snapshot.
+     * @internal
+     */
+    melodicFineTune?: number;
+
+    /**
      * The channel drum parameter changes, set via NRPN at the channel's first note on,
      * and again after every program change, which resets them.
      * - `"clear"` - all drum parameter changes for this channel are removed

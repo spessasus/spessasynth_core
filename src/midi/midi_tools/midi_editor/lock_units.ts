@@ -145,7 +145,8 @@ export function unitsOf(options: EditOptions, part: number) {
             else if (param !== "drumMap") units.push(param);
             else if (!units.includes("patch")) units.push("patch");
         }
-    if (setsFineTune(change) || options.tuningUnits) units.push("fineTune");
+    if (typeof change.midiParams?.fineTune === "number" || options.tuningUnits)
+        units.push("fineTune");
     if (typeof change.midiParams?.keyShift === "number" || options.tuningUnits)
         units.push("keyShift");
     if (change.drumParams && change.drumParams !== "clear") units.push("drums");
@@ -188,18 +189,6 @@ export function locksBank(change: ChannelModification | undefined) {
             "number" ||
             typeof change?.controllers?.get(MIDIControllers.bankSelectLSB) ===
                 "number")
-    );
-}
-
-/**
- * Checks if the options set a part's fine tune, with a lock or a relative one.
- * @param change The part's options.
- * @internal
- */
-export function setsFineTune(change: ChannelModification | undefined) {
-    return (
-        typeof change?.midiParams?.fineTune === "number" ||
-        (change?.fineTune ?? 0) !== 0
     );
 }
 

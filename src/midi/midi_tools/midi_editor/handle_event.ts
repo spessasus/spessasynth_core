@@ -6,6 +6,7 @@ import { handleControllerChange } from "./controller_change";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
 import * as MIDIUtils from "../midi_utils";
 import {
+    decideChannelParam,
     decideEvent,
     leadPart,
     outputSystem,
@@ -182,12 +183,13 @@ function startPart(ctx: EditContext, part: number) {
         if (unit !== "rx" || rxOpen) tryUnit(ctx, part, unit, "first note");
     // The file's fine tune before the first note was left to the fine tune unit (see retunedFineTune).
     // While a relative one waits for a place, the file's tune goes back on the note's channel as it was
-    const change = ctx.options.channelChanges.get(part);
+    const decision = decideChannelParam(ctx.options, part, {
+        parameter: "fineTune"
+    });
     const fileTune = fileFineTune(ctx, part);
     if (
         status.openUnits.has("fineTune") &&
-        (change?.fineTune ?? 0) !== 0 &&
-        change?.midiParams?.fineTune === undefined &&
+        decision === "retune" &&
         fileTune !== 0
     ) {
         const messages = MIDIUtils.fromAnalyzedMessage(

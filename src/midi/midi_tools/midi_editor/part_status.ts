@@ -17,7 +17,7 @@ import {
     parameterMeaning
 } from "./edit_rules";
 import { SpessaLog } from "../../../utils/loggin";
-import { lockedPatch, locksBank, setsFineTune, splitTune } from "./lock_units";
+import { lockedPatch, locksBank, splitTune } from "./lock_units";
 
 /**
  * Creates the edit state of a part at the start of the file.
@@ -356,14 +356,36 @@ export function noteShiftOf(ctx: EditContext, part: number) {
 }
 
 /**
+ * The relative fine tune of a part in cents: its own one and the one for melodic parts, which a drum part doesn't get.
+ * @param ctx The edit context.
+ * @param part The part.
+ */
+function relativeFineTune(ctx: EditContext, part: number) {
+    const { fineTune = 0, melodicFineTune = 0 } =
+        ctx.options.channelChanges.get(part) ?? {};
+    return isDrumPart(ctx, part) ? fineTune : fineTune + melodicFineTune;
+}
+
+/**
+ * Checks if the options set a part's fine tune, with a lock or a relative one.
+ * @param ctx The edit context.
+ * @param part The part.
+ */
+export function setsFineTune(ctx: EditContext, part: number) {
+    return (
+        typeof ctx.options.channelChanges.get(part)?.midiParams?.fineTune ===
+            "number" || relativeFineTune(ctx, part) !== 0
+    );
+}
+
+/**
  * The fine tune the options and the file give a part: the locked one or the file's, with the relative one added.
  * @param ctx The edit context.
  * @param part The part.
  */
 export function wantedTune(ctx: EditContext, part: number) {
-    const change = ctx.options.channelChanges.get(part);
-    const lock = change?.midiParams?.fineTune;
-    const relative = change?.fineTune ?? 0;
+    const lock = ctx.options.channelChanges.get(part)?.midiParams?.fineTune;
+    const relative = relativeFineTune(ctx, part);
     // The edit deletes the file's fine tunes for a clear, so the relative one goes on top of 0
     if (lock === "clear") return splitTune(relative);
     if (lock !== undefined) return splitTune(relative + lock);
@@ -371,6 +393,20 @@ export function wantedTune(ctx: EditContext, part: number) {
     return relative === 0
         ? { semitones: 0, cents: file }
         : splitTune(relative + file);
+}
+
+/**
+ * Checks if a part has another fine tune in the output than it needs now (see wantedTune).
+ * @param ctx The edit context.
+ * @param part The part.
+ */
+export function hasOtherFineTune(ctx: EditContext, part: number) {
+    const { cents } = wantedTune(ctx, part);
+    // The RPN and the GS part fine tune both have 8192 steps over 100 cents
+    return (
+        Math.round(cents * 81.92) !==
+        Math.round(ctx.output.parts[part].fineTune * 81.92)
+    );
 }
 
 /**
@@ -394,17 +430,14 @@ export function tuningUnitValue(
     part: number,
     unit: "fineTune" | "keyShift"
 ) {
-    const change = ctx.options.channelChanges.get(part);
-    const output = ctx.output.parts[part];
     if (unit === "fineTune") {
         const { cents } = wantedTune(ctx, part);
-        if (setsFineTune(change)) return { value: cents, locked: true };
-        // The RPN and the GS part fine tune both have 8192 steps over 200 cents
-        return Math.round(cents * 81.92) === Math.round(output.fineTune * 81.92)
-            ? undefined
-            : { value: cents, locked: false };
+        if (setsFineTune(ctx, part)) return { value: cents, locked: true };
+        return hasOtherFineTune(ctx, part)
+            ? { value: cents, locked: false }
+            : undefined;
     }
-    const locked = change?.midiParams?.keyShift;
+    const locked = ctx.options.channelChanges.get(part)?.midiParams?.keyShift;
     const source = ctx.source.parts[part];
     const base =
         typeof locked === "number"
@@ -449,7 +482,7 @@ export function tuningUnitValue(
                 `${source.rxChannel} with part ${lead}, parts take -24 to 24. It plays ${value}.`
         );
     if (typeof locked === "number") return { value, locked: true };
-    return value === Math.round(output.keyShift)
+    return value === Math.round(ctx.output.parts[part].keyShift)
         ? undefined
         : { value, locked: false };
 }
