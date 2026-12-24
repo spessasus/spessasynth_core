@@ -330,7 +330,8 @@ The files will be placed in the `dist` folder.
 
 #### Test Suite
 
-This library has a comprehensive MIDI testing suite. For more information, please read the [tests `README`](tests/README.md).
+`npm test` runs the test suite. It checks the MIDI and sound bank code, and compares the sound of the synthesizer with stored values.
+For more information, please read the [tests `README`](tests/README.md).
 
 ## License
 
