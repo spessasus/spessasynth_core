@@ -220,6 +220,15 @@ export class MIDITestMaker extends MIDIBuilder {
         return this;
     }
 
+    /**
+     * Changes the tempo from here on.
+     * @param bpm The beats per minute.
+     */
+    public tempo(bpm: number) {
+        this.setTempo(this.ticks, bpm);
+        return this;
+    }
+
     public wait(ticks: number) {
         this.ticks += ticks;
         return this;
@@ -462,14 +471,21 @@ export class MIDITestMaker extends MIDIBuilder {
         return this;
     }
 
-    public gs(a1: number, a2: number, a3: number, data: number[]) {
-        this.systemExclusive(this.ticks, 0, MIDIUtilities.gs(a1, a2, a3, data));
+    /**
+     * Sends any other system exclusive.
+     * @param data The message without its first byte, F0.
+     */
+    public sysEx(data: number[]) {
+        this.systemExclusive(this.ticks, 0, data);
         return this;
     }
 
+    public gs(a1: number, a2: number, a3: number, data: number[]) {
+        return this.sysEx(MIDIUtilities.gs(a1, a2, a3, data));
+    }
+
     public xg(a1: number, a2: number, a3: number, data: number[]) {
-        this.systemExclusive(this.ticks, 0, MIDIUtilities.xg(a1, a2, a3, data));
-        return this;
+        return this.sysEx(MIDIUtilities.xg(a1, a2, a3, data));
     }
 
     public rpn(rpn: number, value: number) {
@@ -479,17 +495,17 @@ export class MIDITestMaker extends MIDIBuilder {
     }
 
     /**
-     * Value is 7-bit only
      * @param nrpn
      * @param value 7-bit only
+     * @param fine The LSB of the value, 7-bit too.
      */
-    public nrpn(nrpn: number, value: number) {
+    public nrpn(nrpn: number, value: number, fine = 0) {
         this.nonRegisteredParameter(
             this.ticks,
             0,
             this.channel,
             nrpn,
-            value << 7
+            (value << 7) | fine
         );
         return this;
     }
