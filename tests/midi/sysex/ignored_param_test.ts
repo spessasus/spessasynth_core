@@ -3,6 +3,7 @@
 // The synthesizer and the state tracker pass them by.
 // XG SCALE TUNING is not one of them, it decodes to Scale Tuning (section 6).
 // The GS ones are in section 7.
+import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
     MIDIBuilder,
@@ -12,7 +13,6 @@ import {
     SpessaSynthProcessor
 } from "../../../src";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
-import { check, finish } from "../../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -21,31 +21,24 @@ const hex = (bytes: ArrayLike<number>) =>
 
 // The message without F0, with F7
 const xg = (...bytes: number[]) => [0x43, 0x10, 0x4c, ...bytes, 0xf7];
+// The same with the checksum
+const gsMsg = (a1: number, a2: number, a3: number, ...data: number[]) =>
+    MIDIUtils.gs(a1, a2, a3, data);
+const RESERVE = [10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0];
 
 /**
  * Analyzes a message, checks that it gives one Ignored Param with the expected fields
  * and that encoding it again from the same port gives the same bytes.
  */
 function checkIgnored(
-    name: string,
     syx: number[],
     expected: Record<string, unknown>,
     port = 0
 ) {
     const results = MIDIUtils.analyzeSysEx(syx, port);
-    const result = results[0];
-    check(
-        results.length === 1 && result.type === "Ignored Param",
-        `${name}: one Ignored Param`,
-        JSON.stringify(results)
-    );
+    expect(results).toMatchObject([{ type: "Ignored Param", ...expected }]);
+    const [result] = results;
     if (result.type !== "Ignored Param") return;
-    const wrong = Object.entries(expected).filter(
-        ([key, value]) =>
-            JSON.stringify(result[key as keyof typeof result]) !==
-            JSON.stringify(value)
-    );
-    check(wrong.length === 0, `${name}: fields`, JSON.stringify(result));
     // Only the fields of its address
     for (const field of [
         "part",
@@ -57,99 +50,123 @@ function checkIgnored(
         "serial"
     ])
         if (!Object.hasOwn(expected, field))
-            check(
-                !Object.hasOwn(result, field),
-                `${name}: no ${field}`,
-                JSON.stringify(result)
-            );
+            expect(result).not.toHaveProperty(field);
     const encoded = MIDIUtils.fromAnalyzedMessage(result, {
         port,
         deviceID: syx[1]
     });
-    check(
-        encoded.length === 1 && hex(encoded[0].data) === hex(syx),
-        `${name}: encodes back`,
-        encoded.map((e) => hex(e.data)).join(", ")
-    );
+    expect(encoded.map((e) => hex(e.data))).toEqual([hex(syx)]);
 }
 
-// 1. The analyzer and the encoder, one message of each address kind
-{
-    checkIgnored("multi EQ type", xg(0x02, 0x40, 0x00, 0x01), {
-        system: "xg",
-        parameter: "multiEQType",
-        data: [1]
+describe("the analyzer and the encoder, one message of each address kind", () => {
+    test("multi EQ type", () => {
+        checkIgnored(xg(0x02, 0x40, 0x00, 0x01), {
+            system: "xg",
+            parameter: "multiEQType",
+            data: [1]
+        });
     });
-    checkIgnored("part EQ bass", xg(0x08, 0x01, 0x72, 0x40), {
-        system: "xg",
-        parameter: "partEQBass",
-        part: 1,
-        data: [0x40]
+
+    test("part EQ bass", () => {
+        checkIgnored(xg(0x08, 0x01, 0x72, 0x40), {
+            system: "xg",
+            parameter: "partEQBass",
+            part: 1,
+            data: [0x40]
+        });
     });
+
     // XG part numbers count from the sender's group of 4 ports: port 1 is in the first group, port 4 in the second
-    checkIgnored(
-        "part EQ bass from port 1",
-        xg(0x08, 0x01, 0x72, 0x40),
-        { parameter: "partEQBass", part: 1, data: [0x40] },
-        1
-    );
-    checkIgnored(
-        "part EQ bass from port 4",
-        xg(0x08, 0x01, 0x72, 0x40),
-        { parameter: "partEQBass", part: 65, data: [0x40] },
-        4
-    );
-    checkIgnored("detune", xg(0x08, 0x01, 0x09, 0x08, 0x00), {
-        parameter: "detune",
-        part: 1,
-        data: [8, 0]
+    test("part EQ bass from port 1", () => {
+        checkIgnored(
+            xg(0x08, 0x01, 0x72, 0x40),
+            { parameter: "partEQBass", part: 1, data: [0x40] },
+            1
+        );
     });
-    checkIgnored("drum filter cutoff", xg(0x30, 0x24, 0x0b, 0x40), {
-        system: "xg",
-        parameter: "drumFilterCutoff",
-        drumMap: 2,
-        key: 0x24,
-        data: [0x40]
-    });
-    checkIgnored("drum EQ bass, setup 2", xg(0x31, 0x26, 0x20, 0x40), {
-        parameter: "drumEQBass",
-        drumMap: 3,
-        key: 0x26,
-        data: [0x40]
-    });
-    checkIgnored("AC1 insertion control depth", xg(0x03, 0x00, 0x10, 0x40), {
-        parameter: "ac1InsertionControlDepth",
-        insertionNumber: 0,
-        data: [0x40]
-    });
-    checkIgnored("A/D part volume", xg(0x10, 0x01, 0x0b, 0x64), {
-        parameter: "adVolume",
-        adPart: 1,
-        data: [0x64]
-    });
-    checkIgnored("plugin board part assign", xg(0x70, 0x00, 0x03, 0x02), {
-        parameter: "pluginBoardPartAssign",
-        board: 0,
-        serial: 3,
-        data: [2]
-    });
-    checkIgnored("source drum kit", xg(0x30, 0x24, 0x70, 0x7f, 0, 0, 0x24), {
-        parameter: "drumSourceDrumKit",
-        drumMap: 2,
-        key: 0x24,
-        data: [0x7f, 0, 0, 0x24]
-    });
-    // A device ID other than 0 is kept
-    checkIgnored(
-        "rcv pitch bend, device 3",
-        [0x43, 0x13, 0x4c, 0x08, 0x02, 0x30, 0x00, 0xf7],
-        { parameter: "rcvPitchBend", part: 2, data: [0] }
-    );
-}
 
-// 2. What stays Other With Data: an address outside the tables, a part above 63, a cut off message.
-// Also a spec byte without a name and an address that is decoded but ignores the value (Rcv CHANNEL 40-7E)
-{
+    test("part EQ bass from port 4", () => {
+        checkIgnored(
+            xg(0x08, 0x01, 0x72, 0x40),
+            { parameter: "partEQBass", part: 65, data: [0x40] },
+            4
+        );
+    });
+
+    test("detune", () => {
+        checkIgnored(xg(0x08, 0x01, 0x09, 0x08, 0x00), {
+            parameter: "detune",
+            part: 1,
+            data: [8, 0]
+        });
+    });
+
+    test("drum filter cutoff", () => {
+        checkIgnored(xg(0x30, 0x24, 0x0b, 0x40), {
+            system: "xg",
+            parameter: "drumFilterCutoff",
+            drumMap: 2,
+            key: 0x24,
+            data: [0x40]
+        });
+    });
+
+    test("drum EQ bass, setup 2", () => {
+        checkIgnored(xg(0x31, 0x26, 0x20, 0x40), {
+            parameter: "drumEQBass",
+            drumMap: 3,
+            key: 0x26,
+            data: [0x40]
+        });
+    });
+
+    test("AC1 insertion control depth", () => {
+        checkIgnored(xg(0x03, 0x00, 0x10, 0x40), {
+            parameter: "ac1InsertionControlDepth",
+            insertionNumber: 0,
+            data: [0x40]
+        });
+    });
+
+    test("A/D part volume", () => {
+        checkIgnored(xg(0x10, 0x01, 0x0b, 0x64), {
+            parameter: "adVolume",
+            adPart: 1,
+            data: [0x64]
+        });
+    });
+
+    test("plugin board part assign", () => {
+        checkIgnored(xg(0x70, 0x00, 0x03, 0x02), {
+            parameter: "pluginBoardPartAssign",
+            board: 0,
+            serial: 3,
+            data: [2]
+        });
+    });
+
+    test("source drum kit", () => {
+        checkIgnored(xg(0x30, 0x24, 0x70, 0x7f, 0, 0, 0x24), {
+            parameter: "drumSourceDrumKit",
+            drumMap: 2,
+            key: 0x24,
+            data: [0x7f, 0, 0, 0x24]
+        });
+    });
+
+    // A device ID other than 0 is kept
+    test("rcv pitch bend, device 3", () => {
+        checkIgnored([0x43, 0x13, 0x4c, 0x08, 0x02, 0x30, 0x00, 0xf7], {
+            parameter: "rcvPitchBend",
+            part: 2,
+            data: [0]
+        });
+    });
+});
+
+// An address outside the tables, a part above 63, a cut off message. Also a spec byte without a name
+// And an address that is decoded but ignores the value (Rcv CHANNEL 40-7E)
+describe("what stays Other With Data", () => {
     for (const [name, syx] of [
         // 08 nn 7F is EQ TREBLE shape (table 3-7-3), 6F is past the part table
         ["no such address", xg(0x08, 0x01, 0x6f, 0x00)],
@@ -157,72 +174,105 @@ function checkIgnored(
         ["A/D part above 63", xg(0x10, 0x49, 0x00, 0x00)],
         ["detune cut off", xg(0x08, 0x01, 0x09, 0x08)],
         ["source drum kit cut off", xg(0x30, 0x24, 0x70, 0x7f, 0, 0)],
-        ["Rcv CHANNEL 40", xg(0x08, 0x01, 0x04, 0x40)]
+        ["Rcv CHANNEL 40", xg(0x08, 0x01, 0x04, 0x40)],
+        ["GS partial reserve cut off", gsMsg(0x40, 0x01, 0x10, 1, 2, 3)],
+        ["GS no data", [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x05]],
+        ["GS unnamed byte 40 1x 25", gsMsg(0x40, 0x11, 0x25, 0)]
     ] as const) {
-        const results = MIDIUtils.analyzeSysEx([...syx]);
-        check(
-            results.length === 1 && results[0].type === "Other With Data",
-            `${name}: Other With Data`,
-            JSON.stringify(results)
-        );
+        test(name, () => {
+            expect(MIDIUtils.analyzeSysEx([...syx])).toMatchObject([
+                { type: "Other With Data" }
+            ]);
+        });
     }
-    // A part number above 63 reaches no part, like the other part parameters
-    const high = MIDIUtils.analyzeSysEx(xg(0x08, 0x41, 0x72, 0x40))[0];
-    check(
-        high.type === "Ignored Param" && "part" in high && high.part === -1,
-        "part EQ bass of part 41: part -1",
-        JSON.stringify(high)
+
+    // It reaches nothing at all
+    test("GS block B from position 2 of a port group", () => {
+        expect(
+            MIDIUtils.analyzeSysEx(gsMsg(0x50, 0x11, 0x0d, 0), 2)
+        ).toMatchObject([{ type: "Other With Data" }]);
+    });
+});
+
+test("a part number above 63 reaches no part, like the other part parameters", () => {
+    expect(MIDIUtils.analyzeSysEx(xg(0x08, 0x41, 0x72, 0x40))[0]).toMatchObject(
+        { type: "Ignored Param", part: -1 }
     );
-}
+});
 
-// 3. The encoder refuses entries it can't write
-{
-    const throws = (name: string, message: AnalyzedMessage.Encodable) => {
-        let threw = false;
-        try {
-            MIDIUtils.fromAnalyzedMessage(message);
-        } catch {
-            threw = true;
-        }
-        check(threw, `encoder refuses ${name}`);
-    };
-    throws("a wrong data length", {
-        type: "Ignored Param",
-        system: "xg",
-        parameter: "detune",
-        part: 0,
-        data: [8]
-    });
-    throws("a part parameter without a part", {
-        type: "Ignored Param",
-        system: "xg",
-        parameter: "partEQBass",
-        data: [0x40]
-    });
-    throws("a part outside the port's group", {
-        type: "Ignored Param",
-        system: "xg",
-        parameter: "partEQBass",
-        part: 70,
-        data: [0x40]
-    });
-    throws("a data byte above 127", {
-        type: "Ignored Param",
-        system: "xg",
-        parameter: "multiEQType",
-        data: [0x80]
-    });
-    throws("an A/D part above 63", {
-        type: "Ignored Param",
-        system: "xg",
-        parameter: "adVolume",
-        adPart: 0x50,
-        data: [0x64]
-    });
-}
+describe("the encoder refuses", () => {
+    const type = "Ignored Param";
+    for (const [name, message] of [
+        [
+            "a wrong data length",
+            { type, system: "xg", parameter: "detune", part: 0, data: [8] }
+        ],
+        [
+            "a part parameter without a part",
+            { type, system: "xg", parameter: "partEQBass", data: [0x40] }
+        ],
+        [
+            "a part outside the port's group",
+            {
+                type,
+                system: "xg",
+                parameter: "partEQBass",
+                part: 70,
+                data: [0x40]
+            }
+        ],
+        [
+            "a data byte above 127",
+            { type, system: "xg", parameter: "multiEQType", data: [0x80] }
+        ],
+        [
+            "an A/D part above 63",
+            {
+                type,
+                system: "xg",
+                parameter: "adVolume",
+                adPart: 0x50,
+                data: [0x64]
+            }
+        ],
+        [
+            "a GS part parameter without a part",
+            { type, system: "gs", parameter: "rxPanpot", data: [0] }
+        ],
+        [
+            "a GS wrong data length",
+            { type, system: "gs", parameter: "partialReserve", data: [0] }
+        ],
+        [
+            "a GS data byte above 127",
+            { type, system: "gs", parameter: "rxPanpot", part: 0, data: [0x80] }
+        ],
+        [
+            "an XG name in a GS entry",
+            { type, system: "gs", parameter: "detune", part: 0, data: [0] }
+        ],
+        [
+            "a device port the sender can't reach",
+            {
+                type,
+                system: "gs",
+                parameter: "partialReserve",
+                devicePort: 5,
+                data: RESERVE
+            }
+        ],
+        [
+            "a partial reserve without a device port",
+            { type, system: "gs", parameter: "partialReserve", data: RESERVE }
+        ]
+    ] satisfies [string, AnalyzedMessage.Encodable][]) {
+        test(name, () => {
+            expect(() => MIDIUtils.fromAnalyzedMessage(message)).toThrow();
+        });
+    }
+});
 
-// 4. The synthesizer passes it by: nothing logged as unsupported or unrecognized, the snapshot stays the same
-{
+test("the synthesizer passes them by, without a log about it or a change in the snapshot", () => {
     const synth = new SpessaSynthProcessor(44_100);
     synth.systemExclusive(xg(0x00, 0x00, 0x7e, 0x00));
     const before = JSON.stringify(synth.getSnapshot());
@@ -243,21 +293,13 @@ function checkIgnored(
         synth.systemExclusive(syx);
     SpessaLog.setLogLevel(false, false, false);
     SpessaLog.logFunctions.info = info;
-    check(
-        logs.every(
-            (l) => !l.includes("Unsupported") && !l.includes("Other With Data")
-        ),
-        "synth: no unsupported or unrecognized log",
-        logs.join("\n")
+    expect(logs.filter((l) => /Unsupported|Other With Data/.test(l))).toEqual(
+        []
     );
-    check(
-        JSON.stringify(synth.getSnapshot()) === before,
-        "synth: snapshot unchanged"
-    );
-}
+    expect(JSON.stringify(synth.getSnapshot())).toBe(before);
+});
 
-// 5. The state tracker applies it and no part changes
-{
+test("the state tracker applies them and no part changes", () => {
     const midi = new MIDIBuilder({ name: "ignored", format: 1 });
     midi.addTrack("track 1");
     midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
@@ -280,310 +322,191 @@ function checkIgnored(
         before = state();
         const result = tracker.process(e, track);
         checked = true;
-        check(
-            result.sysExAction === "apply",
-            "tracker: sysExAction apply",
-            String(result.sysExAction)
-        );
-        check(
-            result.analyzed.length === 1 &&
-                result.analyzed[0].type === "Ignored Param",
-            "tracker: analyzed as Ignored Param",
-            JSON.stringify(result.analyzed)
-        );
-        check(
-            result.parts.length === 0,
-            "tracker: no part reached",
-            JSON.stringify(result.parts)
-        );
-        check(state() === before, "tracker: no part state changed");
+        expect(result).toMatchObject({
+            sysExAction: "apply",
+            analyzed: [{ type: "Ignored Param" }],
+            parts: []
+        });
+        expect(state()).toBe(before);
     });
-    check(checked, "tracker: the message was found");
-}
+    expect(checked, "the message is in the song").toBe(true);
+});
 
-// 6. XG SCALE TUNING decodes to Scale Tuning like the GS one and writes back as XG when the preferred system is XG.
-// The synthesizer plays it.
-{
+describe("XG SCALE TUNING decodes to Scale Tuning like the GS one", () => {
     const syx = xg(0x08, 0x00, 0x41, 0x40 + 20);
-    const results = MIDIUtils.analyzeSysEx(syx);
-    const result = results[0];
-    check(
-        results.length === 1 &&
-            result.type === "Scale Tuning" &&
-            result.part === 0 &&
-            result.note === 0 &&
-            result.value === 20,
-        "XG scale tuning C: one Scale Tuning",
-        JSON.stringify(results)
-    );
-    const b = MIDIUtils.analyzeSysEx(xg(0x08, 0x02, 0x4c, 0x40 - 10))[0];
-    check(
-        b.type === "Scale Tuning" &&
-            b.part === 2 &&
-            b.note === 11 &&
-            b.value === -10,
-        "XG scale tuning B: note 11, -10 cents",
-        JSON.stringify(b)
-    );
-    if (result.type === "Scale Tuning") {
+
+    test("the note and the cents are read", () => {
+        expect(MIDIUtils.analyzeSysEx(syx)).toMatchObject([
+            { type: "Scale Tuning", part: 0, note: 0, value: 20 }
+        ]);
+        expect(
+            MIDIUtils.analyzeSysEx(xg(0x08, 0x02, 0x4c, 0x40 - 10))
+        ).toMatchObject([
+            { type: "Scale Tuning", part: 2, note: 11, value: -10 }
+        ]);
+    });
+
+    test("it writes back as XG when the preferred system is XG, and as GS by default", () => {
+        const [result] = MIDIUtils.analyzeSysEx(
+            syx
+        ) as AnalyzedMessage.Encodable[];
         const asXG = MIDIUtils.fromAnalyzedMessage(result, {
             preferredSystem: "xg",
             deviceID: 0x10
         });
-        check(
-            asXG.length === 1 && hex(asXG[0].data) === hex(syx),
-            "XG scale tuning: encodes back as XG",
-            asXG.map((e) => hex(e.data)).join(", ")
-        );
-        // The GS form is the default, part 0 is GS part 1 (40 11 40)
+        expect(asXG.map((e) => hex(e.data))).toEqual([hex(syx)]);
+        // Part 0 is GS part 1 (40 11 40)
         const asGS = MIDIUtils.fromAnalyzedMessage(result);
-        check(
-            asGS.length === 1 &&
-                hex(asGS[0].data.slice(0, 8)) === "41 10 42 12 40 11 40 54",
-            "XG scale tuning: GS form by default",
-            asGS.map((e) => hex(e.data)).join(", ")
-        );
-    }
-    const synth = new SpessaSynthProcessor(44_100);
-    synth.systemExclusive(xg(0x00, 0x00, 0x7e, 0x00));
-    const before = synth.getSnapshot().midiChannels[0].octaveTuning[60];
-    synth.systemExclusive(syx);
-    const after = synth.getSnapshot().midiChannels[0].octaveTuning[60];
-    check(
-        after - before === 20,
-        "XG scale tuning C +20: key 60 of channel 0 is 20 cents higher",
-        `${before} -> ${after}`
-    );
-}
-
-// 7. The GS parameters without sound
-{
-    // The message without F0, with the checksum and F7
-    const gsMsg = (a1: number, a2: number, a3: number, ...data: number[]) =>
-        MIDIUtils.gs(a1, a2, a3, data);
-    checkIgnored("GS Rx PROGRAM CHANGE off", gsMsg(0x40, 0x11, 0x05, 0), {
-        system: "gs",
-        parameter: "rxProgramChange",
-        part: 0,
-        data: [0]
+        expect(asGS.map((e) => hex(e.data.slice(0, 8)))).toEqual([
+            "41 10 42 12 40 11 40 54"
+        ]);
     });
-    check(
-        hex(gsMsg(0x40, 0x11, 0x05, 0)) === "41 10 42 12 40 11 05 00 2a f7",
-        "GS Rx PROGRAM CHANGE: the example bytes",
-        hex(gsMsg(0x40, 0x11, 0x05, 0))
-    );
+
+    test("the synthesizer plays it", () => {
+        const synth = new SpessaSynthProcessor(44_100);
+        synth.systemExclusive(xg(0x00, 0x00, 0x7e, 0x00));
+        const tuning = () =>
+            synth.getSnapshot().midiChannels[0].octaveTuning[60];
+        const before = tuning();
+        synth.systemExclusive(syx);
+        expect(tuning() - before).toBe(20);
+    });
+});
+
+describe("the GS parameters without sound", () => {
+    test("Rx PROGRAM CHANGE off", () => {
+        const syx = gsMsg(0x40, 0x11, 0x05, 0);
+        expect(hex(syx), "the example bytes").toBe(
+            "41 10 42 12 40 11 05 00 2a f7"
+        );
+        checkIgnored(syx, {
+            system: "gs",
+            parameter: "rxProgramChange",
+            part: 0,
+            data: [0]
+        });
+    });
+
     // GS part 11 (0x1A) is channel 10
-    checkIgnored(
-        "GS keyboard range low, part 11",
-        gsMsg(0x40, 0x1a, 0x1d, 0x24),
-        {
+    test("keyboard range low, part 11", () => {
+        checkIgnored(gsMsg(0x40, 0x1a, 0x1d, 0x24), {
             parameter: "keyboardRangeLow",
             part: 10,
             data: [0x24]
-        }
-    );
-    checkIgnored("GS keyboard range high", gsMsg(0x40, 0x10, 0x1e, 0x60), {
-        parameter: "keyboardRangeHigh",
-        part: 9,
-        data: [0x60]
-    });
-    checkIgnored("GS output assign", gsMsg(0x40, 0x41, 0x21, 2), {
-        parameter: "outputAssign",
-        part: 0,
-        data: [2]
-    });
-    // Block B from port 0 reaches the parts of port 1
-    checkIgnored("GS Rx PANPOT, block B", gsMsg(0x50, 0x11, 0x0d, 0), {
-        parameter: "rxPanpot",
-        part: 16,
-        data: [0]
-    });
-    checkIgnored(
-        "GS Rx PANPOT, block B from port 1",
-        gsMsg(0x50, 0x11, 0x0d, 0),
-        { parameter: "rxPanpot", part: 0, data: [0] },
-        1
-    );
-    // Block B from position 2 of a group reaches nothing at all
-    const dropped = MIDIUtils.analyzeSysEx(gsMsg(0x50, 0x11, 0x0d, 0), 2);
-    check(
-        dropped.length === 1 && dropped[0].type === "Other With Data",
-        "GS Rx PANPOT, block B from port 2: Other With Data",
-        JSON.stringify(dropped)
-    );
-    const reserve = [10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0];
-    checkIgnored("GS partial reserve", gsMsg(0x40, 0x01, 0x10, ...reserve), {
-        system: "gs",
-        parameter: "partialReserve",
-        data: reserve
-    });
-    // The SC-55 REVERB SEND LEVEL TO CHORUS reaches one device port like PARTIAL RESERVE
-    checkIgnored("GS reverb send to chorus", gsMsg(0x40, 0x01, 0x36, 0x20), {
-        system: "gs",
-        parameter: "reverbSendToChorus",
-        devicePort: 0,
-        data: [0x20]
-    });
-    checkIgnored(
-        "GS reverb send to chorus, block B",
-        gsMsg(0x50, 0x01, 0x36, 0x20),
-        { parameter: "reverbSendToChorus", devicePort: 1, data: [0x20] }
-    );
-    // Rx BANK SELECT stays a decoded value only
-    checkIgnored("GS Rx BANK SELECT", gsMsg(0x40, 0x12, 0x23, 0), {
-        parameter: "rxBankSelect",
-        part: 1,
-        data: [0]
-    });
-    checkIgnored("GS Rx BANK SELECT LSB", gsMsg(0x40, 0x12, 0x24, 1), {
-        parameter: "rxBankSelectLSB",
-        part: 1,
-        data: [1]
+        });
     });
 
-    // Every receive switch a GS bulk dump emits (40 1x 03-12) is decoded for every part
-    const names = [
-        "rxPitchBend",
-        "rxChannelPressure",
-        "rxProgramChange",
-        "rxControlChange",
-        "rxPolyPressure",
-        "rxNoteMessage",
-        "rxRPN",
-        "rxNRPN",
-        "rxModulation",
-        "rxVolume",
-        "rxPanpot",
-        "rxExpression",
-        "rxHold1",
-        "rxPortamento",
-        "rxSostenuto",
-        "rxSoft"
-    ];
-    let allDecoded = true;
-    for (let part = 0; part < 16; part++)
-        for (let i = 0; i < 16; i++) {
-            const syx = gsMsg(0x40, 0x10 | part, 0x03 + i, 1);
-            const result = MIDIUtils.analyzeSysEx(syx)[0];
-            const back =
-                result.type === "Ignored Param"
-                    ? MIDIUtils.fromAnalyzedMessage(result)
-                    : [];
-            if (
-                result.type !== "Ignored Param" ||
-                result.parameter !== names[i] ||
-                !("part" in result) ||
-                back.length !== 1 ||
-                hex(back[0].data) !== hex(syx)
-            )
-                allDecoded = false;
-        }
-    check(
-        allDecoded,
-        "GS: the 16 receive switches of the 16 parts decode and encode"
-    );
+    test("keyboard range high", () => {
+        checkIgnored(gsMsg(0x40, 0x10, 0x1e, 0x60), {
+            parameter: "keyboardRangeHigh",
+            part: 9,
+            data: [0x60]
+        });
+    });
 
-    // Cut off, or a data byte above 127
-    for (const [name, syx] of [
-        ["partial reserve cut off", gsMsg(0x40, 0x01, 0x10, 1, 2, 3)],
-        ["no data", [0x41, 0x10, 0x42, 0x12, 0x40, 0x11, 0x05]],
-        ["unnamed byte 40 1x 25", gsMsg(0x40, 0x11, 0x25, 0)]
-    ] as const) {
-        const results = MIDIUtils.analyzeSysEx([...syx]);
-        check(
-            results.length === 1 && results[0].type === "Other With Data",
-            `GS ${name}: Other With Data`,
-            JSON.stringify(results)
+    test("output assign", () => {
+        checkIgnored(gsMsg(0x40, 0x41, 0x21, 2), {
+            parameter: "outputAssign",
+            part: 0,
+            data: [2]
+        });
+    });
+
+    test("Rx PANPOT, block B from port 0 reaches the parts of port 1", () => {
+        checkIgnored(gsMsg(0x50, 0x11, 0x0d, 0), {
+            parameter: "rxPanpot",
+            part: 16,
+            data: [0]
+        });
+    });
+
+    test("Rx PANPOT, block B from port 1 reaches the parts of port 0", () => {
+        checkIgnored(
+            gsMsg(0x50, 0x11, 0x0d, 0),
+            { parameter: "rxPanpot", part: 0, data: [0] },
+            1
         );
-    }
-
-    const throwsGS = (name: string, message: AnalyzedMessage.Encodable) => {
-        let threw = false;
-        try {
-            MIDIUtils.fromAnalyzedMessage(message);
-        } catch {
-            threw = true;
-        }
-        check(threw, `encoder refuses ${name}`);
-    };
-    throwsGS("a GS part parameter without a part", {
-        type: "Ignored Param",
-        system: "gs",
-        parameter: "rxPanpot",
-        data: [0]
-    });
-    throwsGS("a GS wrong data length", {
-        type: "Ignored Param",
-        system: "gs",
-        parameter: "partialReserve",
-        data: [0]
-    });
-    throwsGS("a GS data byte above 127", {
-        type: "Ignored Param",
-        system: "gs",
-        parameter: "rxPanpot",
-        part: 0,
-        data: [0x80]
-    });
-    throwsGS("an XG name in a GS entry", {
-        type: "Ignored Param",
-        system: "gs",
-        parameter: "detune",
-        part: 0,
-        data: [0]
     });
 
-    // PARTIAL RESERVE reaches the 16 parts of one device port: block A the sender's, block B the other of the pair
-    checkIgnored(
-        "GS partial reserve, device port",
-        gsMsg(0x40, 0x01, 0x10, ...reserve),
-        {
-            devicePort: 0
-        }
-    );
-    checkIgnored(
-        "GS partial reserve, block B",
-        gsMsg(0x50, 0x01, 0x10, ...reserve),
-        { devicePort: 1, data: reserve }
-    );
-    checkIgnored(
-        "GS partial reserve, block B from port 1",
-        gsMsg(0x50, 0x01, 0x10, ...reserve),
-        { devicePort: 0 },
-        1
-    );
-    checkIgnored(
-        "GS partial reserve from port 3",
-        gsMsg(0x40, 0x01, 0x10, ...reserve),
-        { devicePort: 3 },
-        3
-    );
-    throwsGS("a device port the sender can't reach", {
-        type: "Ignored Param",
-        system: "gs",
-        parameter: "partialReserve",
-        devicePort: 5,
-        data: reserve
-    });
-    throwsGS("a partial reserve without a device port", {
-        type: "Ignored Param",
-        system: "gs",
-        parameter: "partialReserve",
-        data: reserve
+    // The SC-55 REVERB SEND LEVEL TO CHORUS reaches one device port like PARTIAL RESERVE
+    test("reverb send to chorus", () => {
+        checkIgnored(gsMsg(0x40, 0x01, 0x36, 0x20), {
+            system: "gs",
+            parameter: "reverbSendToChorus",
+            devicePort: 0,
+            data: [0x20]
+        });
+        // Block B
+        checkIgnored(gsMsg(0x50, 0x01, 0x36, 0x20), {
+            parameter: "reverbSendToChorus",
+            devicePort: 1,
+            data: [0x20]
+        });
     });
 
-    // The synthesizer passes it by: the part still takes the program change with Rx PROGRAM CHANGE off
-    const synth = new SpessaSynthProcessor(44_100);
-    synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00]));
-    synth.systemExclusive(gsMsg(0x40, 0x11, 0x05, 0));
-    synth.systemExclusive(gsMsg(0x40, 0x11, 0x06, 0));
-    synth.systemExclusive(gsMsg(0x40, 0x01, 0x10, ...reserve));
-    synth.programChange(0, 5);
-    check(
-        synth.midiChannels[0].patch.program === 5,
-        "synth: Rx PROGRAM CHANGE off still changes the program",
-        String(synth.midiChannels[0].patch.program)
-    );
-}
+    test("Rx BANK SELECT stays a decoded value only", () => {
+        checkIgnored(gsMsg(0x40, 0x12, 0x23, 0), {
+            parameter: "rxBankSelect",
+            part: 1,
+            data: [0]
+        });
+        checkIgnored(gsMsg(0x40, 0x12, 0x24, 1), {
+            parameter: "rxBankSelectLSB",
+            part: 1,
+            data: [1]
+        });
+    });
 
-finish("ignored_param_test");
+    test("PARTIAL RESERVE reaches the 16 parts of one device port: block A the sender's, block B the other of the pair", () => {
+        const [blockA, blockB] = [0x40, 0x50].map((block) =>
+            gsMsg(block, 0x01, 0x10, ...RESERVE)
+        );
+        const expected = {
+            system: "gs",
+            parameter: "partialReserve",
+            data: RESERVE
+        };
+        checkIgnored(blockA, { ...expected, devicePort: 0 });
+        checkIgnored(blockA, { ...expected, devicePort: 3 }, 3);
+        checkIgnored(blockB, { ...expected, devicePort: 1 });
+        checkIgnored(blockB, { ...expected, devicePort: 0 }, 1);
+    });
+
+    test("every receive switch a GS bulk dump emits (40 1x 03-12) is decoded and encoded for every part", () => {
+        const names = [
+            "rxPitchBend",
+            "rxChannelPressure",
+            "rxProgramChange",
+            "rxControlChange",
+            "rxPolyPressure",
+            "rxNoteMessage",
+            "rxRPN",
+            "rxNRPN",
+            "rxModulation",
+            "rxVolume",
+            "rxPanpot",
+            "rxExpression",
+            "rxHold1",
+            "rxPortamento",
+            "rxSostenuto",
+            "rxSoft"
+        ];
+        for (let part = 0; part < 16; part++)
+            for (const [i, parameter] of names.entries())
+                checkIgnored(gsMsg(0x40, 0x10 | part, 0x03 + i, 1), {
+                    parameter,
+                    // Part 10 comes first in GS
+                    part: part === 0 ? 9 : part < 10 ? part - 1 : part
+                });
+    });
+
+    test("the synthesizer passes them by: a part still takes the program change with Rx PROGRAM CHANGE off", () => {
+        const synth = new SpessaSynthProcessor(44_100);
+        synth.systemExclusive(MIDIUtils.gs(0x40, 0x00, 0x7f, [0x00]));
+        synth.systemExclusive(gsMsg(0x40, 0x11, 0x05, 0));
+        synth.systemExclusive(gsMsg(0x40, 0x11, 0x06, 0));
+        synth.systemExclusive(gsMsg(0x40, 0x01, 0x10, ...RESERVE));
+        synth.programChange(0, 5);
+        expect(synth.midiChannels[0].patch.program).toBe(5);
+    });
+});
