@@ -1,6 +1,4 @@
-import { finish } from "../../utils/check";
-import { checkTypes, REVERB } from "./effect_runs";
+// Assertion tests for the types of the XG reverb block.
+import { REVERB, testTypes } from "./effect_runs";
 
-checkTypes(REVERB);
-
-finish("xg_effects/reverb_test");
+testTypes(REVERB);

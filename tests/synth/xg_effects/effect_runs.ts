@@ -1,4 +1,5 @@
 // Plays tones through the XG effect blocks, for the tests in this folder
+import { describe, expect, test } from "vitest";
 import {
     DefaultXGChorus,
     DefaultXGInsertion,
@@ -7,7 +8,7 @@ import {
     type XGEffectBlock
 } from "../../../src";
 import { XG_EFFECT_TYPES } from "../../../src/synthesizer/audio_engine/effects/xg/implementation/dsp/effect_list";
-import { checkQuiet } from "../../utils/check";
+import { XGNoEffect } from "../../../src/synthesizer/audio_engine/effects/xg/implementation/dsp/effects/no_effect";
 
 const QUANTUM = 128;
 // Tones over a few octaves, the same at every rate
@@ -22,16 +23,25 @@ type Process = (
 
 interface Setup {
     name: string;
-    types: number[];
+    // The types with their names, without NO EFFECT
+    types: [number, string][];
     create: (rate: number) => { block: XGEffectBlock; process: Process };
 }
+
+const typesOf = (block: keyof typeof XG_EFFECT_TYPES) =>
+    [...XG_EFFECT_TYPES[block]]
+        .filter(([, constructor]) => constructor !== XGNoEffect)
+        .map(([type, { name }]): [number, string] => [
+            type,
+            `${type.toString(16).padStart(4, "0")} ${name.replace("XG", "")}`
+        ]);
 
 // What a block sends to the other blocks, which the test does not look at
 const sends = new Float32Array(QUANTUM);
 
 function insertionSetup(
     name: string,
-    types: number[],
+    types: [number, string][],
     Constructor: typeof DefaultXGVariation | typeof DefaultXGInsertion
 ): Setup {
     return {
@@ -53,7 +63,7 @@ function insertionSetup(
 
 export const REVERB: Setup = {
     name: "reverb",
-    types: [...XG_EFFECT_TYPES.reverb.keys()],
+    types: typesOf("reverb"),
     create: (rate) => {
         const block = new DefaultXGReverb(rate, QUANTUM);
         return {
@@ -66,7 +76,7 @@ export const REVERB: Setup = {
 };
 export const CHORUS: Setup = {
     name: "chorus",
-    types: [...XG_EFFECT_TYPES.chorus.keys()],
+    types: typesOf("chorus"),
     create: (rate) => {
         const block = new DefaultXGChorus(rate, QUANTUM);
         return {
@@ -88,7 +98,7 @@ export const CHORUS: Setup = {
 };
 export const VARIATION: Setup = {
     name: "variation (system)",
-    types: [...XG_EFFECT_TYPES.variation.keys()],
+    types: typesOf("variation"),
     create: (rate) => {
         const block = new DefaultXGVariation(rate, QUANTUM);
         return {
@@ -112,12 +122,12 @@ export const VARIATION: Setup = {
 };
 export const VARIATION_INSERTION = insertionSetup(
     "variation (insertion)",
-    [...XG_EFFECT_TYPES.variation.keys()],
+    typesOf("variation"),
     DefaultXGVariation
 );
 export const INSERTION = insertionSetup(
     "insertion",
-    [...XG_EFFECT_TYPES.insertion.keys()],
+    typesOf("insertion"),
     DefaultXGInsertion
 );
 // One second of the tones for each sample rate. Making them takes longer than most effects, so it's done once
@@ -203,44 +213,56 @@ export function render(
 export const decibels = (ratio: number) => 20 * Math.log10(ratio);
 
 /**
- * Checks every type of a block: the output stays finite and bounded, also with every parameter at its lowest
- * and highest value, the tails die out and 44.1 and 48 kHz are equally loud.
+ * Makes the tests that every type of a block has to pass.
  */
-export function checkTypes(setup: Setup) {
-    for (const type of setup.types) {
-        const name = `${setup.name}, type ${type.toString(16).padStart(4, "0")}`;
-        const levels = new Array<number>();
-        for (const rate of [44_100, 48_000]) {
-            const { block, process } = setup.create(rate);
-            block.setType(type);
-            const { peak, level } = render(process, rate, 8, 1);
-            checkQuiet(peak < 4, `${name}: peak ${peak} at ${rate} Hz`);
-            const playing = level(0.5, 1);
-            const tail = level(7.5, 8);
-            // CANYON has the longest default decay, about 12 s
-            checkQuiet(
-                tail <= 0.03 * playing,
-                `${name}: ${decibels(tail / playing).toFixed(1)} dB left after 7 s`
-            );
-            levels.push(playing);
-        }
-        if (levels[0] > 0) {
-            const difference = decibels(levels[1] / levels[0]);
-            checkQuiet(
-                Math.abs(difference) < 1,
-                `${name}: 48 kHz is ${difference.toFixed(2)} dB over 44.1 kHz`
-            );
-        }
-        // Values outside of a parameter's range are clamped to it
-        for (const value of [0, 127, 16_383]) {
-            const { block, process } = setup.create(48_000);
-            block.setType(type);
-            for (let i = 0; i < 16; i++) block.setParameter(i, value);
-            const { peak } = render(process, 48_000, 0.5, 0.5);
-            checkQuiet(
-                peak < 30,
-                `${name}: peak ${peak} with every parameter at ${value}`
-            );
-        }
-    }
+export function testTypes({ name: blockName, types, create }: Setup) {
+    describe(`in the ${blockName} block, a type`, () => {
+        describe("dies out, and is as loud at 44.1 kHz as at 48 kHz:", () => {
+            for (const [type, name] of types)
+                test(name, () => {
+                    const levels = new Array<number>();
+                    for (const rate of [44_100, 48_000]) {
+                        const { block, process } = create(rate);
+                        block.setType(type);
+                        const { peak, level } = render(process, rate, 8, 1);
+                        expect(peak, `${rate} Hz`).toBeLessThan(4);
+                        const playing = level(0.5, 1);
+                        // CANYON has the longest default decay, about 12 s
+                        expect(
+                            level(7.5, 8) / playing,
+                            `${rate} Hz`
+                        ).toBeLessThan(0.03);
+                        levels.push(playing);
+                    }
+                    expect(decibels(levels[1] / levels[0])).toBeNear(0, 1);
+                });
+        });
+
+        // Values outside of the range of a parameter are clamped to it
+        describe("has a limited level with all parameters at 0, 127 or 16383:", () => {
+            for (const [type, name] of types)
+                test(name, () => {
+                    for (const value of [0, 127, 16_383])
+                        expect(
+                            peakWithAll(create(48_000), type, value, 0.5),
+                            `all at ${value}`
+                        ).toBeLessThan(30);
+                });
+        });
+    });
+}
+
+/**
+ * The highest point of the sound with the same value in all parameters.
+ */
+export function peakWithAll(
+    { block, process }: ReturnType<Setup["create"]>,
+    type: number,
+    value: number,
+    seconds: number,
+    rate = 48_000
+) {
+    block.setType(type);
+    for (let i = 0; i < 16; i++) block.setParameter(i, value);
+    return render(process, rate, seconds, 0.5).peak;
 }

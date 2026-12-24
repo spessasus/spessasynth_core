@@ -1,6 +1,4 @@
-import { finish } from "../../utils/check";
-import { checkTypes, CHORUS } from "./effect_runs";
+// Assertion tests for the types of the XG chorus block.
+import { CHORUS, testTypes } from "./effect_runs";
 
-checkTypes(CHORUS);
-
-finish("xg_effects/chorus_test");
+testTypes(CHORUS);

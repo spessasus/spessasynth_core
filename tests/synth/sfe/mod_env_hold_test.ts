@@ -2,10 +2,10 @@
 import { expect, test } from "vitest";
 import {
     GeneratorLimits,
+    GENERATORS_AMOUNT,
     type GeneratorType,
     GeneratorTypes
 } from "../../../src";
-import { GENERATORS_AMOUNT } from "../../../src/soundbank/basic_soundbank/generator_types";
 import {
     MOD_ENV_2_GENERATORS,
     ModulationEnvelope

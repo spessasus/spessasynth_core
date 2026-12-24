@@ -95,6 +95,22 @@ describe("refreshPresets after a change in the bank", () => {
         expect(controllerValue(synth, 0, MIDIControllers.mainVolume)).toBe(50);
     });
 
+    test("keeps the kit that XG channel 10 plays when the bank MSB 126 has none", () => {
+        const synth = synthWith(
+            bankOfPatches([
+                [0, 0, 1, false],
+                [127, 0, 0, false],
+                [127, 0, 16, false]
+            ])
+        );
+        synth.systemExclusive(XG_ON);
+        synth.controllerChange(9, MIDIControllers.bankSelect, 126);
+        synth.programChange(9, 16);
+        expect(presetOf(synth, 9)).toBe("127:0:16");
+        synth.refreshPresets();
+        expect(presetOf(synth, 9)).toBe("127:0:16");
+    });
+
     test("only tells the host about the new list", () => {
         const bank = makeBank(sineSample());
         const synth = synthWith(bank);
