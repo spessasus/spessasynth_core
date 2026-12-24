@@ -47,7 +47,7 @@ jobs:
                     - name: soundbank
                       folders: tests/soundbank tests/utils
                     - name: synth
-                      folders: tests/synth
+                      folders: tests/synth tests/sequencer
                     # Without the slash it would match tests/soundbank too
                     - name: sound
                       folders: tests/sound/

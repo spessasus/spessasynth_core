@@ -2,7 +2,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
     test: {
-        include: ["tests/{midi,soundbank,synth,utils,sound}/**/*_test.ts"],
+        include: [
+            "tests/{midi,sequencer,soundbank,synth,utils,sound}/**/*_test.ts"
+        ],
         setupFiles: ["tests/utils/matchers.ts"],
         // Rendering is heavy, this keeps a laptop usable
         maxWorkers: process.env.CI ? undefined : 3,
