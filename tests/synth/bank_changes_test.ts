@@ -125,6 +125,31 @@ describe("refreshPresets after a change in the bank", () => {
     });
 });
 
+// An SFX kit that moved to 127 would hide the drum kit there
+test.each([
+    [1, ["1:0", "120:0", "126:0", "126:1", "126:126", "127:0"]],
+    [3, ["3:0", "120:0", "126:0", "126:1", "127:0"]]
+])(
+    "a bank offset of %i moves everything but the XG drum kits",
+    (offset, expected) => {
+        const synth = synthWith();
+        const kits = bankOfPatches([
+            [0, 0, 0, false],
+            [120, 0, 0, false],
+            // Melodic, on 128 it can't be selected anymore
+            [125, 0, 126, false],
+            [126, 0, 0, false],
+            [126, 0, 1, false],
+            [127, 0, 0, false]
+        ]);
+        synth.soundBankManager.addSoundBank(kits, "main", offset);
+        const places = synth.soundBankManager.presetList
+            .filter((p) => !p.isGMGSDrum)
+            .map((p) => `${p.bankMSB}:${p.program}`);
+        expect(new Set(places)).toEqual(new Set(expected));
+    }
+);
+
 describe("another sound bank", () => {
     test("tells the host the preset of every channel, also of a locked one", () => {
         const synth = synthWith(makeBank(sineSample()));

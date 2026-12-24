@@ -100,7 +100,7 @@ export function correctBankOffsetInternal(
     }
 
     // The file's own bank offset is taken off first.
-    // The XG drum banks (120 and 127) never move, like in the sound bank manager
+    // The XG drum banks (120, 126 and 127) never move, like in the sound bank manager
     const getPreset: MIDIStateTrackerOptions["getPreset"] = (
         patch,
         system,
@@ -111,8 +111,7 @@ export function correctBankOffsetInternal(
                 ...patch,
                 bankMSB: BankSelectHacks.subtractBankOffset(
                     patch.bankMSB,
-                    mid.bankOffset,
-                    true
+                    mid.bankOffset
                 )
             },
             system,

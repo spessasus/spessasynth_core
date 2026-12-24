@@ -188,7 +188,7 @@ export class BankCorrector {
 
     /**
      * What the written file should select on a part: the preset the source tracker picked, at the bank offset.
-     * The presets are shifted like the sound bank manager does it, XG drum banks (120 and 127) stay.
+     * The presets are shifted like the sound bank manager does it, XG drum banks (120, 126 and 127) stay.
      * In a GM span that becomes GS it is the preset GM picked, which the GS file then selects with a bank.
      * @param part The part.
      * @param selected What the file selects on the part, for the banks that stay.
@@ -211,11 +211,7 @@ export class BankCorrector {
             const target = { ...selected, program: preset.program };
             return isSelectionByte(target) ? target : undefined;
         }
-        const msb = BankSelectHacks.addBankOffset(
-            preset.bankMSB,
-            bankOffset,
-            true
-        );
+        const msb = BankSelectHacks.addBankOffset(preset.bankMSB, bankOffset);
         // The protected XG drum part refuses a melodic bank, the file's selection stays
         if (!PartRules.acceptsBankMSB(false, system, part, msb))
             return undefined;
@@ -237,7 +233,7 @@ export class BankCorrector {
         if (
             !preset.isGMGSDrum &&
             bankOffset > 0 &&
-            !BankSelectHacks.isXGDrum(preset.bankMSB) &&
+            !BankSelectHacks.selectsXGDrumKit(preset.bankMSB) &&
             (isClamped || msb === 120 || msb === 126 || msb === 127)
         )
             this.warnOnce(

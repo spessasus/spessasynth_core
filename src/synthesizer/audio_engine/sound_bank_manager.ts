@@ -18,7 +18,7 @@ import { selectsUserDrumSet } from "../../midi/midi_tools/state_tracker/part_rul
 class SoundBankManagerPreset extends BasicPreset implements SynthesizerPatch {
     public constructor(p: BasicPreset, offset: number) {
         super(p.parentSoundBank, p.globalZone);
-        this.bankMSB = BankSelectHacks.addBankOffset(p.bankMSB, offset, true);
+        this.bankMSB = BankSelectHacks.addBankOffset(p.bankMSB, offset);
 
         this.name = p.name;
         this.bankLSB = p.bankLSB;
@@ -281,7 +281,7 @@ export class SoundBankManager {
                 // For RMIDI spec compliance.
                 if (
                     p.bankMSB + bankOffset > 127 &&
-                    !BankSelectHacks.isXGDrum(p.bankMSB)
+                    !BankSelectHacks.selectsXGDrumKit(p.bankMSB)
                 ) {
                     continue;
                 }

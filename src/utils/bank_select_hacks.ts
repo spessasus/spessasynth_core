@@ -42,7 +42,7 @@ export function isXGDrum(bankMSB: number) {
 
 /**
  * Checks if a program change on this bank selects an XG drum kit, the SFX kit (126) included.
- * Decides the XG drum setup of a part,
+ * Decides the XG drum setup of a part, and which banks a bank offset doesn't move,
  * unlike {@link isXGDrum} which is for the preset lookup.
  * Confirmed with syxg50
  */
@@ -75,24 +75,21 @@ export function requestsDrums(
     );
 }
 
-export function addBankOffset(
-    bankMSB: number,
-    bankOffset: number,
-    isXG: boolean
-) {
-    // Do not change XG drums (120 or 127)
-    return isXG && isXGDrum(bankMSB)
+/**
+ * Moves the bank of a preset by the offset of its sound bank.
+ * The XG drum kits stay, since XG only finds them on their own banks.
+ */
+export function addBankOffset(bankMSB: number, bankOffset: number) {
+    return selectsXGDrumKit(bankMSB)
         ? bankMSB
         : Math.min(bankMSB + bankOffset, 127);
 }
 
-export function subtractBankOffset(
-    bankMSB: number,
-    bankOffset: number,
-    isXG: boolean
-) {
-    // Do not change XG drums (120 or 127)
-    return isXG && isXGDrum(bankMSB)
+/**
+ * The reverse of {@link addBankOffset}.
+ */
+export function subtractBankOffset(bankMSB: number, bankOffset: number) {
+    return selectsXGDrumKit(bankMSB)
         ? bankMSB
         : Math.max(0, bankMSB - bankOffset);
 }

@@ -740,6 +740,24 @@ describe("a drum part", () => {
         expect(play(written, bank)).toEqual(play(midi, bank));
     });
 
+    test("keeps its kit when the bank has an SFX kit too", () => {
+        const kits = bankOfPatches([...COMMON_PATCHES, [126, 0, 0, false]]);
+        const midi = midiFile([0], (m) => {
+            m.systemExclusive(0, 1, XG_ON);
+            addNote(m, 20, 100, 1, 9);
+            m.controllerChange(200, 1, 9, MIDIControllers.bankSelect, 126);
+            m.programChange(200, 1, 9, 0);
+            addNote(m, 210, 300, 1, 9);
+        });
+        expect(playedPresets(midi, kits)).toEqual([
+            "part 9: 127:0:0",
+            "part 9: 126:0:0"
+        ]);
+        const written = writeAndRead(midi, 1, kits);
+        expect(eventsOf(written, 1)).toEqual(eventsOf(midi, 1));
+        expectSamePlayback(midi, written, kits);
+    });
+
     // The program change became the one of the fallback kit, but the part keeps program 25 for the melodic mode
     test("that turns melodic gets its own program again", () => {
         const embedded = bankOfPatches([
