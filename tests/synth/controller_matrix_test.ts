@@ -9,7 +9,13 @@ import {
 } from "../../src";
 import { frequency, levelDb } from "../utils/measure_audio";
 import { GS_RESET } from "../utils/midi_file";
-import { makeBank, note, renderLeft, sineSample } from "../utils/render_bank";
+import {
+    makeBank,
+    note,
+    renderLeft,
+    sineSample,
+    synthWith
+} from "../utils/render_bank";
 
 type Step = (synth: SpessaSynthProcessor) => void;
 // The parameters of part 1
@@ -93,6 +99,14 @@ describe("GS", () => {
             }
         );
         expect(pitch).toBeNear(-36, 0.05);
+    });
+
+    // The table has a row for CC1, whichever controller that is
+    test("CC1 CONTROLLER NUMBER takes the value that its controller has already", async () => {
+        const pitch = await pitchAfter(gs(0x40, 0x58), cc(20, 127), (synth) => {
+            synth.systemExclusive(MIDIUtils.gs(0x40, 0x11, 0x1f, [20]));
+        });
+        expect(pitch).toBeNear(24, 0.05);
     });
 
     // Verified on an SC-88Pro
@@ -192,5 +206,29 @@ describe("XG", () => {
         expect(halfwayDown).toBeNear(-48, 0.15);
         const down = await levelAfter(xg(0x5c, 0), cc(16, 127));
         expect(down).toBeLessThan(-60);
+    });
+});
+
+describe("a snapshot", () => {
+    // Of another synthesizer after the steps
+    const apply =
+        (...steps: Step[]): Step =>
+        (synth) => {
+            const other = synthWith(sine);
+            for (const step of steps) step(other);
+            // It goes through postMessage in the browser
+            synth.applySnapshot(structuredClone(other.getSnapshot()));
+        };
+
+    test.each([
+        ["GS", 5.95, [gs(0x02, 127), cc(1, 127)]],
+        ["XG", 5.91, [xg(0x5c, 127), cc(16, 127)]]
+    ])("brings the one of %s with it", async (_, change, steps) => {
+        expect(await levelAfter(apply(...steps))).toBeNear(change, 0.1);
+    });
+
+    test("without one turns it off", async () => {
+        const change = await levelAfter(gs(0x02, 127), apply(cc(1, 127)));
+        expect(change).toBeNear(0, 0.1);
     });
 });

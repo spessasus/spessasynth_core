@@ -99,3 +99,20 @@ describe("with a budget", () => {
         expect(limited.left).toEqual(free.left);
     });
 });
+
+test("the samples of a removed bank don't count, unless it's still there under another ID", () => {
+    const sameBank = SoundBankLoader.fromArrayBuffer(file);
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        decodedSampleBudget: BUDGET
+    });
+    const { soundBankManager } = synth;
+    soundBankManager.addSoundBank(sameBank, "main");
+    soundBankManager.addSoundBank(sameBank, "other");
+    synth.noteOn(0, 60, 100);
+    const oneSample = SAMPLE_RATE * Float32Array.BYTES_PER_ELEMENT;
+    expect(synth.decodedSampleBytes).toBe(oneSample);
+    soundBankManager.deleteSoundBank("other");
+    expect(synth.decodedSampleBytes).toBe(oneSample);
+    soundBankManager.deleteSoundBank("main");
+    expect(synth.decodedSampleBytes).toBe(0);
+});

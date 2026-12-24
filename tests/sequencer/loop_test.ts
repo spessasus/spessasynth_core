@@ -149,12 +149,16 @@ describe("a pause after the last event, before the loop end", () => {
 // Such a jump doesn't reset or seek
 describe("a soft loop", () => {
     // CC 111 is the loop start of RPG Maker. It comes after the port event, so the jump doesn't play that again
-    test("puts the tracks back on the ports they have at the loop start", () => {
+    test.each([
+        ["first port", 0, 1],
+        ["port at the loop start", 1, 0]
+    ])("puts the tracks back on their %s", (_, atStart, later) => {
         const midi = midiFile([0], (m) => {
+            if (atStart) addPort(m, 3, 1, atStart);
             m.controllerChange(5, 1, 0, 111, 0);
             m.programChange(10, 1, 0, 10);
             addNote(m, 20, 500, 1, 0);
-            addPort(m, 960, 1, 1);
+            addPort(m, 960, 1, later);
             m.programChange(970, 1, 0, 30);
             addNote(m, 980, 1440, 1, 0, 62);
         });
@@ -166,9 +170,10 @@ describe("a soft loop", () => {
         // The song has 1.5 s, so this is before the port event in the second round
         playFor(seq, 2);
         expect(counts).toEqual([9]);
-        const { midiChannels } = seq.synth;
-        expect(midiChannels[0].patch.program).toBe(10);
-        expect(midiChannels[16].patch.program).toBe(30);
+        const programOf = (port: number) =>
+            seq.synth.midiChannels[port * 16].patch.program;
+        expect(programOf(atStart)).toBe(10);
+        expect(programOf(later)).toBe(30);
     });
 
     test("keeps the times of the events when the loop start has no event", () => {

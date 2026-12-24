@@ -72,6 +72,31 @@ describe("a merged bank", () => {
     });
 });
 
+test("deleting an instrument or a preset takes its uses of a curve away, restoring brings them back", () => {
+    const curve = curveTo(16_384);
+    const bank = makeBank(sineSample(), {}, (_, b) => {
+        b.addCustomCurves([curve]);
+    });
+    const [instrument] = bank.instruments;
+    const [preset] = bank.presets;
+    for (const { globalZone, zones } of [instrument, preset])
+        for (const zone of [globalZone, zones[0]])
+            zone.addModulators(withCurve(curve));
+    expect(curve.useCount).toBe(4);
+
+    bank.deletePreset(preset);
+    expect(curve.useCount).toBe(2);
+    bank.deleteInstrument(instrument);
+    expect(curve.useCount).toBe(0);
+
+    bank.addInstruments([instrument]);
+    instrument.restore();
+    expect(curve.useCount).toBe(2);
+    bank.addPresets([preset]);
+    preset.restore();
+    expect(curve.useCount).toBe(4);
+});
+
 // A modulator can only be in one place. When one of them can't be added, none is
 describe("a modulator that is in a zone already", () => {
     const TAKEN = "already belongs to a zone or to the default modulators";
