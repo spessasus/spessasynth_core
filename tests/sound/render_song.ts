@@ -2,6 +2,7 @@ import {
     type BasicMIDI,
     type BasicSoundBank,
     type GlobalSystemParameter,
+    type InterpolationType,
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../src";
@@ -24,6 +25,7 @@ export interface RenderSettings {
      * If the vibrato NRPNs control the synthesizer's own vibrato. No MIDI message can turn that on.
      */
     customVibrato?: boolean;
+    interpolationType?: InterpolationType;
 }
 
 /**
@@ -46,6 +48,11 @@ export async function renderSong(
     for (const message of settings.messages) synth.systemExclusive(message);
     for (const lock of settings.locks) synth.setSystemParameter(lock, true);
     if (settings.customVibrato) synth.setSystemParameter("customVibrato", true);
+    if (settings.interpolationType !== undefined)
+        synth.setSystemParameter(
+            "interpolationType",
+            settings.interpolationType
+        );
 
     const sequencer = new SpessaSynthSequencer(synth);
     // So the time in the sound is the time in the song

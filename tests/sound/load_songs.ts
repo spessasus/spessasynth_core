@@ -1,10 +1,15 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { type BasicMIDI, MIDIMessageTypes } from "../../src";
+import {
+    type BasicMIDI,
+    InterpolationTypes,
+    MIDIMessageTypes
+} from "../../src";
 import { getRenderSettings, SOUND_GROUPS, type SoundGroup } from "./groups";
 import type { Cue } from "./loudness";
 import type { MIDITestMaker } from "./midi_test_maker";
+import type { RenderSettings } from "./render_song";
 
 /**
  * What a song file exports.
@@ -12,6 +17,10 @@ import type { MIDITestMaker } from "./midi_test_maker";
 interface SongFile {
     song: MIDITestMaker;
     customVibrato?: boolean;
+    /**
+     * If the song is played once with every interpolation type.
+     */
+    everyInterpolation?: boolean;
 }
 
 function getCues(song: BasicMIDI): Cue[] {
@@ -32,17 +41,26 @@ function getCues(song: BasicMIDI): Cue[] {
 export async function loadSongs(group: SoundGroup) {
     const folder = path.join(import.meta.dirname, "songs", group);
     const settings = getRenderSettings(SOUND_GROUPS[group]);
-    return Promise.all(
+    const songs = await Promise.all(
         readdirSync(folder).map(async (file) => {
-            const { song, customVibrato } = (await import(
+            const { song, customVibrato, everyInterpolation } = (await import(
                 pathToFileURL(path.join(folder, file)).href
             )) as SongFile;
-            return {
+            const loaded = {
                 name: path.basename(file, ".ts"),
                 song,
-                settings: { ...settings, customVibrato },
+                settings: { ...settings, customVibrato } as RenderSettings,
                 cues: getCues(song)
             };
+            if (!everyInterpolation) return loaded;
+            return Object.entries(InterpolationTypes).map(
+                ([type, interpolationType]) => ({
+                    ...loaded,
+                    name: `${loaded.name}_${type}`,
+                    settings: { ...loaded.settings, interpolationType }
+                })
+            );
         })
     );
+    return songs.flat();
 }

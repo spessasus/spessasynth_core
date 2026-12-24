@@ -123,6 +123,14 @@ export class MIDITestMaker extends MIDIBuilder {
         return this;
     }
 
+    /**
+     * Sends the next events to another MIDI port, which has its own 16 channels.
+     */
+    public switchPort(port: number) {
+        this.addEvent(this.ticks, 0, MIDIMessageTypes.midiPort, [port]);
+        return this;
+    }
+
     public reset(system: MIDISystem) {
         this.text(`${system.toUpperCase()} RESET`);
         this.track.pushEvents(MIDIUtilities.reset(this.ticks, system));

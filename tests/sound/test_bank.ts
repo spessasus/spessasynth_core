@@ -3,20 +3,25 @@ import {
     BasicPreset,
     BasicSample,
     BasicSoundBank,
+    CustomCurve,
     GeneratorTypes,
+    Modulator,
     SampleTypes
 } from "../../src";
 import { splitmix32 } from "../../src/utils/other";
 import { encodeVorbis } from "../utils/encode_vorbis";
+import {
+    type Generators,
+    hertz,
+    seconds,
+    SONG_BANK_MSB
+} from "./bank_test_maker";
+import { song as bankEnvelopes } from "./songs/bank/bank_envelopes";
+import { song as bankFilter } from "./songs/bank/bank_filter";
+import { song as bankSFe } from "./songs/bank/bank_sfe";
+import { song as bankSplits } from "./songs/bank/bank_splits";
 
 const SAMPLE_RATE = 44_100;
-
-type Generators = Partial<Record<keyof typeof GeneratorTypes, number>>;
-
-// The units of the generators
-const seconds = (time: number) => Math.round(1200 * Math.log2(time));
-const hertz = (frequency: number) =>
-    Math.round(1200 * Math.log2(frequency / 8.176));
 
 const LOOP: Generators = { sampleModes: 1 };
 
@@ -159,6 +164,18 @@ export async function makeTestBank() {
             (0.5 * white[Math.round(time * SAMPLE_RATE)] +
                 0.4 * Math.sin(2 * Math.PI * 185 * time))
     );
+    // Three tones, one after another. The middle one is the loop and fades out
+    const parts = createHit("parts", 1.2, (time) => {
+        const [level, frequency] =
+            time < 0.3
+                ? [0.5, 220]
+                : time < 0.8
+                  ? [0.9 - time, 440]
+                  : [0.3, 880];
+        return level * Math.sin(2 * Math.PI * frequency * time);
+    });
+    parts.loopStart = 0.3 * SAMPLE_RATE;
+    parts.loopEnd = 0.8 * SAMPLE_RATE;
     bank.addSamples([
         noise,
         metal,
@@ -170,7 +187,8 @@ export async function makeTestBank() {
         pluck,
         kick,
         tom,
-        snare
+        snare,
+        parts
     ]);
 
     const addInstrument = (
@@ -276,7 +294,11 @@ export async function makeTestBank() {
         [0, 6, 80, 28],
         [0, 66, 80, 25],
         [1, 0, 81, 22],
-        [0, 3, 81, 20]
+        [0, 3, 81, 20],
+        // One for each GS map
+        [0, 1, 82, 45],
+        [0, 2, 82, 25],
+        [0, 3, 82, 12]
     ]) {
         const name = `pulse ${bankMSB}:${bankLSB}:${program}`;
         const pulse = createSample(
@@ -292,6 +314,44 @@ export async function makeTestBank() {
             bankMSB,
             bankLSB
         );
+    }
+
+    // The sounds that come with a song
+    for (const { bankLSB, sounds } of [
+        bankEnvelopes,
+        bankFilter,
+        bankSplits,
+        bankSFe
+    ]) {
+        for (const [program, { name, zones }] of sounds.entries()) {
+            const instrument = addInstrument(name);
+            for (const zone of zones) {
+                const {
+                    sample,
+                    keys,
+                    velocities,
+                    modulators = [],
+                    ...generators
+                } = zone;
+                const added = addZone(
+                    instrument,
+                    bank.samples.find((s) => s.name === sample)!,
+                    generators
+                );
+                if (keys) added.keyRange = keys;
+                if (velocities) added.velRange = velocities;
+                // Copies, because a modulator belongs to one zone only and the bank can be made again
+                added.addModulators(
+                    ...modulators.map((m) => Modulator.copyFrom(m))
+                );
+                bank.addCustomCurves(
+                    modulators
+                        .map((m) => m.primarySource.curve)
+                        .filter((curve) => curve instanceof CustomCurve)
+                );
+            }
+            addPreset(name, instrument, program, SONG_BANK_MSB, bankLSB);
+        }
     }
 
     // The drum kits

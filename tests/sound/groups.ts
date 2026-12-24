@@ -29,6 +29,7 @@ export const SOUND_GROUPS = {
     tuning: [],
     notes: [],
     parts: [],
+    bank: [],
     gs_efx: ["gsInsertion"],
     gs_reverb: ["gsReverb"],
     gs_chorus: ["gsChorus"],

@@ -26,4 +26,6 @@ It looks at 9 frequency bands of both channels, four times a second. Differences
   A red one only means that the sound changed. The table and the WAV files are on the page of the run.
 - A new song is one more file in a group. The first run stores its loudness.
   With `export const customVibrato = true` it plays with the synthesizer's own vibrato, which is off by default.
+  With `export const everyInterpolation = true` it is played once with every interpolation type.
+- The songs in `sound/songs/bank` test what a sound bank can do. They describe their own sounds with `bank_test_maker.ts`, and `test_bank.ts` has a line for each of these songs, so the sounds get into the bank.
 - A new group is a folder with songs, a line in `sound/groups.ts` that says which effects its songs play with, and a `<group>_test.ts`.

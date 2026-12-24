@@ -8,6 +8,7 @@ import {
     SoundBankLoader,
     SpessaSynthProcessor
 } from "../../src";
+import { SONG_BANK_MSB } from "./bank_test_maker";
 import { makeTestBank } from "./test_bank";
 
 const SAMPLE_RATE = 44_100;
@@ -77,16 +78,16 @@ test("has all 128 programs and two different kits", () => {
     expect(others[1]).toEqual(others[0]);
 });
 
-// The synthesizer plays a user drum set at program 64, whatever the bank has there
-test.each(bank.presets.filter((p) => p !== kits[3]))(
-    "$name can be heard",
-    (preset) => {
-        const { peak, name } = play(preset, [preset.isDrum ? 36 : 60], 1);
-        expect(name).toBe(preset.name);
-        expect(peak).toBeGreaterThan(0.02);
-        expect(peak).toBeLessThan(1);
-    }
-);
+// The synthesizer plays a user drum set at program 64, whatever the bank has there.
+// The sounds that come with a song are tested there
+test.each(
+    bank.presets.filter((p) => p !== kits[3] && p.bankMSB !== SONG_BANK_MSB)
+)("$name can be heard", (preset) => {
+    const { peak, name } = play(preset, [preset.isDrum ? 36 : 60], 1);
+    expect(name).toBe(preset.name);
+    expect(peak).toBeGreaterThan(0.02);
+    expect(peak).toBeLessThan(1);
+});
 
 test.each([35, 38, 40, 41, 43, 45, 47, 48, 50, 49, 51, 57, 59, 42, 44, 46])(
     "drum key %i can be heard",

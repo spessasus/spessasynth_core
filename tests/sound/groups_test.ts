@@ -71,20 +71,21 @@ test("every folder of songs is a group with a test file", () => {
     );
 });
 
+const groups = Object.keys(SOUND_GROUPS) as SoundGroup[];
+const songs = await Promise.all(groups.map((group) => loadSongs(group)));
+
 test("every stored text has its song", () => {
-    const getNames = (folder: string, ending: string) =>
-        readdirSync(path.join(import.meta.dirname, folder), { recursive: true })
-            .map(String)
-            .filter((file) => file.endsWith(ending))
-            .map((file) => file.slice(0, -ending.length));
-    expect(getNames("songs", ".ts")).toEqual(
-        expect.arrayContaining(getNames("expected", ".txt"))
+    const folder = path.join(import.meta.dirname, "expected");
+    const texts = readdirSync(folder, { recursive: true })
+        .map(String)
+        .filter((file) => file.endsWith(".txt"));
+    const names = groups.flatMap((group, i) =>
+        songs[i].map(({ name }) => path.join(group, `${name}.txt`))
     );
+    expect(names).toEqual(expect.arrayContaining(texts));
 });
 
 // The System Exclusive messages of all songs
-const groups = Object.keys(SOUND_GROUPS) as SoundGroup[];
-const songs = await Promise.all(groups.map((group) => loadSongs(group)));
 const messages = songs
     .flat()
     .flatMap(({ song }) => song.tracks.flatMap((track) => track.events))
