@@ -4,14 +4,11 @@ import path from "node:path";
 
 // Process arguments
 const args = process.argv.slice(2);
-if (args.length !== 1) {
-    console.info("Usage: tsx index.ts <midi dir path>");
+if (args.length !== 2) {
+    console.info("Usage: tsx index.ts <midi dir path> <output dir path>");
     process.exit();
 }
-const midPath = args[0];
-
-const outPath = path.resolve(import.meta.dirname, "files/matched_files");
-await fs.rm(outPath, { recursive: true, force: true });
+const [midPath, outPath] = args;
 await fs.mkdir(outPath, { recursive: true });
 
 let checkedFiles = 0;
@@ -32,7 +29,7 @@ async function walk(dir: string) {
         try {
             const file = await fs.readFile(fullPath);
             if (checkMid(BasicMIDI.fromArrayBuffer(file.buffer), fullPath)) {
-                void fs.copyFile(fullPath, path.join(outPath, entry.name));
+                await fs.copyFile(fullPath, path.join(outPath, entry.name));
             }
             checkedFiles++;
         } catch {
@@ -55,7 +52,7 @@ function checkMid(mid: BasicMIDI, path: string) {
                 syx[4] === 0x10
             ) {
                 console.info(`${path} contains a GS Display message!`);
-                return;
+                return true;
             }
             if (
                 syx[0] === 0x43 &&
@@ -63,7 +60,7 @@ function checkMid(mid: BasicMIDI, path: string) {
                 (syx[3] === 0x07 || syx[3] === 0x06)
             ) {
                 console.info(`${path} contains a XG Display message!`);
-                return;
+                return true;
             }
         }
     }

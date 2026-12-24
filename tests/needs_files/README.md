@@ -10,7 +10,7 @@ Run one with `npx tsx tests/needs_files/<folder>/<script>.ts` and the paths from
 | Script                        | Paths                  | What it does                                                                                                                   |
 | ----------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `analyze_midi_data`           | MIDI file              | Prints the first note of each part, the selected parameters and what each system exclusive does                                |
-| `display_message_finder_test` | folder                 | Finds the MIDI files with GS or XG display messages                                                                            |
+| `display_message_finder_test` | folder, output folder  | Copies the MIDI files with GS or XG display messages to the output folder                                                      |
 | `loop_detection_test`         | MIDI file              | Prints the loop points                                                                                                         |
 | `midi_editor_cc_74_test`      | MIDI file, output file | Sets CC 74 (brightness) of every channel                                                                                       |
 | `midi_editor_drums_on`        | MIDI file, output file | Turns the first channel into a drum channel                                                                                    |
