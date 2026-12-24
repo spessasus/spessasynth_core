@@ -1,3 +1,4 @@
+import { expect, test } from "vitest";
 import {
     AudioFiles,
     BasicSample,
@@ -8,185 +9,107 @@ import {
 } from "../../src";
 import { makeTestBank } from "../sound/test_bank";
 import { joinBytes } from "./sfe_file_builder";
-import { check, checkQuiet, finish } from "../utils/check";
 
 // Checks loading without sample data, loading with views, sample lengths and stored data
 
 SpessaLog.setLogLevel(false, false, false);
 await BasicSoundBank.ready;
 
-const sameArray = (a: ArrayLike<number>, b: ArrayLike<number>) => {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-};
-
-const throws = (f: () => unknown) => {
-    try {
-        f();
-        return false;
-    } catch {
-        return true;
-    }
-};
-
 const ascii = (text: string) =>
     new Uint8Array([...text].map((c) => c.charCodeAt(0)));
 
-const describe = (s: BasicSample) =>
-    [
-        s.name,
-        s.sampleRate,
-        s.originalKey,
-        s.pitchCorrection,
-        s.loopStart,
-        s.loopEnd,
-        s.sampleType,
-        s.linkedSample?.name,
-        s.sampleLength
-    ].join("|");
+/**
+ * Everything about a sample except its data.
+ */
+const headerOf = (s: BasicSample) => ({
+    name: s.name,
+    sampleRate: s.sampleRate,
+    originalKey: s.originalKey,
+    pitchCorrection: s.pitchCorrection,
+    loopStart: s.loopStart,
+    loopEnd: s.loopEnd,
+    sampleType: s.sampleType,
+    linkedSample: s.linkedSample?.name,
+    sampleLength: s.sampleLength
+});
 
 const write = (b: BasicSoundBank) =>
     new Uint8Array(b.writeSF2({ writeExtendedLimits: true }));
 
 const testBank = await makeTestBank();
-for (const [path, buffer] of [
+
+for (const [format, file] of [
     ["SF2", testBank.writeSF2()],
     ["SF3", testBank.writeSF3()],
     ["SFe", testBank.writeSFe()],
     ["DLS", testBank.writeDLS()]
 ] as const) {
-    const start = performance.now();
-    const full = SoundBankLoader.fromArrayBuffer(buffer);
-    const fullTime = performance.now() - start;
-    const views = SoundBankLoader.fromArrayBuffer(buffer, {
-        copySampleData: false
-    });
-    const viewTime = performance.now() - start - fullTime;
-    const empty = SoundBankLoader.fromArrayBuffer(buffer, {
-        sampleData: false
-    });
-    const emptyTime = performance.now() - start - fullTime - viewTime;
+    test(`${format}: a bank loaded with views or without sample data is the same bank`, () => {
+        const full = SoundBankLoader.fromArrayBuffer(file);
+        const views = SoundBankLoader.fromArrayBuffer(file, {
+            copySampleData: false
+        });
+        const empty = SoundBankLoader.fromArrayBuffer(file, {
+            sampleData: false
+        });
 
-    // Same structure and order
-    checkQuiet(
-        full.samples.length === empty.samples.length &&
-            full.samples.length === views.samples.length,
-        `${path}: sample counts differ`
-    );
-    checkQuiet(
-        full.presets.map((p) => p.name).join(",") ===
-            empty.presets.map((p) => p.name).join(",") &&
-            full.instruments.map((i) => i.name).join(",") ===
-                empty.instruments.map((i) => i.name).join(","),
-        `${path}: preset or instrument order differs`
-    );
-
-    let lengthMismatches = 0;
-    let silentCount = 0;
-    let longerStreams = 0;
-    for (const [i, f] of full.samples.entries()) {
-        const v = views.samples[i];
-        const e = empty.samples[i];
-        checkQuiet(
-            describe(f) === describe(e) && describe(f) === describe(v),
-            `${path}: sample ${i} metadata differs: ${describe(f)} / ${describe(e)} / ${describe(v)}`
-        );
-
-        // Lengths known before decoding must match the decoded length
-        const emptyLength = e.sampleLength;
-        let decoded: Float32Array | undefined;
-        try {
-            decoded = f.getAudioData();
-        } catch {
-            silentCount++;
-        }
-        checkQuiet(
-            f.sampleLength === emptyLength,
-            `${path}: ${f.name} no data length differs`
-        );
-        // Decoding cuts or fills to the length, so the length read from an SF3 stream is checked against
-        // The stream itself. SFe stores its own lengths, which may differ from the stream on purpose.
-        // A stream may decode to more points than its last page counts, those are dropped
-        const raw = f.getRawData();
-        if (
-            decoded &&
-            full.type === "sf2" &&
-            raw &&
-            AudioFiles.getFormat(raw) === "vorbis"
-        ) {
-            const streamLength = AudioFiles.decode(raw)[0].length;
-            if (streamLength < f.sampleLength) {
-                lengthMismatches++;
-                if (lengthMismatches < 5)
-                    console.error(
-                        `${path}: ${f.name} length ${f.sampleLength}, the stream has ${streamLength}`
-                    );
-            } else if (streamLength > f.sampleLength) longerStreams++;
+        // The same structure and order, and the same lengths before anything is decoded
+        for (const bank of [views, empty]) {
+            expect(bank.presets.map((p) => p.name)).toEqual(
+                full.presets.map((p) => p.name)
+            );
+            expect(bank.instruments.map((i) => i.name)).toEqual(
+                full.instruments.map((i) => i.name)
+            );
+            expect(bank.samples.map((s) => headerOf(s))).toEqual(
+                full.samples.map((s) => headerOf(s))
+            );
         }
 
-        // Views decode the same
-        checkQuiet(
-            decoded
-                ? sameArray(v.getAudioData(), decoded)
-                : throws(() => v.getAudioData()),
-            `${path}: view data differs for ${f.name}`
-        );
+        for (const [i, sample] of full.samples.entries()) {
+            const { name, sampleLength } = sample;
+            const audio = sample.getAudioData();
+            expect(audio, name).toHaveLength(sampleLength);
+            expect(views.samples[i].getAudioData(), name).toEqual(audio);
 
-        // No data
-        checkQuiet(
-            !e.hasData && f.hasData,
-            `${path}: hasData wrong for ${f.name}`
-        );
-        checkQuiet(
-            throws(() => e.getAudioData()) && e.getRawData() === undefined,
-            `${path}: reading a sample without data did not throw`
-        );
+            // Decoding cuts or fills to the length, so the length read from an SF3 stream is checked against
+            // The stream itself. SFe stores its own lengths, which may differ from the stream on purpose.
+            // A stream may decode to more points than its last page counts, those are dropped
+            const rawData = sample.getRawData();
+            if (format === "SF3") {
+                const [stream] = AudioFiles.decode(rawData as Uint8Array);
+                expect(stream.length, name).toBeGreaterThanOrEqual(
+                    sampleLength
+                );
+            }
 
-        // The data moves without changes
-        const rawData = f.getRawData();
-        if (rawData instanceof Int16Array) e.setRawData(rawData);
-        else if (rawData) e.setRawData(rawData, f.sampleLength);
-        else e.setAudioData(f.getAudioData(), f.sampleRate);
-    }
-    checkQuiet(
-        lengthMismatches === 0,
-        `${path}: ${lengthMismatches} length mismatches`
-    );
+            const withoutData = empty.samples[i];
+            expect(sample.hasData, name).toBe(true);
+            expect(withoutData.hasData, name).toBe(false);
+            expect(withoutData.getRawData(), name).toBeUndefined();
+            expect(() => withoutData.getAudioData(), name).toThrow();
 
-    // Writing the copied, viewed and restored banks gives the same file
-    const fullOut = write(full);
-    checkQuiet(
-        sameArray(fullOut, write(views)),
-        `${path}: view bank writes differently`
-    );
-    checkQuiet(
-        sameArray(fullOut, write(empty)),
-        `${path}: restored bank writes differently`
-    );
+            // The data moves without changes
+            if (rawData instanceof Int16Array) withoutData.setRawData(rawData);
+            else if (rawData) withoutData.setRawData(rawData, sampleLength);
+            else withoutData.setAudioData(audio, sample.sampleRate);
+        }
 
-    // Release keeps the length
-    const s = full.samples[0];
-    const length = s.sampleLength;
-    s.releaseData();
-    checkQuiet(
-        !s.hasData && s.sampleLength === length,
-        `${path}: releaseData lost the length`
-    );
-
-    if (silentCount > 0)
-        console.info(`${path}: ${silentCount} samples can't be decoded`);
-    if (longerStreams > 0)
-        console.info(
-            `${path}: ${longerStreams} streams decode to more points than their length`
-        );
-    console.info(
-        `${path}: ${full.samples.length} samples, load ${fullTime.toFixed(0)} ms, views ${viewTime.toFixed(0)} ms, no data ${emptyTime.toFixed(0)} ms`
-    );
+        // Writing the copied, viewed and restored banks gives the same file
+        const written = write(full);
+        expect(write(views)).toEqual(written);
+        expect(write(empty)).toEqual(written);
+    });
 }
 
-// The audio of a file always has the given length
-{
+test("a sample without its data keeps its length", () => {
+    const { samples } = SoundBankLoader.fromArrayBuffer(testBank.writeSF2());
+    const { sampleLength } = samples[0];
+    samples[0].releaseData();
+    expect(samples[0]).toMatchObject({ hasData: false, sampleLength });
+});
+
+test("the audio of a file always has the given length", () => {
     const s = new EmptySample();
     const wav = new Uint8Array(
         AudioFiles.writeWAV([new Float32Array([0.5, 0.25, -1])], 44_100, {
@@ -195,47 +118,35 @@ for (const [path, buffer] of [
         })
     );
     s.setRawData(wav, 2);
-    check(
-        sameArray(s.getAudioData(), [0.5, 0.25]) && s.sampleLength === 2,
-        "longer data is cut"
-    );
+    // Longer data is cut
+    expect([...s.getAudioData()]).toEqual([0.5, 0.25]);
+    expect(s.sampleLength).toBe(2);
     s.setRawData(wav, 3 + 8192);
     const filled = s.getAudioData();
-    check(
-        filled.length === 3 + 8192 &&
-            filled[2] === -1 &&
-            filled.subarray(3).every((v) => v === 0),
-        "missing points are zeros"
-    );
+    // Missing points are zeros
+    expect(filled).toHaveLength(3 + 8192);
+    expect(filled[2]).toBe(-1);
+    expect(filled.subarray(3).every((v) => v === 0)).toBe(true);
     // There's no limit on how many points can be missing
     s.setRawData(wav, 3 + 100_000);
     const long = s.getAudioData();
-    check(
-        long.length === 3 + 100_000 &&
-            long[2] === -1 &&
-            long.subarray(3).every((v) => v === 0),
-        "many missing points are zeros"
-    );
+    expect(long).toHaveLength(3 + 100_000);
+    expect(long[2]).toBe(-1);
+    expect(long.subarray(3).every((v) => v === 0)).toBe(true);
     // 16-bit points are as long as the sample, even with a length passed from JavaScript
     const untyped = s as unknown as {
         setRawData(points: Int16Array, sampleLength: number): void;
     };
     untyped.setRawData(new Int16Array([16_384, 8192, -32_768]), 3 + 8193);
-    check(
-        s.sampleLength === 3 && sameArray(s.getAudioData(), [0.5, 0.25, -1]),
-        `16-bit points get their own length (${s.sampleLength})`
-    );
+    expect(s.sampleLength).toBe(3);
+    expect([...s.getAudioData()]).toEqual([0.5, 0.25, -1]);
     s.setAudioData(new Float32Array(7), 22_050);
-    check(
-        s.sampleLength === 7 &&
-            s.sampleRate === 22_050 &&
-            s.getRawData() === undefined,
-        "new audio replaces the data and its length"
-    );
-}
+    // New audio replaces the data and its length
+    expect(s).toMatchObject({ sampleLength: 7, sampleRate: 22_050 });
+    expect(s.getRawData()).toBeUndefined();
+});
 
-// A failed decode is remembered until the sample gets new data
-{
+test("a failed decode is remembered until the sample gets new data", () => {
     const warnings = new Array<string>();
     const warn = SpessaLog.warn.bind(SpessaLog);
     SpessaLog.warn = (...args: unknown[]) => {
@@ -244,44 +155,37 @@ for (const [path, buffer] of [
     const s = new EmptySample();
     const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 1, 2, 3, 4]);
     s.setRawData(flac, 4);
-    check(
-        throws(() => s.getAudioData()) &&
-            throws(() => s.getAudioData()) &&
-            warnings.length === 1,
-        `data that can't be decoded is decoded only once (${warnings.length} warnings)`
-    );
+    // Data that can't be decoded is decoded only once
+    expect(() => s.getAudioData()).toThrow();
+    expect(() => s.getAudioData()).toThrow();
+    expect(warnings).toHaveLength(1);
     s.setRawData(new Int16Array([16_384, 8192]));
-    check(
-        sameArray(s.getAudioData(), [0.5, 0.25]),
+    expect(
+        [...s.getAudioData()],
         "new data is decoded after a failure"
-    );
+    ).toEqual([0.5, 0.25]);
     s.setRawData(flac, 4);
-    check(
-        throws(() => s.getAudioData()) && warnings.length === 2,
-        "new data that can't be decoded fails again"
-    );
+    // New data that can't be decoded fails again
+    expect(() => s.getAudioData()).toThrow();
+    expect(warnings).toHaveLength(2);
     SpessaLog.warn = warn;
-}
+});
 
-// Resampling needs a rate to convert to
-{
+test("resampling needs a rate to convert to", () => {
     const s = new EmptySample();
     s.setAudioData(new Float32Array([0.5, 0.25, 0.125]), 44_100);
     for (const rate of [0, -1, NaN]) {
-        check(
-            throws(() => s.resampleData(rate)),
+        expect(
+            () => s.resampleData(rate),
             `resampling to ${rate} Hz throws`
-        );
+        ).toThrow();
     }
-    check(
-        sameArray(s.getAudioData(), [0.5, 0.25, 0.125]) &&
-            s.sampleRate === 44_100,
-        "a refused resample leaves the sample alone"
-    );
-}
+    // A refused resample leaves the sample alone
+    expect([...s.getAudioData()]).toEqual([0.5, 0.25, 0.125]);
+    expect(s.sampleRate).toBe(44_100);
+});
 
-// A DLS file loaded without sample data doesn't copy its waves, and doesn't warn about the waves it drops
-{
+test("a DLS file loaded without sample data doesn't copy its waves or warn about the ones it drops", () => {
     const long = new EmptySample();
     long.name = "long";
     long.setAudioData(new Float32Array(1_000_000).fill(0.5), 22_050);
@@ -338,28 +242,19 @@ for (const [path, buffer] of [
         typedArray.slice = slice;
         SpessaLog.warn = warn;
     }
-    check(
-        copied < 10_000,
-        `a DLS file loaded without sample data copies ${copied} bytes of ${dls.byteLength}`
-    );
-    check(
-        warnings.every((w) => !w.includes("plays as silence")),
-        `a DLS file loaded without sample data doesn't warn about samples that play as silence (${warnings.join(", ")})`
+    expect(copied, "copied bytes").toBeLessThan(10_000);
+    expect(warnings).not.toContainEqual(
+        expect.stringContaining("plays as silence")
     );
 
     const full = SoundBankLoader.fromArrayBuffer(dls);
-    check(
-        full.samples.length === 2 &&
-            full.samples.every(
-                (s, i) =>
-                    describe(s) === describe(empty.samples[i]) &&
-                    !empty.samples[i].hasData
-            ) &&
-            full.samples[0].sampleLength === 1_000_000 &&
-            full.samples[1].sampleLength === 1000 &&
-            full.samples[1].sampleRate === 22_050,
-        `DLS samples loaded without data keep their parameters (${empty.samples.map((s) => describe(s)).join(", ")})`
+    // The samples without data keep their parameters
+    expect(full.samples).toMatchObject([
+        { sampleLength: 1_000_000 },
+        { sampleLength: 1000, sampleRate: 22_050 }
+    ]);
+    expect(empty.samples.map((s) => headerOf(s))).toEqual(
+        full.samples.map((s) => headerOf(s))
     );
-}
-
-finish("sample_data_test");
+    expect(empty.samples.map((s) => s.hasData)).toEqual([false, false]);
+});

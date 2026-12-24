@@ -1,3 +1,4 @@
+import { expect, test } from "vitest";
 import {
     BasicInstrument,
     BasicPreset,
@@ -8,7 +9,6 @@ import {
     SpessaLog
 } from "../../src";
 import { makeTestBank } from "../sound/test_bank";
-import { check, finish } from "../utils/check";
 
 // Checks the clone options and SoundBankCloner
 
@@ -50,51 +50,42 @@ source.addSamples([left, right, mono]);
 source.addInstruments([inst]);
 source.addPresets([p1, p2]);
 
-// Default: reuse by name
-{
+test("by default, elements with the same name are reused", () => {
     const target = new BasicSoundBank();
     const a = target.clonePreset(p1);
     const b = target.clonePreset(p1);
-    check(a === b, "default clone reuses a preset with the same name");
-    check(
-        target.samples.length === 3 && target.instruments.length === 1,
-        "default clone adds the pair, the mono sample and the instrument"
-    );
+    expect(a, "the second clone gives the same preset").toBe(b);
+    // The pair, the mono sample and the instrument come with it
+    expect(target.samples).toHaveLength(3);
+    expect(target.instruments).toHaveLength(1);
     const l = target.samples.find((s) => s.name === "Pad L");
-    check(
-        l?.linkedSample?.name === "Pad R" && l.linkedSample !== right,
-        "the stereo pair is copied and linked to each other"
-    );
-    check(right.linkedSample === left, "the original pair stays linked");
-}
+    // The stereo pair is copied and linked to each other
+    expect(l?.linkedSample?.name).toBe("Pad R");
+    expect(l?.linkedSample).not.toBe(right);
+    expect(right.linkedSample, "the original pair stays linked").toBe(left);
+});
 
-// Paste into the same bank, like SpessaFont: duplicate the element, reuse its children
-{
+test("a paste into the same bank, like in SpessaFont, copies the element and reuses its children", () => {
     const cloner = new SoundBankCloner(source, {
         reuseByName: false,
         addToBank: false
     });
     const pasted = cloner.clonePreset(p1);
-    check(
-        pasted.name === "Pad 1-1",
-        `a duplicate gets a free name (${pasted.name})`
+    expect(pasted.name, "a duplicate gets a free name").toBe("Pad 1-1");
+    expect(pasted.zones[0].instrument, "children are reused by name").toBe(
+        inst
     );
-    check(pasted.zones[0].instrument === inst, "children are reused by name");
-    check(
-        source.presets.length === 2 && !source.presets.includes(pasted),
-        "addToBank false does not add the preset"
-    );
-    check(
-        cloner.created.presets.length === 1 &&
-            cloner.created.instruments.length === 0,
-        "created lists only the new preset"
-    );
+    // With addToBank false, the preset isn't added
+    expect(source.presets).toHaveLength(2);
+    expect(source.presets).not.toContain(pasted);
+    // The list of created elements holds only the new preset
+    expect(cloner.created.presets).toHaveLength(1);
+    expect(cloner.created.instruments).toHaveLength(0);
     // Undo the zone link the paste made
     pasted.delete();
-}
+});
 
-// Full duplicate, shared instrument copied once
-{
+test("a full copy has a shared instrument only once", () => {
     const cloner = new SoundBankCloner(source, {
         reuseByName: false,
         reuseChildren: "none",
@@ -102,32 +93,25 @@ source.addPresets([p1, p2]);
     });
     const a = cloner.clonePreset(p1);
     const b = cloner.clonePreset(p2);
-    check(
-        a.zones[0].instrument === b.zones[0].instrument &&
-            a.zones[0].instrument !== inst,
-        "an instrument shared by two presets is copied once per session"
-    );
-    check(
-        cloner.created.samples.map((s) => s.name).join(",") ===
-            "Pad L-1,Pad R-1,Mono-1",
-        `samples copied with free names (${cloner.created.samples.map((s) => s.name).join(",")})`
-    );
+    expect(a.zones[0].instrument).toBe(b.zones[0].instrument);
+    expect(a.zones[0].instrument).not.toBe(inst);
+    expect(
+        cloner.created.samples.map((s) => s.name),
+        "the samples get free names"
+    ).toEqual(["Pad L-1", "Pad R-1", "Mono-1"]);
     const l = cloner.created.samples[0];
-    check(
-        l.linkedSample === cloner.created.samples[1] &&
-            l.sampleType === SampleTypes.leftSample,
-        "the copied pair links to each other"
-    );
-    check(
-        source.samples.length === 3 && source.instruments.length === 1,
-        "nothing is added to the bank"
-    );
+    // The copied pair links to each other
+    expect(l.linkedSample).toBe(cloner.created.samples[1]);
+    expect(l.sampleType).toBe(SampleTypes.leftSample);
+    // Nothing is added to the bank
+    expect(source.samples).toHaveLength(3);
+    expect(source.instruments).toHaveLength(1);
     a.delete();
     b.delete();
     cloner.created.instruments[0].delete();
-}
+});
 
-{
+test("children can be reused by identity, whatever their names are", () => {
     const twin = new BasicInstrument();
     twin.name = inst.name;
     twin.createZone(mono);
@@ -143,50 +127,38 @@ source.addPresets([p1, p2]);
         addToBank: false
     });
     const copy = cloner.clonePreset(p3);
-    check(
-        copy.zones[0].instrument === twin &&
-            cloner.created.instruments.length === 0 &&
-            cloner.created.samples.length === 0,
-        "identity reuse keeps the same instrument, even with a repeated name"
-    );
+    // The same instrument stays, even with a repeated name
+    expect(copy.zones[0].instrument).toBe(twin);
+    expect(cloner.created.instruments).toHaveLength(0);
+    expect(cloner.created.samples).toHaveLength(0);
     const foreign = new BasicInstrument();
     foreign.name = "Foreign";
     foreign.createZone(makeSample("Foreign sample"));
     const foreignCopy = cloner.cloneInstrument(foreign);
-    check(
-        foreignCopy !== foreign &&
-            foreignCopy.zones[0].sample !== foreign.zones[0].sample,
-        "identity reuse copies children that are not in the bank"
-    );
+    // Children that aren't in the bank are copied
+    expect(foreignCopy).not.toBe(foreign);
+    expect(foreignCopy.zones[0].sample).not.toBe(foreign.zones[0].sample);
     copy.delete();
     source.deletePreset(p3);
     source.deleteInstrument(twin);
-}
+});
 
-// Cloning the right half alone brings its partner
-{
+test("cloning the right half alone brings its partner", () => {
     const cloner = new SoundBankCloner(source, { reuseByName: false });
     const r = cloner.cloneSample(right);
-    check(
-        r.linkedSample?.name === "Pad L-1" && source.samples.length === 5,
-        "a sample brings its stereo partner"
-    );
-}
+    expect(r.linkedSample?.name).toBe("Pad L-1");
+    expect(source.samples).toHaveLength(5);
+});
 
-// Samples without data stay without data
-{
+test("samples without data stay without data", () => {
     const empty = makeSample("Empty");
     empty.releaseData();
     const target = new BasicSoundBank();
     const copy = target.cloneSample(empty);
-    check(
-        !copy.hasData && copy.sampleLength === 20,
-        "a sample without data is cloned without data"
-    );
-}
+    expect(copy).toMatchObject({ hasData: false, sampleLength: 20 });
+});
 
-// CopyFrom keeps the bank the same
-{
+test("copyFrom keeps the bank the same", async () => {
     const bank = await makeTestBank();
     const twin = new BasicPreset(bank);
     twin.name = bank.presets[0].name;
@@ -195,15 +167,10 @@ source.addPresets([p1, p2]);
     bank.addPresets([twin]);
     const copy = BasicSoundBank.copyFrom(bank);
     // Every preset is copied, even when names repeat
-    check(
-        copy.presets.length === bank.presets.length,
-        `copyFrom keeps ${copy.presets.length} of ${bank.presets.length} presets`
-    );
+    expect(copy.presets).toHaveLength(bank.presets.length);
     // The copy has the order of the presets, so only the size is the same
-    check(
-        copy.writeSF2().byteLength === bank.writeSF2().byteLength,
+    expect(
+        copy.writeSF2().byteLength,
         "nothing is missing or doubled in the written copy"
-    );
-}
-
-finish("clone_test");
+    ).toBe(bank.writeSF2().byteLength);
+});

@@ -1,6 +1,6 @@
 // The INFO list of SFe files: zero bytes at its end and a missing ifil, with 32-bit and 64-bit sizes
+import { expect, test } from "vitest";
 import { BasicSoundBank, SoundBankLoader, SpessaLog } from "../../src";
-import { check, finish } from "../synth/sfe/sfe_test_utils";
 import { buildTestFile } from "./sfe_file_builder";
 
 SpessaLog.setLogLevel(false, false, false);
@@ -51,14 +51,6 @@ function editInfo(file: ArrayBuffer, edit: (info: Uint8Array) => Uint8Array) {
     return out.buffer;
 }
 
-function load(file: ArrayBuffer) {
-    try {
-        return SoundBankLoader.fromArrayBuffer(file);
-    } catch (error) {
-        return error as Error;
-    }
-}
-
 const bank = SoundBankLoader.fromArrayBuffer(
     BasicSoundBank.getSampleSoundBankFile()
 );
@@ -66,53 +58,50 @@ const bank = SoundBankLoader.fromArrayBuffer(
 for (const rf64 of [false, true]) {
     const sizes = rf64 ? "64-bit" : "32-bit";
     const file = bank.writeSFe({ rf64 });
-    check(!(load(file) instanceof Error), `the ${sizes} file loads`);
 
     // Some writers leave zeros after the last INFO chunk
-    for (const zeros of [2, 4, 8, 12, 16]) {
-        const padded = editInfo(file, (info) => {
-            const out = new Uint8Array(info.length + zeros);
-            out.set(info);
-            return out;
-        });
-        const result = load(padded);
-        check(
-            !(result instanceof Error),
-            `the ${sizes} file loads with ${zeros} zero bytes at the end of INFO` +
-                (result instanceof Error ? ` (${result.message})` : "")
-        );
-    }
-
-    // An SFe file must have ifil, the error should say that and not name a version
-    const noVersion = editInfo(file, (info) => {
-        const headerSize = rf64 ? 12 : 8;
-        let offset = 0;
-        while (offset < info.length) {
-            const view = new DataView(info.buffer, info.byteOffset);
-            const size = rf64
-                ? Number(view.getBigUint64(offset + 4, true))
-                : view.getUint32(offset + 4, true);
-            const next = offset + headerSize + size + (size % 2);
-            if (ascii(info, offset) === "ifil") {
-                const out = new Uint8Array(info.length - (next - offset));
-                out.set(info.subarray(0, offset));
-                out.set(info.subarray(next), offset);
+    test(`a file with ${sizes} sizes loads, also with zero bytes at the end of INFO`, () => {
+        for (const zeros of [0, 2, 4, 8, 12, 16]) {
+            const padded = editInfo(file.slice(), (info) => {
+                const out = new Uint8Array(info.length + zeros);
+                out.set(info);
                 return out;
-            }
-            offset = next;
+            });
+            expect(
+                () => SoundBankLoader.fromArrayBuffer(padded),
+                `${zeros} zero bytes`
+            ).not.toThrow();
         }
-        throw new Error("No ifil chunk.");
     });
-    const result = load(noVersion);
-    check(
-        result instanceof Error && result.message.includes("ifil"),
-        `a ${sizes} file without ifil is refused for that reason` +
-            (result instanceof Error ? ` (${result.message})` : "")
-    );
+
+    // The error says that ifil is missing and doesn't name a version
+    test(`a file with ${sizes} sizes and without ifil is refused for that reason`, () => {
+        const noVersion = editInfo(file.slice(), (info) => {
+            const headerSize = rf64 ? 12 : 8;
+            let offset = 0;
+            while (offset < info.length) {
+                const view = new DataView(info.buffer, info.byteOffset);
+                const size = rf64
+                    ? Number(view.getBigUint64(offset + 4, true))
+                    : view.getUint32(offset + 4, true);
+                const next = offset + headerSize + size + (size % 2);
+                if (ascii(info, offset) === "ifil") {
+                    const out = new Uint8Array(info.length - (next - offset));
+                    out.set(info.subarray(0, offset));
+                    out.set(info.subarray(next), offset);
+                    return out;
+                }
+                offset = next;
+            }
+            throw new Error("No ifil chunk.");
+        });
+        expect(() => SoundBankLoader.fromArrayBuffer(noVersion)).toThrow(
+            "ifil"
+        );
+    });
 }
 
-// A second DMOD or xdta-list in an SF2 file (SFe 4.0, section 9.2)
-{
+test("a second DMOD or xdta-list in an SF2 file (SFe 4.0, section 9.2)", () => {
     const name = "a sample name with 30 letters";
     const build = (info: [string, Uint8Array][], xdta: "none" | "sound") =>
         buildTestFile({
@@ -141,25 +130,21 @@ for (const rf64 of [false, true]) {
     const emptyDMOD = new Uint8Array(10);
 
     const one = SoundBankLoader.fromArrayBuffer(build([], "sound"));
-    check(
-        one.samples[0].name === name && one.defaultModulators.length === 0,
-        "an SF2 file with one xdta-list and an empty DMOD keeps both"
-    );
+    // An SF2 file with one xdta-list and an empty DMOD keeps both
+    expect(one.samples[0].name).toBe(name);
+    expect(one.defaultModulators).toHaveLength(0);
     const twoDMOD = SoundBankLoader.fromArrayBuffer(
         build([["DMOD", emptyDMOD]], "none")
     );
-    check(
-        twoDMOD.defaultModulators.length ===
-            new BasicSoundBank().defaultModulators.length,
+    expect(
+        twoDMOD.defaultModulators,
         "a second DMOD counts as missing, so the bank gets the default list"
-    );
+    ).toHaveLength(new BasicSoundBank().defaultModulators.length);
     const twoXdta = SoundBankLoader.fromArrayBuffer(
         build([["LIST", xdta]], "sound")
     );
-    check(
-        twoXdta.samples[0].name === name.slice(0, 20),
-        `a second xdta-list makes both ignored (name "${twoXdta.samples[0].name}")`
-    );
-}
-
-finish("info_chunk_test");
+    expect(
+        twoXdta.samples[0].name,
+        "a second xdta-list makes both ignored"
+    ).toBe(name.slice(0, 20));
+});

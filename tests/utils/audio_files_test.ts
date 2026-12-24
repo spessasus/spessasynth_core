@@ -2,10 +2,10 @@
  * Tests AudioFiles without the WAV reader and writer (see wav_test.ts): what it reads from the headers of a file,
  * the length, the format, decoding and the WAV header that the SoundFont writer puts before SFe containers.
  */
+import { describe, expect, test } from "vitest";
 import { AudioFiles, type WaveWriteFormat } from "../../src";
 import { getFormatChunks, getWAVHeader } from "../../src/utils/audio_files/wav";
-import { buildWAV, joinBytes } from "../soundbank/sfe_file_builder";
-import { check, finish } from "../synth/sfe/sfe_test_utils";
+import { buildWAV, inspectWAV, joinBytes } from "../soundbank/sfe_file_builder";
 import { computingTime } from "./computing_time";
 import { encodeSquareWave } from "./encode_vorbis";
 
@@ -17,16 +17,6 @@ const number = (value: number, bytes: number) =>
     new Uint8Array(bytes).map((_, i) => (value >>> (i * 8)) & 0xff);
 const bytesOf = (data: ArrayBufferView) =>
     new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-const equals = (a: ArrayLike<number>, b: ArrayLike<number>) =>
-    a.length === b.length && Array.from(a).every((v, i) => Object.is(v, b[i]));
-const errorOf = (run: () => unknown) => {
-    try {
-        run();
-        return "";
-    } catch (error) {
-        return String(error);
-    }
-};
 
 // An ADPCM WAV file. Only the size of its data matters, it's never decoded
 const adpcmWAV = (
@@ -60,6 +50,7 @@ const adpcmWAV = (
 
 const monoVorbis = await encodeSquareWave(1, 0.5);
 const stereoVorbis = await encodeSquareWave(2, 0.5);
+const secondMono = await encodeSquareWave(1, 0.5, 2);
 
 const OGG_CRC_TABLE = new Uint32Array(256).map((_, i) => {
     let r = i << 24;
@@ -95,27 +86,29 @@ const s16Points = new Int16Array([0, 16_384, -32_768, 8192]);
 const wav16 = buildWAV(1, 16, bytesOf(s16Points));
 const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0x22]);
 
-console.info("Reading the headers:");
-{
-    const points = AudioFiles.inspect(s16Points);
-    check(
-        points.kind === "points" &&
-            points.format === "s16le" &&
-            points.data.length === 8,
-        "16-bit points"
-    );
-    const wav = AudioFiles.inspect(wav16);
-    check(
-        wav.kind === "wav" &&
-            wav.tag === 1 &&
-            wav.bits === 16 &&
-            wav.channels === 1 &&
-            wav.sampleRate === 12_345 &&
-            wav.format === "s16le" &&
-            equals(wav.data, bytesOf(s16Points)) &&
-            wav.fact === undefined,
-        "a 16-bit WAV file"
-    );
+describe("reading the headers", () => {
+    test("16-bit points", () => {
+        const points = AudioFiles.inspect(s16Points);
+        expect(points).toMatchObject({
+            kind: "points",
+            format: "s16le",
+            data: { length: 8 }
+        });
+    });
+
+    test("a 16-bit WAV file", () => {
+        const wav = inspectWAV(wav16);
+        expect(wav).toMatchObject({
+            tag: 1,
+            bits: 16,
+            channels: 1,
+            sampleRate: 12_345,
+            format: "s16le"
+        });
+        expect(wav.data).toEqual(bytesOf(s16Points));
+        expect(wav.fact).toBeUndefined();
+    });
+
     for (const [tag, bits, format] of [
         [1, 8, "u8"],
         [1, 24, "s24le"],
@@ -124,66 +117,72 @@ console.info("Reading the headers:");
         [3, 64, "f64le"],
         [6, 8, "alaw"]
     ] as const) {
-        const info = AudioFiles.inspect(buildWAV(tag, bits, new Uint8Array(8)));
-        check(
-            info.kind === "wav" && info.format === format,
-            `format tag ${tag} with ${bits} bits is ${format}`
-        );
+        test(`format tag ${tag} with ${bits} bits is ${format}`, () => {
+            const info = inspectWAV(buildWAV(tag, bits, new Uint8Array(8)));
+            expect(info.format).toBe(format);
+        });
     }
-    const extensible = AudioFiles.inspect(
-        buildWAV(3, 32, new Uint8Array(8), { extensible: true })
-    );
-    check(
-        extensible.kind === "wav" &&
-            extensible.tag === 3 &&
-            extensible.format === "f32le",
-        "WAVE_FORMAT_EXTENSIBLE takes the format of its SubFormat"
-    );
+
     // So the tag and the chunk always agree, and a writer that keeps the chunk writes the plain header
-    const tagOf = (fmt: Uint8Array) => fmt[0] | (fmt[1] << 8);
-    const stereoExtensible = AudioFiles.inspect(
-        buildWAV(1, 16, new Uint8Array(8), { channels: 2, extensible: true })
-    );
-    check(
-        stereoExtensible.kind === "wav" &&
-            stereoExtensible.tag === 1 &&
-            stereoExtensible.fmt.length === 16 &&
-            tagOf(stereoExtensible.fmt) === 1 &&
-            stereoExtensible.channels === 2 &&
-            extensible.kind === "wav" &&
-            extensible.fmt.length === 18 &&
-            tagOf(extensible.fmt) === 3 &&
-            extensible.fmt[16] === 0 &&
-            extensible.fmt[17] === 0,
-        "and its fmt chunk is the plain one of that format"
-    );
+    test("WAVE_FORMAT_EXTENSIBLE takes the format of its SubFormat, and its fmt chunk is the plain one", () => {
+        const tagOf = (fmt: Uint8Array) => fmt[0] | (fmt[1] << 8);
+        const mono = inspectWAV(
+            buildWAV(3, 32, new Uint8Array(8), { extensible: true })
+        );
+        expect(mono).toMatchObject({ tag: 3, format: "f32le" });
+        expect(mono.fmt).toHaveLength(18);
+        expect(tagOf(mono.fmt)).toBe(3);
+        expect([...mono.fmt.subarray(16)]).toEqual([0, 0]);
+
+        const stereo = inspectWAV(
+            buildWAV(1, 16, new Uint8Array(8), {
+                channels: 2,
+                extensible: true
+            })
+        );
+        expect(stereo).toMatchObject({ tag: 1, channels: 2 });
+        expect(stereo.fmt).toHaveLength(16);
+        expect(tagOf(stereo.fmt)).toBe(1);
+    });
+
     // The SubFormat starts at byte 24
     for (const formatSize of [18, 24]) {
-        const short = AudioFiles.inspect(
-            buildWAV(1, 16, new Uint8Array(8), { extensible: true, formatSize })
-        );
-        check(
-            short.kind === "damaged" &&
-                short.error.includes("WAVE_FORMAT_EXTENSIBLE") &&
-                short.sampleRate === 12_345,
-            `an EXTENSIBLE fmt chunk of ${formatSize} bytes is damaged, and keeps its rate`
-        );
+        test(`an EXTENSIBLE fmt chunk of ${formatSize} bytes is damaged, and keeps its rate`, () => {
+            const short = AudioFiles.inspect(
+                buildWAV(1, 16, new Uint8Array(8), {
+                    extensible: true,
+                    formatSize
+                })
+            );
+            expect(short).toMatchObject({
+                kind: "damaged",
+                sampleRate: 12_345
+            });
+            expect(short).toHaveProperty(
+                "error",
+                expect.stringContaining("WAVE_FORMAT_EXTENSIBLE")
+            );
+        });
     }
-    const adpcm = AudioFiles.inspect(adpcmWAV(2, 1, 256, 600, 1000));
-    check(
-        adpcm.kind === "wav" &&
-            adpcm.tag === 2 &&
-            adpcm.format === undefined &&
-            adpcm.sampleRate === 22_050 &&
-            adpcm.fact?.length === 4 &&
-            adpcm.fmt.length === 20 &&
-            adpcm.data.length === 600,
-        "an ADPCM file has no format that core decodes, but its chunks and rate are read"
-    );
-    const stereo = AudioFiles.inspect(
-        buildWAV(1, 16, new Uint8Array(8), { channels: 2 })
-    );
-    check(stereo.kind === "wav" && stereo.channels === 2, "a stereo file");
+
+    test("an ADPCM file has no format that core decodes, but its chunks and rate are read", () => {
+        const adpcm = inspectWAV(adpcmWAV(2, 1, 256, 600, 1000));
+        expect(adpcm).toMatchObject({
+            tag: 2,
+            sampleRate: 22_050,
+            fact: { length: 4 },
+            fmt: { length: 20 },
+            data: { length: 600 }
+        });
+        expect(adpcm.format).toBeUndefined();
+    });
+
+    test("a stereo file", () => {
+        const stereo = inspectWAV(
+            buildWAV(1, 16, new Uint8Array(8), { channels: 2 })
+        );
+        expect(stereo.channels).toBe(2);
+    });
 
     const noData = joinBytes(ascii("RIFF"), number(4, 4), ascii("WAVE"));
     const shortFormat = joinBytes(
@@ -197,204 +196,205 @@ console.info("Reading the headers:");
         new Uint8Array(2)
     );
     const noChannels = buildWAV(1, 16, new Uint8Array(8), { channels: 0 });
-    check(
-        [noData, shortFormat, noChannels, wav16.subarray(0, 40)].every(
-            (file) => AudioFiles.inspect(file).kind === "damaged"
-        ),
-        "a WAV file without a complete fmt or data chunk, or without channels, is damaged"
-    );
-    check(
-        errorOf(() => AudioFiles.readWAV(noChannels)).includes("no channels") &&
-            errorOf(() => AudioFiles.readWAV(noData)).includes(
-                "no complete fmt or data chunk"
-            ),
-        `the error says what is wrong with it (${errorOf(() => AudioFiles.readWAV(noChannels))})`
-    );
+
+    test("a WAV file without a complete fmt or data chunk, or without channels, is damaged", () => {
+        expect(
+            [noData, shortFormat, noChannels, wav16.subarray(0, 40)].map(
+                (file) => AudioFiles.inspect(file).kind
+            )
+        ).toEqual(["damaged", "damaged", "damaged", "damaged"]);
+    });
+
+    test("the error says what is wrong with it", () => {
+        expect(() => AudioFiles.readWAV(noChannels)).toThrow("no channels");
+        expect(() => AudioFiles.readWAV(noData)).toThrow(
+            "no complete fmt or data chunk"
+        );
+    });
+
     // The RIFF header and the fmt chunk, without the data chunk
-    const damaged = AudioFiles.inspect(
-        buildWAV(1, 16, new Uint8Array(0)).subarray(0, 12 + 8 + 16)
-    );
-    const empty = AudioFiles.inspect(noData);
-    check(
-        damaged.kind === "damaged" &&
-            damaged.sampleRate === 12_345 &&
-            empty.kind === "damaged" &&
-            empty.sampleRate === undefined,
-        "a damaged file keeps the rate of its fmt chunk, if it has one"
-    );
+    test("a damaged file keeps the rate of its fmt chunk, if it has one", () => {
+        const damaged = AudioFiles.inspect(
+            buildWAV(1, 16, new Uint8Array(0)).subarray(0, 12 + 8 + 16)
+        );
+        expect(damaged).toMatchObject({ kind: "damaged", sampleRate: 12_345 });
+        expect(AudioFiles.inspect(noData)).toMatchObject({
+            kind: "damaged",
+            sampleRate: undefined
+        });
+    });
 
-    const mono = AudioFiles.inspect(monoVorbis);
-    const two = AudioFiles.inspect(stereoVorbis);
-    check(
-        mono.kind === "vorbis" &&
-            mono.channels === 1 &&
-            mono.sampleRate === 44_100 &&
-            two.kind === "vorbis" &&
-            two.channels === 2,
-        "the channels and rate of an Ogg Vorbis stream come from its identification header"
-    );
+    test("the channels and rate of an Ogg Vorbis stream come from its identification header", () => {
+        const mono = AudioFiles.inspect(monoVorbis);
+        const two = AudioFiles.inspect(stereoVorbis);
+        expect(mono).toMatchObject({
+            kind: "vorbis",
+            channels: 1,
+            sampleRate: 44_100
+        });
+        expect(two).toMatchObject({ kind: "vorbis", channels: 2 });
+    });
 
-    const garbage: Uint8Array[] = [
-        new Uint8Array(0),
-        ascii("RIFF"),
-        ascii("OggS"),
-        ascii("RIFF\0\0\0\0sfbk"),
-        flac,
-        monoVorbis.subarray(0, 40),
-        new Uint8Array(1000).map((_, i) => (i * 7919) % 256)
-    ];
-    check(
-        garbage.every((data) => {
-            const info = AudioFiles.inspect(data);
-            return info.kind === "other";
-        }),
-        "anything else is other, and nothing throws"
-    );
+    test("anything else is other, and nothing throws", () => {
+        const garbage: Uint8Array[] = [
+            new Uint8Array(0),
+            ascii("RIFF"),
+            ascii("OggS"),
+            ascii("RIFF\0\0\0\0sfbk"),
+            flac,
+            monoVorbis.subarray(0, 40),
+            new Uint8Array(1000).map((_, i) => (i * 7919) % 256)
+        ];
+        expect(garbage.map((data) => AudioFiles.inspect(data).kind)).toEqual(
+            garbage.map(() => "other")
+        );
+    });
 
     // Every check of a sample reads its headers, sometimes at a note-on
-    check(
-        AudioFiles.inspect(wav16) === AudioFiles.inspect(wav16),
-        "the headers of a file are read once"
-    );
-    // So a long run of zeros after the audio is walked once too
-    const padded = joinBytes(
-        adpcmWAV(0x55, 1, 1, 400),
-        new Uint8Array(50_000_000),
-        ascii("fact"),
-        number(4, 4),
-        number(1234, 4)
-    );
-    check(
-        AudioFiles.getLength(padded) === 1234,
-        `a chunk after a long run of zeros is read (${AudioFiles.getLength(padded)})`
-    );
-    const time = computingTime(() => {
-        for (let i = 0; i < 100; i++) AudioFiles.inspect(padded);
+    test("the headers of a file are read once", () => {
+        expect(AudioFiles.inspect(wav16)).toBe(AudioFiles.inspect(wav16));
     });
-    check(time < 500, `and the zeros are walked once (${time.toFixed(1)} ms)`);
-}
 
-console.info("Length:");
-{
-    check(AudioFiles.getLength(s16Points) === 4, "16-bit points");
-    check(
-        AudioFiles.getLength(buildWAV(1, 16, new Uint8Array(9))) === 4 &&
+    test("a chunk after a long run of zeros is read, and the zeros are walked once", () => {
+        const padded = joinBytes(
+            adpcmWAV(0x55, 1, 1, 400),
+            new Uint8Array(50_000_000),
+            ascii("fact"),
+            number(4, 4),
+            number(1234, 4)
+        );
+        expect(AudioFiles.getLength(padded)).toBe(1234);
+        const time = computingTime(() => {
+            for (let i = 0; i < 100; i++) AudioFiles.inspect(padded);
+        });
+        expect(time, "milliseconds for 100 times").toBeLessThan(500);
+    });
+});
+
+describe("length", () => {
+    test("16-bit points", () => {
+        expect(AudioFiles.getLength(s16Points)).toBe(4);
+    });
+
+    test("PCM counts whole points of all channels", () => {
+        expect(AudioFiles.getLength(buildWAV(1, 16, new Uint8Array(9)))).toBe(
+            4
+        );
+        expect(
             AudioFiles.getLength(
                 buildWAV(1, 24, new Uint8Array(12), { channels: 2 })
-            ) === 2,
-        "PCM counts whole points of all channels"
-    );
-    check(
-        AudioFiles.getLength(buildWAV(6, 8, new Uint8Array(5))) === 5,
-        "A-law"
-    );
+            )
+        ).toBe(2);
+    });
+
+    test("A-law", () => {
+        expect(AudioFiles.getLength(buildWAV(6, 8, new Uint8Array(5)))).toBe(5);
+    });
+
     // MS ADPCM: 7 bytes of header per channel hold 2 points, then each byte holds 2 nibbles
-    check(
-        AudioFiles.getLength(adpcmWAV(2, 1, 256, 256 * 3 + 100)) ===
-            3 * 500 + 2 + 93 * 2,
-        "MS ADPCM counts its blocks, also the last one that is cut"
-    );
-    check(
-        AudioFiles.getLength(adpcmWAV(2, 1, 256, 256 * 3 + 100, 1600)) ===
-            1600 &&
-            AudioFiles.getLength(adpcmWAV(2, 1, 256, 256 * 3 + 100, 9999)) ===
-                3 * 500 + 2 + 93 * 2,
-        "and takes the fact length when it's shorter"
-    );
-    check(
-        AudioFiles.getLength(adpcmWAV(2, 2, 512, 512 * 2 + 50)) ===
-            2 * 500 + 2 + 36 &&
-            AudioFiles.getLength(adpcmWAV(2, 2, 512, 512 * 2 + 10)) === 2 * 500,
-        "stereo MS ADPCM, and a cut block without a whole header"
-    );
-    // IMA ADPCM: 4 bytes of header per channel hold 1 point, then 4 bytes per channel hold 8 points
-    check(
-        AudioFiles.getLength(adpcmWAV(0x11, 1, 256, 256 * 2 + 36)) ===
-            2 * 505 + 1 + 8 * 8 &&
-            AudioFiles.getLength(adpcmWAV(0x11, 2, 512, 512)) === 505,
-        "IMA ADPCM"
-    );
-    check(
-        AudioFiles.getLength(adpcmWAV(0x55, 1, 1, 400, 1234)) === 1234 &&
-            AudioFiles.getLength(adpcmWAV(0x55, 1, 1, 400)) === undefined,
-        "other formats take the fact length, or have none"
-    );
+    test("MS ADPCM counts its blocks, also the last one that is cut", () => {
+        expect(AudioFiles.getLength(adpcmWAV(2, 1, 256, 256 * 3 + 100))).toBe(
+            3 * 500 + 2 + 93 * 2
+        );
+        // The fact length counts when it's shorter
+        expect(
+            AudioFiles.getLength(adpcmWAV(2, 1, 256, 256 * 3 + 100, 1600))
+        ).toBe(1600);
+        expect(
+            AudioFiles.getLength(adpcmWAV(2, 1, 256, 256 * 3 + 100, 9999))
+        ).toBe(3 * 500 + 2 + 93 * 2);
+    });
+
+    test("stereo MS ADPCM, and a cut block without a whole header", () => {
+        expect(AudioFiles.getLength(adpcmWAV(2, 2, 512, 512 * 2 + 50))).toBe(
+            2 * 500 + 2 + 36
+        );
+        expect(AudioFiles.getLength(adpcmWAV(2, 2, 512, 512 * 2 + 10))).toBe(
+            2 * 500
+        );
+    });
+
+    test("IMA ADPCM: 4 bytes of header per channel hold 1 point, then 4 bytes per channel hold 8 points", () => {
+        expect(AudioFiles.getLength(adpcmWAV(0x11, 1, 256, 256 * 2 + 36))).toBe(
+            2 * 505 + 1 + 8 * 8
+        );
+        expect(AudioFiles.getLength(adpcmWAV(0x11, 2, 512, 512))).toBe(505);
+    });
+
+    test("other formats take the fact length, or have none", () => {
+        expect(AudioFiles.getLength(adpcmWAV(0x55, 1, 1, 400, 1234))).toBe(
+            1234
+        );
+        expect(AudioFiles.getLength(adpcmWAV(0x55, 1, 1, 400))).toBeUndefined();
+    });
+
     // Zeros may come between the data and the fact chunk. A stereo A-law file has a format that core decodes,
     // But it plays as silence and DLS keeps its fact chunk
     for (const zeros of [0, 8, 16]) {
-        const factAfter = (file: Uint8Array) =>
-            joinBytes(
-                file,
-                new Uint8Array(zeros),
-                ascii("fact"),
-                number(4, 4),
-                number(1234, 4)
+        test(`the fact chunk may come after the data and ${zeros} zeros`, () => {
+            const factAfter = (file: Uint8Array) =>
+                joinBytes(
+                    file,
+                    new Uint8Array(zeros),
+                    ascii("fact"),
+                    number(4, 4),
+                    number(1234, 4)
+                );
+            const mp3 = factAfter(adpcmWAV(0x55, 1, 1, 400));
+            const alaw = inspectWAV(
+                factAfter(buildWAV(6, 8, new Uint8Array(4), { channels: 2 }))
             );
-        const mp3 = factAfter(adpcmWAV(0x55, 1, 1, 400));
-        const alaw = AudioFiles.inspect(
-            factAfter(buildWAV(6, 8, new Uint8Array(4), { channels: 2 }))
-        );
-        check(
-            AudioFiles.getLength(mp3) === 1234 &&
-                alaw.kind === "wav" &&
-                equals(alaw.fact ?? [], number(1234, 4)),
-            `and the fact chunk may come after the data and ${zeros} zeros (${AudioFiles.getLength(mp3)})`
-        );
+            expect(AudioFiles.getLength(mp3)).toBe(1234);
+            expect(alaw.fact).toEqual(number(1234, 4));
+        });
     }
-    check(
-        AudioFiles.getLength(adpcmWAV(2, 1, 0, 400, 300)) === 300 &&
-            AudioFiles.getLength(adpcmWAV(2, 1, 0, 400)) === undefined &&
-            AudioFiles.getLength(adpcmWAV(2, 1, 3, 400)) === undefined,
-        "ADPCM with blocks too small for a header"
-    );
-    check(
-        AudioFiles.getLength(flac) === undefined &&
-            AudioFiles.getLength(wav16.subarray(0, 40)) === undefined,
-        "data core can't read has no length"
-    );
-    check(
-        AudioFiles.getLength(monoVorbis) === 44_100,
-        `Ogg Vorbis (${AudioFiles.getLength(monoVorbis)})`
-    );
+
+    test("ADPCM with blocks too small for a header", () => {
+        expect(AudioFiles.getLength(adpcmWAV(2, 1, 0, 400, 300))).toBe(300);
+        expect(AudioFiles.getLength(adpcmWAV(2, 1, 0, 400))).toBeUndefined();
+        expect(AudioFiles.getLength(adpcmWAV(2, 1, 3, 400))).toBeUndefined();
+    });
+
+    test("data core can't read has no length", () => {
+        expect(AudioFiles.getLength(flac)).toBeUndefined();
+        expect(AudioFiles.getLength(wav16.subarray(0, 40))).toBeUndefined();
+    });
+
+    test("Ogg Vorbis", () => {
+        expect(AudioFiles.getLength(monoVorbis)).toBe(44_100);
+    });
+
     // A chained stream is streams that follow one another, each one starting with its headers
-    const secondMono = await encodeSquareWave(1, 0.5, 2);
-    const chain = joinBytes(monoVorbis, secondMono);
-    const decoded = AudioFiles.decode(chain)?.[0];
-    const first = AudioFiles.decode(monoVorbis)?.[0];
-    check(
-        AudioFiles.getLength(chain) === 88_200 &&
-            decoded?.length === 88_200 &&
-            first !== undefined &&
-            equals(decoded.subarray(0, 44_100), first),
-        `a chained stream plays all its parts (length ${AudioFiles.getLength(chain)}, decoded ${decoded?.length})`
-    );
+    test("a chained stream plays all its parts", () => {
+        const chain = joinBytes(monoVorbis, secondMono);
+        const [decoded] = AudioFiles.decode(chain);
+        const [first] = AudioFiles.decode(monoVorbis);
+        expect(AudioFiles.getLength(chain)).toBe(88_200);
+        expect(decoded).toHaveLength(88_200);
+        expect(decoded.subarray(0, 44_100)).toEqual(first);
+    });
+
     // A part that ends before its last packet does decodes longer than its length.
     // The next part still starts where the length says
-    const shortFirst = setLastPosition(monoVorbis, 40_000);
-    const shortChain = AudioFiles.decode(
-        joinBytes(shortFirst, secondMono)
-    )?.[0];
-    const second = AudioFiles.decode(secondMono)?.[0];
-    check(
-        AudioFiles.getLength(joinBytes(shortFirst, secondMono)) === 84_100 &&
-            shortChain?.length === 84_100 &&
-            second !== undefined &&
-            equals(shortChain.subarray(40_000), second),
-        `a chained stream starts each part where its length says (decoded ${shortChain?.length})`
-    );
-    // A sample has one channel count and one rate, so the chain ends at a part with others
-    const mixed = joinBytes(monoVorbis, stereoVorbis);
-    const mixedDecoded = AudioFiles.decode(mixed);
-    check(
-        AudioFiles.getLength(mixed) === 44_100 &&
-            mixedDecoded?.length === 1 &&
-            mixedDecoded[0].length === 44_100,
-        `a chained stream ends at a part with other channels (length ${AudioFiles.getLength(mixed)}, decoded ${mixedDecoded?.[0].length})`
-    );
-}
+    test("a chained stream starts each part where its length says", () => {
+        const shortFirst = setLastPosition(monoVorbis, 40_000);
+        const chain = joinBytes(shortFirst, secondMono);
+        const [decoded] = AudioFiles.decode(chain);
+        const [second] = AudioFiles.decode(secondMono);
+        expect(AudioFiles.getLength(chain)).toBe(84_100);
+        expect(decoded).toHaveLength(84_100);
+        expect(decoded.subarray(40_000)).toEqual(second);
+    });
 
-console.info("Format:");
-{
+    test("a sample has one channel count and one rate, so the chain ends at a part with others", () => {
+        const mixed = joinBytes(monoVorbis, stereoVorbis);
+        const channels = AudioFiles.decode(mixed);
+        expect(AudioFiles.getLength(mixed)).toBe(44_100);
+        expect(channels.map((c) => c.length)).toEqual([44_100]);
+    });
+});
+
+describe("format", () => {
     const formats: [string, Int16Array | Uint8Array, string][] = [
         ["16-bit points", s16Points, "s16le"],
         ["mono u8", buildWAV(1, 8, new Uint8Array(4)), "u8"],
@@ -417,109 +417,104 @@ console.info("Format:");
         ["stereo Vorbis", stereoVorbis, "other"]
     ];
     for (const [name, data, format] of formats) {
-        check(
-            AudioFiles.getFormat(data) === format,
-            `${name} is ${AudioFiles.getFormat(data)}`
-        );
-        // A-law is a compression, and data that core can't play may hold any kind of it
-        const compressed = ["vorbis", "alaw", "other"].includes(format);
-        check(
-            AudioFiles.isCompressed(data) === compressed,
-            `and ${compressed ? "is" : "isn't"} compressed`
-        );
+        test(`${name} is ${format}`, () => {
+            expect(AudioFiles.getFormat(data)).toBe(format);
+            // A-law is a compression, and data that core can't play may hold any kind of it
+            expect(AudioFiles.isCompressed(data)).toBe(
+                ["vorbis", "alaw", "other"].includes(format)
+            );
+        });
     }
-    check(
-        !AudioFiles.isCompressed(undefined),
-        "a sample without raw data isn't compressed"
-    );
-}
 
-console.info("Decoding:");
-{
-    const [alaw] = AudioFiles.decode(
-        buildWAV(6, 8, new Uint8Array([0x2a, 0xaa, 0x55, 0xd5, 0x80]))
-    );
-    // The values of the G.711 table, as 16-bit integers
-    check(
-        equals(
-            alaw.map((v) => v * 32_768),
-            [-32_256, 32_256, -8, 8, 5504]
-        ),
-        "A-law"
-    );
-    check(
-        equals(
-            AudioFiles.decode(
+    test("a sample without raw data isn't compressed", () => {
+        expect(AudioFiles.isCompressed(undefined)).toBe(false);
+    });
+});
+
+describe("decoding", () => {
+    test("A-law", () => {
+        const [alaw] = AudioFiles.decode(
+            buildWAV(6, 8, new Uint8Array([0x2a, 0xaa, 0x55, 0xd5, 0x80]))
+        );
+        // The values of the G.711 table, as 16-bit integers
+        expect([...alaw.map((v) => v * 32_768)]).toEqual([
+            -32_256, 32_256, -8, 8, 5504
+        ]);
+    });
+
+    test("32-bit integers", () => {
+        expect([
+            ...AudioFiles.decode(
                 buildWAV(1, 32, bytesOf(new Int32Array([2 ** 30, -(2 ** 31)])))
-            )[0],
-            [0.5, -1]
-        ),
-        "32-bit integers"
-    );
-    check(
-        equals(
-            AudioFiles.decode(
+            )[0]
+        ]).toEqual([0.5, -1]);
+    });
+
+    test("64-bit floats, and one that doesn't fit 32 bits becomes 0", () => {
+        expect([
+            ...AudioFiles.decode(
                 buildWAV(3, 64, bytesOf(new Float64Array([0.25, 1e300, -1])))
-            )[0],
-            [0.25, 0, -1]
-        ),
-        "64-bit floats, and one that doesn't fit 32 bits becomes 0"
-    );
-    check(
-        equals(
-            AudioFiles.decode(
+            )[0]
+        ]).toEqual([0.25, 0, -1]);
+    });
+
+    test("floats over 1 are kept, NaN and infinity become 0", () => {
+        expect([
+            ...AudioFiles.decode(
                 buildWAV(
                     3,
                     32,
                     bytesOf(new Float32Array([1.5, NaN, -Infinity, -2]))
                 )
-            )[0],
-            [1.5, 0, 0, -2]
-        ),
-        "floats over 1 are kept, NaN and infinity become 0"
-    );
-    const stereo = AudioFiles.decode(
-        buildWAV(1, 16, bytesOf(new Int16Array([1, 2, 3, 4])), {
-            channels: 2
-        })
-    );
-    check(
-        stereo.length === 2 && equals(stereo[1], [2 / 32_768, 4 / 32_768]),
-        "every channel of a stereo file"
-    );
-    check(
-        equals(AudioFiles.decode(s16Points)[0], [0, 0.5, -1, 0.25]),
-        "16-bit points"
-    );
-    const [vorbis] = AudioFiles.decode(monoVorbis);
-    check(
-        vorbis.length === 44_100 &&
-            vorbis.every((v) => Number.isFinite(v)) &&
-            Math.abs(vorbis[1000]) > 0.3,
-        "Ogg Vorbis"
-    );
-    check(
-        errorOf(() => AudioFiles.decode(adpcmWAV(2, 1, 256, 256))).includes(
-            "Unsupported WAVE format 2"
-        ),
-        "ADPCM can't be decoded"
-    );
-    check(
-        errorOf(() => AudioFiles.decode(wav16.subarray(0, 40))).includes(
-            "no complete fmt or data chunk"
-        ),
-        "a damaged WAV file can't be decoded"
-    );
-    check(
-        errorOf(() => AudioFiles.decode(flac)).endsWith(
-            "Invalid or unsupported compressed data."
-        ),
-        "and the error for other data doesn't name Ogg Vorbis"
-    );
-}
+            )[0]
+        ]).toEqual([1.5, 0, 0, -2]);
+    });
 
-console.info("Parts for sound bank writers:");
-{
+    test("every channel of a stereo file", () => {
+        const stereo = AudioFiles.decode(
+            buildWAV(1, 16, bytesOf(new Int16Array([1, 2, 3, 4])), {
+                channels: 2
+            })
+        );
+        expect(stereo.map((c) => [...c])).toEqual([
+            [1 / 32_768, 3 / 32_768],
+            [2 / 32_768, 4 / 32_768]
+        ]);
+    });
+
+    test("16-bit points", () => {
+        expect([...AudioFiles.decode(s16Points)[0]]).toEqual([
+            0, 0.5, -1, 0.25
+        ]);
+    });
+
+    test("Ogg Vorbis", () => {
+        const [vorbis] = AudioFiles.decode(monoVorbis);
+        expect(vorbis).toHaveLength(44_100);
+        expect(vorbis.every((v) => Number.isFinite(v))).toBe(true);
+        expect(Math.abs(vorbis[1000])).toBeGreaterThan(0.3);
+    });
+
+    test("ADPCM can't be decoded", () => {
+        expect(() => AudioFiles.decode(adpcmWAV(2, 1, 256, 256))).toThrow(
+            "Unsupported WAVE format 2"
+        );
+    });
+
+    test("a damaged WAV file can't be decoded", () => {
+        expect(() => AudioFiles.decode(wav16.subarray(0, 40))).toThrow(
+            "no complete fmt or data chunk"
+        );
+    });
+
+    test("the error for other data doesn't name Ogg Vorbis", () => {
+        expect(() => AudioFiles.decode(flac)).toThrow(
+            /^Invalid or unsupported compressed data\.$/
+        );
+    });
+});
+
+describe("parts for sound bank writers", () => {
     // The way the SoundFont writer makes an SFe container from points
     const wrap = (
         points: Uint8Array,
@@ -529,70 +524,58 @@ console.info("Parts for sound bank writers:");
         getWAVHeader(points.length, format, 1, sampleRate, 0, "Test"),
         points
     ];
-    const points = new Uint8Array([1, 2, 3]);
-    const file = joinBytes(...wrap(points, "u8", 22_050));
-    // The size of the RIFF chunk counts the pad byte that has to follow the odd data
-    check(
-        new DataView(file.buffer).getUint32(4, true) === file.length - 8 + 1,
-        "a wrapped WAV file counts the pad byte"
-    );
-    const wav = AudioFiles.readWAV(joinBytes(file, new Uint8Array(1)));
-    check(
-        wav.format === "u8" &&
-            wav.sampleRate === 22_050 &&
-            equals(wav.audioData[0], [-127 / 128, -126 / 128, -125 / 128]),
-        "and it's read back as it was"
-    );
-    const floats = AudioFiles.inspect(
-        joinBytes(...wrap(new Uint8Array(12), "f32le", 8000))
-    );
-    check(
-        floats.kind === "wav" &&
-            floats.format === "f32le" &&
-            floats.fmt.length === 18 &&
-            floats.fact !== undefined &&
-            new DataView(floats.fact.buffer, floats.fact.byteOffset).getUint32(
-                0,
-                true
-            ) === 3,
-        "floats get the cbSize field and a fact chunk"
-    );
-    check(
-        errorOf(() =>
+
+    test("a wrapped WAV file counts the pad byte and is read back as it was", () => {
+        const points = new Uint8Array([1, 2, 3]);
+        const file = joinBytes(...wrap(points, "u8", 22_050));
+        // The size of the RIFF chunk counts the pad byte that has to follow the odd data
+        expect(new DataView(file.buffer).getUint32(4, true)).toBe(
+            file.length - 8 + 1
+        );
+        const wav = AudioFiles.readWAV(joinBytes(file, new Uint8Array(1)));
+        expect(wav).toMatchObject({ format: "u8", sampleRate: 22_050 });
+        expect([...wav.audioData[0]]).toEqual([
+            -127 / 128,
+            -126 / 128,
+            -125 / 128
+        ]);
+    });
+
+    test("floats get the cbSize field and a fact chunk", () => {
+        const floats = inspectWAV(
+            joinBytes(...wrap(new Uint8Array(12), "f32le", 8000))
+        );
+        expect(floats.format).toBe("f32le");
+        expect(floats.fmt).toHaveLength(18);
+        expect(floats.fact).toEqual(number(3, 4));
+    });
+
+    test("a WAV file can't be larger than 4 GB, and the error names what was written", () => {
+        expect(() =>
             getWAVHeader(0xff_ff_ff_f0, "s16le", 1, 44_100, 0, 'Sample "Big"')
-        ).includes('Sample "Big" is too long for a WAV file.'),
-        "a WAV file can't be larger than 4 GB, and the error names what was written"
-    );
+        ).toThrow('Sample "Big" is too long for a WAV file.');
+    });
 
-    const chunks = joinBytes(...getFormatChunks("alaw", 1, 8000, 10));
-    const alaw = AudioFiles.inspect(
-        joinBytes(
-            ascii("RIFF"),
-            number(0, 4),
-            ascii("WAVE"),
-            chunks,
-            ascii("data"),
-            number(10, 4),
-            new Uint8Array(10)
-        )
-    );
-    check(
-        alaw.kind === "wav" &&
-            alaw.format === "alaw" &&
-            alaw.sampleRate === 8000 &&
-            alaw.fmt.length === 18 &&
-            alaw.fact !== undefined &&
-            new DataView(alaw.fact.buffer, alaw.fact.byteOffset).getUint32(
-                0,
-                true
-            ) === 10,
-        "the fmt and fact chunks of an A-law wave"
-    );
-    check(
-        getFormatChunks("s16le", 1, 8000, 10).length === 1 &&
-            getFormatChunks("s16le", 1, 8000, 10)[0].length === 8 + 16,
-        "16-bit PCM gets neither"
-    );
-}
+    test("the fmt and fact chunks of an A-law wave", () => {
+        const chunks = joinBytes(...getFormatChunks("alaw", 1, 8000, 10));
+        const alaw = inspectWAV(
+            joinBytes(
+                ascii("RIFF"),
+                number(0, 4),
+                ascii("WAVE"),
+                chunks,
+                ascii("data"),
+                number(10, 4),
+                new Uint8Array(10)
+            )
+        );
+        expect(alaw).toMatchObject({ format: "alaw", sampleRate: 8000 });
+        expect(alaw.fmt).toHaveLength(18);
+        expect(alaw.fact).toEqual(number(10, 4));
+    });
 
-finish("audio_files_test");
+    test("16-bit PCM gets a short fmt chunk and no fact chunk", () => {
+        const chunks = getFormatChunks("s16le", 1, 8000, 10);
+        expect(chunks.map((c) => c.length)).toEqual([8 + 16]);
+    });
+});

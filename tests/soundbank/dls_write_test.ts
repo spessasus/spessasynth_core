@@ -1,5 +1,6 @@
 // Writing a bank as DLS keeps how its presets play: preset offsets, preset modulators that match a default one,
 // Loop points outside the sample or in reverse order, and the log groups when writing fails
+import { expect, test } from "vitest";
 import {
     type BasicSoundBank,
     GeneratorTypes,
@@ -9,12 +10,7 @@ import {
     SpessaLog
 } from "../../src";
 import { DownloadableSoundsRegion } from "../../src/soundbank/downloadable_sounds/region";
-import {
-    check,
-    finish,
-    makeBank,
-    sineSample
-} from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -25,8 +21,7 @@ const viaDLS = (bank: BasicSoundBank) =>
 const voiceOf = (bank: BasicSoundBank, velocity = 127) =>
     bank.presets[0].getVoiceParameters(69, velocity)[0];
 
-// A preset zone holds offsets, which may lie outside the limits of the values they are added to
-{
+test("a preset zone holds offsets, which may lie outside the limits of the values they are added to", () => {
     const bank = makeBank(sineSample());
     // The value is kept as it is, the way the SF2 reader keeps it
     bank.presets[0].zones[0].setGenerator(
@@ -38,10 +33,9 @@ const voiceOf = (bank: BasicSoundBank, velocity = 127) =>
     const written = voiceOf(viaDLS(bank)).generators[
         GeneratorTypes.initialFilterFc
     ];
-    check(
-        original === 11_100 && Math.abs(written - original) <= 1,
-        `a preset filter offset of -2400 is kept (${original}, DLS ${written})`
-    );
+    // A preset filter offset of -2400 is kept
+    expect(original).toBe(11_100);
+    expect(written).toBeNear(original, 1);
 
     // The limits apply to the sum, not to the instrument value before it.
     // Testcase: A320U.sf2, preset 0:127:109
@@ -58,15 +52,14 @@ const voiceOf = (bank: BasicSoundBank, velocity = 127) =>
     const summed = voiceOf(viaDLS(bank)).generators[
         GeneratorTypes.initialFilterFc
     ];
-    check(
-        summed === 13_500,
-        `an instrument value above the limit is summed before it's limited (DLS ${summed})`
-    );
-}
+    expect(
+        summed,
+        "an instrument value above the limit is summed before it's limited"
+    ).toBe(13_500);
+});
 
-// A preset modulator adds to the default modulator that it matches, so it adds to it in DLS too.
 // Testcase: The Ultimate Earthbound Soundfont.sf2, preset 0:0:5
-{
+test("a preset modulator adds to the default modulator that it matches, so it adds to it in DLS too", () => {
     const velocityToAttenuation = SPESSASYNTH_DEFAULT_MODULATORS.find(
         (m) =>
             m.destination === GeneratorTypes.initialAttenuation &&
@@ -85,20 +78,18 @@ const voiceOf = (bank: BasicSoundBank, velocity = 127) =>
 
     // The Earthbound preset adds 800
     const flattened = withPresetAmount(800).presets[0].toFlattenedInstrument();
-    check(
-        amountOf(flattened.zones[0].modulators) === 1760,
-        `a preset modulator adds to the default one it matches (${amountOf(flattened.zones[0].modulators)})`
-    );
+    expect(
+        amountOf(flattened.zones[0].modulators),
+        "a preset modulator adds to the default one it matches"
+    ).toBe(1760);
 
     // The DLS reader limits attenuation modulators to 960, so a smaller sum is read back
     const bank = withPresetAmount(-480);
     const original = amountOf(voiceOf(bank, 64).modulators);
     const written = amountOf(voiceOf(viaDLS(bank), 64).modulators) ?? 0;
-    check(
-        original === 480 && Math.abs(written - 480) <= 1,
-        `and so it does in DLS (${original}, DLS ${written})`
-    );
-}
+    expect(original).toBe(480);
+    expect(written).toBeNear(480, 1);
+});
 
 // The loop of the voice, in sample points
 const loopOf = (bank: BasicSoundBank) => {
@@ -124,15 +115,15 @@ const playing = (loop: { start: number; end: number }) => {
 
 // DLS stores loop points as unsigned numbers, so a point before the start is written as 0,
 // And a loop is written with its points in order, which is how it plays
-{
+test("the loop of a sample or a zone is written the way it plays", () => {
     const sample = sineSample();
     sample.loopStart = 1000;
     sample.loopEnd = 100;
     const reversed = viaDLS(makeBank(sample)).samples[0];
-    check(
-        reversed.loopStart === 100 && reversed.loopEnd === 1000,
-        `a sample loop in reverse order is written in order (${reversed.loopStart} to ${reversed.loopEnd})`
-    );
+    expect(
+        reversed,
+        "a sample loop in reverse order is written in order"
+    ).toMatchObject({ loopStart: 100, loopEnd: 1000 });
 
     const cases: [string, number, number, number, number][] = [
         // The name, the offsets of the loop start and end, and the loop that plays
@@ -149,18 +140,14 @@ const playing = (loop: { start: number; end: number }) => {
         });
         const original = playing(loopOf(bank));
         const written = loopOf(viaDLS(bank));
-        check(
-            original.start === start &&
-                original.end === end &&
-                written.start === start &&
-                written.end === end,
-            `${name} plays the same loop (${original.start} to ${original.end}, DLS ${written.start} to ${written.end})`
-        );
+        const text = `${name} plays the same loop`;
+        expect(original, text).toMatchObject({ start, end });
+        expect(written, text).toMatchObject({ start, end });
     }
-}
+});
 
 // A loop of length 0 doesn't play, so DLS gets no loop instead of one that some players might loop on
-{
+test("a zone loop with both points before the sample is written as no loop", () => {
     const s = sineSample();
     s.loopStart = 100;
     s.loopEnd = 1000;
@@ -170,14 +157,11 @@ const playing = (loop: { start: number; end: number }) => {
     });
     const original = playing(loopOf(bank));
     const mode = voiceOf(viaDLS(bank)).generators[GeneratorTypes.sampleModes];
-    check(
-        original.start === 0 && original.end === 0 && mode === 0,
-        `a zone loop with both points before the sample is written as no loop (mode ${mode})`
-    );
-}
+    expect(original).toMatchObject({ start: 0, end: 0 });
+    expect(mode).toBe(0);
+});
 
-// A failed write closes the log group of the instrument it was writing
-{
+test("a failed write closes the log group of the instrument it was writing", () => {
     let open = 0;
     const functions = { ...SpessaLog.logFunctions };
     SpessaLog.logFunctions.group = () => open++;
@@ -189,20 +173,12 @@ const playing = (loop: { start: number; end: number }) => {
     DownloadableSoundsRegion.prototype.write = () => {
         throw new Error("Test error");
     };
-    let threw = false;
     try {
-        makeBank(sineSample()).writeDLS();
-    } catch {
-        threw = true;
+        expect(() => makeBank(sineSample()).writeDLS()).toThrow("Test error");
     } finally {
         DownloadableSoundsRegion.prototype.write = write;
         SpessaLog.groupEnabled = false;
         Object.assign(SpessaLog.logFunctions, functions);
     }
-    check(
-        threw && open === 0,
-        `a failed DLS write leaves no log group open (${open} open)`
-    );
-}
-
-finish("dls_write_test");
+    expect(open).toBe(0);
+});

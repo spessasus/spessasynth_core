@@ -1,4 +1,5 @@
 // UTF-8 text in sound banks (SFe 4.0, sections 5.6 and 9)
+import { expect, test } from "vitest";
 import { BasicSoundBank, SoundBankLoader } from "../../src";
 import {
     decodeUTF8,
@@ -6,12 +7,7 @@ import {
     encodeUTF8,
     readInfoText
 } from "../../src/utils/byte_functions/utf8";
-import {
-    check,
-    finish,
-    makeBank,
-    sineSample
-} from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
 import { buildTestFile } from "./sfe_file_builder";
 
 // The core functions exist because the audio worklet has no TextDecoder and TextEncoder.
@@ -19,15 +15,25 @@ import { buildTestFile } from "./sfe_file_builder";
 const lenient = new TextDecoder("utf-8", { ignoreBOM: true });
 const strict = new TextDecoder("utf-8", { ignoreBOM: true, fatal: true });
 
-function matches(bytes: Uint8Array) {
-    const { text, valid } = decodeUTF8(bytes);
-    let expectedValid = true;
+function decodeInNode(bytes: Uint8Array) {
+    let valid = true;
     try {
         strict.decode(bytes);
     } catch {
-        expectedValid = false;
+        valid = false;
     }
-    return text === lenient.decode(bytes) && valid === expectedValid;
+    return { text: lenient.decode(bytes), valid };
+}
+
+/**
+ * Random numbers that are the same in every run.
+ */
+function makeRandom() {
+    let seed = 1;
+    return (max: number) => {
+        seed = (Math.imul(seed, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
+        return (seed >> 8) % max;
+    };
 }
 
 const decodeCases: [string, number[]][] = [
@@ -43,25 +49,30 @@ const decodeCases: [string, number[]][] = [
     ["above U+10FFFF", [0xf4, 0x90, 0x80, 0x80]],
     ["a byte order mark", [0xef, 0xbb, 0xbf, 0x41]]
 ];
-for (const [name, bytes] of decodeCases) {
-    check(matches(new Uint8Array(bytes)), `decodes ${name} like TextDecoder`);
+
+for (const [name, list] of decodeCases) {
+    test(`decodes ${name} like TextDecoder`, () => {
+        const bytes = new Uint8Array(list);
+        expect(decodeUTF8(bytes)).toEqual(decodeInNode(bytes));
+    });
 }
 
-// Random bytes, mostly from the ranges that start or continue a sequence
-let seed = 1;
-const random = (max: number) => {
-    seed = (Math.imul(seed, 1_103_515_245) + 12_345) & 0x7f_ff_ff_ff;
-    return (seed >> 8) % max;
-};
-let wrong = 0;
-for (let i = 0; i < 100_000; i++) {
-    const bytes = new Uint8Array(random(8) + 1);
-    for (let b = 0; b < bytes.length; b++) {
-        bytes[b] = random(4) === 0 ? random(128) : 128 + random(128);
+test("decodes 100000 random byte strings like TextDecoder", () => {
+    const random = makeRandom();
+    const wrong = new Array<Uint8Array>();
+    for (let i = 0; i < 100_000; i++) {
+        // Mostly from the ranges that start or continue a sequence
+        const bytes = new Uint8Array(random(8) + 1);
+        for (let b = 0; b < bytes.length; b++) {
+            bytes[b] = random(4) === 0 ? random(128) : 128 + random(128);
+        }
+        const { text, valid } = decodeUTF8(bytes);
+        const expected = decodeInNode(bytes);
+        if (text !== expected.text || valid !== expected.valid)
+            wrong.push(bytes);
     }
-    if (!matches(bytes)) wrong++;
-}
-check(wrong === 0, `100000 random byte strings decode alike (${wrong} differ)`);
+    expect(wrong).toEqual([]);
+});
 
 for (const text of [
     "SFe",
@@ -72,17 +83,12 @@ for (const text of [
     "reversed \u{DC00}\u{D800}",
     "ends with \u{D83C}"
 ]) {
-    const bytes = encodeUTF8(text);
-    const expected = new TextEncoder().encode(text);
-    check(
-        bytes.length === expected.length &&
-            bytes.every((b, i) => b === expected[i]),
-        `encodes ${JSON.stringify(text)} like TextEncoder`
-    );
+    test(`encodes ${JSON.stringify(text)} like TextEncoder`, () => {
+        expect(encodeUTF8(text)).toEqual(new TextEncoder().encode(text));
+    });
 }
 
-// INFO text in both formats
-{
+test("INFO text keeps its characters in every format", () => {
     const bank = SoundBankLoader.fromArrayBuffer(
         BasicSoundBank.getSampleSoundBankFile()
     );
@@ -100,54 +106,49 @@ for (const text of [
     };
     const sfeInfo = SoundBankLoader.fromArrayBuffer(sfe).soundBankInfo;
     const sf2Info = SoundBankLoader.fromArrayBuffer(sf2).soundBankInfo;
-    check(
-        sfeInfo.name === info.name &&
-            sfeInfo.engineer === info.engineer &&
-            sfeInfo.comment === info.comment,
-        "SFe keeps long text outside ASCII"
-    );
-    check(
-        sf2Info.name === info.name &&
-            sf2Info.engineer === "a".repeat(254) &&
-            sf2Info.comment === "ż".repeat(32_767),
-        `SF2 text is cut between characters (${sf2Info.engineer?.length}, ${sf2Info.comment?.length})`
-    );
-    check(
-        infoChunk("IENG") === 256 && infoChunk("ICMT") === 65_536,
-        "and fits the limits together with its zero bytes"
-    );
+    expect(sfeInfo, "SFe keeps long text outside ASCII").toMatchObject({
+        name: info.name,
+        engineer: info.engineer,
+        comment: info.comment
+    });
+    expect(sf2Info, "SF2 text is cut between characters").toMatchObject({
+        name: info.name,
+        engineer: "a".repeat(254),
+        comment: "ż".repeat(32_767)
+    });
+    // It fits the limits together with its zero bytes
+    expect(infoChunk("IENG")).toBe(256);
+    expect(infoChunk("ICMT")).toBe(65_536);
 
     const dls = SoundBankLoader.fromArrayBuffer(bank.writeDLS());
     const dlsInfo = dls.soundBankInfo;
-    check(
-        dlsInfo.name === info.name && dlsInfo.comment === info.comment,
-        "DLS keeps text outside ASCII"
-    );
-    check(
-        SoundBankLoader.fromArrayBuffer(dls.writeSFe()).soundBankInfo.name ===
-            info.name,
+    expect(dlsInfo, "DLS keeps text outside ASCII").toMatchObject({
+        name: info.name,
+        comment: info.comment
+    });
+    expect(
+        SoundBankLoader.fromArrayBuffer(dls.writeSFe()).soundBankInfo.name,
         "also when it's written as SFe afterward"
-    );
+    ).toBe(info.name);
 
     // Old SF2 files hold Latin-1
     info.name = "Cafe";
     const latin1 = new Uint8Array(bank.writeSF2());
     const name = Buffer.from(latin1).indexOf("Cafe");
     latin1[name + 3] = 0xe9;
-    check(
-        SoundBankLoader.fromArrayBuffer(latin1.buffer).soundBankInfo.name ===
-            "Café",
+    expect(
+        SoundBankLoader.fromArrayBuffer(latin1.buffer).soundBankInfo.name,
         "SF2 text that is not UTF-8 is read as Latin-1"
-    );
+    ).toBe("Café");
     // Shift-JIS text is read as Latin-1, but it must keep its bytes when the bank is saved
     const shiftJIS = [0x93, 0xfa, 0x96, 0x7b];
     latin1.set(shiftJIS, name);
     const japanese = SoundBankLoader.fromArrayBuffer(latin1.buffer);
     for (const file of [japanese.writeSF2(), japanese.writeDLS()]) {
-        check(
+        expect(
             Buffer.from(file).includes(Buffer.from(shiftJIS)),
             "text in an unknown encoding keeps its bytes"
-        );
+        ).toBe(true);
     }
     const latin1DLS = new Uint8Array(bank.writeDLS());
     // The last one is in the INFO list
@@ -157,15 +158,13 @@ for (const text of [
         latin1DLS.byteLength
     ).lastIndexOf("Cafe");
     latin1DLS[dlsName + 3] = 0xe9;
-    check(
-        SoundBankLoader.fromArrayBuffer(latin1DLS.buffer).soundBankInfo.name ===
-            "Café",
+    expect(
+        SoundBankLoader.fromArrayBuffer(latin1DLS.buffer).soundBankInfo.name,
         "and so is DLS text"
-    );
-}
+    ).toBe("Café");
+});
 
-// Text in SF2 and DLS files is Latin-1 if it fits, and UTF-8 otherwise
-{
+test("text in SF2 and DLS files is Latin-1 if it fits, and UTF-8 otherwise", () => {
     const copyright = [0xa9, 0x20, 0x32, 0x30, 0x32, 0x36];
     const japanese = [...encodeUTF8("日本")];
     const bank = SoundBankLoader.fromArrayBuffer(
@@ -189,62 +188,57 @@ for (const text of [
         ["DLS from DLS", dls.writeDLS()]
     ] as const) {
         const bytes = Buffer.from(file);
-        check(
-            [copyright, japanese, [0xe9, 0x41, 0x41]].every((text) =>
+        expect(
+            [copyright, japanese, [0xe9, 0x41, 0x41]].map((text) =>
                 bytes.includes(Buffer.from(text))
             ),
             `${name} has Latin-1 text if it fits, and UTF-8 otherwise`
-        );
+        ).toEqual([true, true, true]);
         const info = SoundBankLoader.fromArrayBuffer(file).soundBankInfo;
-        check(
-            info.engineer === "éAA" &&
-                info.copyright === "© 2026" &&
-                info.comment === "日本",
-            `${name} reads the same text back`
-        );
+        expect(info, `${name} reads the same text back`).toMatchObject({
+            engineer: "éAA",
+            copyright: "© 2026",
+            comment: "日本"
+        });
     }
-}
+});
 
-// DLS names are written and read like the INFO text
-{
+test("DLS names are written and read like the INFO text", () => {
     const bank = makeBank(sineSample());
     bank.presets[0].name = "日本";
     bank.instruments[0].name = "日本";
     bank.samples[0].name = "Zażółć";
     const dls = SoundBankLoader.fromArrayBuffer(bank.writeDLS());
-    check(
-        dls.presets[0].name === "日本" &&
-            dls.instruments[0].name === "日本" &&
-            dls.samples[0].name === "Zażółć",
-        `DLS keeps names outside Latin-1 (${dls.presets[0].name}, ${dls.samples[0].name})`
-    );
+    // DLS keeps names outside Latin-1
+    expect(dls.presets[0].name).toBe("日本");
+    expect(dls.instruments[0].name).toBe("日本");
+    expect(dls.samples[0].name).toBe("Zażółć");
 
     bank.presets[0].name = "Café";
     bank.samples[0].name = "Crème";
     const file = new Uint8Array(bank.writeDLS());
     const bytes = Buffer.from(file);
     const read = SoundBankLoader.fromArrayBuffer(file.slice().buffer);
-    check(
-        bytes.includes(Buffer.from([0x43, 0x61, 0x66, 0xe9, 0])) &&
-            bytes.includes(Buffer.from([0x43, 0x72, 0xe8, 0x6d, 0x65, 0])) &&
-            read.presets[0].name === "Café" &&
-            read.samples[0].name === "Crème",
-        "DLS names are Latin-1 if they fit"
+    // DLS names are Latin-1 if they fit
+    expect(bytes.includes(Buffer.from([0x43, 0x61, 0x66, 0xe9, 0]))).toBe(true);
+    expect(bytes.includes(Buffer.from([0x43, 0x72, 0xe8, 0x6d, 0x65, 0]))).toBe(
+        true
     );
+    expect(read.presets[0].name).toBe("Café");
+    expect(read.samples[0].name).toBe("Crème");
 
     // Shift-JIS is read as Latin-1, and keeps its bytes when the bank is saved
     const shiftJIS = [0x93, 0xfa, 0x96, 0x7b];
     file.set(shiftJIS, bytes.indexOf("Caf"));
     const japanese = SoundBankLoader.fromArrayBuffer(file.slice().buffer);
-    check(
-        japanese.presets[0].name === "\u{93}ú\u{96}{" &&
-            Buffer.from(japanese.writeDLS()).includes(Buffer.from(shiftJIS)),
-        "a DLS name in an unknown encoding keeps its bytes"
-    );
-}
+    // A DLS name in an unknown encoding keeps its bytes
+    expect(japanese.presets[0].name).toBe("\u{93}ú\u{96}{");
+    expect(
+        Buffer.from(japanese.writeDLS()).includes(Buffer.from(shiftJIS))
+    ).toBe(true);
+});
 
-// Cutting text to the SF2 limits never changes how the rest is read
-{
+test("cutting text to the SF2 limits never changes how the rest is read", () => {
     const bank = SoundBankLoader.fromArrayBuffer(
         BasicSoundBank.getSampleSoundBankFile()
     );
@@ -252,27 +246,24 @@ for (const text of [
     const { name } = SoundBankLoader.fromArrayBuffer(
         bank.writeSF2()
     ).soundBankInfo;
-    check(
-        name.startsWith("Ã©aaa"),
-        `a cut name keeps its start (${name.slice(0, 5)})`
-    );
+    expect(name, "a cut name keeps its start").toMatch(/^Ã©aaa/);
 
     const letters = ["a", "é", "Ã", "©", "\u{A0}", "ż", "日", "🎹"];
-    let wrong = 0;
+    const random = makeRandom();
+    const wrong = new Array<string>();
     for (let i = 0; i < 20_000; i++) {
         let text = "";
         for (let n = random(12); n >= 0; n--) text += letters[random(8)];
         const limit = 1 + random(14);
         const bytes = encodeLegacyText(text, limit);
         if (bytes.length > limit || !text.startsWith(readInfoText(bytes)))
-            wrong++;
+            wrong.push(text);
     }
-    check(wrong === 0, `20000 random texts read back (${wrong} differ)`);
-}
+    expect(wrong, "the texts that don't read back").toEqual([]);
+});
 
-// Names have one byte for each character, and SFe names are ASCII (section 5.6).
 // A character above U+00FF is written as "?" and not as its low byte, which could end the name
-{
+test("names have one byte for each character, and SFe names are ASCII (section 5.6)", () => {
     const bank = SoundBankLoader.fromArrayBuffer(
         BasicSoundBank.getSampleSoundBankFile()
     );
@@ -284,13 +275,15 @@ for (const text of [
         ["SFe", bank.writeSFe()]
     ] as const) {
         const read = SoundBankLoader.fromArrayBuffer(file);
-        check(
-            read.samples[0].name === "?lpha ??" &&
-                read.instruments.some((i) => i.name === "?lpha") &&
-                read.presets.some((p) => p.name === "?lpha"),
-            `${format} names get "?" for characters above U+00FF (sample "${read.samples[0].name}")`
-        );
+        const text = `${format} names get "?" for characters above U+00FF`;
+        expect(read.samples[0].name, text).toBe("?lpha ??");
+        expect(
+            read.instruments.map((i) => i.name),
+            text
+        ).toContain("?lpha");
+        expect(
+            read.presets.map((p) => p.name),
+            text
+        ).toContain("?lpha");
     }
-}
-
-finish("sfe_text_test");
+});

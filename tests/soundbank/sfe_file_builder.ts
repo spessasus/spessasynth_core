@@ -1,5 +1,6 @@
 // Builds small SFe and SoundFont 2 files byte by byte, without the writer of the library.
 // The bank has one preset and one instrument with a zone for every sample
+import { AudioFiles, type SampleRawData } from "../../src";
 
 const ascii = (text: string, length = text.length) => {
     const bytes = new Uint8Array(length);
@@ -294,6 +295,15 @@ export function buildWAV(
         number(options.dataSize ?? data.length, 4),
         data
     );
+}
+
+/**
+ * What AudioFiles.inspect() reads from data that has to be a WAV file.
+ */
+export function inspectWAV(data: SampleRawData | undefined) {
+    const info = AudioFiles.inspect(data ?? new Uint8Array(0));
+    if (info.kind !== "wav") throw new Error(`This is ${info.kind}.`);
+    return info;
 }
 
 /**
