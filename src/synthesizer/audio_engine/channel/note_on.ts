@@ -12,6 +12,7 @@ import { timecentsToSeconds } from "../voice/unit_converter";
 import { SpessaLog } from "../../../utils/loggin";
 import {
     isMonoPart,
+    partVelocity,
     portamentoGlides
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 
@@ -67,13 +68,10 @@ export function noteOn(
     // The key shift may push the note out of range
     if (soundBankNote > 127 || soundBankNote < 0) return;
 
-    // Apply Velocity Sense and clamp
-    const realVelocity = clamp(
-        Math.floor(
-            velocity * (this._midiParameters.velocitySenseDepth / 64) +
-                (this._midiParameters.velocitySenseOffset - 64) * 2
-        ),
-        127
+    const realVelocity = partVelocity(
+        velocity,
+        this._midiParameters.velocitySenseDepth,
+        this._midiParameters.velocitySenseOffset
     );
 
     // Monophonic retrigger

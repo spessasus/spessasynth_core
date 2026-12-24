@@ -147,6 +147,16 @@ export function systemExclusive(
                         break;
                     }
 
+                    case "velocitySenseDepth": {
+                        part.velocitySenseDepth = entry.value;
+                        break;
+                    }
+
+                    case "velocitySenseOffset": {
+                        part.velocitySenseOffset = entry.value;
+                        break;
+                    }
+
                     case "polyMode": {
                         part.setPolyMode(entry.value);
                         break;

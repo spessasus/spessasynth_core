@@ -79,6 +79,16 @@ export class TrackedPart {
      */
     public fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
     /**
+     * The part's velocity sense depth (midiParameters.velocitySenseDepth).
+     */
+    public velocitySenseDepth =
+        DEFAULT_CHANNEL_MIDI_PARAMETERS.velocitySenseDepth;
+    /**
+     * The part's velocity sense offset (midiParameters.velocitySenseOffset).
+     */
+    public velocitySenseOffset =
+        DEFAULT_CHANNEL_MIDI_PARAMETERS.velocitySenseOffset;
+    /**
      * The received GS TONE MAP-0 NUMBER (midiParameters.toneMap0).
      */
     public toneMap0 = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
@@ -162,6 +172,10 @@ export class TrackedPart {
         this.pressure = DEFAULT_CHANNEL_MIDI_PARAMETERS.pressure;
         this.keyShift = DEFAULT_CHANNEL_MIDI_PARAMETERS.keyShift;
         this.fineTune = DEFAULT_CHANNEL_MIDI_PARAMETERS.fineTune;
+        this.velocitySenseDepth =
+            DEFAULT_CHANNEL_MIDI_PARAMETERS.velocitySenseDepth;
+        this.velocitySenseOffset =
+            DEFAULT_CHANNEL_MIDI_PARAMETERS.velocitySenseOffset;
         this.toneMap0 = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
         this.activeToneMap = DEFAULT_CHANNEL_MIDI_PARAMETERS.toneMap0;
         this.pitchOffsetFine = DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchOffsetFine;

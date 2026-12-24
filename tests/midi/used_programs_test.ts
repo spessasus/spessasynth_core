@@ -143,6 +143,19 @@ for (const [name, release] of [
     });
 }
 
+test("a note counts with the velocity the part plays it with", () => {
+    const midi = midiFile([0], (m) => {
+        // VELOCITY SENSE DEPTH 32 halves the velocity of 100, OFFSET 84 adds 40
+        m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x1a, [32]));
+        m.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x1b, [84]));
+        m.noteOn(20, 1, 0, 60, 100);
+        m.noteOff(480, 1, 0, 60);
+    });
+    expect([...midi.getUsedProgramsAndKeys(bank).values()]).toEqual([
+        new Map([[60, new Set([90])]])
+    ]);
+});
+
 // GS user drum set 1 on part 10: key 36 is bound to key 38 of kit 16 (set in memory, committed by the program change).
 // Key 40 keeps the default binding (the same key of the standard kit)
 test("a User Drum Set uses its source presets at the source keys", () => {

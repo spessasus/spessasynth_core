@@ -554,6 +554,20 @@ export function partMIDIKeyShift(
 }
 
 /**
+ * The velocity a part plays a note with: the velocity sense applied to the received one.
+ * @param velocity The received velocity.
+ * @param depth The part's velocity sense depth.
+ * @param offset The part's velocity sense offset.
+ * @internal
+ */
+export function partVelocity(velocity: number, depth: number, offset: number) {
+    return Math.max(
+        0,
+        Math.min(127, Math.floor(velocity * (depth / 64) + (offset - 64) * 2))
+    );
+}
+
+/**
  * Mono mode plays one note at a time on melodic parts. A drum part ignores it, like on the Sound Canvas
  * (SC-88Pro and SC-8850 manuals).
  * @param polyMode The part's poly mode (false is MONO ON).

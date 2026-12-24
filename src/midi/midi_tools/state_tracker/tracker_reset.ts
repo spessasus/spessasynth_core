@@ -107,6 +107,18 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
                 break;
             }
 
+            case "velocitySenseDepth": {
+                part.velocitySenseDepth =
+                    DEFAULT_CHANNEL_MIDI_PARAMETERS.velocitySenseDepth;
+                break;
+            }
+
+            case "velocitySenseOffset": {
+                part.velocitySenseOffset =
+                    DEFAULT_CHANNEL_MIDI_PARAMETERS.velocitySenseOffset;
+                break;
+            }
+
             case "pitchOffsetFine": {
                 part.pitchOffsetFine =
                     DEFAULT_CHANNEL_MIDI_PARAMETERS.pitchOffsetFine;

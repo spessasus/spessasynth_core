@@ -17,6 +17,7 @@ import * as DrumParameterUtils from "../drum_parameter_utils";
 import { MIDIStateTracker } from "./state_tracker/midi_state_tracker";
 import {
     partMIDIKeyShift,
+    partVelocity,
     selectsUserDrumSet
 } from "./state_tracker/part_rules";
 import { isSystemReset } from "./state_tracker/system_rules";
@@ -189,7 +190,11 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
                     )
                 );
             if (key > 127 || key < 0) continue;
-            const velocity = noteOn ? e.data[1] : part.lastMonoVelocity;
+            const velocity = partVelocity(
+                noteOn ? e.data[1] : part.lastMonoVelocity,
+                part.velocitySenseDepth,
+                part.velocitySenseOffset
+            );
             if (part.userDrumSet < 0) {
                 addKey(part.preset as T, key, velocity);
                 continue;

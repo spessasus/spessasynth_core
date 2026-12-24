@@ -654,6 +654,16 @@ function compareStates(
         diff(`${p} rx port`, t.rxPort, ch.rxPort);
         diff(`${p} key shift`, t.keyShift, ch.midiParameters.keyShift);
         diff(`${p} fine tune`, t.fineTune, ch.midiParameters.fineTune);
+        diff(
+            `${p} velocity sense depth`,
+            t.velocitySenseDepth,
+            ch.midiParameters.velocitySenseDepth
+        );
+        diff(
+            `${p} velocity sense offset`,
+            t.velocitySenseOffset,
+            ch.midiParameters.velocitySenseOffset
+        );
         diff(`${p} tone map 0`, t.toneMap0, ch.midiParameters.toneMap0);
         diff(
             `${p} pitch offset fine`,
@@ -745,6 +755,22 @@ const cases: [string, (m: MIDIBuilder) => void][] = [
             m.systemExclusive(1, 1, MIDIUtils.gs(0x40, 0x1a, 0x00, [8, 16]));
             m.controllerChange(5, 1, 0, MIDIControllers.pan, 20);
             m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(480, 1, 0, 60);
+        }
+    ],
+    [
+        "velocity sense before and after a reset",
+        (m) => {
+            const sense = (part: number) => [
+                MIDIUtils.gs(0x40, 0x11 + part, 0x1a, [32]),
+                MIDIUtils.gs(0x40, 0x11 + part, 0x1b, [84]),
+                MIDIUtils.xg(0x08, part + 1, 0x0c, [100]),
+                MIDIUtils.xg(0x08, part + 1, 0x0d, [50])
+            ];
+            // The reset clears those of parts 1 and 2, parts 3 and 4 keep theirs
+            for (const syx of [...sense(0), GS_RESET, ...sense(2)])
+                m.systemExclusive(0, 1, syx);
+            m.noteOn(30, 1, 0, 60, 100);
             m.noteOff(480, 1, 0, 60);
         }
     ],
