@@ -2,6 +2,7 @@ import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../../synthesizer/audio_engine/synth_constants";
 import type { BasicMIDI } from "../basic_midi";
+import { MIDIMessageTypes } from "../enums";
 import { isNoteOn } from "../midi_message";
 import type {
     MIDISystem,
@@ -162,14 +163,21 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
             continue;
         }
 
-        if (result.receivers.length === 0 || !isNoteOn(e)) continue;
-        const midiNote = e.data[0];
-        if (midiNote > 127) continue;
-        const velocity = e.data[1];
+        const status = e.statusByte & 0xf0;
+        if (
+            status !== MIDIMessageTypes.noteOn &&
+            status !== MIDIMessageTypes.noteOff
+        )
+            continue;
+        const noteOn = isNoteOn(e);
         for (const p of result.receivers) {
             const part = tracker.parts[p];
             // A part without a preset plays nothing
             if (!part.preset) continue;
+            // A note off in mono mode can bring a held key back, with the velocity of the last note.
+            // In poly mode the last mono note is -1
+            const midiNote = noteOn ? e.data[0] : part.lastMonoNote;
+            if (!part.playingNotes[midiNote]) continue;
             // The key the synthesizer takes from the preset, drum parts ignore the key shift
             const key =
                 midiNote +
@@ -181,6 +189,7 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
                     )
                 );
             if (key > 127 || key < 0) continue;
+            const velocity = noteOn ? e.data[1] : part.lastMonoVelocity;
             if (part.userDrumSet < 0) {
                 addKey(part.preset as T, key, velocity);
                 continue;

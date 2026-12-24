@@ -2,6 +2,7 @@
 import { expect, test, vi } from "vitest";
 import {
     BasicPreset,
+    type MIDIBuilder,
     MIDIControllers,
     type MIDIPatchFull,
     MIDIUtils,
@@ -118,6 +119,29 @@ test("XG: bank 127 makes part 3 a drum part, which ignores the key shift", () =>
         new Map([["127:0:0", "36"]])
     );
 });
+
+// Releasing the note of a mono part plays the highest key still held again, with the velocity of the released note.
+// A velocity of 0 is a note off too
+for (const [name, release] of [
+    ["note off", (m: MIDIBuilder) => m.noteOff(960, 1, 0, 52)],
+    ["velocity of 0", (m: MIDIBuilder) => m.noteOn(960, 1, 0, 52, 0)]
+] as const) {
+    test(`mono mode: a held key that plays again after a ${name} counts with its new velocity`, () => {
+        const midi = midiFile([0], (m) => {
+            m.controllerChange(5, 1, 0, MIDIControllers.monoModeOn, 1);
+            m.noteOn(20, 1, 0, 40, 60);
+            m.noteOn(480, 1, 0, 52, 110);
+            release(m);
+            m.noteOff(1440, 1, 0, 40);
+        });
+        expect([...midi.getUsedProgramsAndKeys(bank).values()]).toEqual([
+            new Map([
+                [40, new Set([60, 110])],
+                [52, new Set([110])]
+            ])
+        ]);
+    });
+}
 
 // GS user drum set 1 on part 10: key 36 is bound to key 38 of kit 16 (set in memory, committed by the program change).
 // Key 40 keeps the default binding (the same key of the standard kit)
