@@ -3,7 +3,7 @@ import {
     type BasicSoundBank,
     type GeneratorType,
     SoundBankLoader
-} from "../../../src";
+} from "../../src";
 
 /**
  * Writes the bank as SFe and reads it back.

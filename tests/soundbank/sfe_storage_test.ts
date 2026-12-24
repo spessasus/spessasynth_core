@@ -8,9 +8,9 @@ import {
     ModulatorControllerSources,
     ModulatorSource,
     SoundBankLoader
-} from "../../../src";
-import { makeBank, sineSample } from "../../utils/render_bank";
-import { readBackSF2, readBackSFe, testStorage } from "./read_back";
+} from "../../src";
+import { makeBank, sineSample } from "../utils/render_bank";
+import { readBackSF2, readBackSFe, testStorage } from "../utils/read_back";
 
 const values: Partial<Record<GeneratorType, number>> = {
     [GeneratorTypes.filterType]: 2,

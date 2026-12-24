@@ -7,6 +7,7 @@ import {
     SoundBankLoader,
     SpessaLog
 } from "../../src";
+import { chunkData } from "../utils/sf2_file";
 import { buildTestFile } from "./sfe_file_builder";
 
 SpessaLog.setLogLevel(false, false, false);
@@ -93,34 +94,17 @@ function sample(name: string, loopEnd: number) {
     return s;
 }
 
-/**
- * Finds a chunk of the written file by its name and gives its data.
- */
-function findChunk(file: Uint8Array, id: string) {
-    const name = [...id].map((c) => c.charCodeAt(0));
-    for (let i = 0; i + 8 <= file.length; i++) {
-        if (name.every((b, j) => file[i + j] === b)) {
-            const size = new DataView(file.buffer, file.byteOffset).getUint32(
-                i + 4,
-                true
-            );
-            return file.subarray(i + 8, i + 8 + size);
-        }
-    }
-    throw new Error(`No ${id} chunk.`);
-}
-
 test("a loop point past the end of smpl is written as it is, without zero points to reach it", () => {
     const bank = new BasicSoundBank();
     // The first loop ends far past the end of all the sample data, the second one fits
     bank.addSamples([sample("far", 5000), sample("near", 90)]);
     const file = new Uint8Array(bank.writeSF2());
-    const smplPoints = findChunk(file, "smpl").length / 2;
+    const smplPoints = chunkData(file, "smpl").length / 2;
     expect(
         smplPoints,
         "smpl holds only the samples and their 46 zero points"
     ).toBe(2 * (100 + 46));
-    const shdr = new DataView(findChunk(file, "shdr").slice().buffer);
+    const shdr = new DataView(chunkData(file, "shdr").slice().buffer);
     for (let i = 0; i < 2; i++) {
         const offset = i * 46;
         const start = shdr.getUint32(offset + 20, true);

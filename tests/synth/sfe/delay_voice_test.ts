@@ -4,6 +4,7 @@ import {
     BasicSample,
     type GeneratorType,
     GeneratorTypes,
+    MIDIControllers,
     SampleTypes
 } from "../../../src";
 import {
@@ -16,11 +17,12 @@ import {
     makeBank,
     note,
     QUANTUM,
+    type RenderEvent,
     renderLeft,
     SAMPLE_RATE,
     sineSample
 } from "../../utils/render_bank";
-import { testStorage } from "./read_back";
+import { testStorage } from "../../utils/read_back";
 
 // -1200 timecents is half a second
 const DELAY = 0.5;
@@ -38,13 +40,13 @@ const block = new BasicSample(
 );
 block.setAudioData(new Float32Array(4410).fill(0.5, 0, 441), SAMPLE_RATE);
 
-const playBlock = (delay?: number) =>
+const playBlock = (delay?: number, before: RenderEvent[] = []) =>
     renderLeft(
         makeBank(block, {
             [GeneratorTypes.sampleModes]: 0,
             ...(delay !== undefined && { [GeneratorTypes.delayVoice]: delay })
         }),
-        note(0, 2, 60),
+        [...before, ...note(0, 2, 60)],
         1
     );
 const playSine = (
@@ -100,6 +102,30 @@ describe("the shortest times", () => {
     test("-32768 is no delay, like the default", async () => {
         const difference = maxDifference(
             await playBlock(-32_768),
+            await playBlock()
+        );
+        expect(difference).toBe(0);
+    });
+
+    // The NRPNs of SF2 (MSB 120) add to a generator. This one is 50 below the center
+    test("-32768 stays no delay when an NRPN takes something away", async () => {
+        const nrpn: RenderEvent = {
+            time: 0,
+            run: (synth) => {
+                for (const [controller, value] of [
+                    [MIDIControllers.nonRegisteredParameterMSB, 120],
+                    [
+                        MIDIControllers.nonRegisteredParameterLSB,
+                        GeneratorTypes.delayVoice
+                    ],
+                    [MIDIControllers.dataEntryMSB, 63],
+                    [MIDIControllers.dataEntryLSB, 78]
+                ] as const)
+                    synth.controllerChange(0, controller, value);
+            }
+        };
+        const difference = maxDifference(
+            await playBlock(-32_768, [nrpn]),
             await playBlock()
         );
         expect(difference).toBe(0);

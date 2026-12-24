@@ -15,7 +15,7 @@ import {
     renderLeft,
     SAMPLE_RATE
 } from "../../utils/render_bank";
-import { readBackSF2, readBackSFe, zoneGenerator } from "./read_back";
+import { readBackSF2, readBackSFe, zoneGenerator } from "../../utils/read_back";
 
 const LENGTH = 3000;
 

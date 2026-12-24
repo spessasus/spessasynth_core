@@ -9,7 +9,7 @@ import {
     renderLeft,
     sineSample
 } from "../../utils/render_bank";
-import { testStorage } from "./read_back";
+import { testStorage } from "../../utils/read_back";
 
 type Generators = Partial<Record<GeneratorType, number>>;
 
@@ -49,6 +49,15 @@ describe("the lowpass (0)", () => {
         });
         expect(maxDifference(chosen, await play(CUTOFF))).toBe(0);
     });
+});
+
+// A file can have any value
+test("an unknown type (9) is the lowpass", async () => {
+    const bank = makeBank(sineSample(), CUTOFF, (zone) => {
+        zone.setGenerator(GeneratorTypes.filterType, 9, false);
+    });
+    const left = await renderLeft(bank, note(0, 2), 1);
+    expect(maxDifference(left, await play(CUTOFF))).toBe(0);
 });
 
 describe("the highpass (1)", () => {

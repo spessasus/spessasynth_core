@@ -30,7 +30,7 @@ import {
 import { fromSF2DefaultModulators } from "../../../src/soundbank/soundfont/sf2_compatibility";
 import { check, finish } from "../../utils/check";
 import { makeBank, SAMPLE_RATE, sineSample } from "../../utils/render_bank";
-import { readBackSF2, zoneGenerator } from "./read_back";
+import { readBackSF2, zoneGenerator } from "../../utils/read_back";
 
 /**
  * Finds a four character code in the bytes.

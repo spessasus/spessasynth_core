@@ -13,7 +13,7 @@ import {
     ModulatorSource
 } from "../../../src";
 import { makeBank, sineSample } from "../../utils/render_bank";
-import { readBackSF2, readBackSFe } from "./read_back";
+import { readBackSF2, readBackSFe } from "../../utils/read_back";
 
 const defaultsFor = (bank: BasicSoundBank, cc: MIDIController) =>
     bank.defaultModulators.filter((m) => m.primarySource.isController(cc));

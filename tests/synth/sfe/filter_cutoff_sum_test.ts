@@ -19,7 +19,7 @@ import {
     renderLeft,
     sineSample
 } from "../../utils/render_bank";
-import { readBackSFe } from "./read_back";
+import { readBackSFe } from "../../utils/read_back";
 
 type Generators = Partial<Record<GeneratorType, number>>;
 

@@ -32,7 +32,7 @@ import {
     render,
     sineSample
 } from "../../utils/render_bank";
-import { readBackSF2, readBackSFe } from "./read_back";
+import { readBackSF2, readBackSFe } from "../../utils/read_back";
 
 const SAMPLE_RATE = 44_100;
 

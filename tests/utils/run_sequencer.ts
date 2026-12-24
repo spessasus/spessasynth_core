@@ -1,10 +1,12 @@
 import {
     type BasicMIDI,
+    type MIDIController,
     MIDIControllers,
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../src";
 import { describeMessage } from "./describe_message";
+import { controllerValue } from "./render_bank";
 
 /**
  * Makes a sequencer with its own synthesizer. It plays from tick 0, because skipping to the first note is a seek.
@@ -63,8 +65,8 @@ export function playAndSeek(midi: BasicMIDI) {
 export const controllerOf = (
     seq: SpessaSynthSequencer,
     part: number,
-    controller: number
-) => seq.synth.midiChannels[part].midiControllers[controller] >> 7;
+    controller: MIDIController
+) => controllerValue(seq.synth, part, controller);
 
 /**
  * Makes a sequencer that sends the messages to an external device.

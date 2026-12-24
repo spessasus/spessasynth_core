@@ -6,13 +6,10 @@ import {
     BasicSoundBank,
     type GeneratorType,
     GeneratorTypes,
+    type MIDIController,
     SampleTypes,
-    SpessaLog,
     SpessaSynthProcessor
 } from "../../src";
-
-// The channels look for a preset before the bank is added, which warns on every render
-SpessaLog.warnEnabled = false;
 
 export const SAMPLE_RATE = 44_100;
 export const QUANTUM = 128;
@@ -92,6 +89,33 @@ export function makeBank(
     return bank;
 }
 
+/**
+ * Makes a synthesizer that plays the bank, or one without any presets.
+ */
+export function synthWith(bank?: BasicSoundBank, effectsEnabled = false) {
+    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
+        effectsEnabled,
+        eventsEnabled: false
+    });
+    if (bank) synth.soundBankManager.addSoundBank(bank, "main");
+    return synth;
+}
+
+/**
+ * The value of a controller of a channel, 0 to 127.
+ */
+export const controllerValue = (
+    synth: SpessaSynthProcessor,
+    channel: number,
+    controller: MIDIController
+) => synth.midiChannels[channel].midiControllers[controller] >> 7;
+
+/**
+ * The voices that play a key.
+ */
+export const voicesOf = (synth: SpessaSynthProcessor, key: number) =>
+    synth.voices.filter((v) => v.isActive && v.midiNote === key);
+
 export interface RenderEvent {
     time: number;
     run: (synth: SpessaSynthProcessor) => void;
@@ -104,13 +128,10 @@ export interface RenderEvent {
 export async function render(
     bank: BasicSoundBank,
     events: RenderEvent[],
-    seconds: number
+    seconds: number,
+    effectsEnabled = false
 ) {
-    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
-        effectsEnabled: false,
-        eventsEnabled: false
-    });
-    synth.soundBankManager.addSoundBank(bank, "main");
+    const synth = synthWith(bank, effectsEnabled);
     await synth.ready;
     const count = Math.ceil(seconds * SAMPLE_RATE);
     const left = new Float32Array(count);
@@ -135,9 +156,10 @@ export async function render(
 export async function renderLeft(
     bank: BasicSoundBank,
     events: RenderEvent[],
-    seconds: number
+    seconds: number,
+    effectsEnabled = false
 ) {
-    const { left } = await render(bank, events, seconds);
+    const { left } = await render(bank, events, seconds, effectsEnabled);
     return left;
 }
 

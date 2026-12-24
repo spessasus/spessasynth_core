@@ -1,6 +1,7 @@
 import { BasicMIDI, MIDIBuilder, MIDIMessageTypes, MIDIUtils } from "../../src";
 
 export const GM_ON = [...MIDIUtils.reset(0, "gm").data];
+export const GM2_ON = [...MIDIUtils.reset(0, "gm2").data];
 export const GS_RESET = [...MIDIUtils.reset(0, "gs").data];
 export const XG_ON = [...MIDIUtils.reset(0, "xg").data];
 

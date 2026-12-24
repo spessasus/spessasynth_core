@@ -8,7 +8,7 @@ import {
     renderLeft,
     sineSample
 } from "../../utils/render_bank";
-import { testStorage } from "./read_back";
+import { testStorage } from "../../utils/read_back";
 
 const WINDOW = 0.01;
 

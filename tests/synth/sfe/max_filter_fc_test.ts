@@ -8,7 +8,7 @@ import {
     note,
     renderLeft
 } from "../../utils/render_bank";
-import { testStorage } from "./read_back";
+import { testStorage } from "../../utils/read_back";
 
 const play = (generators: Partial<Record<GeneratorType, number>>) =>
     renderLeft(makeBank(noiseSample(), generators), note(0, 2, 60), 1);

@@ -9,7 +9,7 @@ import {
     renderLeft,
     sineSample
 } from "../../utils/render_bank";
-import { testStorage } from "./read_back";
+import { testStorage } from "../../utils/read_back";
 
 // At its full level for 0.3 s (-2084 timecents), then at 0 right away
 const HOLD = {

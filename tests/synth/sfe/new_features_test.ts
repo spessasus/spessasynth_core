@@ -37,7 +37,7 @@ import {
     SAMPLE_RATE,
     sineSample
 } from "../../utils/render_bank";
-import { readBackSF2, readBackSFe } from "./read_back";
+import { readBackSF2, readBackSFe } from "../../utils/read_back";
 
 SpessaLog.warnEnabled = false;
 

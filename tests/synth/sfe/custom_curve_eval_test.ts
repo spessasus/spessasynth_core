@@ -23,7 +23,7 @@ function wrongValues(curve: CustomCurve, points: readonly CustomCurvePoint[]) {
     const wrong = new Array<string>();
     for (const isBipolar of [false, true])
         for (const isNegative of [false, true])
-            for (let raw = 0; raw < 16_384; raw++) {
+            for (let raw = 0; raw <= 16_384; raw++) {
                 const value = raw / 16_384;
                 const x = (isNegative ? 1 - value : value) * 16_384;
                 const y = plainY(points, x);
@@ -74,6 +74,14 @@ const LATE_STEP = [
 describe("a curve has the value of a plain search at every raw value", () => {
     for (const [name, points] of [
         ["a ramp", RAMP],
+        [
+            "with a jump at the very end",
+            [
+                { x: 0, y: 0 },
+                { x: 16_383, y: 8000 },
+                { x: 16_384, y: 16_384 }
+            ]
+        ],
         ["with a step at its late start and an early end", LATE_STEP],
         [
             "with steps exactly on 7-bit values",
