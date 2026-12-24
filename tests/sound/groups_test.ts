@@ -1,13 +1,17 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { MIDIControllers } from "../../src";
+import { MIDIControllers, MIDIMessageTypes, MIDIUtils } from "../../src";
+import { DelayMemory } from "../../src/synthesizer/audio_engine/effects/dsp/delay_memory";
+import { GS_EFFECT_LIST } from "../../src/synthesizer/audio_engine/effects/gs/implementation/dsp/effect_list";
 import {
     EFFECTS_OFF,
     getRenderSettings,
     SOUND_GROUPS,
-    type SoundEffect
+    type SoundEffect,
+    type SoundGroup
 } from "./groups";
+import { loadSongs } from "./load_songs";
 import { MIDITestMaker } from "./midi_test_maker";
 import { renderSong, type RenderSettings } from "./render_song";
 import { makeTestBank } from "./test_bank";
@@ -75,6 +79,32 @@ test("every stored text has its song", () => {
     expect(getNames("songs", ".ts")).toEqual(
         expect.arrayContaining(getNames("expected", ".txt"))
     );
+});
+
+// The System Exclusive messages of all songs
+const groups = Object.keys(SOUND_GROUPS) as SoundGroup[];
+const songs = await Promise.all(groups.map((group) => loadSongs(group)));
+const messages = songs
+    .flat()
+    .flatMap(({ song }) => song.tracks.flatMap((track) => track.events))
+    .filter((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
+    .flatMap((e) => MIDIUtils.analyzeSysEx(e.data));
+
+// The effect types that no song plays, as the MIDI bytes
+const getMissing = (types: number[], played: Set<number>) =>
+    types
+        .filter((type) => !played.has(type))
+        .map((type) => type.toString(16).padStart(4, "0"));
+
+test("a song plays every GS insertion effect", () => {
+    const played = messages
+        .filter((m) => m.type === "GS Insertion Param")
+        .filter((m) => m.parameter === "type")
+        .map((m) => m.value);
+    const types = GS_EFFECT_LIST.map(
+        (Effect) => new Effect(44_100, new DelayMemory()).type
+    );
+    expect(getMissing(types, new Set(played))).toEqual([]);
 });
 
 test.each(Object.keys(EFFECTS_OFF) as SoundEffect[])(

@@ -224,6 +224,52 @@ export class MIDITestMaker extends MIDIBuilder {
         return this.noteOn(midiNote, velocity).wait(duration).noteOff(midiNote);
     }
 
+    /**
+     * Plays a chord, one second at 120 BPM.
+     * @param key The lowest key.
+     * @param velocity The velocity.
+     */
+    public chord(key = 60, velocity = 100) {
+        const keys = [key, key + 4, key + 7];
+        for (const k of keys) this.noteOn(k, velocity);
+        this.wait(720);
+        for (const k of keys) this.noteOff(k);
+        return this.wait(240);
+    }
+
+    /**
+     * Plays the same four notes and a chord every time, two seconds at 120 BPM.
+     * @param key The lowest key.
+     */
+    public riff(key = 48) {
+        for (const step of [0, 7, 12, 16]) this.note(key + step, 100, 240);
+        return this.chord(key + 12);
+    }
+
+    /**
+     * Plays a riff through an insertion effect, then a chord after each change of a parameter.
+     * @param typeMSB The first byte of the type.
+     * @param typeLSB The second byte of the type.
+     * @param name The name of the effect.
+     * @param changes The changes, one on top of the other: the address of the parameter, its value and a name.
+     */
+    public playEFX(
+        typeMSB: number,
+        typeLSB: number,
+        name: string,
+        changes: [parameter: number, value: number, name: string][]
+    ) {
+        this.text(name);
+        const efx = this.efx(typeMSB, typeLSB);
+        this.riff();
+        for (const [parameter, value, change] of changes) {
+            this.text(`${name}, ${change}`);
+            efx.setParam(parameter, value);
+            this.chord();
+        }
+        return this;
+    }
+
     public sweepGS(
         a1: number,
         a2: number,
