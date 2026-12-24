@@ -2,6 +2,7 @@ import { ConsoleColors } from "../../../utils/other";
 import type { MIDIChannel } from "./midi_channel";
 import type { GeneratorType } from "../../../soundbank/basic_soundbank/generator_types";
 import {
+    type MIDIController,
     MIDIControllers,
     NonRegisteredParameterTypesLSB,
     NonRegisteredParameterTypesMSB,
@@ -14,8 +15,9 @@ import { acceptsNRPNDataEntry } from "../../../midi/midi_tools/state_tracker/par
 
 /**
  * Executes a data entry change for the current channel.
+ * @param controller The data entry controller that was received, CC 6 or CC 38.
  */
-export function dataEntry(this: MIDIChannel) {
+export function dataEntry(this: MIDIChannel, controller: MIDIController) {
     // Stored in cc table as 14-bit
     const dataValue = this._midiControllers[MIDIControllers.dataEntryMSB];
 
@@ -96,7 +98,7 @@ export function dataEntry(this: MIDIChannel) {
     const nrpn = selectedParameter(this._midiControllers, false);
     const parameterCoarse = nrpn >> 7;
     const parameterFine = nrpn & 0x7f;
-    if (!acceptsNRPNDataEntry(this.channelSystem, nrpn)) return;
+    if (!acceptsNRPNDataEntry(this.channelSystem, nrpn, controller)) return;
     // Skip drums early
     if (
         this.synthCore.systemParameters.drumLock &&

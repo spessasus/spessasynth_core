@@ -242,14 +242,41 @@ describe("a bank select", () => {
     });
 });
 
-test("NRPN is ignored in GM and received in GM2, GS and XG", () => {
-    const vibratoRate = 0x01_08;
-    expect(acceptsNRPNDataEntry("gm", vibratoRate)).toBe(false);
-    expect(acceptsNRPNDataEntry("gm2", vibratoRate)).toBe(true);
-    expect(acceptsNRPNDataEntry("gs", vibratoRate)).toBe(true);
-    expect(acceptsNRPNDataEntry("xg", vibratoRate)).toBe(true);
-    // The null never applies
-    expect(acceptsNRPNDataEntry("gs", 0x3f_ff)).toBe(false);
+describe("an NRPN", () => {
+    const { dataEntryMSB, dataEntryLSB } = MIDIControllers;
+    const number = (msb: number, lsb: number) => (msb << 7) | lsb;
+    const vibratoRate = number(1, 0x08);
+
+    test("is ignored in GM and received in GM2, GS and XG", () => {
+        expect(acceptsNRPNDataEntry("gm", vibratoRate, dataEntryMSB)).toBe(
+            false
+        );
+        for (const system of ["gm2", "gs", "xg"] as const)
+            expect(
+                acceptsNRPNDataEntry(system, vibratoRate, dataEntryMSB)
+            ).toBe(true);
+        // The null never applies
+        expect(acceptsNRPNDataEntry("gs", number(127, 127), dataEntryMSB)).toBe(
+            false
+        );
+    });
+
+    test("only listens to the LSB if it is one of the AWE32", () => {
+        for (const [nrpn, expected] of [
+            [vibratoRate, false],
+            // Drum level
+            [number(0x1a, 36), false],
+            // SoundFont 2
+            [number(120, 8), false],
+            [number(127, 8), true]
+        ] as const)
+            expect(acceptsNRPNDataEntry("gs", nrpn, dataEntryLSB)).toBe(
+                expected
+            );
+        expect(acceptsNRPNDataEntry("gm", number(127, 8), dataEntryLSB)).toBe(
+            false
+        );
+    });
 });
 
 test("channel 10 of every port is a drum part by default, only XG protects it", () => {
@@ -549,6 +576,22 @@ describe("the controller table", () => {
             expect(table[dataEntryMSB]).toBe(0);
         });
     }
+
+    // The last LSB that was sent counts, also one from before the selection (SF2 section 9.6.1)
+    test("keeps its data entry when an NRPN of SoundFont 2 is selected", () => {
+        const table = new Int16Array(CONTROLLER_TABLE_SIZE);
+        writeControllerTable(table, dataEntryLSB, 34);
+        writeControllerTable(table, nonRegisteredParameterMSB, 120);
+        for (const controller of [
+            nonRegisteredParameterMSB,
+            nonRegisteredParameterLSB
+        ]) {
+            expect(parameterSelectChange(table, controller, true)).toBe(false);
+            expect(table[dataEntryMSB]).toBe(34);
+        }
+        parameterSelectChange(table, registeredParameterMSB, false);
+        expect(table[dataEntryMSB]).toBe(0);
+    });
 
     test("keeps its data entry when another controller changes", () => {
         const table = new Int16Array(CONTROLLER_TABLE_SIZE);

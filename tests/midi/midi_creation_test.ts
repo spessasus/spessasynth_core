@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { MIDIBuilder } from "../../src";
+import { MIDIBuilder, MIDIMessage, MIDIMessageTypes } from "../../src";
 import { arrayToHexString } from "../../src/utils/other";
 
 test("MIDIBuilder makes a MIDI file", () => {
@@ -28,4 +28,31 @@ test("MIDIBuilder makes a MIDI file", () => {
             "00 FF 2F 00"
         ].join(" ")
     );
+});
+
+// An NRPN of SoundFont 2 is applied by the MSB, so its LSB has to come first (section 9.6.1)
+test("the data entry LSB comes before the MSB for an NRPN, and after it for an RPN", () => {
+    const nrpn = (120 << 7) | 8;
+    const value = (64 << 7) | 5;
+    const midi = new MIDIBuilder();
+    midi.nonRegisteredParameter(0, 0, 3, nrpn, value);
+    midi.registeredParameter(0, 0, 3, 1, value);
+    const inFile = midi.tracks[0].events.filter(
+        (e) => e.statusByte === (MIDIMessageTypes.controllerChange | 3)
+    );
+    const messages = [
+        ...MIDIMessage.nonRegisteredParameter(0, 3, nrpn, value),
+        ...MIDIMessage.registeredParameter(0, 3, 1, value)
+    ];
+    for (const written of [inFile, messages])
+        expect(written.map((m) => m.data.join(" "))).toEqual([
+            "99 120",
+            "98 8",
+            "38 5",
+            "6 64",
+            "101 0",
+            "100 1",
+            "6 64",
+            "38 5"
+        ]);
 });

@@ -981,6 +981,47 @@ const cases: [string, (m: MIDIBuilder) => void][] = [
         }
     ],
     [
+        "the data entry LSB of NRPNs",
+        (m) => {
+            const {
+                brightness,
+                dataEntryLSB,
+                dataEntryMSB,
+                nonRegisteredParameterLSB,
+                nonRegisteredParameterMSB
+            } = MIDIControllers;
+            const select = (channel: number, msb: number, lsb: number) => {
+                m.controllerChange(
+                    1,
+                    1,
+                    channel,
+                    nonRegisteredParameterMSB,
+                    msb
+                );
+                m.controllerChange(
+                    1,
+                    1,
+                    channel,
+                    nonRegisteredParameterLSB,
+                    lsb
+                );
+            };
+            // SoundFont 2 keeps the LSB from before the selection
+            m.controllerChange(0, 1, 2, dataEntryLSB, 100);
+            select(2, 120, 17);
+            m.controllerChange(2, 1, 2, dataEntryMSB, 64);
+            // Only the MSB sets the brightness
+            select(0, 1, 0x20);
+            m.controllerChange(2, 1, 0, dataEntryLSB, 5);
+            select(1, 1, 0x20);
+            m.controllerChange(2, 1, 1, dataEntryMSB, 100);
+            m.controllerChange(3, 1, 1, brightness, 30);
+            m.controllerChange(4, 1, 1, dataEntryLSB, 5);
+            m.noteOn(20, 1, 0, 60, 100);
+            m.noteOff(480, 1, 0, 60);
+        }
+    ],
+    [
         "User Drum Sets",
         (m) => {
             m.systemExclusive(0, 1, GS_RESET);

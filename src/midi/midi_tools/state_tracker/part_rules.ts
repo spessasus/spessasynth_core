@@ -4,7 +4,11 @@ import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_const
 import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
 import type * as AnalyzedMessage from "../analyzed_message";
-import { MIDIControllers } from "../../enums";
+import {
+    type MIDIController,
+    MIDIControllers,
+    NonRegisteredParameterTypesMSB
+} from "../../enums";
 import {
     DEFAULT_GS_DRUM_MAP,
     DEFAULT_XG_DRUM_MAP,
@@ -464,6 +468,16 @@ export function drumSetupReaches(partDrumMap: number, setupMap: number) {
 }
 
 /**
+ * Decides if the data entry LSB (CC 38) applies an NRPN like the MSB does. Only the AWE32 NRPNs work like that.
+ * The Sound Canvas ignores the LSB for every NRPN, and SF2 uses the last one when the MSB arrives (section 9.6.3).
+ * @param nrpn The 14-bit NRPN number.
+ * @internal
+ */
+export function lsbAppliesNRPN(nrpn: number) {
+    return nrpn >> 7 === NonRegisteredParameterTypesMSB.awe32;
+}
+
+/**
  * Decides if a data entry applies the selected NRPN. GM ignores NRPNs, GM2, GS and XG receive them.
  * The NRPN NULL (7F 7F) never applies, so it doesn't reach the AWE32 NRPN handling.
  * The per-part receive switches (GS Rx.NRPN, XG Rcv NRPN) are not modeled, GM System On turns them off
@@ -471,10 +485,19 @@ export function drumSetupReaches(partDrumMap: number, setupMap: number) {
  * The original SC-55 1.00 to 1.21 keeps receiving NRPN in GM mode, which is not modeled.
  * @param system The MIDI system.
  * @param nrpn The selected 14-bit NRPN number.
+ * @param controller The data entry controller, CC 6 or CC 38.
  * @internal
  */
-export function acceptsNRPNDataEntry(system: MIDISystem, nrpn: number) {
-    return system !== "gm" && nrpn !== 0x3f_ff;
+export function acceptsNRPNDataEntry(
+    system: MIDISystem,
+    nrpn: number,
+    controller: MIDIController
+) {
+    return (
+        system !== "gm" &&
+        nrpn !== 0x3f_ff &&
+        (controller === MIDIControllers.dataEntryMSB || lsbAppliesNRPN(nrpn))
+    );
 }
 
 /**

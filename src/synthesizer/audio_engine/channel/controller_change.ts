@@ -198,7 +198,7 @@ export function controllerChange(
 
             case MIDIControllers.dataEntryMSB:
             case MIDIControllers.dataEntryLSB: {
-                this.dataEntry();
+                this.dataEntry(controller);
                 break;
             }
 

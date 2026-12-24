@@ -80,15 +80,23 @@ function analyzeMessages(messages: MIDIMessage[]) {
                     controller === MIDIControllers.registeredParameterMSB ||
                     controller === MIDIControllers.nonRegisteredParameterMSB
                 ) {
-                    const group = messages
+                    const [msb, lsb, first, second] = messages
                         .slice(i, i + 4)
                         .map((m) => m.data[1]);
-                    const parameter = (group[0] << 7) | group[1];
-                    const value = (group[2] << 7) | group[3];
+                    const parameter = (msb << 7) | lsb;
+                    // The data entry of an RPN starts with the MSB, the one of an NRPN with the LSB
                     results.push(
                         controller === MIDIControllers.registeredParameterMSB
-                            ? MIDIUtils.analyzeRPN(channel, parameter, value)
-                            : MIDIUtils.analyzeNRPN(channel, parameter, value)
+                            ? MIDIUtils.analyzeRPN(
+                                  channel,
+                                  parameter,
+                                  (first << 7) | second
+                              )
+                            : MIDIUtils.analyzeNRPN(
+                                  channel,
+                                  parameter,
+                                  (second << 7) | first
+                              )
                     );
                     i += 3;
                     break;
@@ -755,7 +763,7 @@ for (const [name, message, data] of [
     const written =
         messages.length === 1
             ? messages[0].data.at(name === "GS" ? -3 : -2)
-            : messages[2].data[1];
+            : messages[3].data[1];
     const back =
         messages.length === 1
             ? MIDIUtils.analyzeSysEx(messages[0].data)[0]

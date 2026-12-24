@@ -204,9 +204,9 @@ describe("an NRPN or RPN", () => {
         expect(sentBySeek(midi)).toEqual([
             "cc99 ch0=1",
             "cc98 ch0=8",
+            "cc38 ch0=0",
             "gs 40 11 30 50",
-            "cc6 ch0=48",
-            "cc38 ch0=0"
+            "cc6 ch0=48"
         ]);
     });
 
@@ -222,9 +222,9 @@ describe("an NRPN or RPN", () => {
             "XG on",
             "cc99 ch0=1",
             "cc98 ch0=32",
+            "cc38 ch0=0",
             "xg 08 00 18 50",
-            "cc6 ch0=48",
-            "cc38 ch0=0"
+            "cc6 ch0=48"
         ]);
     });
 

@@ -2,7 +2,7 @@
 
 exports[`MIDI Editor NRPN test > after 1`] = `
 "MIDI: MIDI Editor NRPN test
-  Track 0: MIDI Editor NRPN test, events: 98
+  Track 0: MIDI Editor NRPN test, events: 110
     0 trackName: "MIDI Editor NRPN test"
     0 midiPort: 00
     0 setTempo: 07 A1 20
@@ -78,34 +78,46 @@ exports[`MIDI Editor NRPN test > after 1`] = `
     9120 noteOff on 3: 3C 40
     9120 Controller change on 3 nonRegisteredParameterMSB 1
     9120 Controller change on 3 nonRegisteredParameterLSB 8
-    9120 Controller change on 3 dataEntryMSB 70
     9120 Controller change on 3 dataEntryLSB 5
-    9120 Controller change on 4 nonRegisteredParameterMSB 1
-    9120 Controller change on 4 nonRegisteredParameterLSB 8
-    9120 Controller change on 4 dataEntryMSB 70
-    9120 Controller change on 4 registeredParameterMSB 0
-    9120 Controller change on 4 registeredParameterLSB 5
-    9120 Controller change on 4 dataEntryMSB 0
-    9120 Controller change on 4 dataEntryLSB 0
-    9120 noteOn on 4: 3C 7F
-    9600 noteOff on 4: 3C 40
-    9600 Controller change on 5 nonRegisteredParameterMSB 1
-    9600 Controller change on 5 nonRegisteredParameterLSB 8
-    9600 Controller change on 5 dataEntryMSB 70
-    9600 Controller change on 5 registeredParameterMSB 0
-    9600 Controller change on 5 registeredParameterLSB 5
-    9600 Controller change on 5 dataEntryMSB 0
-    9600 Controller change on 5 dataEntryLSB 0
-    9600 noteOn on 5: 3C 7F
-    10080 noteOff on 5: 3C 40
-    10080 Controller change on 5 resetAllControllers 0
-    10080 Controller change on 5 dataEntryMSB 71
-    10080 noteOff on 0: 3C 40"
+    9120 Controller change on 6 nonRegisteredParameterMSB 127
+    9120 Controller change on 6 nonRegisteredParameterLSB 16
+    9120 Controller change on 6 dataEntryMSB 70
+    9120 Controller change on 6 registeredParameterMSB 0
+    9120 Controller change on 6 registeredParameterLSB 5
+    9120 Controller change on 6 dataEntryMSB 0
+    9120 Controller change on 6 dataEntryLSB 0
+    9120 noteOn on 6: 3C 7F
+    9600 noteOff on 6: 3C 40
+    9600 Controller change on 6 nonRegisteredParameterMSB 127
+    9600 Controller change on 6 nonRegisteredParameterLSB 16
+    9600 Controller change on 6 dataEntryMSB 70
+    9600 Controller change on 6 dataEntryLSB 5
+    9600 Controller change on 4 nonRegisteredParameterMSB 1
+    9600 Controller change on 4 nonRegisteredParameterLSB 8
+    9600 Controller change on 4 dataEntryMSB 70
+    9600 Controller change on 4 registeredParameterMSB 0
+    9600 Controller change on 4 registeredParameterLSB 5
+    9600 Controller change on 4 dataEntryMSB 0
+    9600 Controller change on 4 dataEntryLSB 0
+    9600 noteOn on 4: 3C 7F
+    10080 noteOff on 4: 3C 40
+    10080 Controller change on 5 nonRegisteredParameterMSB 1
+    10080 Controller change on 5 nonRegisteredParameterLSB 8
+    10080 Controller change on 5 dataEntryMSB 70
+    10080 Controller change on 5 registeredParameterMSB 0
+    10080 Controller change on 5 registeredParameterLSB 5
+    10080 Controller change on 5 dataEntryMSB 0
+    10080 Controller change on 5 dataEntryLSB 0
+    10080 noteOn on 5: 3C 7F
+    10560 noteOff on 5: 3C 40
+    10560 Controller change on 5 resetAllControllers 0
+    10560 Controller change on 5 dataEntryMSB 71
+    10560 noteOff on 0: 3C 40"
 `;
 
 exports[`MIDI Editor NRPN test > before 1`] = `
 "MIDI: MIDI Editor NRPN test
-  Track 0: MIDI Editor NRPN test, events: 117
+  Track 0: MIDI Editor NRPN test, events: 123
     0 trackName: "MIDI Editor NRPN test"
     0 midiPort: 00
     0 setTempo: 07 A1 20
@@ -210,17 +222,23 @@ exports[`MIDI Editor NRPN test > before 1`] = `
     8640 noteOn on 3: 3C 7F
     9120 noteOff on 3: 3C 40
     9120 Controller change on 3 dataEntryLSB 5
-    9120 Controller change on 4 nonRegisteredParameterMSB 1
-    9120 Controller change on 4 nonRegisteredParameterLSB 8
-    9120 Controller change on 4 dataEntryMSB 70
-    9120 noteOn on 4: 3C 7F
-    9600 noteOff on 4: 3C 40
-    9600 Controller change on 5 nonRegisteredParameterMSB 1
-    9600 Controller change on 5 nonRegisteredParameterLSB 8
-    9600 Controller change on 5 dataEntryMSB 70
-    9600 noteOn on 5: 3C 7F
-    10080 noteOff on 5: 3C 40
-    10080 Controller change on 5 resetAllControllers 0
-    10080 Controller change on 5 dataEntryMSB 71
-    10080 noteOff on 0: 3C 40"
+    9120 Controller change on 6 nonRegisteredParameterMSB 127
+    9120 Controller change on 6 nonRegisteredParameterLSB 16
+    9120 Controller change on 6 dataEntryMSB 70
+    9120 noteOn on 6: 3C 7F
+    9600 noteOff on 6: 3C 40
+    9600 Controller change on 6 dataEntryLSB 5
+    9600 Controller change on 4 nonRegisteredParameterMSB 1
+    9600 Controller change on 4 nonRegisteredParameterLSB 8
+    9600 Controller change on 4 dataEntryMSB 70
+    9600 noteOn on 4: 3C 7F
+    10080 noteOff on 4: 3C 40
+    10080 Controller change on 5 nonRegisteredParameterMSB 1
+    10080 Controller change on 5 nonRegisteredParameterLSB 8
+    10080 Controller change on 5 dataEntryMSB 70
+    10080 noteOn on 5: 3C 7F
+    10560 noteOff on 5: 3C 40
+    10560 Controller change on 5 resetAllControllers 0
+    10560 Controller change on 5 dataEntryMSB 71
+    10560 noteOff on 0: 3C 40"
 `;

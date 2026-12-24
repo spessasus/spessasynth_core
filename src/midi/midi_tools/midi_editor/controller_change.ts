@@ -3,7 +3,11 @@ import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import * as MIDIUtils from "../midi_utils";
-import { selectionControllers } from "../state_tracker/controller_rules";
+import {
+    selectedParameter,
+    selectionControllers
+} from "../state_tracker/controller_rules";
+import { lsbAppliesNRPN } from "../state_tracker/part_rules";
 import type { TrackedPart } from "../state_tracker/tracked_part";
 import type { EditContext } from "./types";
 import { type EventDecision, outputSystem, playingParts } from "./edit_rules";
@@ -236,6 +240,10 @@ function handleDataEntry(
     };
     const half = otherHalf(reader);
     if (
+        // The LSB of most NRPNs does nothing by itself, an MSB before it would apply the NRPN again
+        (!isLSB ||
+            reader.isRegistered ||
+            lsbAppliesNRPN(selectedParameter(reader.controllers, false))) &&
         // One message sets it for all of them
         (restoresSelection ||
             readers.every((part) => otherHalf(source.parts[part]) === half)) &&

@@ -3,7 +3,11 @@ import {
     DEFAULT_NRPN,
     DEFAULT_RPN
 } from "../../../synthesizer/audio_engine/synth_constants";
-import { type MIDIController, MIDIControllers } from "../../enums";
+import {
+    type MIDIController,
+    MIDIControllers,
+    NonRegisteredParameterTypesMSB
+} from "../../enums";
 
 /**
  * An RPN or NRPN selection controller (CC 98 to 101).
@@ -156,6 +160,7 @@ export function writeControllerTable(
  * Selecting a parameter clears the data entry. This is technically not a MIDI behavior,
  * but some MIDI files only send the data entry MSB:
  * https://github.com/spessasus/spessasynth_core/pull/78#discussion_r3233413622
+ * The NRPNs of SoundFont 2 keep it, because they use the last LSB, also one from before the selection (section 9.6.1).
  * @param controllers The controller table, with the controller already written.
  * @param controller The controller number.
  * @param isRegistered If the last selected parameter is registered (RPN).
@@ -175,7 +180,11 @@ export function parameterSelectChange(
         }
         case MIDIControllers.nonRegisteredParameterMSB:
         case MIDIControllers.nonRegisteredParameterLSB: {
-            controllers[MIDIControllers.dataEntryMSB] = 0;
+            if (
+                controllers[MIDIControllers.nonRegisteredParameterMSB] >> 7 !==
+                NonRegisteredParameterTypesMSB.SF2
+            )
+                controllers[MIDIControllers.dataEntryMSB] = 0;
             return false;
         }
         default: {

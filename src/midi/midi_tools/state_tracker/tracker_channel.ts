@@ -202,7 +202,7 @@ export function controllerChange(
 
         case MIDIControllers.dataEntryMSB:
         case MIDIControllers.dataEntryLSB: {
-            this.dataEntry(part);
+            this.dataEntry(part, controller);
             break;
         }
 
@@ -231,8 +231,13 @@ export function controllerChange(
  * Mirrors dataEntry (channel/data_entry.ts) for the tracked state: the selected RPN or NRPN, decoded by the analyzer.
  * Only the coarse and fine tuning and the NRPN part parameters (controllers) are tracked.
  * @param part The part.
+ * @param controller The data entry controller, CC 6 or CC 38.
  */
-export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
+export function dataEntry(
+    this: MIDIStateTracker,
+    part: TrackedPart,
+    controller: MIDIController
+) {
     const controllers = part.controllers;
     const value = controllers[MIDIControllers.dataEntryMSB];
     if (part.isRegistered) {
@@ -248,7 +253,7 @@ export function dataEntry(this: MIDIStateTracker, part: TrackedPart) {
         return;
     }
     const selected = selectedParameter(controllers, false);
-    if (!acceptsNRPNDataEntry(this.system, selected)) return;
+    if (!acceptsNRPNDataEntry(this.system, selected, controller)) return;
     const nrpn = analyzeNRPN(part.channel, selected, value);
     // The part parameters write their controllers (the custom vibrato and nrpnParamLock are host settings)
     if (nrpn.type === "Controller Change")

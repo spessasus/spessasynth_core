@@ -83,7 +83,7 @@ Legend for the "Type" column:
 | 11                   | Expression                          | SF2      | Changes the channel's volume, similarly to Main Volume, but independent of it.                                                                                                                                     |
 | 32                   | Bank Select LSB                     | Engine   | Changes the bank number that is used in Program Change. More info: {@link MIDIPatch}                                                                                                                               |
 | 33 - 63 excluding 38 | Controller LSB values               | Engine   | Stored, but without an effect. They do not change CC 1 - 31, and a modulator can not use them as sources (SoundFont 2 section 8.2.1).                                                                              |
-| 38                   | Data Entry LSB                      | Engine   | Sets the selected RPN or NRPN to the given value. Lower 7 bits. [More info](#parameter-numbers)                                                                                                                    |
+| 38                   | Data Entry LSB                      | Engine   | Sets the selected RPN to the given value. Lower 7 bits. Only the SoundFont2 and AWE32 NRPNs use it. [More info](#parameter-numbers)                                                                                |
 | 64                   | Sustain Pedal                       | Engine   | Holds the Note Off messages until the pedal is off, then stops them all at once.                                                                                                                                   |
 | 65                   | Portamento On/Off                   | Engine   | Controls if the portamento is enabled or not. [More info](#portamento-implementation)                                                                                                                              |
 | 67                   | Soft Pedal                          | Extended | Lowers the low-pass filter cutoff frequency.                                                                                                                                                                       |
@@ -159,6 +159,7 @@ Drum channels ignore the fine and the coarse tuning. The exception is XG, where 
 #### Supported Non-Registered Parameters
 
 Below is the list of currently implemented Non-Registered Parameters.
+Their value is the Data Entry MSB (CC#6). The Data Entry LSB (CC#38) has no effect on them, like on the Sound Canvas.
 
 rr: Drum MIDI note number (0 - 127)
 
@@ -222,6 +223,9 @@ will disable the extra vibrato for this channel when it is globally enabled.
 
 As of 3.26.15, SpessaSynth supports the standard SF2 NRPN implementation,
 as defined in Section 9.6 of the SoundFont2.04 specification.
+
+The value is applied when the Data Entry MSB (CC#6) arrives, together with the last Data Entry LSB (CC#38) that was sent.
+So the LSB has to come first: CC#99, CC#98, CC#38, CC#6.
 
 ##### AWE32 NRPN Compatibility Layer
 

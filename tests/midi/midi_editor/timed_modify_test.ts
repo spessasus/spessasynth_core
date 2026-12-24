@@ -2612,6 +2612,20 @@ test("locked drum values on a shared channel stay when the file changes the drum
     );
 });
 
+// CC 38 does nothing for the cutoff NRPN. The fine tune before the note is an RPN, so the selection is written again.
+// The value isn't, it would replace the one of CC 74
+test("a data entry LSB after a lock doesn't apply its NRPN again", () => {
+    const midi = newFile([]);
+    midi.nonRegisteredParameter(10, 1, 0, (0x01 << 7) | 0x20, 80 << 7);
+    midi.controllerChange(20, 1, 0, MIDIControllers.brightness, 30);
+    addNotes(midi, 0, [100]);
+    midi.controllerChange(150, 1, 0, MIDIControllers.dataEntryLSB, 5);
+    midi.modify([at(0, channel({ midiParams: { fineTune: 25 } }))]);
+    const [part] = playTo(midi, 300).midiChannels;
+    expect(part.midiParameters.fineTune).toBeCloseTo(25, 1);
+    expect(part.midiControllers[MIDIControllers.brightness] >> 7).toBe(30);
+});
+
 // A dump that the edit writes in single messages, then one half of a data entry of the file.
 // The part joins it with the other half it had in the file, not with the one of the dump's bend range
 for (const [name, system, before, lone, wanted] of [
@@ -2632,7 +2646,14 @@ for (const [name, system, before, lone, wanted] of [
     test(`the bend range after a dump: ${name}`, () => {
         const make = () => {
             const midi = newFile([], system);
-            for (const [cc, value] of [[101, 0], [100, 0], ...before])
+            // The vibrato rate NRPN, which ignores CC 38, then the bend range
+            for (const [cc, value] of [
+                [99, 1],
+                [98, 8],
+                [101, 0],
+                [100, 0],
+                ...before
+            ])
                 midi.controllerChange(60, 1, 0, cc as MIDIController, value);
             // A bend range of 15 semitones.
             // GS: the bytes from the modulation depth to the bend range of part 1 in the patch dump, as nibbles.

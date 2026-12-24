@@ -5124,16 +5124,17 @@ const drumPatch = {
 function drumLevelNRPNs(midi: BasicMIDI, from: number, channel: number) {
     const found = new Array<string>();
     const events = midi.tracks[1].events;
-    for (let i = from; i < events.length - 2; i++) {
-        const [a, b, c] = [events[i], events[i + 1], events[i + 2]];
+    for (let i = from; i < events.length - 3; i++) {
+        const [a, b, c, d] = events.slice(i, i + 4);
         if (
-            [a, b, c].every((e) => e.statusByte === (0xb0 | channel)) &&
+            [a, b, c, d].every((e) => e.statusByte === (0xb0 | channel)) &&
             isCC(a, MIDIControllers.nonRegisteredParameterMSB) &&
             a.data[1] === NonRegisteredParameterTypesMSB.drumLevel &&
             isCC(b, MIDIControllers.nonRegisteredParameterLSB) &&
-            isCC(c, MIDIControllers.dataEntryMSB)
+            isCC(c, MIDIControllers.dataEntryLSB) &&
+            isCC(d, MIDIControllers.dataEntryMSB)
         )
-            found.push(`${b.data[1]}=${c.data[1]}@${a.ticks}`);
+            found.push(`${b.data[1]}=${d.data[1]}@${a.ticks}`);
     }
     return found;
 }
@@ -5331,8 +5332,8 @@ test("a map edit stays when the locking part has a channel of its own, its lock 
             e.ticks > 480 &&
             isCC(e, MIDIControllers.dataEntryMSB) &&
             e.data[1] === 100 &&
-            isCC(track3[i - 2], MIDIControllers.nonRegisteredParameterMSB) &&
-            track3[i - 2].data[1] === NonRegisteredParameterTypesMSB.drumLevel
+            isCC(track3[i - 3], MIDIControllers.nonRegisteredParameterMSB) &&
+            track3[i - 3].data[1] === NonRegisteredParameterTypesMSB.drumLevel
     );
     const note = track3.findIndex((e) => e.ticks === 600 && isNoteOn(e));
     const synth = playStart(midi);

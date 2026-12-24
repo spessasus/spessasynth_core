@@ -114,12 +114,23 @@ test.switchChannel(2)
     .cc(dMSB, 72);
 
 // Inserted RPN between data entry MSB and LSB
-// Expect: ..., (inserted RPN), Note, NRPN MSB, NRPN LSB,
-// Data MSB 70 (all restored), Data LSB 5
-// (A selection resets the data MSB)
+// Expect: ..., (inserted RPN), Note, NRPN MSB,
+// NRPN LSB (both restored), Data LSB 5
+// (It does nothing alone, so no Data MSB)
 test.switchChannel(3)
     .cc(pMSB, partParameter)
     .cc(pLSB, vibratoRate)
+    .cc(dMSB, 70)
+    .note(60, 127)
+    .cc(dLSB, 5);
+
+// The same with an AWE32 NRPN, which the LSB applies too
+// Expect: ..., (inserted RPN), Note, NRPN MSB, NRPN LSB,
+// Data MSB 70 (all restored), Data LSB 5
+// (A selection resets the data MSB)
+test.switchChannel(6)
+    .cc(pMSB, NonRegisteredParameterTypesMSB.awe32)
+    .cc(pLSB, 16)
     .cc(dMSB, 70)
     .note(60, 127)
     .cc(dLSB, 5);
@@ -163,6 +174,7 @@ runMIDIEditorTest(test, {
         [3, { midiParams: { modulationDepth: 0 } }],
         [4, { midiParams: { modulationDepth: 0 } }],
         [5, { midiParams: { modulationDepth: 0 } }],
+        [6, { midiParams: { modulationDepth: 0 } }],
         [
             9,
             {

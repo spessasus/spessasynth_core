@@ -200,7 +200,8 @@ export class MIDIMessage {
     }
 
     /**
-     * Returns a new MIDI Non-Registered Parameter message. Sends both data MSB and LSB.
+     * Returns a new MIDI Non-Registered Parameter message. Sends both data LSB and MSB.
+     * The LSB goes first, because the MSB applies the NRPNs of SoundFont 2 (section 9.6.1).
      * @param ticks The MIDI tick time of the events.
      * @param channel The channel to use (0-15).
      * @param parameter The 14-bit non-registered parameter number.
@@ -236,14 +237,14 @@ export class MIDIMessage {
             MIDIMessage.controllerChange(
                 ticks,
                 channel,
-                MIDIControllers.dataEntryMSB,
-                value >> 7
+                MIDIControllers.dataEntryLSB,
+                value & 0x7f
             ),
             MIDIMessage.controllerChange(
                 ticks,
                 channel,
-                MIDIControllers.dataEntryLSB,
-                value & 0x7f
+                MIDIControllers.dataEntryMSB,
+                value >> 7
             )
         ];
     }

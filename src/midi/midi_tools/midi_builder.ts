@@ -440,19 +440,20 @@ export class MIDIBuilder extends BasicMIDI {
             MIDIControllers.nonRegisteredParameterLSB,
             parameter & 0x7f
         );
-        this.controllerChange(
-            ticks,
-            track,
-            channel,
-            MIDIControllers.dataEntryMSB,
-            value >> 7
-        );
+        // The LSB first, because the MSB applies the NRPNs of SoundFont 2 (section 9.6.1)
         this.controllerChange(
             ticks,
             track,
             channel,
             MIDIControllers.dataEntryLSB,
             value & 0x7f
+        );
+        this.controllerChange(
+            ticks,
+            track,
+            channel,
+            MIDIControllers.dataEntryMSB,
+            value >> 7
         );
     }
 }

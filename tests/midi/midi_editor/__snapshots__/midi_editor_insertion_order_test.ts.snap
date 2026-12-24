@@ -104,12 +104,12 @@ exports[`MIDI Editor Insertion order (XG) > after 1`] = `
     480 Controller change on 0 dataEntryLSB 51
     480 Controller change on 0 nonRegisteredParameterMSB 26
     480 Controller change on 0 nonRegisteredParameterLSB 38
-    480 Controller change on 0 dataEntryMSB 90
     480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 90
     480 Controller change on 0 nonRegisteredParameterMSB 24
     480 Controller change on 0 nonRegisteredParameterLSB 38
-    480 Controller change on 0 dataEntryMSB 66
     480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 66
     480 noteOn on 0: 32 7F
     960 noteOff on 0: 32 40
     1440 text: "RPN 1 = 3e80\\n"
@@ -119,8 +119,8 @@ exports[`MIDI Editor Insertion order (XG) > after 1`] = `
     1440 Controller change on 0 dataEntryLSB 51
     1440 Controller change on 0 nonRegisteredParameterMSB 30
     1440 Controller change on 0 nonRegisteredParameterLSB 42
-    1440 Controller change on 0 dataEntryMSB 30
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 30
     1440 noteOn on 0: 40 7F
     1920 noteOff on 0: 40 40"
 `;
@@ -141,16 +141,16 @@ exports[`MIDI Editor Insertion order (XG) > before 1`] = `
     1440 Controller change on 0 dataEntryLSB 0
     1440 Controller change on 0 nonRegisteredParameterMSB 26
     1440 Controller change on 0 nonRegisteredParameterLSB 38
-    1440 Controller change on 0 dataEntryMSB 100
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 100
     1440 Controller change on 0 nonRegisteredParameterMSB 28
     1440 Controller change on 0 nonRegisteredParameterLSB 40
-    1440 Controller change on 0 dataEntryMSB 60
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 60
     1440 Controller change on 0 nonRegisteredParameterMSB 30
     1440 Controller change on 0 nonRegisteredParameterLSB 42
-    1440 Controller change on 0 dataEntryMSB 30
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 30
     1440 noteOn on 0: 40 7F
     1920 noteOff on 0: 40 40"
 `;
@@ -237,12 +237,12 @@ exports[`MIDI Editor Insertion order > after 1`] = `
     480 Controller change on 0 dataEntryLSB 51
     480 Controller change on 0 nonRegisteredParameterMSB 26
     480 Controller change on 0 nonRegisteredParameterLSB 38
-    480 Controller change on 0 dataEntryMSB 90
     480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 90
     480 Controller change on 0 nonRegisteredParameterMSB 24
     480 Controller change on 0 nonRegisteredParameterLSB 38
-    480 Controller change on 0 dataEntryMSB 66
     480 Controller change on 0 dataEntryLSB 0
+    480 Controller change on 0 dataEntryMSB 66
     480 noteOn on 0: 32 7F
     960 noteOff on 0: 32 40
     1440 text: "RPN 1 = 3e80\\n"
@@ -252,8 +252,8 @@ exports[`MIDI Editor Insertion order > after 1`] = `
     1440 Controller change on 0 dataEntryLSB 51
     1440 Controller change on 0 nonRegisteredParameterMSB 30
     1440 Controller change on 0 nonRegisteredParameterLSB 42
-    1440 Controller change on 0 dataEntryMSB 30
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 30
     1440 noteOn on 0: 40 7F
     1920 noteOff on 0: 40 40"
 `;
@@ -274,16 +274,16 @@ exports[`MIDI Editor Insertion order > before 1`] = `
     1440 Controller change on 0 dataEntryLSB 0
     1440 Controller change on 0 nonRegisteredParameterMSB 26
     1440 Controller change on 0 nonRegisteredParameterLSB 38
-    1440 Controller change on 0 dataEntryMSB 100
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 100
     1440 Controller change on 0 nonRegisteredParameterMSB 28
     1440 Controller change on 0 nonRegisteredParameterLSB 40
-    1440 Controller change on 0 dataEntryMSB 60
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 60
     1440 Controller change on 0 nonRegisteredParameterMSB 30
     1440 Controller change on 0 nonRegisteredParameterLSB 42
-    1440 Controller change on 0 dataEntryMSB 30
     1440 Controller change on 0 dataEntryLSB 0
+    1440 Controller change on 0 dataEntryMSB 30
     1440 noteOn on 0: 40 7F
     1920 noteOff on 0: 40 40"
 `;
