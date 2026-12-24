@@ -14,6 +14,7 @@ import {
     MIDIUtils,
     SpessaLog
 } from "../../src";
+import { hex } from "../utils/describe_message";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -21,8 +22,6 @@ let failed = 0;
 let checked = 0;
 const failures = new Map<string, string>();
 
-const hex = (data: ArrayLike<number>) =>
-    Array.from(data, (b) => b.toString(16).padStart(2, "0")).join(" ");
 const hexMessages = (messages: MIDIMessage[]) =>
     messages.map((m) => hex([m.statusByte, ...m.data])).join(" | ");
 

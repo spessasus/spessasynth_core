@@ -12,6 +12,7 @@ import {
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../../src";
+import { hex } from "../../utils/describe_message";
 import {
     frequency,
     makeBank,
@@ -21,9 +22,6 @@ import {
 import type { RenderEvent } from "../../synth/sfe/sfe_test_utils";
 
 SpessaLog.setLogLevel(false, false, false);
-
-const hex = (bytes: ArrayLike<number>) =>
-    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
 
 // The message for a byte value, the part is the second address byte's lower nibble: 1 is part 1 (channel 0), 0 is part 10
 const offset = (part: number, byte: number) =>

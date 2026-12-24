@@ -1,5 +1,6 @@
 // Checks for the MIDI tools: reading the tempo, User Drum Set bulk dumps in the MIDI editor,
-// Songs exported with the User Drum lock, and the log group of getUsedProgramsAndKeys.
+// Songs exported with the User Drum lock, getUsedProgramsAndKeys and cut off System Exclusives.
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
     BasicSoundBank,
     MIDIBuilder,
@@ -9,9 +10,12 @@ import {
     SpessaLog,
     SpessaSynthProcessor
 } from "../../src";
-import { check, checkEqual, finish } from "../utils/check";
 
 SpessaLog.setLogLevel(false, false, false);
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 const newFile = () => {
     const midi = new MIDIBuilder({ name: "test", format: 1 });
@@ -29,26 +33,20 @@ const userDrumEntries = (midi: MIDIBuilder) =>
             .filter((x) => x.type === "User Drum Setup")
     );
 
-console.info("The tempo of a Set Tempo message:");
-{
+test("the tempo of a Set Tempo message", () => {
     const midi = newFile();
     midi.setTempo(480, 150);
     const [initial, faster] = midi.tracks[0].events.filter(
         (e) => e.statusByte === MIDIMessageTypes.setTempo
     );
-    checkEqual(MIDIUtils.getTempo(initial), 120, "the initial tempo");
-    checkEqual(MIDIUtils.getTempo(faster), 150, "the tempo of a later change");
-    let threw = false;
-    try {
-        MIDIUtils.getTempo(MIDIUtils.reset(0, "gs"));
-    } catch {
-        threw = true;
-    }
-    check(threw, "another message throws");
-}
+    expect(MIDIUtils.getTempo(initial)).toBe(120);
+    expect(MIDIUtils.getTempo(faster)).toBe(150);
+    expect(() => MIDIUtils.getTempo(MIDIUtils.reset(0, "gs"))).toThrow(
+        "Not a Set Tempo message"
+    );
+});
 
-console.info("User Drum Set bulk dump with one locked key:");
-{
+test("a User Drum Set bulk dump with one locked key becomes its other keys, in the dump's place", () => {
     const midi = newFile();
     // Set 1, level packet, keys 0 to 39 at levels 50 to 89
     const levels = Array.from({ length: 40 }, (_, i) => 50 + i);
@@ -68,17 +66,11 @@ console.info("User Drum Set bulk dump with one locked key:");
     const levelsOf = (key: number) =>
         entries
             .filter((x) => x.midiNote === key && x.parameter === "level")
-            .map((x) => x.value)
-            .join(",");
-    check(
-        levelsOf(0) === "50" && levelsOf(36) === "86" && levelsOf(39) === "89",
-        `the other keys keep their levels (${levelsOf(0)}, ${levelsOf(36)}, ${levelsOf(39)})`
-    );
-    check(
-        levelsOf(38) === "100",
-        `the locked key only gets its locked level (${levelsOf(38)})`
-    );
-    // The kept keys take the place of the dump, after the GS reset
+            .map((x) => x.value);
+    expect(levelsOf(0)).toEqual([50]);
+    expect(levelsOf(36)).toEqual([86]);
+    expect(levelsOf(38)).toEqual([100]);
+    expect(levelsOf(39)).toEqual([89]);
     const events = midi.tracks[0].events;
     const reset = events.findIndex(
         (e) =>
@@ -95,19 +87,15 @@ console.info("User Drum Set bulk dump with one locked key:");
                 (x) => x.type === "User Drum Setup"
             )
     );
-    const keptKeys = entries
-        .filter((x) => x.midiNote !== 38)
-        .map((x) => x.midiNote);
-    check(
-        reset !== -1 &&
-            reset < firstUserDrum &&
-            keptKeys.every((key, i) => key === i + (i >= 38 ? 1 : 0)),
-        `the kept keys come after the GS reset, in key order (reset ${reset}, first key message ${firstUserDrum})`
+    expect(reset).not.toBe(-1);
+    expect(reset).toBeLessThan(firstUserDrum);
+    const keptKeys = entries.map((x) => x.midiNote).filter((key) => key !== 38);
+    expect(keptKeys).toEqual(
+        Array.from({ length: 40 }, (_, key) => key).filter((key) => key !== 38)
     );
-}
+});
 
-console.info("Song exported with the User Drum lock:");
-{
+test("a song exported with the User Drum lock gets the locked keys and loses its own", async () => {
     const midi = newFile();
     // The song binds key 36 to key 38 and changes the level of key 40
     midi.tracks[0].pushEvents(
@@ -143,77 +131,54 @@ console.info("Song exported with the User Drum lock:");
     synth.setSystemParameter("userDrumLock", true);
     midi.applySnapshot(synth.getSnapshot());
     const entries = userDrumEntries(midi);
-    check(
-        entries.every((x) => x.midiNote !== 36),
-        "the song's binding of a default key is removed"
+    expect(entries.map((x) => x.midiNote)).not.toContain(36);
+    const levels = entries.filter(
+        (x) => x.midiNote === 40 && x.parameter === "level"
     );
-    const levels = entries
-        .filter((x) => x.midiNote === 40 && x.parameter === "level")
-        .map((x) => x.value)
-        .join(",");
-    check(levels === "70", `a changed key gets the locked value (${levels})`);
-}
+    expect(levels.map((x) => x.value)).toEqual([70]);
+});
 
-console.info("getUsedProgramsAndKeys log group:");
-{
+test("the log group of getUsedProgramsAndKeys closes when the search throws", () => {
     let depth = 0;
-    const original = SpessaLog.logFunctions;
-    SpessaLog.logFunctions = {
-        ...original,
-        group: () => depth++,
-        groupCollapsed: () => depth++,
-        groupEnd: () => depth--
-    };
+    const { logFunctions } = SpessaLog;
+    vi.spyOn(logFunctions, "group").mockImplementation(() => depth++);
+    vi.spyOn(logFunctions, "groupCollapsed").mockImplementation(() => depth++);
+    vi.spyOn(logFunctions, "groupEnd").mockImplementation(() => depth--);
     SpessaLog.setLogLevel(false, false, true);
     const midi = newFile();
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(480, 1, 0, 60);
     midi.flush();
-    let error = "";
-    try {
+    expect(() => {
         // A bank without presets can't select anything
         midi.getUsedProgramsAndKeys(new BasicSoundBank());
-    } catch (error_) {
-        error = String(error_);
-    }
+    }).toThrow("No presets");
     SpessaLog.setLogLevel(false, false, false);
-    SpessaLog.logFunctions = original;
-    check(
-        error !== "" && depth === 0,
-        `the log group closes when the search throws (${error}, open groups: ${depth})`
-    );
-}
+    expect(logFunctions.groupCollapsed).toHaveBeenCalled();
+    expect(depth).toBe(0);
+});
 
 // A User Drum change after the program change that selects the set is heard only from the next one,
 // So the used keys are those of the set as it was committed
-{
+test("a User Drum change after the program change doesn't change the used keys", () => {
     const midi = newFile();
-    const track = midi.tracks[1];
-    track.pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
-            {
-                type: "User Drum Setup",
-                drumSet: 0,
-                midiNote: 36,
-                parameter: "sourceNoteNumber",
-                value: 40
-            },
-            { ticks: 10 }
-        )
-    );
+    const bindKey36To = (key: number, ticks: number) => {
+        midi.tracks[1].pushEvents(
+            ...MIDIUtils.fromAnalyzedMessage(
+                {
+                    type: "User Drum Setup",
+                    drumSet: 0,
+                    midiNote: 36,
+                    parameter: "sourceNoteNumber",
+                    value: key
+                },
+                { ticks }
+            )
+        );
+    };
+    bindKey36To(40, 10);
     midi.programChange(20, 1, 9, 64);
-    track.pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
-            {
-                type: "User Drum Setup",
-                drumSet: 0,
-                midiNote: 36,
-                parameter: "sourceNoteNumber",
-                value: 50
-            },
-            { ticks: 30 }
-        )
-    );
+    bindKey36To(50, 30);
     midi.noteOn(40, 1, 9, 36, 100);
     midi.noteOff(100, 1, 9, 36);
     midi.flush();
@@ -221,39 +186,35 @@ console.info("getUsedProgramsAndKeys log group:");
         SoundBankLoader.fromArrayBuffer(BasicSoundBank.getSampleSoundBankFile())
     );
     const notes = [...used.values()].flatMap((keys) => [...keys.keys()]);
-    check(
-        notes.length === 1 && notes[0] === 40,
-        `a User Drum change after the program change doesn't change the used keys (${notes.join(", ")})`
-    );
-}
+    expect(notes).toEqual([40]);
+});
 
-// The analyzer reads GS and XG messages like the synthesizer: the checksum and F7 may be missing.
-// A message cut off before its data is not a parameter change
-{
+// The checksum and F7 may be missing, a message cut off before its data is not a parameter change
+describe("the analyzer reads GS and XG messages like the synthesizer", () => {
     const type = (syx: number[]) => MIDIUtils.analyzeSysEx(syx)[0].type;
-    check(
-        type([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 100]) !==
-            "Other With Data",
-        "a GS message without the checksum and F7 is analyzed"
-    );
-    check(
-        type([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 100, 0xf7]) !==
-            "Other With Data",
-        "a GS message without the checksum is analyzed"
-    );
-    check(
-        type([0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04, 0xf7]) ===
-            "Other With Data",
-        "a GS message cut off before the data is not analyzed"
-    );
-    check(
-        type([0x43, 0x10, 0x4c, 0x00, 0x00, 0x04, 0xf7]) === "Other With Data",
-        "an XG message cut off before the data is not analyzed"
-    );
-    check(
-        type([0x43, 0x30, 0x4c, 0x00, 0x00, 0x04, 100]) === "Other With Data",
-        "an XG parameter request is not analyzed, even with a byte where the data would be"
-    );
-}
+    const masterVolume = [0x41, 0x10, 0x42, 0x12, 0x40, 0x00, 0x04];
 
-finish("midi_tools_test");
+    test("a GS message without the checksum and F7 is a parameter", () => {
+        expect(type([...masterVolume, 100])).toBe("Global MIDI Param");
+    });
+
+    test("a GS message without the checksum is a parameter", () => {
+        expect(type([...masterVolume, 100, 0xf7])).toBe("Global MIDI Param");
+    });
+
+    for (const [name, syx] of [
+        ["a GS message cut off before the data", [...masterVolume, 0xf7]],
+        [
+            "an XG message cut off before the data",
+            [0x43, 0x10, 0x4c, 0x00, 0x00, 0x04, 0xf7]
+        ],
+        [
+            "an XG parameter request with a byte where the data would be",
+            [0x43, 0x30, 0x4c, 0x00, 0x00, 0x04, 100]
+        ]
+    ] as const) {
+        test(`${name} is none`, () => {
+            expect(type([...syx])).toBe("Other With Data");
+        });
+    }
+});

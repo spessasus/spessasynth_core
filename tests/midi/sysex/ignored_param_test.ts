@@ -12,12 +12,10 @@ import {
     SpessaLog,
     SpessaSynthProcessor
 } from "../../../src";
+import { hex } from "../../utils/describe_message";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 
 SpessaLog.setLogLevel(false, false, false);
-
-const hex = (bytes: ArrayLike<number>) =>
-    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
 
 // The message without F0, with F7
 const xg = (...bytes: number[]) => [0x43, 0x10, 0x4c, ...bytes, 0xf7];

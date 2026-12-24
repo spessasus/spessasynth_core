@@ -2,13 +2,10 @@
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
-    BasicInstrument,
     BasicMIDI,
-    BasicPreset,
     BasicSoundBank,
     type ChannelModification,
     type ClearableParameter,
-    EmptySample,
     IndexedByteArray,
     MIDIBuilder,
     type MIDIController,
@@ -30,6 +27,7 @@ import {
 } from "../../../src/midi/midi_tools/midi_editor/edit_steps";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { computingTime } from "../../utils/computing_time";
+import { bankOfPatches } from "../../utils/bank_of_patches";
 import { warningsOf } from "../../utils/warnings_of";
 
 SpessaLog.setLogLevel(false, false, false);
@@ -2491,24 +2489,9 @@ test("the Touhou loop points of a channel that has no other values are still fou
     expect(midi.loop).toMatchObject({ start: 480, end: 1440, type: "soft" });
 });
 
-/**
- * A sound bank with one drum kit. The synthesizer resets the drum values and reads the User Drum Sets only when a
- * program change finds a preset.
- */
-function drumBank() {
-    const bank = new BasicSoundBank();
-    const sample = new EmptySample();
-    bank.addSamples([sample]);
-    const instrument = new BasicInstrument();
-    instrument.createZone(sample);
-    bank.addInstruments([instrument]);
-    const preset = new BasicPreset(bank);
-    preset.isGMGSDrum = true;
-    preset.createZone(instrument);
-    bank.addPresets([preset]);
-    bank.flush();
-    return bank;
-}
+// One drum kit. The synthesizer resets the drum values and reads the User Drum Sets only when a program change finds
+// A preset
+const drumBank = bankOfPatches([[0, 0, 0, true]]);
 
 // A User Drum Set change waits for the part's next program change.
 // When the patch gets locked before that one, the locked patch goes in for it.
@@ -2527,7 +2510,7 @@ for (const isPlayedBefore of [true, false]) {
             }),
             at(200, channel({ patch: drumPatch(64) }, 9))
         ]);
-        const { level } = playTo(midi, 300, drumBank()).midiChannels[9]
+        const { level } = playTo(midi, 300, drumBank).midiChannels[9]
             .drumParams[38];
         expect(level).toBe(20);
         expect(programsOf(midi).map((e) => e.ticks)).toEqual([
@@ -2618,7 +2601,7 @@ test("locked drum values on a shared channel stay when the file changes the drum
     });
     const levels = [610, 1310, 1810].map(
         (ticks) =>
-            playTo(midi, ticks, drumBank()).midiChannels[9].drumParams[38].level
+            playTo(midi, ticks, drumBank).midiChannels[9].drumParams[38].level
     );
     expect(levels).toEqual([30, 30, 30]);
     expect(warnings).toContainEqual(

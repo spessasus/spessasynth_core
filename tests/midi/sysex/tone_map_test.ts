@@ -6,12 +6,7 @@
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
-    BasicInstrument,
     BasicMIDI,
-    BasicPreset,
-    BasicSoundBank,
-    EmptySample,
-    MIDIBuilder,
     MIDIControllers,
     MIDIMessageTypes,
     MIDIPatchTools,
@@ -20,48 +15,33 @@ import {
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../../src";
+import { bankOfPatches, type TestPatch } from "../../utils/bank_of_patches";
+import { hex } from "../../utils/describe_message";
+import {
+    addNote,
+    GM_ON,
+    GS_RESET,
+    midiFile,
+    XG_ON
+} from "../../utils/midi_file";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { warningsOf } from "../../utils/warnings_of";
 
 SpessaLog.setLogLevel(false, false, false);
 
-const hex = (bytes: ArrayLike<number>) =>
-    Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
-
 const toneMap0 = (part: number, value: number) =>
     MIDIUtils.gs(0x40, 0x40 | part, 0x01, [value]);
-const GS_RESET = [...MIDIUtils.reset(0, "gs").data];
-const XG_RESET = [...MIDIUtils.reset(0, "xg").data];
-const GM_ON = [0x7e, 0x7f, 0x09, 0x01, 0xf7];
 // USE FOR RHYTHM PART of part 1 (channel 0): map 1, a drum part
 const RHYTHM_PART_0 = MIDIUtils.gs(0x40, 0x11, 0x15, [1]);
 
-// A bank with every melodic program the tests use at bank LSB 0 to 3, and GS kit 0 at LSB 0 and 1
-function makeBank() {
-    const bank = new BasicSoundBank();
-    const sample = new EmptySample();
-    bank.addSamples([sample]);
-    const inst = new BasicInstrument();
-    inst.name = "inst";
-    inst.createZone(sample);
-    bank.addInstruments([inst]);
-    const add = (bankLSB: number, program: number, isGMGSDrum: boolean) => {
-        const preset = new BasicPreset(bank);
-        preset.name = `0:${bankLSB}:${program}${isGMGSDrum ? " drums" : ""}`;
-        preset.bankLSB = bankLSB;
-        preset.program = program;
-        preset.isGMGSDrum = isGMGSDrum;
-        preset.createZone(inst);
-        bank.addPresets([preset]);
-    };
-    for (const program of [0, 3, 5, 7, 48])
-        for (let lsb = 0; lsb < 4; lsb++) add(lsb, program, false);
-    add(0, 0, true);
-    add(1, 0, true);
-    bank.flush();
-    return bank;
-}
-const bank = makeBank();
+// Every melodic program the tests use at bank LSB 0 to 3, and GS kit 0 at LSB 0 and 1
+const bank = bankOfPatches([
+    ...[0, 3, 5, 7, 48].flatMap((program) =>
+        [0, 1, 2, 3].map((lsb): TestPatch => [0, lsb, program, false])
+    ),
+    [0, 0, 0, true],
+    [0, 1, 0, true]
+]);
 const getPreset = (
     p: Parameters<typeof MIDIPatchTools.selectPatch>[1],
     s: Parameters<typeof MIDIPatchTools.selectPatch>[2],
@@ -100,33 +80,31 @@ function play(
 ) {
     const synth = newSynth();
     prepare?.(synth);
-    const m = new MIDIBuilder({ name: "tone map", format: 1 });
-    m.addTrack("A", 0);
-    let tick = 0;
-    for (const step of steps) {
-        if ("syx" in step) {
-            synth.systemExclusive(step.syx);
-            m.addEvent(tick++, 1, MIDIMessageTypes.systemExclusive, step.syx);
-        } else if ("program" in step) {
-            synth.programChange(step.channel, step.program);
-            m.programChange(tick++, 1, step.channel, step.program);
-        } else {
-            synth.controllerChange(
-                step.channel,
-                MIDIControllers.bankSelectLSB,
-                step.bankLSB
-            );
-            m.controllerChange(
-                tick++,
-                1,
-                step.channel,
-                MIDIControllers.bankSelectLSB,
-                step.bankLSB
-            );
+    const midi = midiFile([0], (m) => {
+        for (const [ticks, step] of steps.entries()) {
+            if ("syx" in step) {
+                synth.systemExclusive(step.syx);
+                m.systemExclusive(ticks, 1, step.syx);
+            } else if ("program" in step) {
+                synth.programChange(step.channel, step.program);
+                m.programChange(ticks, 1, step.channel, step.program);
+            } else {
+                const { channel: c, bankLSB } = step;
+                synth.controllerChange(
+                    c,
+                    MIDIControllers.bankSelectLSB,
+                    bankLSB
+                );
+                m.controllerChange(
+                    ticks,
+                    1,
+                    c,
+                    MIDIControllers.bankSelectLSB,
+                    bankLSB
+                );
+            }
         }
-    }
-    m.flush();
-    const midi = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    });
     const tracker = new MIDIStateTracker(midi, { getPreset });
     tracker.reset();
     midi.iterate((e, track) => {
@@ -305,7 +283,7 @@ describe("the synthesizer and the tracker", () => {
     });
 
     test("it changes nothing in XG mode", () => {
-        checkMap([sysEx(XG_RESET), sysEx(toneMap0(1, 1)), program(0)], {
+        checkMap([sysEx(XG_ON), sysEx(toneMap0(1, 1)), program(0)], {
             plays: 0
         });
     });
@@ -416,19 +394,16 @@ test("after a MIDI reset the host hears the kept value of part 0, and only that 
 });
 
 test("a seek ends like playback: the value keeps its place before the program change and survives the reset", () => {
-    const m = new MIDIBuilder({ name: "tone map seek", format: 1 });
-    m.addTrack("A", 0);
-    m.addEvent(0, 1, MIDIMessageTypes.systemExclusive, GS_RESET);
-    m.addEvent(10, 1, MIDIMessageTypes.systemExclusive, toneMap0(1, 1));
-    m.addEvent(10, 1, MIDIMessageTypes.systemExclusive, toneMap0(2, 2));
-    m.programChange(20, 1, 0, 5);
-    m.programChange(20, 1, 1, 7);
-    m.addEvent(30, 1, MIDIMessageTypes.systemExclusive, GS_RESET);
-    m.programChange(40, 1, 1, 3);
-    m.noteOn(400, 1, 0, 60, 100);
-    m.noteOff(480, 1, 0, 60);
-    m.flush();
-    const midi = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const midi = midiFile([0], (m) => {
+        m.systemExclusive(0, 1, GS_RESET);
+        m.systemExclusive(10, 1, toneMap0(1, 1));
+        m.systemExclusive(10, 1, toneMap0(2, 2));
+        m.programChange(20, 1, 0, 5);
+        m.programChange(20, 1, 1, 7);
+        m.systemExclusive(30, 1, GS_RESET);
+        m.programChange(40, 1, 1, 3);
+        addNote(m, 400, 480, 1, 0);
+    });
     const synth = newSynth();
     const seq = new SpessaSynthSequencer(synth);
     seq.skipToFirstNoteOn = false;
@@ -454,17 +429,14 @@ test("a seek ends like playback: the value keeps its place before the program ch
 });
 
 test("the external seek sends the value before the program change, and the reset doesn't drop it", () => {
-    const m = new MIDIBuilder({ name: "tone map external seek", format: 1 });
-    m.addTrack("A", 0);
-    m.addEvent(0, 1, MIDIMessageTypes.systemExclusive, GS_RESET);
-    m.addEvent(10, 1, MIDIMessageTypes.systemExclusive, toneMap0(1, 1));
-    m.programChange(20, 1, 0, 5);
-    m.addEvent(30, 1, MIDIMessageTypes.systemExclusive, GS_RESET);
-    m.programChange(40, 1, 0, 3);
-    m.noteOn(400, 1, 0, 60, 100);
-    m.noteOff(480, 1, 0, 60);
-    m.flush();
-    const midi = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    const midi = midiFile([0], (m) => {
+        m.systemExclusive(0, 1, GS_RESET);
+        m.systemExclusive(10, 1, toneMap0(1, 1));
+        m.programChange(20, 1, 0, 5);
+        m.systemExclusive(30, 1, GS_RESET);
+        m.programChange(40, 1, 0, 3);
+        addNote(m, 400, 480, 1, 0);
+    });
     for (const [ticks, program] of [
         [25, 5],
         [300, 3]
@@ -491,21 +463,16 @@ test("the external seek sends the value before the program change, and the reset
 });
 
 describe("the editor", () => {
-    const editorFile = () => {
-        const m = new MIDIBuilder({ name: "tone map editor", format: 1 });
-        m.addTrack("A", 0);
-        m.addEvent(0, 1, MIDIMessageTypes.systemExclusive, GS_RESET);
-        m.addEvent(10, 1, MIDIMessageTypes.systemExclusive, toneMap0(1, 3));
-        m.programChange(20, 1, 0, 5);
-        m.noteOn(30, 1, 0, 60, 100);
-        m.noteOff(100, 1, 0, 60);
-        m.addEvent(110, 1, MIDIMessageTypes.systemExclusive, toneMap0(1, 2));
-        m.programChange(120, 1, 0, 7);
-        m.noteOn(130, 1, 0, 60, 100);
-        m.noteOff(480, 1, 0, 60);
-        m.flush();
-        return BasicMIDI.fromArrayBuffer(m.writeMIDI());
-    };
+    const editorFile = () =>
+        midiFile([0], (m) => {
+            m.systemExclusive(0, 1, GS_RESET);
+            m.systemExclusive(10, 1, toneMap0(1, 3));
+            m.programChange(20, 1, 0, 5);
+            addNote(m, 30, 100, 1, 0);
+            m.systemExclusive(110, 1, toneMap0(1, 2));
+            m.programChange(120, 1, 0, 7);
+            addNote(m, 130, 480, 1, 0);
+        });
     // What a synthesizer plays on channel 0 near the end of the file
     const presetAtEnd = (midi: BasicMIDI) => {
         const synth = newSynth();
