@@ -2841,9 +2841,10 @@ for (const [system, wanted] of [
     });
 }
 
-// A locked drum map selects kit 0 on bank 0. The locked bank goes back in before the note, not after it
+// The message for a locked drum map selects kit 0. The file's program and the locked bank go in before the note, like
+// In the synthesizer with these locks
 for (const ticks of [0, 20]) {
-    test(`a drum map and a bank locked from ${ticks}: every note after it plays kit 0 on the locked bank`, () => {
+    test(`a drum map and a bank locked from ${ticks}: every note after it plays the file's program on the locked bank`, () => {
         const midi = newFile([]);
         midi.programChange(5, 1, 0, 5);
         addNotes(midi, 0, [10, 30, 480]);
@@ -2868,9 +2869,9 @@ for (const ticks of [0, 20]) {
             );
         });
         expect(kits).toEqual([
-            ticks === 0 ? "3:0 drums" : "0:5",
-            "3:0 drums",
-            "3:0 drums"
+            ticks === 0 ? "3:5 drums" : "0:5",
+            "3:5 drums",
+            "3:5 drums"
         ]);
     });
 }

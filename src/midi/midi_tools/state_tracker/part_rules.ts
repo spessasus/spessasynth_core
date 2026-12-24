@@ -268,26 +268,16 @@ export function xgPartModeAction(
 }
 
 /**
- * Applies a GS part mode (USE FOR RHYTHM PART) to the patch.
- * GS resets to the default kit not only when toggling drums, but on any map change too.
- * Testcase: gs_drum_change_test
+ * Applies a GS part mode (USE FOR RHYTHM PART) to the patch. Program 0 must follow every one of them,
+ * also the one the part already has. The bank LSB (tone map) stays.
+ * Verified on 88emu (SC-88, SC-88Pro and SC-8850). The SC-55 ignores a drum map that the part already has.
  * @param patch The patch, changed in place.
- * @param previousMap The drum map before the message.
- * @param value The new drum map, 0 is melodic.
- * @returns True if program 0 must follow.
+ * @param value The drum map, 0 is melodic.
  * @internal
  */
-export function applyGSPartMode(
-    patch: MIDIPatch,
-    previousMap: number,
-    value: number
-) {
-    const isDrum = value !== MELODIC_MAP;
-    if (isDrum === patch.isGMGSDrum && value === previousMap) return false;
+export function applyGSPartMode(patch: MIDIPatch, value: number) {
     patch.bankMSB = 0;
-    patch.bankLSB = 0;
-    patch.isGMGSDrum = isDrum;
-    return true;
+    patch.isGMGSDrum = value !== MELODIC_MAP;
 }
 
 /**

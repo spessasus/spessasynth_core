@@ -150,6 +150,7 @@ export interface ChannelMIDIParameter {
      * For `XG`, default is `2` for channel `9` and `0` for all others.
      *
      * Setting this to any value other than 0 turns the channel into a drum channel.
+     * When it is locked, a part mode message acts like one that repeats it.
      *
      * > **Note**
      * >

@@ -805,33 +805,32 @@ export class MIDIChannel {
      * @internal
      */
     public setPartMode(value: number) {
-        const isDrum = value !== MELODIC_MAP;
+        // With a locked drum map, the message acts like one that repeats it
+        const map = this.lockedMIDIParameters.drumMap
+            ? this._midiParameters.drumMap
+            : value;
+        const isDrum = map !== MELODIC_MAP;
         if (BankSelectHacks.isSystemXG(this.channelSystem)) {
             const action = xgPartModeAction(
                 this.channelSystem,
                 this.channel,
-                value,
+                map,
                 this._drumChannel
             );
             if (action === PART_MODE_REFUSED) {
                 this.warnProtectedDrumPart();
                 return;
             }
-            this.setMIDIParameter("drumMap", value);
+            this.setMIDIParameter("drumMap", map);
             this.setDrums(isDrum);
             const isRestored = this.restoreLockedBank();
             if (action === PART_MODE_SET_DRUMS_PROGRAM_0) this.programChange(0);
             else if (isRestored) this.programChange(this.patch.program);
             return;
         }
-        const previous = this._midiParameters.drumMap;
-        this.setMIDIParameter("drumMap", value);
-        if (
-            this._systemParameters.presetLock ||
-            !applyGSPartMode(this.patch, previous, value)
-        ) {
-            return;
-        }
+        this.setMIDIParameter("drumMap", map);
+        if (this._systemParameters.presetLock) return;
+        applyGSPartMode(this.patch, map);
         this.restoreLockedBank();
         this.programChange(0);
         // Without any preset the drum channel state takes the request, like setDrums

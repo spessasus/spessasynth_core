@@ -261,6 +261,42 @@ describe("a locked drum kit", () => {
             });
 });
 
+describe("a locked drum map plays the same in the exported song, with", () => {
+    const channel = 2;
+    const rhythmPart = (map: number) => gs(0x40, 0x13, 0x15, [map]);
+    for (const [name, lockedMap, partModes, wanted] of [
+        ["a part mode for drums, locked to melodic", 0, [1], "0:0:16"],
+        ["a part mode for melodic, locked to drums", 2, [0], "0:0:16 drums"],
+        ["no part mode, locked to drums", 2, [], "0:0:16 drums"],
+        ["another drum map", 2, [1], "0:0:16 drums"],
+        // They select program 0, like without the lock
+        ["another drum map after the program", 2, [1, 1], "0:0:0 drums"],
+        ["the melodic mode after the program", 0, [0, 0], "0:0:0"],
+        ["drums after the program, locked to melodic", 0, [0, 1], "0:0:0"]
+    ] as const)
+        test(name, () => {
+            const song = makeSong("gs", channel, (m) => {
+                const [before, after] = partModes;
+                if (before !== undefined)
+                    m.systemExclusive(5, 1, rhythmPart(before));
+                m.programChange(10, 1, channel, 16);
+                if (after !== undefined)
+                    m.systemExclusive(15, 1, rhythmPart(after));
+            });
+            const synth = synthIn("gs", gsBank);
+            synth.systemExclusive(rhythmPart(lockedMap));
+            synth.midiChannels[channel].lockMIDIParameter("drumMap", true);
+            const played = playExport(synth, song, gsBank);
+            playTo(synth, song);
+            for (const s of [synth, played]) {
+                expect(presetOf(s, channel)).toBe(wanted);
+                expect(s.midiChannels[channel].midiParameters.drumMap).toBe(
+                    lockedMap
+                );
+            }
+        });
+});
+
 describe("a locked bank select", () => {
     const bank = bankOfPatches([
         ...MELODIC,

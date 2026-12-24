@@ -157,14 +157,66 @@ describe("the GS and XG part modes", () => {
         });
     });
 
-    test("select program 0, but not when the map stays the same", () => {
+    // Verified on 88emu (SC-88, SC-88Pro and SC-8850)
+    test("select program 0 in GS, also with the map the channel already has", () => {
         const synth = synthIn(GS_RESET);
-        synth.systemExclusive(useForRhythmPart(2, 1));
+        for (const map of [1, 1, 2, 2]) {
+            synth.systemExclusive(useForRhythmPart(2, map));
+            expect(stateOf(synth, 2).preset).toBe("0:0:0 drums");
+            synth.programChange(2, 1);
+            expect(stateOf(synth, 2).preset).toBe("0:0:1 drums");
+        }
+        for (let i = 0; i < 2; i++) {
+            synth.systemExclusive(useForRhythmPart(2, 0));
+            expect(stateOf(synth, 2)).toMatchObject({
+                bankMSB: 0,
+                preset: "0:0:0"
+            });
+            select(synth, 2, 8, 1);
+        }
+    });
+
+    // Verified on 88emu, for all three devices that have a tone map
+    test("keep the tone map in GS", () => {
+        const synth = synthIn(GS_RESET);
+        synth.controllerChange(2, MIDIControllers.bankSelectLSB, 3);
         synth.programChange(2, 1);
-        synth.systemExclusive(useForRhythmPart(2, 1));
-        expect(stateOf(synth, 2).preset).toBe("0:0:1 drums");
-        synth.systemExclusive(useForRhythmPart(2, 2));
-        expect(stateOf(synth, 2).preset).toBe("0:0:0 drums");
+        for (const map of [1, 2, 0]) {
+            synth.systemExclusive(useForRhythmPart(2, map));
+            expect(synth.midiChannels[2].patch.bankLSB).toBe(3);
+        }
+    });
+
+    describe("with a locked drum map act like one that repeats it", () => {
+        const messages = {
+            "USE FOR RHYTHM PART": (map: number) => useForRhythmPart(2, map),
+            "XG PART MODE": (map: number) => MIDIUtils.xg(0x08, 2, 0x07, [map])
+        };
+        for (const [name, message] of Object.entries(messages))
+            for (const [system, reset] of [
+                ["GS", GS_RESET],
+                ["GM2", GM2_ON],
+                ["XG", XG_ON]
+            ] as const)
+                test(`${name} in ${system}, also after a reset`, () => {
+                    const synth = synthIn([...reset]);
+                    const channel = synth.midiChannels[2];
+                    const melodic = stateOf(synth, 2);
+                    expect(melodic).toMatchObject({ isDrum: false, map: 0 });
+                    channel.lockMIDIParameter("drumMap", true);
+                    synth.systemExclusive(message(1));
+                    expect(stateOf(synth, 2)).toEqual(melodic);
+
+                    channel.lockMIDIParameter("drumMap", false);
+                    synth.systemExclusive(message(1));
+                    const drums = stateOf(synth, 2);
+                    expect(drums).toMatchObject({ isDrum: true, map: 1 });
+                    channel.lockMIDIParameter("drumMap", true);
+                    for (const m of [message(0), [...reset], message(2)]) {
+                        synth.systemExclusive(m);
+                        expect(stateOf(synth, 2)).toEqual(drums);
+                    }
+                });
     });
 
     test("in XG set the bank MSB 127 and back to 0", () => {

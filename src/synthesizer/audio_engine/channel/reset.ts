@@ -13,10 +13,11 @@ import {
 import {
     defaultPortamentoNote,
     defaultRxPort,
-    isDefaultDrumPart,
+    isProtectedDrumPart,
     PART_RESET_PARAMETERS,
     resetBankMSB
 } from "../../../midi/midi_tools/state_tracker/part_rules";
+import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
 import type { MIDIChannel } from "./midi_channel";
 
@@ -117,11 +118,14 @@ export function resetChannelInternal(
     );
 
     // Reset program: default bank, program 0,
-    // Drums only on every 16th channel 10.
+    // Drums only on every 16th channel 10, unless the drum map is locked.
+    const isDrum =
+        this._midiParameters.drumMap !== MELODIC_MAP ||
+        isProtectedDrumPart(this.channelSystem, this.channel);
     this.setBankMSB(resetBankMSB(this.channelSystem));
     this.setBankLSB(0);
     this.programChange(0);
-    this.setDrums(isDefaultDrumPart(this.channel));
+    this.setDrums(isDrum);
     // The drums above select a bank too in XG and GM2, so a locked bank goes in last
     if (this.restoreLockedBank()) this.programChange(0);
 }

@@ -343,19 +343,20 @@ test("a message that changes the routing is reported as such", () => {
     );
 });
 
-// It selects a preset again
-test("a part mode message reports its part when the mode changes", () => {
+test("a part mode message reports its part when it selects a preset", () => {
     const midi = midiFile([0], (m) => {
         m.systemExclusive(0, 1, GS_RESET);
-        // To map 1, then the same map again
+        // To map 1, then the same map again, which GS doesn't ignore
         m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x1a, 0x15, [1]));
         m.systemExclusive(6, 1, MIDIUtils.gs(0x40, 0x1a, 0x15, [1]));
         m.systemExclusive(7, 1, XG_ON);
         // The protected drum part refuses the melodic mode
         m.systemExclusive(8, 1, MIDIUtils.xg(0x08, 0x09, 0x07, [0]));
         m.systemExclusive(9, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [2]));
+        // XG ignores drums on a part that plays drums
+        m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [2]));
         // Drums to melodic keeps the program
-        m.systemExclusive(10, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [0]));
+        m.systemExclusive(11, 1, MIDIUtils.xg(0x08, 0x03, 0x07, [0]));
         m.noteOn(20, 1, 0, 60, 100);
         m.noteOff(480, 1, 0, 60);
     });
@@ -366,8 +367,9 @@ test("a part mode message reports its part when the mode changes", () => {
     });
     expect(reported).toEqual([
         [5, [10]],
+        [6, [10]],
         [9, [3]],
-        [10, [3]]
+        [11, [3]]
     ]);
 });
 

@@ -74,8 +74,8 @@ interface PartKit {
  * The drum map and the patch change each other in the synthesizer, so they are always worked out together:
  * - A locked patch decides if the part plays drums. A locked drum map only picks the map of a drum patch, and without
  *   one the patch stays on the map the file gives the part.
- * - With a locked drum map alone, the part plays the kit it has in the file. The edit deletes the file's own drum map
- *   messages, which would select the first kit, so only the source tracker knows that kit.
+ * - With a locked drum map alone, the part plays the program it has in the file. The edit deletes the file's own drum
+ *   map messages, which would select program 0, so only the source tracker knows that program.
  * @param ctx The edit context.
  * @param part The part.
  * @returns The kit, undefined for a part that locks neither.
@@ -123,9 +123,8 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
     const isDrum = isXG
         ? source.drumFlag ||
           BankSelectHacks.selectsXGDrumKit(source.programBankMSB)
-        : source.patch.isGMGSDrum;
-    // The file has no kit for the other kind of part.
-    // Its bank would turn an XG part back at the next program change.
+        : drumMap !== MELODIC_MAP;
+    // An XG file has no kit for the other kind of part, its bank would turn the part back at the next program change.
     // With a cleared patch the edit deletes the bank selects and program changes
     if (change?.patch === "clear" || isDrum !== (drumMap !== MELODIC_MAP))
         return {

@@ -496,7 +496,7 @@ Part (channel) parameters set a specific parameter for a specific channel.
 | EQ ON/OFF                         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.eqEnabled `eqEnabled`}.                                                                                                                                                                                                                                                 |
 | PART EFX ASSIGN                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.efxAssign `efxAssign`}.                                                                                                                                                                                                                                                 |
 
-[^3]: Unlike with Sound Canvases, there's no limit to drum channels the synthesizer can have. The Drum Map number is stored in Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`}, the same value that XG PART MODE sets. In GS, switching drums or changing the drum map number resets the bank to 0 and selects program 0. In XG and GM2 the message acts as XG PART MODE.
+[^3]: Unlike with Sound Canvases, there's no limit to drum channels the synthesizer can have. The Drum Map number is stored in Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`}, the same value that XG PART MODE sets. In GS and GM, every message resets the bank MSB to 0 and selects program 0, also one that repeats the value. The bank LSB (tone map) stays. In XG and GM2 the message acts as XG PART MODE.
 
 #### Patch Part Parameters (Controllers)
 

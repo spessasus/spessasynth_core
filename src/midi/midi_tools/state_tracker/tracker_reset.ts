@@ -202,9 +202,8 @@ export function setPartMode(
         this.programChange(part, 0);
         return true;
     }
-    const previous = part.drumMap;
     part.drumMap = value;
-    if (!applyGSPartMode(part.patch, previous, value)) return false;
+    applyGSPartMode(part.patch, value);
     this.programChange(part, 0);
     // Without any preset the drum flag takes the request, like setDrums
     if (!part.hasPreset) part.setDrumFlag(isDrum);

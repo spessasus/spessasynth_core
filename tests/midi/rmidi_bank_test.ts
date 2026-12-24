@@ -1246,6 +1246,28 @@ describe("a layer", () => {
             expectSamePlayback(midi, written);
         });
 
+        // Bank LSB 1 has the kit of part 1, but no program 5 for part 0
+        test("keeps it for a part that got its kit with it from a part mode message", () => {
+            const midi = midiFile([0], (m) => {
+                m.systemExclusive(0, 1, GS_RESET);
+                m.systemExclusive(5, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [0]));
+                m.controllerChange(6, 1, 0, MIDIControllers.bankSelectLSB, 1);
+                m.systemExclusive(7, 1, MIDIUtils.gs(0x40, 0x12, 0x15, [1]));
+                m.systemExclusive(8, 1, MIDIUtils.gs(0x40, 0x12, 0x02, [1]));
+                m.programChange(10, 1, 0, 5);
+                addNote(m, 20, 100, 1, 0);
+                addNote(m, 20, 100, 1, 1);
+            });
+            const withKit = bankOfPatches([
+                ...COMMON_PATCHES,
+                [0, 0, 5, false],
+                [0, 1, 0, true]
+            ]);
+            const written = writeAndRead(midi, 1, withKit);
+            expect(eventsOf(written, 1)).toContain("6: cc32 ch0=1");
+            expectSamePlayback(midi, written, withKit);
+        });
+
         test("doesn't share it with a part that joins the channel later", () => {
             const midi = midiFile([0, 1], (m) => {
                 m.systemExclusive(0, 1, GS_RESET);

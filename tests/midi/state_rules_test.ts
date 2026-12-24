@@ -444,14 +444,12 @@ describe("a part mode", () => {
         expect(xgPartModeAction("gm2", 9, 0, true)).toBe(PART_MODE_SET_DRUMS);
     });
 
-    test("in GS resets the bank and only reports a change", () => {
+    test("in GS resets the bank and keeps the tone map", () => {
         const changed = patch(8, 3, 20, false);
-        expect(applyGSPartMode(changed, 0, 1)).toBe(true);
-        expect(changed).toEqual(patch(0, 0, 20, true));
-        const drums = patch(0, 0, 0, true);
-        expect(applyGSPartMode(drums, 1, 1)).toBe(false);
-        // Another map
-        expect(applyGSPartMode(drums, 1, 2)).toBe(true);
+        applyGSPartMode(changed, 1);
+        expect(changed).toEqual(patch(0, 3, 20, true));
+        applyGSPartMode(changed, 0);
+        expect(changed).toEqual(patch(0, 3, 20, false));
     });
 });
 

@@ -371,12 +371,9 @@ export class WrittenFile {
             sources.lsb.fill(undefined);
             return;
         }
+        // A part mode sets the bank MSB by the rules and keeps the LSB
+        for (const p of result.partModeParts) sources.msb[p] = undefined;
         const { system } = this.output;
-        // A part mode sets the bank by the rules, the XG part mode keeps the LSB
-        for (const p of result.partModeParts) {
-            sources.msb[p] = undefined;
-            if (!BankSelectHacks.isSystemXG(system)) sources.lsb[p] = undefined;
-        }
         if (
             result.kind === "voice" &&
             (event.statusByte & 0xf0) === MIDIMessageTypes.controllerChange

@@ -168,8 +168,8 @@ export function writeUnit(
  *
  * Each message passes to the output tracker at once, so what it changes besides its own value shows up before the next
  * one is worked out, and nothing here has to know these side effects:
- * - A GS drum map puts the part back to the first kit and bank 0, and resets the drum values. The SC-88Pro does that at
- *   every drum map, also one with the same map (verified on 88emu), so none may go in after the patch.
+ * - A GS drum map puts the part back to the first kit and bank MSB 0, and resets the drum values, also one with the same
+ *   map. So none may go in after the patch.
  * - The XG drum bank switches a melodic part to Drum Setup 2, so the patch goes in first there. That often leaves no
  *   drum map to write.
  * - A program change takes the bank selects that wait for one, they go in again after it.
