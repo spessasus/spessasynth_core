@@ -391,8 +391,8 @@ export async function makeTestBank() {
     // The hi-hats cut each other
     addMetal([42, 44], 0.4, { exclusiveClass: 1 });
     addMetal([46], 1, { exclusiveClass: 1 });
-    // The synthesizer has its own user drum set at program 64 and never plays this one
-    for (const program of [0, 16, 25, 64]) {
+    // No kit at the programs 64 and 65, it would hide the user drum sets of the synthesizer
+    for (const program of [0, 16, 25]) {
         const preset = addPreset(`kit ${program}`, kit, program);
         preset.isGMGSDrum = true;
         if (program > 0)

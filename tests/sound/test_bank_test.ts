@@ -72,22 +72,22 @@ test("has all 128 programs and two different kits", () => {
     expect(melodic.map((p) => p.program)).toEqual(
         Array.from({ length: 128 }, (_, i) => i)
     );
-    expect(kits.map((p) => p.program)).toEqual([0, 16, 25, 64]);
+    expect(kits.map((p) => p.program)).toEqual([0, 16, 25]);
     const [first, ...others] = kits.map((kit) => play(kit, [36], 0.1).left);
     expect(others[0]).not.toEqual(first);
     expect(others[1]).toEqual(others[0]);
 });
 
-// The synthesizer plays a user drum set at program 64, whatever the bank has there.
 // The sounds that come with a song are tested there
-test.each(
-    bank.presets.filter((p) => p !== kits[3] && p.bankMSB !== SONG_BANK_MSB)
-)("$name can be heard", (preset) => {
-    const { peak, name } = play(preset, [preset.isDrum ? 36 : 60], 1);
-    expect(name).toBe(preset.name);
-    expect(peak).toBeGreaterThan(0.02);
-    expect(peak).toBeLessThan(1);
-});
+test.each(bank.presets.filter((p) => p.bankMSB !== SONG_BANK_MSB))(
+    "$name can be heard",
+    (preset) => {
+        const { peak, name } = play(preset, [preset.isDrum ? 36 : 60], 1);
+        expect(name).toBe(preset.name);
+        expect(peak).toBeGreaterThan(0.02);
+        expect(peak).toBeLessThan(1);
+    }
+);
 
 test.each([35, 38, 40, 41, 43, 45, 47, 48, 50, 49, 51, 57, 59, 42, 44, 46])(
     "drum key %i can be heard",

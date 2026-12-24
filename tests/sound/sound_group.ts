@@ -1,6 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { expect, type MatcherState, Snapshots, test } from "vitest";
+import {
+    afterEach,
+    expect,
+    type MatcherState,
+    Snapshots,
+    test,
+    vi
+} from "vitest";
+import { SpessaLog } from "../../src";
 import type { SoundGroup } from "./groups";
 import {
     compareLoudness,
@@ -75,8 +83,15 @@ export async function testSoundGroup(group: SoundGroup) {
     const songs = await loadSongs(group);
     const folder = path.join(import.meta.dirname, "expected", group);
 
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     test.each(songs)("$name", async ({ name, song, settings, cues }) => {
+        const warn = vi.spyOn(SpessaLog.logFunctions, "warn");
         const audio = await renderSong(song, bank, settings);
+        // The log of a passing test is hidden, and a song with a warning often plays something else than it says
+        expect(warn.mock.calls).toEqual([]);
         const loudness = measureLoudness(audio, SAMPLE_RATE);
         // Silence and NaN must never be stored as the expected sound
         expect(Math.max(...loudness.flat())).toBeGreaterThan(-40);
