@@ -1,16 +1,14 @@
 // MaxFilterFc: the summed cutoff can not go above the ceiling
 import { type GeneratorType, GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
+import { levelDb, maxDifference } from "../../utils/measure_audio";
 import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
     makeBank,
-    maxDifference,
     note,
     noiseSample,
     renderLeft
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 const play = (gens: Partial<Record<GeneratorType, number>>) =>
     renderLeft(makeBank(noiseSample(), gens), note(0, 2, 60), 1);

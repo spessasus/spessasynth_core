@@ -8,7 +8,7 @@ import {
     MOD_ENV_2_GENERATORS,
     ModulationEnvelope
 } from "../../../src/synthesizer/audio_engine/voice/modulation_envelope";
-import { check, finish } from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
 
 const generators = new Int16Array(100);
 for (let t = 0; t < 89; t++) {

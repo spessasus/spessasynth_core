@@ -1,17 +1,15 @@
 // The second modulation envelope: pitch and filter depths
 import { type GeneratorType, GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
+import { frequency, levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    checkStorage,
-    finish,
-    frequency,
-    levelDb,
     makeBank,
     noiseSample,
     note,
     renderLeft,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 // Hold 0.3 s (-2084 timecents) at full level, then drop to 0 right away
 const env2 = {

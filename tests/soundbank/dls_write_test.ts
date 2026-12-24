@@ -10,7 +10,7 @@ import {
     SpessaLog
 } from "../../src";
 import { DownloadableSoundsRegion } from "../../src/soundbank/downloadable_sounds/region";
-import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../utils/render_bank";
 
 SpessaLog.setLogLevel(false, false, false);
 

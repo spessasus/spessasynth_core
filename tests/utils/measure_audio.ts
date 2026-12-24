@@ -1,0 +1,73 @@
+import { SAMPLE_RATE } from "./render_bank";
+
+/**
+ * RMS level in dB of the buffer between the two times.
+ */
+export function levelDb(buffer: Float32Array, from: number, to: number) {
+    const start = Math.floor(from * SAMPLE_RATE);
+    const end = Math.min(buffer.length, Math.floor(to * SAMPLE_RATE));
+    let sum = 0;
+    for (let i = start; i < end; i++) sum += buffer[i] * buffer[i];
+    const rms = Math.sqrt(sum / Math.max(1, end - start));
+    return rms > 0 ? 20 * Math.log10(rms) : -Infinity;
+}
+
+/**
+ * The highest absolute sample between the two times.
+ */
+export function loudest(buffer: Float32Array, from: number, to: number) {
+    // A loop and not Math.max(...), which runs out of stack for a few seconds of audio
+    let max = 0;
+    const range = buffer.subarray(from * SAMPLE_RATE, to * SAMPLE_RATE);
+    for (const v of range) max = Math.max(max, Math.abs(v));
+    return max;
+}
+
+/**
+ * Frequency in Hz from the rising zero crossings between the two times.
+ */
+export function frequency(buffer: Float32Array, from: number, to: number) {
+    const start = Math.floor(from * SAMPLE_RATE);
+    const end = Math.min(buffer.length, Math.floor(to * SAMPLE_RATE));
+    let first = -1;
+    let last = -1;
+    let crossings = 0;
+    for (let i = start + 1; i < end; i++) {
+        if (!(buffer[i - 1] <= 0 && buffer[i] > 0)) {
+            continue;
+        }
+
+        // Interpolate the crossing point
+        const t = i - 1 + -buffer[i - 1] / (buffer[i] - buffer[i - 1]);
+        if (first < 0) first = t;
+        else crossings++;
+        last = t;
+    }
+    return crossings > 0 ? (crossings * SAMPLE_RATE) / (last - first) : 0;
+}
+
+/**
+ * Index of the first sample with an absolute value above the threshold, or -1.
+ */
+export function firstSound(buffer: Float32Array, threshold = 1e-4) {
+    return buffer.findIndex((v) => Math.abs(v) > threshold);
+}
+
+/**
+ * Index of the last sample with an absolute value above the threshold, or -1.
+ */
+export function lastSound(buffer: Float32Array, threshold = 1e-4) {
+    for (let i = buffer.length - 1; i >= 0; i--)
+        if (Math.abs(buffer[i]) > threshold) return i;
+    return -1;
+}
+
+/**
+ * Largest absolute difference between two buffers.
+ */
+export function maxDifference(a: Float32Array, b: Float32Array) {
+    let diff = 0;
+    for (let i = 0; i < a.length; i++)
+        diff = Math.max(diff, Math.abs(a[i] - b[i]));
+    return diff;
+}

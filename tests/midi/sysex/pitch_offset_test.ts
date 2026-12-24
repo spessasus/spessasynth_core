@@ -13,22 +13,20 @@ import {
     SpessaSynthSequencer
 } from "../../../src";
 import { hex } from "../../utils/describe_message";
+import { frequency } from "../../utils/measure_audio";
+import { GM_ON, GS_RESET, XG_ON } from "../../utils/midi_file";
 import {
-    frequency,
     makeBank,
+    type RenderEvent,
     renderLeft,
     sineSample
-} from "../../synth/sfe/sfe_test_utils";
-import type { RenderEvent } from "../../synth/sfe/sfe_test_utils";
+} from "../../utils/render_bank";
 
 SpessaLog.setLogLevel(false, false, false);
 
 // The message for a byte value, the part is the second address byte's lower nibble: 1 is part 1 (channel 0), 0 is part 10
 const offset = (part: number, byte: number) =>
     MIDIUtils.gs(0x40, 0x10 | part, 0x17, [byte >> 4, byte & 0xf]);
-const GS_RESET = [...MIDIUtils.reset(0, "gs").data];
-const XG_RESET = [...MIDIUtils.reset(0, "xg").data];
-const GM_ON = [0x7e, 0x7f, 0x09, 0x01, 0xf7];
 const hz = (value: number) => 0x80 + Math.round(value * 10);
 
 describe("the analyzer and the encoder", () => {
@@ -118,7 +116,7 @@ test("the synthesizer value and the resets", () => {
     expect(value(), "the API clamps -20 to -12").toBe(-12);
     for (const [name, reset] of [
         ["GS reset", GS_RESET],
-        ["XG reset", XG_RESET],
+        ["XG reset", XG_ON],
         ["GM System On", GM_ON]
     ] as const) {
         synth.systemExclusive(offset(1, hz(5)));

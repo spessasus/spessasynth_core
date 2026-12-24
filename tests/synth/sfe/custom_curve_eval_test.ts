@@ -1,6 +1,6 @@
 // Custom curves are evaluated per lookup instead of from tables. The result must equal the old tables exactly.
 import { CustomCurve, type CustomCurvePoint } from "../../../src";
-import { check, finish } from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
 
 // The evaluation before the change: binary search, then a Float32 table per transform
 function oldGetY(p: readonly CustomCurvePoint[], x: number) {

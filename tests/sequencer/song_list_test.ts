@@ -1,7 +1,7 @@
 // Assertion tests for the song list of the sequencer and what happens at the end of a song.
 import { describe, expect, test } from "vitest";
 import { BasicMIDI, SpessaLog, type SpessaSynthSequencer } from "../../src";
-import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../utils/render_bank";
 import { addNote, midiFile } from "../utils/midi_file";
 import { makeSequencer, playFor, renderFor } from "../utils/run_sequencer";
 

@@ -15,19 +15,17 @@ import {
     SPESSASYNTH_DEFAULT_MODULATORS,
     SpessaSynthProcessor
 } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    levelDb,
     makeBank,
     note,
     QUANTUM,
     renderLeft,
     SAMPLE_RATE,
-    sf2RoundTrip,
-    sfeRoundTrip,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 
 const curve = (y: number) =>
     new CustomCurve(

@@ -8,7 +8,12 @@ import {
     ModulatorSource,
     SpessaSynthProcessor
 } from "../../../src";
-import { makeBank, QUANTUM, SAMPLE_RATE, sineSample } from "./sfe_test_utils";
+import {
+    makeBank,
+    QUANTUM,
+    SAMPLE_RATE,
+    sineSample
+} from "../../utils/render_bank";
 
 export const SECONDS = 20;
 const CC = 16;

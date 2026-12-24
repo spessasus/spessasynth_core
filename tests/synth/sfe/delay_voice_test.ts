@@ -1,20 +1,21 @@
 // DelayVoice: the sample, the envelopes and the LFOs all start late
 import { BasicSample, GeneratorTypes, SampleTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
 import {
-    check,
-    checkStorage,
-    finish,
     firstSound,
     lastSound,
     levelDb,
+    maxDifference
+} from "../../utils/measure_audio";
+import {
     makeBank,
-    maxDifference,
     note,
     QUANTUM,
     render,
     SAMPLE_RATE,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 // -1200 timecents is half a second
 const DELAY = 0.5;

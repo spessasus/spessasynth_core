@@ -2,7 +2,7 @@
 // The same modulators are rendered with SF2 linear curves and with custom curves of the same shape,
 // So the output must match. tests/needs_files/synth/curve_speed.ts measures the cost of the custom path
 import { renderCurve } from "./curve_render";
-import { check, finish } from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
 
 const { left: sf2 } = await renderCurve("sf2");
 const { left: custom } = await renderCurve("custom");

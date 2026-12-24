@@ -17,7 +17,8 @@ import {
     SpessaLog
 } from "../../../src";
 import { encodeVorbis } from "../../utils/encode_vorbis";
-import { check, finish, noiseSample, sineSample } from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { noiseSample, sineSample } from "../../utils/render_bank";
 
 SpessaLog.infoEnabled = false;
 

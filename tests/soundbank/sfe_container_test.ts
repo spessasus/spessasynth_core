@@ -17,7 +17,8 @@ import {
 } from "../../src";
 import { DownloadableSoundsSample } from "../../src/soundbank/downloadable_sounds/sample";
 import { RIFFChunk } from "../../src/utils/riff_chunk";
-import { loudest, note, render, renderLeft } from "../synth/sfe/sfe_test_utils";
+import { loudest } from "../utils/measure_audio";
+import { note, render, renderLeft } from "../utils/render_bank";
 import { encodeSquareWave } from "../utils/encode_vorbis";
 import { warningsOf } from "../utils/warnings_of";
 import {

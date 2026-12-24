@@ -10,14 +10,9 @@ import {
     ModulatorCurveTypes,
     ModulatorSource
 } from "../../../src";
-import {
-    check,
-    finish,
-    makeBank,
-    sf2RoundTrip,
-    sfeRoundTrip,
-    sineSample
-} from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { makeBank, sineSample } from "../../utils/render_bank";
+import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 
 const bank = makeBank(sineSample());
 const envelope = (cc: number) =>

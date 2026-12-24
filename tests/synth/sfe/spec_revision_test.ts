@@ -28,15 +28,9 @@ import {
     SpessaSynthProcessor
 } from "../../../src";
 import { fromSF2DefaultModulators } from "../../../src/soundbank/soundfont/sf2_compatibility";
-import {
-    check,
-    finish,
-    makeBank,
-    SAMPLE_RATE,
-    sf2RoundTrip,
-    sineSample,
-    zoneGenerator
-} from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { makeBank, SAMPLE_RATE, sineSample } from "../../utils/render_bank";
+import { sf2RoundTrip, zoneGenerator } from "./sfe_test_utils";
 
 /**
  * Finds a four character code in the bytes.

@@ -6,7 +6,7 @@ import {
     MIDIMessageTypes,
     SpessaLog
 } from "../../src";
-import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../utils/render_bank";
 import { addMarker, addNote, midiFile } from "../utils/midi_file";
 import { makeSequencer, playFor, renderFor } from "../utils/run_sequencer";
 

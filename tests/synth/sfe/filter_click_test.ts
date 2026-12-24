@@ -1,16 +1,15 @@
 // An open filter that closes in the middle of a note, and filters that get very loud
 import { GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { loudest } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    loudest,
     makeBank,
     noiseSample,
     note,
     renderLeft,
     SAMPLE_RATE,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 // The biggest jump between two samples, which is what a click looks like
 const biggestStep = (buffer: Float32Array, from: number, to: number) => {

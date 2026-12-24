@@ -1,15 +1,14 @@
 // LFO fade in, waveform and start phase, measured on a tremolo (LFO to volume)
 import { type GeneratorType, GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
     makeBank,
     note,
     renderLeft,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 const WINDOW = 0.01;
 

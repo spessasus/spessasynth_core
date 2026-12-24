@@ -10,7 +10,7 @@ import {
     QUANTUM,
     SAMPLE_RATE,
     sineSample
-} from "./sfe/sfe_test_utils";
+} from "../utils/render_bank";
 
 const NOTES = 8;
 

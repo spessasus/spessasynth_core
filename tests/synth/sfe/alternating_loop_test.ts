@@ -8,15 +8,9 @@ import {
     SampleTypes,
     SpessaSynthProcessor
 } from "../../../src";
-import {
-    check,
-    finish,
-    makeBank,
-    QUANTUM,
-    SAMPLE_RATE,
-    sf2RoundTrip,
-    sfeRoundTrip
-} from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { makeBank, QUANTUM, SAMPLE_RATE } from "../../utils/render_bank";
+import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 
 const LENGTH = 3000;
 

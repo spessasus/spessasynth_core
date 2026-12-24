@@ -4,16 +4,10 @@ import {
     MIDIControllers,
     type SpessaSynthProcessor
 } from "../../../src";
-import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
-    makeBank,
-    note,
-    render,
-    sineSample
-} from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
+import { levelDb } from "../../utils/measure_audio";
+import { makeBank, note, render, sineSample } from "../../utils/render_bank";
 
 const normal = makeBank(sineSample());
 const ignoring = makeBank(sineSample(), {

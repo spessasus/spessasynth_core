@@ -1,7 +1,7 @@
 // The case of the fourCCs matters in every sound bank format
 import { expect, test } from "vitest";
 import { SoundBankLoader } from "../../src";
-import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../utils/render_bank";
 
 const bank = makeBank(sineSample());
 

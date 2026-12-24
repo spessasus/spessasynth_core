@@ -10,7 +10,7 @@ import {
     SoundBankLoader
 } from "../../../src";
 import { makeTestBank } from "../../sound/test_bank";
-import { check, finish } from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
 
 type SendDestination =
     | typeof GeneratorTypes.reverbEffectsSend

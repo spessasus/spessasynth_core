@@ -7,7 +7,7 @@ import {
     encodeUTF8,
     readInfoText
 } from "../../src/utils/byte_functions/utf8";
-import { makeBank, sineSample } from "../synth/sfe/sfe_test_utils";
+import { makeBank, sineSample } from "../utils/render_bank";
 import { buildTestFile } from "./sfe_file_builder";
 
 // The core functions exist because the audio worklet has no TextDecoder and TextEncoder.

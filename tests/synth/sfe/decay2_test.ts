@@ -1,16 +1,15 @@
 // Decay2VolEnv and sustain2VolEnv: a second decay segment from sustain to sustain + sustain2
 import { type GeneratorType, GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
     makeBank,
     note,
     render,
     renderLeft,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 const play = async (
     gens: Partial<Record<GeneratorType, number>>,

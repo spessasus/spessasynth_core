@@ -22,19 +22,17 @@ import {
     SpessaSynthProcessor
 } from "../../../src";
 import { makeTestBank } from "../../sound/test_bank";
+import { check, finish } from "../../utils/check";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    levelDb,
     makeBank,
     noiseSample,
     note,
     QUANTUM,
     render,
-    sf2RoundTrip,
-    sfeRoundTrip,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 
 const SAMPLE_RATE = 44_100;
 

@@ -1,16 +1,14 @@
 // GS and XG controller matrix: the manual ranges, scaled linearly
 import { GeneratorTypes, type MIDIController } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { frequency, levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    frequency,
-    levelDb,
     makeBank,
     note,
     type RenderEvent,
     renderLeft,
     sineSample
-} from "../sfe/sfe_test_utils";
+} from "../../utils/render_bank";
 
 const sine = makeBank(sineSample());
 

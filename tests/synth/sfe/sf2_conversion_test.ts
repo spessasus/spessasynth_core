@@ -18,7 +18,8 @@ import {
 import { toSF2Generator } from "../../../src/soundbank/soundfont/sf2_compatibility";
 import { makeTestBank } from "../../sound/test_bank";
 import { buildITFile } from "../../utils/it_file_builder";
-import { check, finish, makeBank, sineSample } from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { makeBank, sineSample } from "../../utils/render_bank";
 
 SpessaLog.infoEnabled = false;
 

@@ -9,19 +9,17 @@ import {
     ModulatorCurveTypes,
     ModulatorSource
 } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { levelDb, loudest } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    levelDb,
-    loudest,
     makeBank,
     noiseSample,
     note,
     renderLeft,
     SAMPLE_RATE,
-    sfeRoundTrip,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { sfeRoundTrip } from "./sfe_test_utils";
 
 const play = (gens: Partial<Record<GeneratorType, number>>, plus = 0) =>
     renderLeft(

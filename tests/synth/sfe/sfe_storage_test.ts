@@ -7,15 +7,9 @@ import {
     ModulatorSource,
     SoundBankLoader
 } from "../../../src";
-import {
-    check,
-    checkStorage,
-    finish,
-    makeBank,
-    sf2RoundTrip,
-    sfeRoundTrip,
-    sineSample
-} from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { checkStorage, sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
+import { makeBank, sineSample } from "../../utils/render_bank";
 
 const values: Partial<Record<GeneratorType, number>> = {
     [GeneratorTypes.filterType]: 2,

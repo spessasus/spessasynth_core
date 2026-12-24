@@ -13,7 +13,7 @@ import {
     SpessaLog
 } from "../../src";
 import { buildWAV, inspectWAV, joinBytes } from "./sfe_file_builder";
-import { makeBank } from "../synth/sfe/sfe_test_utils";
+import { makeBank } from "../utils/render_bank";
 import { encodeSquareWave } from "../utils/encode_vorbis";
 
 SpessaLog.setLogLevel(false, false, false);

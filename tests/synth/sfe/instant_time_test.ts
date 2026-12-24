@@ -1,14 +1,13 @@
 // -32768 timecents is zero time: with no delay and no attack the voice starts at its peak
 import { GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
 import {
-    check,
-    finish,
     makeBank,
-    maxDifference,
     note,
     renderLeft,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { maxDifference } from "../../utils/measure_audio";
 
 const play = (attack: number) =>
     renderLeft(

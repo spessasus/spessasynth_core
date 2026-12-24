@@ -28,18 +28,16 @@ import {
     writeWord
 } from "../../../src/utils/byte_functions/little_endian";
 import { makeTestBank } from "../../sound/test_bank";
+import { check, finish } from "../../utils/check";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    levelDb,
     makeBank,
     note,
     render,
     SAMPLE_RATE,
-    sf2RoundTrip,
-    sfeRoundTrip,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 
 SpessaLog.warnEnabled = false;
 

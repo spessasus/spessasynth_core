@@ -15,13 +15,9 @@ import {
     MOD_BYTE_SIZE,
     XMOD_BYTE_SIZE
 } from "../../../src/soundbank/basic_soundbank/modulator";
-import {
-    check,
-    finish,
-    makeBank,
-    sfeRoundTrip,
-    sineSample
-} from "./sfe_test_utils";
+import { check, finish } from "../../utils/check";
+import { makeBank, sineSample } from "../../utils/render_bank";
+import { sfeRoundTrip } from "./sfe_test_utils";
 
 const curveA = new CustomCurve(
     [

@@ -7,18 +7,16 @@ import {
     ModulatorCurveTypes,
     ModulatorSource
 } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    levelDb,
     makeBank,
     note,
     type RenderEvent,
     renderLeft,
-    sf2RoundTrip,
-    sfeRoundTrip,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 
 const CC = 20;
 

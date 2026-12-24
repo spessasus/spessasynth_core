@@ -1,16 +1,14 @@
 // FilterType: the RBJ highpass, bandpass, peak and notch, measured with a sine at, below and above the cutoff
 import { type GeneratorType, GeneratorTypes } from "../../../src";
+import { check, finish } from "../../utils/check";
+import { checkStorage } from "./sfe_test_utils";
+import { levelDb, maxDifference } from "../../utils/measure_audio";
 import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
     makeBank,
-    maxDifference,
     note,
     renderLeft,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
 
 // The sine is 440 Hz at key 69, and 6900 cents is 440 Hz, so key 69 sits at the cutoff
 const CUTOFF = { [GeneratorTypes.initialFilterFc]: 6900 };
