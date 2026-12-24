@@ -1,5 +1,7 @@
-// Generators and modulator destinations above endOper are written and read in SFe banks only
+// Assertion tests for the generators and modulator destinations above endOper: only SFe banks have them.
+import { describe, expect, test } from "vitest";
 import {
+    type BasicSoundBank,
     type GeneratorType,
     GeneratorTypes,
     Modulator,
@@ -7,9 +9,8 @@ import {
     ModulatorSource,
     SoundBankLoader
 } from "../../../src";
-import { check, finish } from "../../utils/check";
-import { checkStorage, sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
 import { makeBank, sineSample } from "../../utils/render_bank";
+import { readBackSF2, readBackSFe, testStorage } from "./read_back";
 
 const values: Partial<Record<GeneratorType, number>> = {
     [GeneratorTypes.filterType]: 2,
@@ -39,91 +40,89 @@ const values: Partial<Record<GeneratorType, number>> = {
     [GeneratorTypes.keyNumToModEnv2Hold]: 50,
     [GeneratorTypes.keyNumToModEnv2Decay]: -50,
     [GeneratorTypes.modEnv2ToPitch]: 1200,
-    [GeneratorTypes.modEnv2ToFilterFc]: -3000
+    [GeneratorTypes.modEnv2ToFilterFc]: -3000,
+    [GeneratorTypes.variationEffectsSend]: 300
 };
-
 const types = Object.keys(values).map(Number) as GeneratorType[];
-check(
-    types.length === GeneratorTypes.ignoreNoteOff - GeneratorTypes.endOper,
-    "every generator above endOper is tested"
-);
 
-// Zone modulators: one to an SFe destination
-const sfeDestination = new Modulator(
-    new ModulatorSource(ModulatorControllerSources.noteOnVelocity),
-    new ModulatorSource(),
-    GeneratorTypes.modEnv2ToPitch,
-    100,
-    0
-);
-
+const fromVelocity = (destination: GeneratorType, amount: number) =>
+    new Modulator(
+        new ModulatorSource(ModulatorControllerSources.noteOnVelocity),
+        new ModulatorSource(),
+        destination,
+        amount
+    );
 const bank = makeBank(sineSample(), values, (zone, b) => {
-    zone.addModulators(sfeDestination);
-    // A default modulator with an SFe destination, so DMOD is written
+    zone.addModulators(
+        fromVelocity(GeneratorTypes.modEnv2ToPitch, 100),
+        fromVelocity(GeneratorTypes.fineTune, 10)
+    );
     b.defaultModulators = [
-        ...b.defaultModulators,
-        new Modulator(
-            new ModulatorSource(ModulatorControllerSources.noteOnKeyNum),
-            new ModulatorSource(),
-            GeneratorTypes.maxFilterFc,
-            -500,
-            0
-        )
+        fromVelocity(GeneratorTypes.maxFilterFc, -500),
+        fromVelocity(GeneratorTypes.pan, 20)
     ];
 });
+const modulatorsIn = (b: BasicSoundBank) =>
+    b.instruments[0].zones[0].modulators.map(String);
 
-console.info("Generators:");
-checkStorage(bank, types);
+describe("the generators", () => {
+    // The writer adds the other two itself
+    test("are all in this test", () => {
+        const { endOper, instrumentMSB, sampleIDMSB } = GeneratorTypes;
+        const above = Object.values(GeneratorTypes).filter(
+            (type) =>
+                type > endOper && type !== instrumentMSB && type !== sampleIDMSB
+        );
+        expect(new Set(types)).toEqual(new Set(above));
+    });
 
-console.info("Modulators:");
-const hasMod = (mods: readonly Modulator[]) =>
-    mods.some((m) => Modulator.isIdentical(m, sfeDestination, true));
-const sfe = sfeRoundTrip(bank);
-const sf2 = sf2RoundTrip(bank);
-const sfeMods = sfe.instruments[0].zones[0].modulators;
-const sf2Mods = sf2.instruments[0].zones[0].modulators;
-check(hasMod(sfeMods), "SFe keeps a modulator to modEnv2ToPitch");
-check(!hasMod(sf2Mods), "SF2 drops a modulator to modEnv2ToPitch");
-check(
-    sfe.defaultModulators.some(
-        (m) => m.destination === GeneratorTypes.maxFilterFc
-    ),
-    "SFe DMOD keeps an SFe destination"
-);
-// Loading an SF2 bank adds the CC 71 to gain compensator back, so check the destination that was written
-check(
-    sf2.defaultModulators.every(
-        (m) => m.destination !== GeneratorTypes.maxFilterFc
-    ),
-    "SF2 DMOD drops SFe destinations"
-);
+    testStorage(bank, types);
+});
 
-// A file that says sfbk but carries SFe generators (written by an older SpessaSynth for example)
-console.info("Reading:");
-const sfeFile = new Uint8Array(bank.writeSFe({ rf64: false }));
-const typeOffset = 8;
-const fourCC = String.fromCodePoint(
-    ...sfeFile.slice(typeOffset, typeOffset + 4)
-);
-check(fourCC === "SFe4", `the SFe file type is SFe4 (${fourCC})`);
-sfeFile.set([0x73, 0x66, 0x62, 0x6b], typeOffset); // "sfbk"
-const relabeled = SoundBankLoader.fromArrayBuffer(sfeFile.buffer);
-const zone = relabeled.instruments[0].zones[0];
-check(
-    zone.generators.every((g) => !(g.type > GeneratorTypes.endOper)),
-    "an sfbk bank ignores generators above endOper"
-);
-check(
-    zone.generators.every((g) => g.type !== GeneratorTypes.invalid),
-    "the ignored generators are not added to the zone"
-);
-check(
-    zone.getGenerator(GeneratorTypes.sampleModes, 0) === 1,
-    "standard generators of the zone are still read"
-);
-check(
-    zone.modulators.every((m) => !(m.destination > GeneratorTypes.endOper)),
-    "an sfbk bank ignores modulator destinations above endOper"
-);
+describe("the modulators", () => {
+    test("are all in SFe", () => {
+        const read = readBackSFe(bank);
+        expect(modulatorsIn(read)).toEqual(modulatorsIn(bank));
+        expect(read.defaultModulators.map(String)).toEqual(
+            bank.defaultModulators.map(String)
+        );
+    });
 
-finish("sfe_storage_test");
+    test("to an SFe destination aren't in SF2", () => {
+        const read = readBackSF2(bank);
+        expect(modulatorsIn(read)).toEqual([
+            String(fromVelocity(GeneratorTypes.fineTune, 10))
+        ]);
+        const destinations = read.defaultModulators.map((m) => m.destination);
+        expect(destinations).toContain(GeneratorTypes.pan);
+        expect(destinations).not.toContain(GeneratorTypes.maxFilterFc);
+    });
+});
+
+// An older SpessaSynth wrote such files
+describe("a file that says SF2, but has the SFe generators", () => {
+    const file = new Uint8Array(bank.writeSFe({ rf64: false }));
+    const typeOf = (data: Uint8Array) =>
+        String.fromCodePoint(...data.subarray(8, 12));
+
+    test("is made from a file that says SFe4", () => {
+        expect(typeOf(file)).toBe("SFe4");
+    });
+
+    test("loads without them", () => {
+        const relabeled = file.slice();
+        relabeled.set([0x73, 0x66, 0x62, 0x6b], 8); // "sfbk"
+        const read = SoundBankLoader.fromArrayBuffer(relabeled.buffer);
+        expect(read.instruments[0].zones[0].generators).toMatchObject([
+            { type: GeneratorTypes.sampleModes, value: 1 },
+            { type: GeneratorTypes.releaseVolEnv, value: -7200 }
+        ]);
+        const destinations = read.instruments[0].zones[0].modulators.map(
+            (m) => m.destination
+        );
+        expect(destinations).toEqual([
+            GeneratorTypes.invalid,
+            GeneratorTypes.fineTune
+        ]);
+    });
+});

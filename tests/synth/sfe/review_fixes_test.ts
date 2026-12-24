@@ -25,7 +25,7 @@ import {
     SAMPLE_RATE,
     sineSample
 } from "../../utils/render_bank";
-import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
+import { readBackSF2, readBackSFe } from "./read_back";
 
 const curve = (y: number) =>
     new CustomCurve(
@@ -275,11 +275,11 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
             .map((m) => m.transformAmount)
             .join(",");
     check(
-        amounts(sf2RoundTrip(bank)) === "500,1000",
+        amounts(readBackSF2(bank)) === "500,1000",
         "SF2 round trip keeps send amounts"
     );
     check(
-        amounts(sfeRoundTrip(bank)) === "500,1000",
+        amounts(readBackSFe(bank)) === "500,1000",
         "SFe round trip keeps send amounts"
     );
     // A send of the default form is stored as a fifth, so 350 is 70 in the file and reads back as 350
@@ -289,7 +289,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
             send(350, GeneratorTypes.chorusEffectsSend)
         );
     });
-    const loaded = sf2RoundTrip(sf2File);
+    const loaded = readBackSF2(sf2File);
     check(
         amounts(loaded) === "350,350",
         "model 350 is stored as 70 and read back as 350"
@@ -325,18 +325,18 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
             -1
         );
     check(
-        value(sfeRoundTrip(zoneBank)) === 400,
+        value(readBackSFe(zoneBank)) === 400,
         "SFe keeps variationEffectsSend"
     );
     check(
-        value(sf2RoundTrip(zoneBank)) === -1,
+        value(readBackSF2(zoneBank)) === -1,
         "SF2 drops variationEffectsSend"
     );
     // A changed list is written to DMOD, and the CC 94 default comes back on load
     bank.defaultModulators = bank.defaultModulators.filter(
         (m) => m.primarySource.index !== MIDIControllers.softPedal
     );
-    const back = sf2RoundTrip(bank);
+    const back = readBackSF2(bank);
     // CC 71 to filterQOffset is SFe only, SF2 drops it and the reader does not add it back
     check(
         back.defaultModulators.length === bank.defaultModulators.length - 1 &&
@@ -352,11 +352,11 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
     const bank = makeBank(sineSample());
     bank.defaultModulators = [];
     check(
-        sf2RoundTrip(bank).defaultModulators.length === 0,
+        readBackSF2(bank).defaultModulators.length === 0,
         "SF2: an empty DMOD stays empty"
     );
     check(
-        sfeRoundTrip(bank).defaultModulators.length === 0,
+        readBackSFe(bank).defaultModulators.length === 0,
         "SFe: an empty DMOD stays empty"
     );
 }
@@ -397,7 +397,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
         "a plain bank has no SF2 losses"
     );
     check(
-        Object.values(sf2RoundTrip(plain).getSF2Losses()).every((v) => v === 0),
+        Object.values(readBackSF2(plain).getSF2Losses()).every((v) => v === 0),
         "a loaded SF2 bank has no SF2 losses"
     );
     const c = curve(16_384);
@@ -622,7 +622,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
     sendOf(loaded).transformAmount = 502;
     check(
         loaded.getSF2Losses().sendAmounts === 1 &&
-            sendOf(sf2RoundTrip(loaded)).transformAmount === 500,
+            sendOf(readBackSF2(loaded)).transformAmount === 500,
         "the loss report counts a send amount that rounds (502 reads back as 500)"
     );
     // An unused curve does not survive SF2
@@ -632,7 +632,7 @@ const linkCount = (bank: BasicSoundBank, c: CustomCurve) => {
     });
     check(
         unused.getSF2Losses().customCurves === 1 &&
-            sf2RoundTrip(unused).customCurves.length === 2,
+            readBackSF2(unused).customCurves.length === 2,
         "the loss report counts an unused custom curve"
     );
 }

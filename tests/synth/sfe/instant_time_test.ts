@@ -1,64 +1,43 @@
-// -32768 timecents is zero time: with no delay and no attack the voice starts at its peak
+// Assertion tests for an envelope time of -32768 timecents, which is zero time.
+import { expect, test } from "vitest";
 import { GeneratorTypes } from "../../../src";
-import { check, finish } from "../../utils/check";
+import { loudest, maxDifference } from "../../utils/measure_audio";
 import {
     makeBank,
     note,
     renderLeft,
+    SAMPLE_RATE,
     sineSample
 } from "../../utils/render_bank";
-import { maxDifference } from "../../utils/measure_audio";
 
-const play = (attack: number) =>
+const play = (attack: number, delay: number) =>
     renderLeft(
         makeBank(sineSample(), {
             [GeneratorTypes.attackVolEnv]: attack,
-            [GeneratorTypes.delayVolEnv]: -32_768
+            [GeneratorTypes.delayVolEnv]: delay
         }),
         note(0, 0.5),
         0.1
     );
+// The first 32 samples, compared with the level later on
+const start = (left: Float32Array) =>
+    loudest(left, 0, 32 / SAMPLE_RATE) / loudest(left, 0.05, 0.1);
 
-// The peak of the first 32 samples against the steady level later on
-const peak = (b: Float32Array, from: number, to: number) => {
-    let max = 0;
-    for (let i = from; i < to; i++) max = Math.max(max, Math.abs(b[i]));
-    return max;
-};
+test("without a delay and an attack the voice starts at its peak", async () => {
+    expect(start(await play(-32_768, -32_768))).toBeGreaterThan(0.95);
+});
 
-const instant = await play(-32_768);
-const steady = peak(instant, 2000, 4000);
-const firstInstant = peak(instant, 0, 32);
-check(
-    firstInstant > steady * 0.95,
-    `-32768 starts at the peak (${(firstInstant / steady).toFixed(3)} of the steady level in the first 32 samples)`
-);
+test("an attack of -12000 still fades in for 1 ms", async () => {
+    expect(start(await play(-12_000, -32_768))).toBeLessThan(0.8);
+});
 
-const oneMs = await play(-12_000);
-const firstOneMs = peak(oneMs, 0, 32);
-check(
-    firstOneMs < steady * 0.8,
-    `-12000 still fades in over about 1 ms (${(firstOneMs / steady).toFixed(3)})`
-);
+test("the defaults are -12000", async () => {
+    const left = await renderLeft(makeBank(sineSample()), note(0, 0.5), 0.1);
+    expect(maxDifference(left, await play(-12_000, -12_000))).toBe(0);
+});
 
-// The SF2 default (-12000 delay and attack) is unchanged by the lower minimum
-const sf2Default = await renderLeft(makeBank(sineSample()), note(0, 0.5), 0.1);
-const explicitDefault = await renderLeft(
-    makeBank(sineSample(), {
-        [GeneratorTypes.attackVolEnv]: -12_000,
-        [GeneratorTypes.delayVolEnv]: -12_000
-    }),
-    note(0, 0.5),
-    0.1
-);
-check(
-    maxDifference(sf2Default, explicitDefault) === 0,
-    "the SF2 defaults still mean 1 ms"
-);
-// Only -32768 is instant, the SF2 times below -12000 count as -12000
-const between = await play(-20_000);
-check(
-    maxDifference(between, oneMs) === 0,
-    "an attack of -20000 sounds like -12000"
-);
-finish("instant_time_test");
+// Like the SF2 times
+test("everything between them counts as -12000", async () => {
+    const left = await play(-20_000, -32_768);
+    expect(maxDifference(left, await play(-12_000, -32_768))).toBe(0);
+});

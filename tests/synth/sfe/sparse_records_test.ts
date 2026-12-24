@@ -1,5 +1,6 @@
-// The extended modulator records (xdta pmod/imod and XMOD) are sparse:
+// Assertion tests for the extended modulator records (xdta pmod, xdta imod and XMOD). They are sparse:
 // One record per modulator with a custom curve, in order, then the terminal. A wrong count ignores them all.
+import { describe, expect, test } from "vitest";
 import {
     CustomCurve,
     GeneratorTypes,
@@ -9,158 +10,134 @@ import {
     ModulatorSource,
     type ModulatorSourceIndex
 } from "../../../src";
-import { readModulators } from "../../../src/soundbank/soundfont/read/modulators";
-import { RIFFChunk } from "../../../src/utils/riff_chunk";
 import {
     MOD_BYTE_SIZE,
     XMOD_BYTE_SIZE
 } from "../../../src/soundbank/basic_soundbank/modulator";
-import { check, finish } from "../../utils/check";
+import { readModulators } from "../../../src/soundbank/soundfont/read/modulators";
+import { RIFFChunk } from "../../../src/utils/riff_chunk";
 import { makeBank, sineSample } from "../../utils/render_bank";
-import { sfeRoundTrip } from "./sfe_test_utils";
+import { readBackSFe } from "./read_back";
 
-const curveA = new CustomCurve(
+const rising = new CustomCurve(
     [
         { x: 0, y: 0 },
         { x: 16_383, y: 16_384 }
     ],
-    "A"
+    "Rising"
 );
-const curveB = new CustomCurve(
+const falling = new CustomCurve(
     [
         { x: 0, y: 16_384 },
         { x: 16_383, y: 0 }
     ],
-    "B"
+    "Falling"
 );
+const curves = [rising, falling];
+
 const plain = (cc: ModulatorSourceIndex) =>
     new Modulator(
-        new ModulatorSource(cc, ModulatorCurveTypes.linear, true, false),
+        new ModulatorSource(cc, ModulatorCurveTypes.linear, true),
         new ModulatorSource(),
         GeneratorTypes.pan,
-        100,
-        0
+        100
     );
-// Plain, custom source, plain, custom amount source
-const modulators = [
+// A plain one, a curve in the source, a plain one, a curve in the amount source
+const makeModulators = () => [
     plain(20),
     new Modulator(
-        new ModulatorSource(21, curveA, true, false),
+        new ModulatorSource(21, rising, true),
         new ModulatorSource(),
         GeneratorTypes.pan,
-        200,
-        0
+        200
     ),
     plain(22),
     new Modulator(
-        new ModulatorSource(23, ModulatorCurveTypes.linear, true, false),
-        new ModulatorSource(24, curveB, true, false),
+        new ModulatorSource(23, ModulatorCurveTypes.linear, true),
+        new ModulatorSource(24, falling, true),
         GeneratorTypes.fineTune,
-        30,
-        0
+        30
     )
 ];
-const curves = [curveA, curveB];
-const curveIndex = (c: unknown) => curves.indexOf(c as CustomCurve);
 
-function modChunk() {
+// Both chunks end with an empty terminal record
+function readChunks(modulators: Modulator[], extended: Modulator[]) {
     const data = new IndexedByteArray((modulators.length + 1) * MOD_BYTE_SIZE);
     for (const m of modulators) m.write(data, undefined, true);
     data.currentIndex = 0;
-    return new RIFFChunk("imod", data.length, data);
-}
-
-// The extended records of the given modulators, then the terminal
-function extChunk(withRecords: Modulator[]) {
-    const data = new IndexedByteArray(
-        (withRecords.length + 1) * XMOD_BYTE_SIZE
+    const records = new IndexedByteArray(
+        (extended.length + 1) * XMOD_BYTE_SIZE
     );
-    for (const m of withRecords) m.writeExtended(data, curveIndex);
-    data.currentIndex = 0;
-    return new RIFFChunk("imod", data.length, data);
+    for (const m of extended)
+        m.writeExtended(records, (c) => curves.indexOf(c as CustomCurve));
+    records.currentIndex = 0;
+    return readModulators(
+        new RIFFChunk("imod", data.length, data),
+        true,
+        curves,
+        new RIFFChunk("imod", records.length, records)
+    );
 }
 
-const custom = modulators.filter((m) => m.usesCustomCurve);
-const read = (ext: RIFFChunk) => readModulators(modChunk(), true, curves, ext);
-const valid = (m: Modulator) => m.destination !== GeneratorTypes.invalid;
+describe("reading", () => {
+    const modulators = makeModulators();
+    const withCurves = modulators.filter((m) => m.usesCustomCurve);
 
-// The right count: every custom curve modulator gets its own curve
-const matched = read(extChunk(custom));
-check(matched.length === 4, "four modulators read");
-check(
-    matched[1].primarySource.curve === curveA &&
-        matched[3].secondarySource.curve === curveB,
-    "the records match the custom curve modulators in order"
-);
-check(
-    matched.every((m) => valid(m)),
-    "all modulators are valid"
-);
+    test("gives each modulator with a custom curve its own record, in order", () => {
+        const read = readChunks(modulators, withCurves);
+        expect(read.map(String)).toEqual(modulators.map(String));
+        expect(read[1].primarySource.curve).toBe(rising);
+        expect(read[3].secondarySource.curve).toBe(falling);
+    });
 
-// One record short: the custom ones are ignored, the plain ones stay
-const short = read(extChunk(custom.slice(0, 1)));
-check(
-    valid(short[0]) && valid(short[2]) && !valid(short[1]) && !valid(short[3]),
-    "a wrong count ignores only the custom curve modulators"
-);
+    for (const [name, extended] of [
+        ["one record is missing", withCurves.slice(0, 1)],
+        ["every modulator has a record", modulators]
+    ] as const)
+        test(`ignores the modulators with a custom curve when ${name}`, () => {
+            const { invalid, pan } = GeneratorTypes;
+            const read = readChunks(modulators, [...extended]);
+            expect(read.map((m) => m.destination)).toEqual([
+                pan,
+                invalid,
+                pan,
+                invalid
+            ]);
+        });
 
-// The old layout, one record per modulator, does not match either
-const full = read(extChunk(modulators));
-check(
-    !valid(full[1]) && !valid(full[3]) && valid(full[0]),
-    "one record per modulator is a wrong count"
-);
-
-// Only the terminal (SF2 with extended limits) works for a list without custom curves
-const plainOnly = readModulators(
-    (() => {
-        const data = new IndexedByteArray(3 * MOD_BYTE_SIZE);
-        plain(20).write(data);
-        plain(22).write(data);
-        data.currentIndex = 0;
-        return new RIFFChunk("imod", data.length, data);
-    })(),
-    true,
-    curves,
-    extChunk([])
-);
-check(
-    plainOnly.every((m) => valid(m)),
-    "terminal only is right without custom curves"
-);
-
-// Round trip through the writer
-const bank = makeBank(sineSample(), {}, (zone, b) => {
-    zone.addModulators(...modulators.map((m) => Modulator.copyFrom(m)));
-    b.addCustomCurves([curveA, curveB]);
+    // SF2 with extended limits has such a list
+    test("needs only the terminal when there are no custom curves", () => {
+        const read = readChunks([plain(20), plain(22)], []);
+        expect(read.map(String)).toEqual([plain(20), plain(22)].map(String));
+    });
 });
-const sfe = sfeRoundTrip(bank);
-const zoneMods = sfe.instruments[0].zones[0].modulators;
-check(
-    zoneMods.length === 4 &&
-        zoneMods[1].primarySource.curve.isIdentical(curveA) &&
-        zoneMods[3].secondarySource.curve.isIdentical(curveB) &&
-        zoneMods.every((m) => valid(m)),
-    "SFe round trip keeps the curves of the sparse records"
-);
-const file = new Uint8Array(bank.writeSFe());
-// The xdta imod holds two records and the terminal (30 bytes).
-// The xdta-list is in the INFO-list, so its imod is the first one in the file.
-let xdtaImodSize = -1;
-const name = [0x69, 0x6d, 0x6f, 0x64]; // "imod"
-for (let i = 0; i < file.length - 8; i++) {
-    if (name.every((c, k) => file[i + k] === c)) {
-        xdtaImodSize =
-            file[i + 4] |
-            (file[i + 5] << 8) |
-            (file[i + 6] << 16) |
-            (file[i + 7] << 24);
-        break;
-    }
-}
-check(
-    xdtaImodSize === 3 * XMOD_BYTE_SIZE,
-    `xdta imod holds two records and the terminal (${xdtaImodSize} bytes)`
-);
 
-finish("sparse_records_test");
+describe("a bank", () => {
+    const modulators = makeModulators();
+    const bank = makeBank(sineSample(), {}, (zone, b) => {
+        zone.addModulators(...modulators);
+        b.addCustomCurves(curves);
+    });
+
+    test("comes back from SFe with the curves of its modulators", () => {
+        const read = readBackSFe(bank).instruments[0].zones[0].modulators;
+        expect(read.map(String)).toEqual(modulators.map(String));
+        expect(read[1].primarySource.curve).toMatchObject({
+            points: rising.points
+        });
+        expect(read[3].secondarySource.curve).toMatchObject({
+            points: falling.points
+        });
+    });
+
+    test("has only two records and the terminal in its file", () => {
+        const file = new Uint8Array(bank.writeSFe());
+        // The xdta list is in the INFO list, so its imod is the first one in the file
+        const name = [0x69, 0x6d, 0x6f, 0x64]; // "imod"
+        const start = file.findIndex((_, i) =>
+            name.every((byte, j) => file[i + j] === byte)
+        );
+        const size = new DataView(file.buffer).getUint32(start + 4, true);
+        expect(size).toBe(3 * XMOD_BYTE_SIZE);
+    });
+});

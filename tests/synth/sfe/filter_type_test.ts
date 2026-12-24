@@ -1,7 +1,7 @@
-// FilterType: the RBJ highpass, bandpass, peak and notch, measured with a sine at, below and above the cutoff
+// Assertion tests for filterType: the RBJ highpass, bandpass, peak and notch,
+// Measured with a sine at, below and above the cutoff.
+import { describe, expect, test } from "vitest";
 import { type GeneratorType, GeneratorTypes } from "../../../src";
-import { check, finish } from "../../utils/check";
-import { checkStorage } from "./sfe_test_utils";
 import { levelDb, maxDifference } from "../../utils/measure_audio";
 import {
     makeBank,
@@ -9,102 +9,110 @@ import {
     renderLeft,
     sineSample
 } from "../../utils/render_bank";
+import { testStorage } from "./read_back";
 
-// The sine is 440 Hz at key 69, and 6900 cents is 440 Hz, so key 69 sits at the cutoff
+type Generators = Partial<Record<GeneratorType, number>>;
+
+// The sine is 440 Hz at key 69, which is a cutoff of 6900 cents. The others are two octaves away
+const AT_CUTOFF = 69;
+const BELOW = 45;
+const ABOVE = 93;
 const CUTOFF = { [GeneratorTypes.initialFilterFc]: 6900 };
-const play = (gens: Partial<Record<GeneratorType, number>>, key = 69) =>
-    renderLeft(makeBank(sineSample(), gens), note(0, 2, key), 1);
-const level = (b: Float32Array) => levelDb(b, 0.3, 1);
 
-// The unfiltered sine at each key, as the reference
-const keys = [45, 69, 93];
-const reference = new Map<number, number>();
-for (const key of keys) reference.set(key, level(await play({}, key)));
-
+const play = (generators: Generators, key = AT_CUTOFF) =>
+    renderLeft(makeBank(sineSample(), generators), note(0, 2, key), 1);
+// The level of a key, compared with the same key without a filter
 const response = async (
-    type: number,
+    filterType: number,
     key: number,
-    extra: Partial<Record<GeneratorType, number>> = {}
-) =>
-    level(
-        await play(
-            { ...CUTOFF, [GeneratorTypes.filterType]: type, ...extra },
-            key
-        )
-    ) - (reference.get(key) ?? 0);
+    generators: Generators = {}
+) => {
+    const filtered = await play(
+        { ...CUTOFF, [GeneratorTypes.filterType]: filterType, ...generators },
+        key
+    );
+    return levelDb(filtered, 0.3, 1) - levelDb(await play({}, key), 0.3, 1);
+};
 
-const near = (value: number, expected: number, tolerance: number) =>
-    Math.abs(value - expected) < tolerance;
-const show = (v: number) => `${v.toFixed(2)} dB`;
+// A Q of 7.07, which raises the cutoff by 17 dB. SF2 lowers everything by 10 dB then
+const RESONANCE = { [GeneratorTypes.initialFilterQ]: 200 };
 
-console.info("Lowpass (type 0):");
-const lpCut = await response(0, 69);
-check(near(lpCut, -3.01, 0.3), `-3 dB at the cutoff (${show(lpCut)})`);
-const lpDefault = await play(CUTOFF);
-check(
-    maxDifference(
-        await play({ ...CUTOFF, [GeneratorTypes.filterType]: 0 }),
-        lpDefault
-    ) === 0,
-    "type 0 is the SF2 lowpass"
-);
+describe("the lowpass (0)", () => {
+    test("is 3 dB down at the cutoff", async () => {
+        expect(await response(0, AT_CUTOFF)).toBeNear(-3.01, 0.3);
+    });
 
-console.info("Highpass (type 1):");
-const hpCut = await response(1, 69);
-const hpAbove = await response(1, 93);
-const hpBelow = await response(1, 45);
-check(near(hpCut, -3.01, 0.3), `-3 dB at the cutoff (${show(hpCut)})`);
-check(near(hpAbove, 0, 0.3), `passes two octaves above (${show(hpAbove)})`);
-check(near(hpBelow, -24, 1), `-24 dB two octaves below (${show(hpBelow)})`);
-const hpOpen = await response(1, 69, {
-    [GeneratorTypes.initialFilterFc]: 13_500
+    test("is the default", async () => {
+        const chosen = await play({
+            ...CUTOFF,
+            [GeneratorTypes.filterType]: 0
+        });
+        expect(maxDifference(chosen, await play(CUTOFF))).toBe(0);
+    });
 });
-check(hpOpen < -40, `an open highpass is not skipped (${show(hpOpen)})`);
 
-console.info("Bandpass (type 2):");
-// Resonance 200 cB is Q 7.07: the peak is Q (+17 dB) less the SF2 reduction of 10 dB
-const q200 = { [GeneratorTypes.initialFilterQ]: 200 };
-const bpCut = await response(2, 69, q200);
-const bpAbove = await response(2, 93, q200);
-check(
-    near(bpCut, 6.99, 0.3),
-    `+7 dB at the cutoff with Q 7.07 (${show(bpCut)})`
-);
-check(bpAbove < -10, `falls off two octaves above (${show(bpAbove)})`);
+describe("the highpass (1)", () => {
+    test("is 3 dB down at the cutoff", async () => {
+        expect(await response(1, AT_CUTOFF)).toBeNear(-3.01, 0.3);
+    });
 
-console.info("Peak (type 3):");
-const pkCut = await response(3, 69, q200);
-const pkBelow = await response(3, 45, q200);
-const pkAbove = await response(3, 93, q200);
-check(near(pkCut, 13, 0.3), `2Q less 10 dB at the cutoff (${show(pkCut)})`);
-// Two octaves out the skirt is still 1.08 dB up: |w^2 + w^2/16| / |w^2 - w^2/16 + j * w^2/(4Q)|
-check(
-    near(pkBelow, -8.92, 0.2),
-    `the skirt less 10 dB, two octaves below (${show(pkBelow)})`
-);
-check(
-    near(pkAbove, -8.92, 0.2),
-    `the skirt less 10 dB, two octaves above (${show(pkAbove)})`
-);
+    test("lets everything above through and takes 12 dB per octave below", async () => {
+        expect(await response(1, ABOVE)).toBeNear(0, 0.3);
+        expect(await response(1, BELOW)).toBeNear(-24, 1);
+    });
 
-console.info("Notch (type 4):");
-const ntCut = await response(4, 69);
-const ntAbove = await response(4, 93);
-check(ntCut < -30, `a zero at the cutoff (${show(ntCut)})`);
-check(near(ntAbove, 0, 0.6), `passes two octaves above (${show(ntAbove)})`);
+    // Only the lowpass can be skipped there
+    test("still filters with the highest cutoff", async () => {
+        const level = await response(1, AT_CUTOFF, {
+            [GeneratorTypes.initialFilterFc]: 13_500
+        });
+        expect(level).toBeLessThan(-40);
+    });
+});
 
-console.info("Gain:");
-const plain = reference.get(69) ?? 0;
-const louder = level(await play({ [GeneratorTypes.gain]: 60 })) - plain;
-const quieter = level(await play({ [GeneratorTypes.gain]: -60 })) - plain;
-check(near(louder, 6, 0.05), `gain 60 cB is +6 dB (${show(louder)})`);
-check(near(quieter, -6, 0.05), `gain -60 cB is -6 dB (${show(quieter)})`);
+describe("the bandpass (2)", () => {
+    test("raises the cutoff by the resonance", async () => {
+        expect(await response(2, AT_CUTOFF, RESONANCE)).toBeNear(6.99, 0.3);
+    });
 
-checkStorage(
+    test("falls off away from the cutoff", async () => {
+        expect(await response(2, ABOVE, RESONANCE)).toBeLessThan(-10);
+    });
+});
+
+describe("the peak (3)", () => {
+    test("raises the cutoff by twice the resonance", async () => {
+        expect(await response(3, AT_CUTOFF, RESONANCE)).toBeNear(13, 0.3);
+    });
+
+    // Two octaves out it is still 1.08 dB up: |w^2 + w^2/16| / |w^2 - w^2/16 + j * w^2/(4Q)|
+    test("does little away from the cutoff", async () => {
+        expect(await response(3, BELOW, RESONANCE)).toBeNear(-8.92, 0.2);
+        expect(await response(3, ABOVE, RESONANCE)).toBeNear(-8.92, 0.2);
+    });
+});
+
+describe("the notch (4)", () => {
+    test("takes the cutoff away", async () => {
+        expect(await response(4, AT_CUTOFF)).toBeLessThan(-30);
+    });
+
+    test("does little away from the cutoff", async () => {
+        expect(await response(4, ABOVE)).toBeNear(0, 0.6);
+    });
+});
+
+test("gain changes the level by its value in centibels", async () => {
+    const levelOf = async (gain: number) =>
+        levelDb(await play({ [GeneratorTypes.gain]: gain }), 0.3, 1);
+    expect((await levelOf(60)) - (await levelOf(0))).toBeNear(6, 0.05);
+    expect((await levelOf(-60)) - (await levelOf(0))).toBeNear(-6, 0.05);
+});
+
+testStorage(
     makeBank(sineSample(), {
         [GeneratorTypes.filterType]: 3,
         [GeneratorTypes.gain]: 120
     }),
     [GeneratorTypes.filterType, GeneratorTypes.gain]
 );
-finish("filter_type_test");

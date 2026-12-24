@@ -15,7 +15,6 @@ import {
     sineSample
 } from "../../utils/render_bank";
 
-export const SECONDS = 20;
 const CC = 16;
 
 // Same output as the SF2 linear curve for every raw value in the positive direction
@@ -86,14 +85,14 @@ function bankFor(mode: CurveMode) {
  * Plays 32 voices while the pitch wheel (14-bit) and a CC (7-bit) change every quantum.
  * @returns The left channel and how many milliseconds it took.
  */
-export async function renderCurve(mode: CurveMode) {
+export async function renderCurve(mode: CurveMode, seconds: number) {
     const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
         effectsEnabled: false,
         eventsEnabled: false
     });
     synth.soundBankManager.addSoundBank(bankFor(mode), "main");
     await synth.ready;
-    const count = SECONDS * SAMPLE_RATE;
+    const count = seconds * SAMPLE_RATE;
     const left = new Float32Array(count);
     const right = new Float32Array(count);
     for (let k = 0; k < 32; k++) synth.noteOn(0, 40 + k, 100);

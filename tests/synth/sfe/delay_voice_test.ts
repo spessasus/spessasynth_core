@@ -1,7 +1,11 @@
-// DelayVoice: the sample, the envelopes and the LFOs all start late
-import { BasicSample, GeneratorTypes, SampleTypes } from "../../../src";
-import { check, finish } from "../../utils/check";
-import { checkStorage } from "./sfe_test_utils";
+// Assertion tests for delayVoice: the sample, the envelopes and the LFOs all start late.
+import { describe, expect, test } from "vitest";
+import {
+    BasicSample,
+    type GeneratorType,
+    GeneratorTypes,
+    SampleTypes
+} from "../../../src";
 import {
     firstSound,
     lastSound,
@@ -12,20 +16,18 @@ import {
     makeBank,
     note,
     QUANTUM,
-    render,
+    renderLeft,
     SAMPLE_RATE,
     sineSample
 } from "../../utils/render_bank";
+import { testStorage } from "./read_back";
 
 // -1200 timecents is half a second
 const DELAY = 0.5;
-const delayTc = -1200;
+const DELAY_TIMECENTS = -1200;
 
-console.info("Silence, then the sample from its start:");
-// A non-looped sample, a short block of DC then silence
-const impulse = new Float32Array(4410);
-impulse.fill(0.5, 0, 441);
-const impulseSample = new BasicSample(
+// A sample without a loop, 441 points of DC and then silence
+const block = new BasicSample(
     "block",
     SAMPLE_RATE,
     60,
@@ -34,107 +36,94 @@ const impulseSample = new BasicSample(
     0,
     0
 );
-impulseSample.setAudioData(impulse, SAMPLE_RATE);
-const plain = makeBank(impulseSample, {
-    [GeneratorTypes.sampleModes]: 0
+block.setAudioData(new Float32Array(4410).fill(0.5, 0, 441), SAMPLE_RATE);
+
+const playBlock = (delay?: number) =>
+    renderLeft(
+        makeBank(block, {
+            [GeneratorTypes.sampleModes]: 0,
+            ...(delay !== undefined && { [GeneratorTypes.delayVoice]: delay })
+        }),
+        note(0, 2, 60),
+        1
+    );
+const playSine = (
+    generators: Partial<Record<GeneratorType, number>>,
+    length: number
+) => renderLeft(makeBank(sineSample(), generators), note(0, length), 2);
+
+describe("a delayed voice", () => {
+    test("plays its sample from the first point, half a second late", async () => {
+        const plain = await playBlock();
+        const delayed = await playBlock(DELAY_TIMECENTS);
+        const start = firstSound(delayed);
+        expect(firstSound(plain)).toBeLessThan(QUANTUM);
+        expect(start - firstSound(plain)).toBeNear(
+            DELAY * SAMPLE_RATE,
+            QUANTUM
+        );
+        expect(lastSound(delayed) - start).toBeNear(
+            lastSound(plain) - firstSound(plain),
+            1
+        );
+    });
+
+    test("starts its envelope late too", async () => {
+        // An attack of 0.25 s
+        const attack = { [GeneratorTypes.attackVolEnv]: -2400 };
+        const plain = await playSine(attack, 3);
+        const delayed = await playSine(
+            { ...attack, [GeneratorTypes.delayVoice]: DELAY_TIMECENTS },
+            3
+        );
+        expect(levelDb(delayed, 0, DELAY - 0.01)).toBe(-Infinity);
+        // It starts with the first quantum at or after its time and sounds the same from there
+        const shift = Math.ceil((DELAY * SAMPLE_RATE) / QUANTUM) * QUANTUM;
+        const difference = maxDifference(
+            plain.subarray(0, SAMPLE_RATE),
+            delayed.subarray(shift, shift + SAMPLE_RATE)
+        );
+        expect(difference).toBeLessThan(1e-6);
+    });
+
+    test("plays the minimum note length when the note ends before its start", async () => {
+        const left = await playSine(
+            { [GeneratorTypes.delayVoice]: DELAY_TIMECENTS },
+            0.1
+        );
+        expect(levelDb(left, DELAY, DELAY + 0.02)).toBeGreaterThan(-40);
+        expect(levelDb(left, 1, 1.5)).toBeLessThan(-90);
+    });
 });
-const delayed = makeBank(impulseSample, {
-    [GeneratorTypes.sampleModes]: 0,
-    [GeneratorTypes.delayVoice]: delayTc
+
+describe("the shortest times", () => {
+    test("-32768 is no delay, like the default", async () => {
+        const difference = maxDifference(
+            await playBlock(-32_768),
+            await playBlock()
+        );
+        expect(difference).toBe(0);
+    });
+
+    test("-12000 is a real delay of 1 ms, up to one quantum late", async () => {
+        const late =
+            firstSound(await playBlock(-12_000)) -
+            firstSound(await playBlock());
+        expect(late).toBeGreaterThan(0);
+        expect(late).toBeLessThanOrEqual(44 + QUANTUM);
+    });
+
+    // Like the SF2 delays
+    test("everything between them counts as -12000", async () => {
+        const difference = maxDifference(
+            await playBlock(-20_000),
+            await playBlock(-12_000)
+        );
+        expect(difference).toBe(0);
+    });
 });
-const a = await render(plain, note(0, 2, 60), 1.5);
-const b = await render(delayed, note(0, 2, 60), 1.5);
-const startA = firstSound(a.left);
-const startB = firstSound(b.left);
-check(startA < QUANTUM, `no delay starts at once (${startA})`);
-const lateBy = (startB - startA) / SAMPLE_RATE;
-check(
-    Math.abs(lateBy - DELAY) <= QUANTUM / SAMPLE_RATE,
-    `the block comes ${lateBy.toFixed(4)} s late`
-);
-// Same shape: the block ends 441 points after it starts in both
-const endA = lastSound(a.left);
-const endB = lastSound(b.left);
-check(
-    Math.abs(endB - startB - (endA - startA)) <= 1,
-    `the sample plays from its first point (${endA - startA} and ${endB - startB} points)`
-);
 
-console.info("Envelope starts late:");
-// Attack of 0.25 s (-2400 timecents)
-const attack = { [GeneratorTypes.attackVolEnv]: -2400 };
-const c = await render(makeBank(sineSample(), attack), note(0, 3), 2);
-const d = await render(
-    makeBank(sineSample(), { ...attack, [GeneratorTypes.delayVoice]: delayTc }),
-    note(0, 3),
-    2
+testStorage(
+    makeBank(sineSample(), { [GeneratorTypes.delayVoice]: DELAY_TIMECENTS }),
+    [GeneratorTypes.delayVoice]
 );
-check(
-    levelDb(d.left, 0, DELAY - 0.01) === -Infinity,
-    "silent before the start"
-);
-// The delayed render shifted back by the delay must match the plain one
-// The voice starts on the first quantum at or after its start time
-const quantumShift = Math.ceil((DELAY * SAMPLE_RATE) / QUANTUM) * QUANTUM;
-const diff = maxDifference(
-    c.left.subarray(0, SAMPLE_RATE),
-    d.left.subarray(quantumShift, quantumShift + SAMPLE_RATE)
-);
-check(
-    diff < 1e-6,
-    `the delayed voice is the same voice shifted (max diff ${diff})`
-);
-
-console.info("Note off before the start:");
-const e = await render(
-    makeBank(sineSample(), { [GeneratorTypes.delayVoice]: delayTc }),
-    note(0, 0.1),
-    1.5
-);
-check(
-    levelDb(e.left, DELAY, DELAY + 0.02) > -40 && levelDb(e.left, 1, 1.5) < -90,
-    "the voice still starts, then plays the minimum note length"
-);
-
-console.info("-32768 is zero time, -12000 is a real 1 ms:");
-const impulseNote = note(0, 0.5, 60);
-const zero = await render(
-    makeBank(impulseSample, {
-        [GeneratorTypes.sampleModes]: 0,
-        [GeneratorTypes.delayVoice]: -32_768
-    }),
-    impulseNote,
-    0.3
-);
-const plainRender = await render(plain, impulseNote, 0.3);
-check(
-    maxDifference(zero.left, plainRender.left) === 0,
-    "an explicit -32768 sounds like the default"
-);
-const oneMs = await render(
-    makeBank(impulseSample, {
-        [GeneratorTypes.sampleModes]: 0,
-        [GeneratorTypes.delayVoice]: -12_000
-    }),
-    impulseNote,
-    0.3
-);
-const oneMsLate = firstSound(oneMs.left) - firstSound(plainRender.left);
-check(
-    oneMsLate > 0 && oneMsLate <= 44 + QUANTUM,
-    `-12000 delays the voice by about 1 ms, up to one block late (${oneMsLate} samples)`
-);
-
-// Like the SF2 delays, anything between -32768 and -12000 counts as -12000
-const between = await render(
-    makeBank(impulseSample, {
-        [GeneratorTypes.sampleModes]: 0,
-        [GeneratorTypes.delayVoice]: -20_000
-    }),
-    impulseNote,
-    0.3
-);
-check(maxDifference(between.left, oneMs.left) === 0, "-20000 counts as -12000");
-
-checkStorage(delayed, [GeneratorTypes.delayVoice]);
-finish("delay_voice_test");

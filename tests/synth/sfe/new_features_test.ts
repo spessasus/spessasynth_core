@@ -37,7 +37,7 @@ import {
     SAMPLE_RATE,
     sineSample
 } from "../../utils/render_bank";
-import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
+import { readBackSF2, readBackSFe } from "./read_back";
 
 SpessaLog.warnEnabled = false;
 
@@ -242,7 +242,7 @@ console.info("Item 1: the attenuation unit");
         "an SFe file stores 40 unchanged"
     );
     check(
-        sfeRoundTrip(bank).instruments[0].zones[0].getGenerator(
+        readBackSFe(bank).instruments[0].zones[0].getGenerator(
             GeneratorTypes.initialAttenuation,
             0
         ) === 40,
@@ -371,7 +371,7 @@ console.info("Item 2: the SF2 round trip");
     );
     check(sends.length === 1, "the changed default list holds the reverb send");
     check(
-        sf2RoundTrip(changed).defaultModulators.find(
+        readBackSF2(changed).defaultModulators.find(
             (m) => m.destination === GeneratorTypes.reverbEffectsSend
         )?.transformAmount === 1000,
         "and it reads back as 1000"
@@ -631,7 +631,7 @@ console.info("Item 3: the extended flag");
         "DMOD has the flag on its custom curve modulator and XMOD holds one record and the terminal"
     );
     check(
-        sfeRoundTrip(xmodBank).defaultModulators.length === 2,
+        readBackSFe(xmodBank).defaultModulators.length === 2,
         "and the default modulators read back"
     );
     // SF2 writer
@@ -664,9 +664,9 @@ console.info("Item 3: the extended flag");
         "the xdta imod terminal is 10 bytes in SF2 and 16 in SFe"
     );
     check(
-        sf2RoundTrip(longName).presets[0].name ===
+        readBackSF2(longName).presets[0].name ===
             "A preset name that is longer than 20" &&
-            sfeRoundTrip(longName).presets[0].name ===
+            readBackSFe(longName).presets[0].name ===
                 "A preset name that is longer than 20",
         "and both read back with the long name"
     );
@@ -691,7 +691,7 @@ console.info("Item 3: the extended flag");
         zone.addModulators(abs);
         b.addCustomCurves([curveA]);
     });
-    const absRead = sfeRoundTrip(absBank).instruments[0].zones[0].modulators[0];
+    const absRead = readBackSFe(absBank).instruments[0].zones[0].modulators[0];
     check(
         valid(absRead) && absRead.transformType === 2,
         "the transform is the lower 15 bits, 2 stays 2 next to the flag"
@@ -747,7 +747,7 @@ console.info("Item 4: the 16 byte record");
         zone.addModulators(curved(21, target));
     });
     sourceBank.customCurves.push(...filler);
-    const back = sfeRoundTrip(sourceBank);
+    const back = readBackSFe(sourceBank);
     const backMod = back.instruments[0].zones[0].modulators[0];
     check(
         valid(backMod) &&
@@ -908,7 +908,7 @@ console.info("Item 5: CURV with a DWORD count and x up to 16384");
         count === 3 && curv.length === expectedLength,
         `the written CURV count is a DWORD (${count} curves with the two default ones, ${curv.length} of ${expectedLength} bytes)`
     );
-    const back = sfeRoundTrip(bank);
+    const back = readBackSFe(bank);
     const mod = back.instruments[0].zones[0].modulators[0];
     check(
         valid(mod) &&
@@ -963,8 +963,8 @@ console.info("Item 6: linked modulators");
         zone.addModulators(mkLinked())
     );
     for (const [name, back] of [
-        ["SFe", sfeRoundTrip(bank)],
-        ["SF2", sf2RoundTrip(bank)]
+        ["SFe", readBackSFe(bank)],
+        ["SF2", readBackSF2(bank)]
     ] as const) {
         const params = back.presets[0].getVoiceParameters(60, 100)[0];
         const volume = params.modulators.filter(
@@ -1049,8 +1049,8 @@ console.info("Item 7: unknown transforms and destinations");
             zone.addModulators(mod)
         );
         for (const [format, back] of [
-            ["SFe", sfeRoundTrip(bank)],
-            ["SF2", sf2RoundTrip(bank)]
+            ["SFe", readBackSFe(bank)],
+            ["SF2", readBackSF2(bank)]
         ] as const) {
             const params = back.presets[0].getVoiceParameters(60, 100)[0];
             const volume = params.modulators.filter(
@@ -1076,7 +1076,7 @@ console.info("Item 7: unknown transforms and destinations");
             plain(21)
         )
     );
-    const mods = sfeRoundTrip(bank).instruments[0].zones[0].modulators;
+    const mods = readBackSFe(bank).instruments[0].zones[0].modulators;
     check(
         mods.filter((m) => valid(m)).length === 1,
         "a modulator to destination 92 is ignored by an SFe 4.0 reader and the other stays"

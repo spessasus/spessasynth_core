@@ -1,33 +1,42 @@
-// Custom curves are evaluated per lookup instead of from tables. The result must equal the old tables exactly.
+// Assertion tests for the values of a custom curve, compared with a plain search over its points.
+import { describe, expect, test } from "vitest";
 import { CustomCurve, type CustomCurvePoint } from "../../../src";
-import { check, finish } from "../../utils/check";
 
-// The evaluation before the change: binary search, then a Float32 table per transform
-function oldGetY(p: readonly CustomCurvePoint[], x: number) {
-    if (x < p[0].x) return p[0].y;
+// Binary search for the last point at or before x, then a straight line to the next one
+function plainY(points: readonly CustomCurvePoint[], x: number) {
+    if (x < points[0].x) return points[0].y;
     let low = 0;
-    let high = p.length - 1;
+    let high = points.length - 1;
     while (low < high) {
         const mid = (low + high + 1) >> 1;
-        if (p[mid].x <= x) low = mid;
+        if (points[mid].x <= x) low = mid;
         else high = mid - 1;
     }
-    if (low === p.length - 1) return p[low].y;
-    const a = p[low];
-    const b = p[low + 1];
+    if (low === points.length - 1) return points[low].y;
+    const a = points[low];
+    const b = points[low + 1];
     return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
 }
 
-function oldTable(p: readonly CustomCurvePoint[], transform: number) {
-    const isBipolar = (transform & 0b10) !== 0;
-    const isNegative = (transform & 1) !== 0;
-    const table = new Float32Array(16_384);
-    for (let v = 0; v < 16_384; v++) {
-        const value = v / 16_384;
-        const y = oldGetY(p, (isNegative ? 1 - value : value) * 16_384);
-        table[v] = isBipolar ? (y - 8192) / 8192 : y / 16_384;
-    }
-    return table;
+// Every raw value in all four combinations of polarity and direction, those with another value are listed
+function wrongValues(curve: CustomCurve, points: readonly CustomCurvePoint[]) {
+    const wrong = new Array<string>();
+    for (const isBipolar of [false, true])
+        for (const isNegative of [false, true])
+            for (let raw = 0; raw < 16_384; raw++) {
+                const value = raw / 16_384;
+                const x = (isNegative ? 1 - value : value) * 16_384;
+                const y = plainY(points, x);
+                const expected = Math.fround(
+                    isBipolar ? (y - 8192) / 8192 : y / 16_384
+                );
+                const actual = curve.getValue(raw, isBipolar, isNegative);
+                if (!Object.is(actual, expected))
+                    wrong.push(
+                        `${raw}${isBipolar ? " bipolar" : ""}${isNegative ? " negative" : ""}: ${actual} instead of ${expected}`
+                    );
+            }
+    return wrong;
 }
 
 // Deterministic random numbers
@@ -37,7 +46,7 @@ const random = () => {
     return seed / 2_147_483_648;
 };
 
-function randomCurve() {
+function randomPoints() {
     const count = 2 + Math.floor(random() * 40);
     const xs = new Array<number>();
     for (let i = 0; i < count; i++) {
@@ -52,57 +61,46 @@ function randomCurve() {
     return xs.map((x) => ({ x, y: Math.floor(random() * 16_385) }));
 }
 
-const curves: CustomCurvePoint[][] = [
-    [
-        { x: 0, y: 0 },
-        { x: 16_383, y: 16_384 }
-    ],
-    // Starts late and ends early
-    [
-        { x: 3000, y: 9000 },
-        { x: 3000, y: 100 },
-        { x: 12_000, y: 16_000 }
-    ],
-    // Steps exactly on grid lines
-    [
-        { x: 0, y: 0 },
-        { x: 8192, y: 0 },
-        { x: 8192, y: 16_384 },
-        { x: 16_256, y: 16_384 },
-        { x: 16_256, y: 4000 }
-    ]
+const RAMP = [
+    { x: 0, y: 0 },
+    { x: 16_383, y: 16_384 }
 ];
-for (let i = 0; i < 200; i++) curves.push(randomCurve());
+const LATE_STEP = [
+    { x: 3000, y: 9000 },
+    { x: 3000, y: 100 },
+    { x: 12_000, y: 16_000 }
+];
 
-let mismatches = 0;
-for (const points of curves) {
-    const curve = new CustomCurve(points);
-    for (let transform = 0; transform < 4; transform++) {
-        const table = oldTable(points, transform);
-        for (let raw = 0; raw < 16_384; raw++) {
-            const value = curve.getValue(
-                raw,
-                (transform & 0b10) !== 0,
-                (transform & 1) !== 0
-            );
-            if (!Object.is(value, table[raw])) mismatches++;
+describe("a curve has the value of a plain search at every raw value", () => {
+    for (const [name, points] of [
+        ["a ramp", RAMP],
+        ["with a step at its late start and an early end", LATE_STEP],
+        [
+            "with steps exactly on 7-bit values",
+            [
+                { x: 0, y: 0 },
+                { x: 8192, y: 0 },
+                { x: 8192, y: 16_384 },
+                { x: 16_256, y: 16_384 },
+                { x: 16_256, y: 4000 }
+            ]
+        ]
+    ] as const)
+        test(name, () => {
+            expect(wrongValues(new CustomCurve(points), points)).toEqual([]);
+        });
+
+    test("200 random ones", () => {
+        for (let i = 0; i < 200; i++) {
+            const points = randomPoints();
+            const wrong = wrongValues(new CustomCurve(points), points);
+            expect(wrong, JSON.stringify(points)).toEqual([]);
         }
-    }
-}
-check(
-    mismatches === 0,
-    `${curves.length} curves x 4 transforms x 16384 values match the old tables (${mismatches} mismatches)`
-);
+    });
+});
 
-// Editing the points rebuilds the lookup
-const edited = new CustomCurve(curves[0]);
-edited.setPoints(curves[1]);
-const table = oldTable(curves[1], 0b10);
-let editedOk = true;
-for (let raw = 0; raw < 16_384; raw++) {
-    if (!Object.is(edited.getValue(raw, true, false), table[raw]))
-        editedOk = false;
-}
-check(editedOk, "setPoints rebuilds the lookup");
-
-finish("custom_curve_eval_test");
+test("setPoints replaces the values", () => {
+    const curve = new CustomCurve(RAMP);
+    curve.setPoints(LATE_STEP);
+    expect(wrongValues(curve, LATE_STEP)).toEqual([]);
+});

@@ -30,7 +30,7 @@ import {
 import { fromSF2DefaultModulators } from "../../../src/soundbank/soundfont/sf2_compatibility";
 import { check, finish } from "../../utils/check";
 import { makeBank, SAMPLE_RATE, sineSample } from "../../utils/render_bank";
-import { sf2RoundTrip, zoneGenerator } from "./sfe_test_utils";
+import { readBackSF2, zoneGenerator } from "./read_back";
 
 /**
  * Finds a four character code in the bytes.
@@ -162,7 +162,7 @@ for (const [id, start] of [
 // 9.1: isng and sampleModes in an SF2 file
 {
     bank.soundBankInfo.soundEngine = "SFe 4";
-    const sf2 = sf2RoundTrip(bank);
+    const sf2 = readBackSF2(bank);
     check(
         sf2.soundBankInfo.soundEngine === "EMU8000",
         `an SF2 file does not claim SFe 4 in isng (${sf2.soundBankInfo.soundEngine})`
@@ -178,7 +178,7 @@ for (const [id, start] of [
             zone.setGenerator(GeneratorTypes.sampleModes, value, false)
         );
         const read = zoneGenerator(
-            sf2RoundTrip(modes),
+            readBackSF2(modes),
             GeneratorTypes.sampleModes
         );
         check(
@@ -838,7 +838,7 @@ for (const [label, sourceEnum] of [
         zone.addModulators(cc71ToQ())
     );
     bank.presets[0].zones[0].addModulators(cc71ToQ());
-    const loaded = sf2RoundTrip(bank);
+    const loaded = readBackSF2(bank);
     const instMods = loaded.instruments[0].zones[0].modulators;
     check(
         instMods.length === 2 && instMods.some((m) => isTwin(m)),
@@ -853,7 +853,7 @@ for (const [label, sourceEnum] of [
         losses.modulators === 0 && losses.addedModulators === 0,
         `the twin is restored on the next load, not a loss (${losses.modulators} lost, ${losses.addedModulators} added)`
     );
-    const again = sf2RoundTrip(loaded).instruments[0].zones[0].modulators;
+    const again = readBackSF2(loaded).instruments[0].zones[0].modulators;
     check(
         again.filter((m) => isTwin(m)).length === 1,
         "a second round trip keeps one twin"
@@ -884,7 +884,7 @@ for (const [label, sourceEnum] of [
     withDMOD.defaultModulators = withDMOD.defaultModulators.filter(
         (m) => m.destination !== GeneratorTypes.pan
     );
-    const dmodLoaded = sf2RoundTrip(withDMOD);
+    const dmodLoaded = readBackSF2(withDMOD);
     check(
         dmodLoaded.instruments[0].zones[0].modulators.every((m) => !isTwin(m)),
         "a file with DMOD gets no twin"
@@ -917,7 +917,7 @@ for (const [label, sourceEnum] of [
         plain(GeneratorTypes.invalid)
     ];
     const losses = bank.getSF2Losses();
-    const loaded = sf2RoundTrip(bank);
+    const loaded = readBackSF2(bank);
     const mods = loaded.instruments[0].zones[0].modulators;
     check(
         mods.length === 1 && mods[0].destination === GeneratorTypes.pan,
@@ -1049,7 +1049,7 @@ for (const [label, sourceEnum] of [
         toDest(GeneratorTypes.pan)
     );
     const losses = bank.getSF2Losses();
-    const loaded = sf2RoundTrip(bank);
+    const loaded = readBackSF2(bank);
     const inst = loaded.instruments[0].zones[0].modulators.map(
         (m) => m.destination
     );

@@ -32,7 +32,7 @@ import {
     render,
     sineSample
 } from "../../utils/render_bank";
-import { sf2RoundTrip, sfeRoundTrip } from "./sfe_test_utils";
+import { readBackSF2, readBackSFe } from "./read_back";
 
 const SAMPLE_RATE = 44_100;
 
@@ -150,7 +150,7 @@ const zoneBank = (mods: Modulator[]) => {
 };
 
 // A plain SF2 style modulator is written as it is and gets the source when read
-const plain = sf2RoundTrip(zoneBank([ccOne(50, false)]));
+const plain = readBackSF2(zoneBank([ccOne(50, false)]));
 const readPlain = zoneMods(plain)[0];
 check(
     zoneMods(plain).length === 1 &&
@@ -161,7 +161,7 @@ check(
     "an SF2 CC 1 vibrato of 50 reads as amount source 17 and amount 1600"
 );
 const readModLfo = zoneMods(
-    sf2RoundTrip(zoneBank([ccOne(-1023, false, GeneratorTypes.modLfoToPitch)]))
+    readBackSF2(zoneBank([ccOne(-1023, false, GeneratorTypes.modLfoToPitch)]))
 )[0];
 check(
     readModLfo.transformAmount === -1023 * 32 &&
@@ -169,7 +169,7 @@ check(
             ModulatorControllerSources.modulationDepthRange,
     "modLfoToPitch with the limit amount -1023 is converted too"
 );
-const readTooBig = zoneMods(sf2RoundTrip(zoneBank([ccOne(1100, false)])))[0];
+const readTooBig = zoneMods(readBackSF2(zoneBank([ccOne(1100, false)])))[0];
 check(
     readTooBig.transformAmount === 1100 &&
         readTooBig.secondarySource.index ===
@@ -177,7 +177,7 @@ check(
     "an amount above 1023 is left alone"
 );
 const readOther = zoneMods(
-    sf2RoundTrip(zoneBank([ccOne(50, false, GeneratorTypes.fineTune)]))
+    readBackSF2(zoneBank([ccOne(50, false, GeneratorTypes.fineTune)]))
 )[0];
 check(
     readOther.transformAmount === 50 &&
@@ -189,7 +189,7 @@ check(
 // Writing
 const depthBank = zoneBank([ccOne(1600, true)]);
 const losses = depthBank.getSF2Losses();
-const written = zoneMods(sf2RoundTrip(depthBank))[0];
+const written = zoneMods(readBackSF2(depthBank))[0];
 check(
     written.transformAmount === 1600 &&
         written.secondarySource.index ===
@@ -200,7 +200,7 @@ check(
     losses.modulators === 0,
     `the loss report counts nothing for it (${losses.modulators})`
 );
-const rounded = zoneMods(sf2RoundTrip(zoneBank([ccOne(1650, true)])))[0];
+const rounded = zoneMods(readBackSF2(zoneBank([ccOne(1650, true)])))[0];
 check(
     rounded.transformAmount === 52 * 32,
     `an amount of 1650 is written as 52 (${rounded.transformAmount / 32})`
@@ -227,7 +227,7 @@ check(
     "the loss report counts the two that SF2 can not store"
 );
 check(
-    zoneMods(sf2RoundTrip(dropBank)).length === 0,
+    zoneMods(readBackSF2(dropBank)).length === 0,
     "a modulator with the range as its source or with another primary is dropped"
 );
 check(
@@ -236,7 +236,7 @@ check(
 );
 
 // The default list
-const unchanged = sf2RoundTrip(makeBank(sineSample()));
+const unchanged = readBackSF2(makeBank(sineSample()));
 const vib = unchanged.defaultModulators.find((m) =>
     m.primarySource.isController(MIDIControllers.modulationWheel)
 );
@@ -252,7 +252,7 @@ const changed = makeBank(sineSample());
 changed.defaultModulators = changed.defaultModulators.filter(
     (m) => m.destination !== GeneratorTypes.pan
 );
-const changedBack = sf2RoundTrip(changed);
+const changedBack = readBackSF2(changed);
 const vib2 = changedBack.defaultModulators.find((m) =>
     m.primarySource.isController(MIDIControllers.modulationWheel)
 );
@@ -369,7 +369,7 @@ console.info("SFe default modulators:");
 const noDefaults = makeBank(sineSample());
 noDefaults.defaultModulators = [];
 check(
-    sfeRoundTrip(noDefaults).defaultModulators.length === 0,
+    readBackSFe(noDefaults).defaultModulators.length === 0,
     "an SFe DMOD with only the terminal record means no default modulators"
 );
 

@@ -8,11 +8,11 @@ import {
 import {
     type CurveMode,
     renderCurve,
-    SECONDS,
     WIGGLY_CURVE
 } from "../../synth/sfe/curve_render";
 
 const PASSES = 5;
+const SECONDS = 20;
 
 const times: Record<CurveMode, number[]> = { sf2: [], custom: [], wiggly: [] };
 for (let pass = 0; pass < PASSES; pass++) {
@@ -22,7 +22,7 @@ for (let pass = 0; pass < PASSES; pass++) {
             ? ["sf2", "custom", "wiggly"]
             : ["wiggly", "custom", "sf2"];
     for (const mode of order) {
-        const { time } = await renderCurve(mode);
+        const { time } = await renderCurve(mode, SECONDS);
         times[mode].push(time);
     }
 }

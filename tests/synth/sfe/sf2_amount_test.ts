@@ -1,165 +1,102 @@
-// A send modulator of the default form is written to SF2 as a fifth, rounded, in zones and in DMOD
-// An SF2 round trip is not exact, but the second one is stable
+// Assertion tests for the amount of effect send modulators in SF2 files.
+// A send modulator of the default form is written as a fifth, rounded, and the reader multiplies by 5.
+// So the first file isn't exact, but every later one stays the same.
+import { describe, expect, test } from "vitest";
 import {
+    type BasicSoundBank,
     GeneratorTypes,
     MIDIControllers,
     Modulator,
     ModulatorControllerSources,
     ModulatorCurveTypes,
-    ModulatorSource,
-    SoundBankLoader
+    ModulatorSource
 } from "../../../src";
-import { makeTestBank } from "../../sound/test_bank";
-import { check, finish } from "../../utils/check";
+import { makeBank, sineSample } from "../../utils/render_bank";
+import { readBackSF2 } from "./read_back";
 
-type SendDestination =
-    | typeof GeneratorTypes.reverbEffectsSend
-    | typeof GeneratorTypes.chorusEffectsSend;
-
-const send = (
-    amount: number,
-    destination: SendDestination = GeneratorTypes.reverbEffectsSend
-) =>
+const linear = (cc: 1 | 91 | 93) =>
+    new ModulatorSource(cc, ModulatorCurveTypes.linear, true);
+const reverbSend = (amount: number) =>
     new Modulator(
-        new ModulatorSource(
-            destination === GeneratorTypes.reverbEffectsSend
-                ? MIDIControllers.reverbDepth
-                : MIDIControllers.chorusDepth,
-            ModulatorCurveTypes.linear,
-            true,
-            false,
-            false
-        ),
+        linear(MIDIControllers.reverbDepth),
         new ModulatorSource(),
-        destination,
-        amount,
-        0
+        GeneratorTypes.reverbEffectsSend,
+        amount
+    );
+const chorusSend = (amount: number) =>
+    new Modulator(
+        linear(MIDIControllers.chorusDepth),
+        new ModulatorSource(),
+        GeneratorTypes.chorusEffectsSend,
+        amount
     );
 
-const testBank = await makeTestBank();
-const testFile = testBank.writeSF2();
-const load = () => SoundBankLoader.fromArrayBuffer(testFile);
+const bankWith = (...modulators: Modulator[]) =>
+    makeBank(sineSample(), {}, (zone) => {
+        zone.addModulators(...modulators);
+    });
+const amountsIn = (bank: BasicSoundBank) =>
+    bank.instruments[0].zones[0].modulators.map((m) => m.transformAmount);
 
-const sendOf = (
-    bank: ReturnType<typeof load>,
-    destination: SendDestination = GeneratorTypes.reverbEffectsSend
-) =>
-    bank.instruments[0].zones[0].modulators.find(
-        (x) => x.destination === destination
+describe("a send amount", () => {
+    for (const [amount, expected] of [
+        [1000, 1000],
+        [800, 800],
+        [150, 150],
+        [503, 505],
+        [0, 0],
+        [-500, -500],
+        // SF2 can't have more than a full send
+        [1200, 1000],
+        [6000, 1000]
+    ])
+        test(`of ${amount} reads back as ${expected}, also the second time`, () => {
+            const first = readBackSF2(
+                bankWith(reverbSend(amount), chorusSend(amount))
+            );
+            expect(amountsIn(first)).toEqual([expected, expected]);
+            expect(amountsIn(readBackSF2(first))).toEqual([expected, expected]);
+        });
+
+    test("follows the same rule in the default modulators (DMOD)", () => {
+        const bank = bankWith();
+        bank.defaultModulators = [reverbSend(503)];
+        expect(readBackSF2(bank).defaultModulators[0].transformAmount).toBe(
+            505
+        );
+    });
+
+    test("of 1000 is 200 in the file", () => {
+        const file = new Uint8Array(bankWith(reverbSend(1000)).writeSF2());
+        // Its record: CC 91, the reverb send and the amount, two bytes each
+        const record = [0xdb, 0, GeneratorTypes.reverbEffectsSend, 0, 200, 0];
+        const isInFile = file.some((_, i) =>
+            record.every((byte, j) => file[i + j] === byte)
+        );
+        expect(isInFile).toBe(true);
+    });
+});
+
+test("only the sends change, and only in the first file", () => {
+    const vibrato = new Modulator(
+        linear(MIDIControllers.modulationWheel),
+        new ModulatorSource(ModulatorControllerSources.modulationDepthRange),
+        GeneratorTypes.vibLfoToPitch,
+        1504
     );
-
-// The amount of the first zone's send in the written SF2 file, and in the bank read back
-function throughSF2(amount: number, destination?: SendDestination) {
-    const bank = load();
-    bank.instruments[0].zones[0].setModulators([send(amount, destination)]);
-    const back = SoundBankLoader.fromArrayBuffer(bank.writeSF2());
-    // Read it again, the file stores a fifth and the reader multiplies by 5
-    const again = SoundBankLoader.fromArrayBuffer(back.writeSF2());
-    return {
-        first: sendOf(back, destination)?.transformAmount,
-        second: sendOf(again, destination)?.transformAmount
-    };
-}
-
-for (const [amount, expected] of [
-    [1000, 1000],
-    [800, 800],
-    [150, 150],
-    [503, 505],
-    [0, 0],
-    // Above a full send: the file gets a fifth, and that reads as a full send
-    [1200, 1000],
-    [-500, -500]
-]) {
-    const r = throughSF2(amount);
-    check(
-        r.first === expected && r.second === expected,
-        `a zone send of ${amount} reads back as ${expected}, and the second round trip is stable (${r.first}, ${r.second})`
+    const attack = new Modulator(
+        new ModulatorSource(ModulatorControllerSources.noteOnVelocity),
+        new ModulatorSource(),
+        GeneratorTypes.attackVolEnv,
+        -479
     );
-}
-const chorus = throughSF2(1000, GeneratorTypes.chorusEffectsSend);
-check(
-    chorus.first === 1000 && chorus.second === 1000,
-    "the chorus send follows the same rule"
-);
-
-// The file amount: a zone with 1000 now stores 200, like DMOD
-const bank = load();
-bank.instruments[0].zones[0].setModulators([send(1000)]);
-const file = new Uint8Array(bank.writeSF2());
-// The reverb modulator is the only one in the first zone: source 0x00DB, destination 16, amount 200
-let found = false;
-for (let i = 0; i < file.length - 10; i++) {
-    if (
-        file[i] === 0xdb &&
-        file[i + 1] === 0 &&
-        file[i + 2] === GeneratorTypes.reverbEffectsSend &&
-        file[i + 3] === 0 &&
-        file[i + 4] === 200 &&
-        file[i + 5] === 0
-    ) {
-        found = true;
-        break;
-    }
-}
-check(found, "a zone send of 1000 is written as 200");
-
-// Every amount is scaled, an SF2 file can not hold more than a full send
-const high = throughSF2(6000);
-check(
-    high.first === 1000 && high.second === 1000,
-    "an amount above 5000 comes back as a full send"
-);
-
-// A file read, written and read again: the second time nothing changes
-const changed = load();
-for (const [i, instrument] of changed.instruments.entries())
-    for (const zone of instrument.zones)
-        zone.setModulators([
-            send(101 * i),
-            send(-53 * i, GeneratorTypes.chorusEffectsSend),
-            new Modulator(
-                new ModulatorSource(
-                    MIDIControllers.modulationWheel,
-                    ModulatorCurveTypes.linear,
-                    true
-                ),
-                new ModulatorSource(
-                    ModulatorControllerSources.modulationDepthRange
-                ),
-                GeneratorTypes.vibLfoToPitch,
-                1504 + i
-            ),
-            new Modulator(
-                new ModulatorSource(ModulatorControllerSources.noteOnVelocity),
-                new ModulatorSource(),
-                GeneratorTypes.attackVolEnv,
-                -479 * i
-            )
-        ]);
-const first = SoundBankLoader.fromArrayBuffer(changed.writeSF2());
-const second = SoundBankLoader.fromArrayBuffer(first.writeSF2());
-const sends = (b: ReturnType<typeof load>) =>
-    [...b.instruments, ...b.presets].flatMap((e) =>
-        [e.globalZone, ...e.zones].flatMap((z) =>
-            z.modulators.map(
-                (m) => `${m.destination}:${m.transformAmount}:${m.toString()}`
-            )
-        )
+    const modulatorsIn = (bank: BasicSoundBank) =>
+        bank.instruments[0].zones[0].modulators.map(String);
+    const first = readBackSF2(
+        bankWith(reverbSend(101), chorusSend(-53), vibrato, attack)
     );
-check(
-    sends(first).length === sends(changed).length &&
-        sends(first).join("|") !== sends(changed).join("|"),
-    "the first file rounds some amounts and keeps every modulator"
-);
-check(
-    sends(first).join("|") === sends(second).join("|"),
-    "all modulators are stable after one round trip"
-);
-check(
-    new Modulator().destination === GeneratorTypes.invalid &&
-        !("sf2Amount" in new Modulator()),
-    "Modulator keeps no SF2 amount"
-);
-
-finish("sf2_amount_test");
+    expect(modulatorsIn(first)).toEqual(
+        [reverbSend(100), chorusSend(-55), vibrato, attack].map(String)
+    );
+    expect(modulatorsIn(readBackSF2(first))).toEqual(modulatorsIn(first));
+});
