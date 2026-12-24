@@ -285,7 +285,7 @@ export function unitForm(
                 (value as number) >= 0 &&
                 (value as number) <= 24)) &&
         (parameter !== "modulationDepth" ||
-            Math.round((value as number) / 5) <= 0x7f);
+            Math.round((value as number) / 5) <= (system === "xg" ? 40 : 0x7f));
     return {
         messages: [
             (address) =>

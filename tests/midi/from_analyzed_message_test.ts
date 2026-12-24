@@ -889,3 +889,21 @@ test("every message is the same after encoding and analyzing it again", () => {
     // An analyzer that recognizes nothing would leave nothing to check
     expect(checked).toBeGreaterThan(1_400_000);
 });
+
+// XG plays no more than 200 cents, so a larger depth would come back as 200
+test("a modulation depth of 600 cents has a part message in GS, not in XG", () => {
+    const encode = (preferredSystem: "gs" | "xg") =>
+        MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Channel MIDI Param",
+                part: 0,
+                parameter: "modulationDepth",
+                value: 600
+            },
+            { preferredSystem }
+        );
+    expect(MIDIUtils.analyzeSysEx(encode("gs")[0].data)).toMatchObject([
+        { parameter: "modulationDepth", value: 600 }
+    ]);
+    expect(() => encode("xg")).toThrow("600 cents");
+});

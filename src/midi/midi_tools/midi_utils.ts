@@ -910,7 +910,16 @@ function encodeSysEx(
                     const v = Math.round(msg.value / 5);
                     return pickForm(system, name, {
                         gs: () => gsPart(part, port, 2, 0x04, [v]),
-                        xg: () => xg(0x08, xgPartNumber(part, port), 0x20, [v])
+                        xg: () => {
+                            // Larger steps play as 40 too
+                            if (v > 40) {
+                                throw new Error(
+                                    `Can not encode ${name} for XG: ${msg.value} cents is above its limit of 200.`
+                                );
+                            }
+                            const xgPart = xgPartNumber(part, port);
+                            return xg(0x08, xgPart, 0x20, [v]);
+                        }
                     });
                 }
 

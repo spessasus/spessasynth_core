@@ -1109,24 +1109,31 @@ test("a later value goes in where the one before it had no place", () => {
     expect(warnings).toHaveLength(0);
 });
 
-// XG has no part message for the fine tune, so it has no place on a shared channel after the first note
-describe("an XG fine tune on a shared channel", () => {
+// XG has no part message for these, so they have no place on a shared channel after the first note
+describe.each([
+    ["fine tune", "fineTune", 50, 0],
+    // Its part message ends at 200 cents
+    ["modulation depth of 600 cents", "modulationDepth", 600, 50]
+] as const)("an XG %s on a shared channel", (_, parameter, value, original) => {
     const file = () => {
         const midi = newFile([0, 960], "xg");
         midi.tracks[0].pushEvents(partOneOn(0, 0, "xg"));
         midi.flush();
         return midi;
     };
-    const fineTune = at(480, channel({ midiParams: { fineTune: 50 } }));
+    const change = at(480, channel({ midiParams: { [parameter]: value } }));
+    const played = (midi: BasicMIDI) =>
+        playTo(midi, 1000)
+            .midiChannels.slice(0, 2)
+            .map((c) => c.midiParameters[parameter]);
 
     test("warns and changes no part while it has no place", () => {
         const midi = file();
         const warnings = warningsOf(() => {
-            midi.modify([fineTune]);
+            midi.modify([change]);
         });
         expect(keysOf(midi)).toBe("0:60,960:60/60:60,1020:60");
-        expect(tuningAt(midi, 1000)).toBe("0/0");
-        expect(tuningAt(midi, 1000, 1)).toBe("0/0");
+        expect(played(midi)).toEqual([original, original]);
         expect(warnings).toHaveLength(1);
     });
 
@@ -1134,9 +1141,9 @@ describe("an XG fine tune on a shared channel", () => {
         const midi = file();
         midi.tracks[0].pushEvents(partOneOn(1, 720, "xg"));
         midi.flush();
-        midi.modify([fineTune]);
+        midi.modify([change]);
         expect(keysOf(midi)).toBe("0:60,960:60/60:60,1020:60");
-        expect(tuningAt(midi, 1000)).toBe("50/0");
+        expect(played(midi)).toEqual([value, original]);
     });
 });
 
