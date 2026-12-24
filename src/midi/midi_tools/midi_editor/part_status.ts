@@ -335,7 +335,7 @@ export function isDrumPart(ctx: EditContext, part: number) {
 }
 
 /**
- * The key shift of a part's next note on in semitones: the relative key shift,
+ * The key shift of a part's next note on in semitones: the relative key shift and the one for melodic parts,
  * plus the whole semitones of the fine tune the part gets (see wantedTune).
  * The semitones count only once the fine tune unit went in, not while it waits for a place since the first note.
  * A drum part ignores its fine tune, the semitones would only play other drums.
@@ -345,9 +345,13 @@ export function isDrumPart(ctx: EditContext, part: number) {
 export function noteShiftOf(ctx: EditContext, part: number) {
     const change = ctx.options.channelChanges.get(part);
     if (!change) return 0;
-    const hasTune = ctx.parts[part].fineTuneWritten && !isDrumPart(ctx, part);
+    const { keyShift = 0, melodicKeyShift = 0 } = change;
+    if (isDrumPart(ctx, part)) return keyShift;
+    const hasTune = ctx.parts[part].fineTuneWritten;
     return (
-        (change.keyShift ?? 0) + (hasTune ? wantedTune(ctx, part).semitones : 0)
+        keyShift +
+        melodicKeyShift +
+        (hasTune ? wantedTune(ctx, part).semitones : 0)
     );
 }
 

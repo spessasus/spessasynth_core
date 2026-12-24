@@ -1,15 +1,27 @@
 // Checks for the MIDI tools: reading the tempo, User Drum Set bulk dumps in the MIDI editor,
-// Songs exported with the User Drum lock, getUsedProgramsAndKeys and cut off System Exclusives.
+// Songs exported with the User Drum lock and with a transposition, getUsedProgramsAndKeys and cut off System Exclusives.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+    BasicMIDI,
+    BasicPreset,
     BasicSoundBank,
     MIDIBuilder,
     MIDIMessageTypes,
     MIDIUtils,
     SoundBankLoader,
     SpessaLog,
-    SpessaSynthProcessor
+    SpessaSynthProcessor,
+    SpessaSynthSequencer
 } from "../../src";
+import { frequency } from "../utils/measure_audio";
+import { addNote, GS_RESET, midiFile } from "../utils/midi_file";
+import {
+    makeBank,
+    QUANTUM,
+    SAMPLE_RATE,
+    sineSample,
+    synthWith
+} from "../utils/render_bank";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -136,6 +148,66 @@ test("a song exported with the User Drum lock gets the locked keys and loses its
         (x) => x.midiNote === 40 && x.parameter === "level"
     );
     expect(levels.map((x) => x.value)).toEqual([70]);
+});
+
+// Drums ignore the global key shift and fine tune, and only the song knows when a part plays drums
+describe("a song exported with a global key shift and fine tune has the pitches of the synthesizer, with the snapshot", () => {
+    const bank = makeBank(sineSample());
+    const kit = new BasicPreset(bank);
+    kit.isGMGSDrum = true;
+    kit.createZone(bank.instruments[0]);
+    bank.addPresets([kit]);
+
+    // One note every half a second. Channel 3 plays drums in the middle and channel 10 is melodic at the end
+    const NOTES = [
+        [2, 60],
+        [2, 62],
+        [2, 64],
+        [9, 65],
+        [9, 67]
+    ] as const;
+    const song = midiFile([0], (m) => {
+        m.systemExclusive(0, 1, GS_RESET);
+        m.systemExclusive(470, 1, MIDIUtils.gs(0x40, 0x13, 0x15, [1]));
+        m.systemExclusive(950, 1, MIDIUtils.gs(0x40, 0x13, 0x15, [0]));
+        m.systemExclusive(1910, 1, MIDIUtils.gs(0x40, 0x10, 0x15, [0]));
+        for (const [i, [channel, key]] of NOTES.entries())
+            addNote(m, i * 480, i * 480 + 460, 1, channel, key);
+    });
+
+    // In cents above key 0
+    function pitchesIn(synth: SpessaSynthProcessor, midi: BasicMIDI) {
+        const seq = new SpessaSynthSequencer(synth);
+        seq.loadNewSongList([midi]);
+        seq.play();
+        const left = new Float32Array((NOTES.length * SAMPLE_RATE) / 2);
+        const right = new Float32Array(left.length);
+        for (let i = 0; i + QUANTUM <= left.length; i += QUANTUM) {
+            seq.processTick();
+            synth.process(left, right, i, QUANTUM);
+        }
+        return NOTES.map((_, i) => {
+            const pitch = frequency(left, i / 2 + 0.1, i / 2 + 0.4);
+            return Math.round(6900 + 1200 * Math.log2(pitch / 440));
+        });
+    }
+
+    for (const [name, playsSong] of [
+        ["from before the song", false],
+        ["from after it", true]
+    ] as const)
+        test(name, () => {
+            const synth = synthWith(bank);
+            synth.setSystemParameter("keyShift", 2);
+            synth.setSystemParameter("fineTune", 30);
+            synth.midiChannels[2].setSystemParameter("keyShift", 3);
+            if (playsSong) pitchesIn(synth, song);
+            const exported = BasicMIDI.copyFrom(song);
+            exported.applySnapshot(synth.getSnapshot());
+            const wanted = [6530, 6500, 6930, 6500, 6930];
+            expect(pitchesIn(synth, song)).toEqual(wanted);
+            expect(pitchesIn(synthWith(bank), exported)).toEqual(wanted);
+        });
 });
 
 test("the log group of getUsedProgramsAndKeys closes when the search throws", () => {

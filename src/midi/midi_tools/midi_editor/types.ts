@@ -119,6 +119,12 @@ export interface ChannelModification {
     keyShift?: number;
 
     /**
+     * A `keyShift` that drum parts ignore, for the global key shift of a snapshot.
+     * @internal
+     */
+    melodicKeyShift?: number;
+
+    /**
      * The channel tuning in cents.
      * Tuned using RPN Fine Tune.
      *

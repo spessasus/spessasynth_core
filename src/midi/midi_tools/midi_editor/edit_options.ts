@@ -94,6 +94,7 @@ export function parseEditOptions(
             const fineTune = change.midiParams?.fineTune;
             return (
                 (change.keyShift ?? 0) !== 0 ||
+                (change.melodicKeyShift ?? 0) !== 0 ||
                 (change.fineTune ?? 0) !== 0 ||
                 (typeof fineTune === "number" && Math.abs(fineTune) >= 100)
             );

@@ -43,13 +43,13 @@ export function applySnapshotInternal(
             continue;
         }
         // The synth plays only the whole semitones of a key shift, and the editor refuses the rest
-        const keyShift = Math.trunc(
-            channelSnapshot.systemParameters.keyShift +
-                (channelSnapshot.drumChannel ? 0 : globalKeyShift)
-        );
-        const fineTune =
-            channelSnapshot.systemParameters.fineTune +
-            (channelSnapshot.drumChannel ? 0 : globalFineTune);
+        const { systemParameters } = channelSnapshot;
+        const keyShift = Math.trunc(systemParameters.keyShift);
+        // Drums ignore the global key shift and fine tune. Only the song knows when a part plays drums,
+        // So the editor leaves them out
+        const melodicKeyShift =
+            Math.trunc(systemParameters.keyShift + globalKeyShift) - keyShift;
+        const fineTune = systemParameters.fineTune + globalFineTune;
         let patch: MIDIPatch | undefined;
         if (
             channelSnapshot.systemParameters.presetLock &&
@@ -118,6 +118,7 @@ export function applySnapshotInternal(
 
         channels.set(channelNumber, {
             keyShift,
+            melodicKeyShift,
             fineTune,
             patch,
             controllers,
