@@ -10,7 +10,7 @@ import {
 } from "../../src";
 
 /**
- * A MIDI controller as a source: 0 at 0, the whole amount at 127.
+ * A MIDI controller as a source: 0 at 0, half of the amount at 64 and 127/128 of it at 127.
  */
 export const linearCC = (controller: MIDIController) =>
     new ModulatorSource(controller, ModulatorCurveTypes.linear, true);

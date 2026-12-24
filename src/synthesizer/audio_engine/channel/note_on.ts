@@ -262,6 +262,8 @@ export function noteOn(
             GeneratorTypes.sampleModes
         ] as SampleLoopingMode;
         const modulated = voice.modulatedGenerators;
+        // ScaleTuning is read once too, with its modulators
+        voice.scaleTuning = modulated[GeneratorTypes.scaleTuning];
 
         // Delayed voice start (SFe): everything below runs from the delayed start time
         // -32768 (the default) is zero time

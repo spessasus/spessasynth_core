@@ -148,8 +148,7 @@ export function renderVoice(
     }
 
     // Calculate tuning by key using soundfont's scale tuning
-    cents +=
-        (targetKey - voice.rootKey) * modulated[GeneratorTypes.scaleTuning];
+    cents += (targetKey - voice.rootKey) * voice.scaleTuning;
 
     // Low pass excursion with LFO and mod envelope
     let lowpassExcursion = 0;

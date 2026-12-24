@@ -8,9 +8,8 @@ import { VoiceModulator } from "./voice_modulator";
 
 /**
  * Generators whose modulators are ignored (SFe 4.0, section 7.1).
- * The first ones act before the voice exists. The rest are not plain values: the spec allows modulating them,
- * but does not recommend it, so they keep the values the bank stores. The sample offsets are not plain values
- * either, but they are modulated, as they always were.
+ * The first ones act before the voice exists. The rest are not value generators, so SF2 does not allow modulators for
+ * them (section 8.1.1). The sample offsets are not value generators either, but existing banks modulate them.
  */
 const UNMODULATED_GENERATORS = new Set<number>([
     ...PRE_VOICE_GENERATORS,

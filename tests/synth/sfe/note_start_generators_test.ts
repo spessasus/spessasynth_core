@@ -8,9 +8,12 @@ import {
     type Modulator,
     SampleTypes
 } from "../../../src";
+import { frequency } from "../../utils/measure_audio";
 import { fixed, fromCC } from "../../utils/modulators";
 import {
     makeBank,
+    note,
+    renderLeft,
     SAMPLE_RATE,
     sineSample,
     synthWith,
@@ -22,6 +25,7 @@ const {
     keyNum,
     overridingRootKey,
     sampleModes,
+    scaleTuning,
     startAddrsCoarseOffset,
     startAddrsOffset
 } = GeneratorTypes;
@@ -89,4 +93,30 @@ describe("the start offset", () => {
         );
         expect(voice.wavetable.cursor).toBe(32_668);
     });
+});
+
+test("the scale tuning is the one from the start of the note, whatever its modulator does later", async () => {
+    // One octave above the sample, 100 cents for each key. Half of the controller makes them 50 cents
+    const bank = makeBank(sineSample(), {}, (zone) => {
+        zone.addModulators(
+            fromCC(generalPurposeController1, scaleTuning, -100)
+        );
+    });
+    const left = await renderLeft(
+        bank,
+        [
+            ...note(0, 1, 81),
+            {
+                time: 0.5,
+                run: (s) => {
+                    s.controllerChange(0, generalPurposeController1, 64);
+                }
+            },
+            ...note(1.5, 0.5, 81)
+        ],
+        2
+    );
+    expect(frequency(left, 0.1, 0.4)).toBeNear(880, 1);
+    expect(frequency(left, 0.6, 0.9)).toBeNear(880, 1);
+    expect(frequency(left, 1.6, 1.9)).toBeNear(440 * Math.SQRT2, 1);
 });

@@ -169,6 +169,11 @@ export class Voice {
     public rootKey = 0;
 
     /**
+     * The scale tuning of the voice, in cents per key.
+     */
+    public scaleTuning = 100;
+
+    /**
      * Linear gain of the voice.
      */
     public gainModifier = 1;
