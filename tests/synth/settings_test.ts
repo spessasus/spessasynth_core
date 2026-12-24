@@ -373,6 +373,31 @@ describe("the voice limit", () => {
         expect(soundingAfter([60, 62], chord)).toEqual(new Set(chord));
     });
 
+    // Each key has a layer that starts at once and one that starts 0.1 seconds later
+    test.each([
+        ["of a new chord", [], [72, 76]],
+        ["of a note that came just before", [72], [76]]
+    ])("leaves the later layers %s", (_, first, second) => {
+        const synth = synthWith(
+            makeBank(sineSample(), {}, (zone) => {
+                zone.parentInstrument
+                    .createZone(zone.sample)
+                    .setGenerator(
+                        GeneratorTypes.delayVoice,
+                        Math.round(1200 * Math.log2(0.1))
+                    );
+            })
+        );
+        synthSetting("voiceCap", 5)(synth);
+        count(synth, 36, 40);
+        renderFor(synth, 0.1);
+        count(synth, ...first);
+        count(synth, ...second);
+        renderFor(synth, 0.1);
+        expect(voicesOf(synth, 72)).toHaveLength(2);
+        expect(voicesOf(synth, 76)).toHaveLength(2);
+    });
+
     test("takes the notes that end at the same moment first", () => {
         const sounding = soundingAfter([60, 62, 64, 65], [-65, 72, -64, 76]);
         expect(sounding).toEqual(new Set([60, 62, 72, 76]));

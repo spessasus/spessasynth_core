@@ -1021,8 +1021,9 @@ export class SpessaSynthProcessor {
         let lowestPriority = Infinity;
         for (let i = 0; i < cap; i++) {
             const voice = this.voices[i];
-            // The new notes would count as silent and steal each other's voices
-            if (voice.startTime === this.currentTime) continue;
+            // The new notes would count as silent and steal each other's voices.
+            // Voices with a delay (SFe) wait for their start
+            if (voice.startTime >= this.currentTime) continue;
             // Less velocity = less important
             let priority = voice.velocity / 25; // Map to 0-5
             // Drums are important
