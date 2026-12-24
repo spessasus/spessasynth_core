@@ -3,7 +3,7 @@
 // Bank LSB 0 on a melodic GS or GM part then selects the map in effect, the patch keeps its own bank LSB.
 // A MIDI reset keeps the map in effect and drops a received value no program change used.
 // A reset from the API clears both (verified on 88emu).
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
     BasicInstrument,
@@ -21,12 +21,9 @@ import {
     SpessaSynthSequencer
 } from "../../../src";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
+import { warningsOf } from "../../utils/warnings_of";
 
 SpessaLog.setLogLevel(false, false, false);
-
-afterEach(() => {
-    vi.restoreAllMocks();
-});
 
 const hex = (bytes: ArrayLike<number>) =>
     Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
@@ -590,15 +587,10 @@ describe("the editor", () => {
         synth.systemExclusive(GS_RESET);
         synth.systemExclusive(toneMap0(1, 2));
         synth.midiChannels[0].lockMIDIParameter("toneMap0", true);
-        const warn = vi
-            .spyOn(SpessaLog.logFunctions, "warn")
-            .mockImplementation(() => undefined);
-        SpessaLog.setLogLevel(false, true, false);
-        editorFile().applySnapshot(synth.getSnapshot());
-        SpessaLog.setLogLevel(false, false, false);
-        expect(warn.mock.calls.map(String)).toContainEqual(
-            expect.stringContaining("TONE MAP-0")
+        const warnings = warningsOf(() =>
+            editorFile().applySnapshot(synth.getSnapshot())
         );
+        expect(warnings).toContainEqual(expect.stringContaining("TONE MAP-0"));
     });
 
     test("a preset lock from a snapshot locks the preset that the map in effect plays", () => {

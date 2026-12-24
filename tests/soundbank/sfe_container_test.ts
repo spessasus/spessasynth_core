@@ -19,6 +19,7 @@ import { DownloadableSoundsSample } from "../../src/soundbank/downloadable_sound
 import { RIFFChunk } from "../../src/utils/riff_chunk";
 import { loudest, note, render, renderLeft } from "../synth/sfe/sfe_test_utils";
 import { encodeSquareWave } from "../utils/encode_vorbis";
+import { warningsOf } from "../utils/warnings_of";
 import {
     buildTestFile,
     buildWAV,
@@ -36,17 +37,6 @@ const load = (
     options: TestFileOptions,
     loadOptions?: Partial<SoundBankLoadOptions>
 ) => SoundBankLoader.fromArrayBuffer(buildTestFile(options), loadOptions);
-
-const warningsOf = (run: () => unknown) => {
-    const warnings = new Array<string>();
-    const warn = SpessaLog.warn.bind(SpessaLog);
-    SpessaLog.warn = (...args: unknown[]) => {
-        warnings.push(args.join(" "));
-    };
-    run();
-    SpessaLog.warn = warn;
-    return warnings;
-};
 
 // Loads a bank with one sample per container
 const loadBank = (
