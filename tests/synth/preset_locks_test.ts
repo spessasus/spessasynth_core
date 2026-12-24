@@ -13,8 +13,9 @@ import {
     SpessaSynthSequencer
 } from "../../src";
 import { bankOfPatches, type TestPatch } from "../utils/bank_of_patches";
+import { pitchOf } from "../utils/measure_audio";
 import { addNote, midiFile } from "../utils/midi_file";
-import { synthWith } from "../utils/render_bank";
+import { makeBank, sineSample, synthWith } from "../utils/render_bank";
 import { playFor } from "../utils/run_sequencer";
 
 const { gs, reset, xg } = MIDIUtils;
@@ -259,6 +260,26 @@ describe("a locked drum kit", () => {
                     );
                 }
             });
+});
+
+// Only XG shifts drums, so the system that the kit was locked in counts
+test("a locked XG kit keeps its note shift, also in a snapshot", () => {
+    const kit = makeBank(sineSample());
+    kit.presets[0].bankMSB = 127;
+    kit.flush();
+    const locked = synthIn("xg", kit);
+    locked.systemExclusive(xg(0x08, 9, 0x08, [0x42]));
+    lockPreset(locked, 9);
+    expect(locked.midiChannels[9].drumChannel).toBe(true);
+    expect(pitchOf(locked, 9)).toBeNear(200, 1);
+
+    // The next song is for GS
+    locked.systemExclusive(reset(0, "gs").data);
+    locked.systemExclusive(gs(0x40, 0x10, 0x16, [0x42]));
+    const restored = synthWith(kit);
+    restored.applySnapshot(locked.getSnapshot());
+    expect(pitchOf(locked, 9)).toBeNear(200, 1);
+    expect(pitchOf(restored, 9)).toBeNear(200, 1);
 });
 
 describe("a locked drum map plays the same in the exported song, with", () => {

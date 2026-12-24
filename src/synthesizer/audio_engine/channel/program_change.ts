@@ -1,4 +1,5 @@
 import type { MIDIChannel } from "./midi_channel";
+import type { MIDISystem } from "../../../soundbank/types";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../synth_constants";
 import { UserDrumSet } from "../user_drum_set";
 import { SpessaLog } from "../../../utils/loggin";
@@ -42,17 +43,21 @@ export function programChange(this: MIDIChannel, program: number) {
             this.lockedControllers[MIDIControllers.bankSelectLSB]
         )
     );
+    selectPreset.call(this, this.channelSystem);
+}
 
+/**
+ * Looks up the preset of the channel's lookup patch and selects it.
+ * @param system The MIDI system the patch belongs to.
+ */
+export function selectPreset(this: MIDIChannel, system: MIDISystem) {
     let preset = this.synthCore.soundBankManager.getPreset(
         this.lookupPatch,
-        this.channelSystem,
+        system,
         isDefaultDrumPart(this.channel)
     );
     if (!preset) {
-        preset = this.synthCore.onMissingPreset(
-            this.lookupPatch,
-            this.channelSystem
-        );
+        preset = this.synthCore.onMissingPreset(this.lookupPatch, system);
         if (!preset) {
             // A channel without a selected preset plays nothing until a later selection finds one (SFe 4.0, section 11.2.3)
             this.preset = undefined;

@@ -142,8 +142,11 @@ export function setSystemParameterInternal<
         }
 
         case "presetLock": {
-            if (value as boolean)
+            if (value as boolean) {
                 this.lockedSystem = this.synthCore.midiParameters.system;
+                // The key shift of a drum channel depends on the system
+                this.updateInternalParams();
+            }
             break;
         }
 

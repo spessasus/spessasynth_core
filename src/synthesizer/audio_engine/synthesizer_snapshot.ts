@@ -108,6 +108,33 @@ export function applySnapshot(
     while (this.midiChannels.length < snapshot.midiChannels.length)
         this.createMIDIChannel();
 
+    // Restore MIDI parameters, the channels select their presets with the system
+    type MIDIParameterPair<K extends keyof GlobalMIDIParameter> = [
+        K,
+        GlobalMIDIParameter[K]
+    ];
+
+    // Unlock them first
+    for (const parameter of Object.keys(
+        snapshot.lockedMIDIParameters
+    ) as (keyof GlobalMIDIParameter)[]) {
+        this.lockMIDIParameter(parameter, false);
+    }
+
+    // Then set
+    for (const [parameter, value] of Object.entries(
+        snapshot.midiParameters
+    ) as MIDIParameterPair<keyof GlobalMIDIParameter>[]) {
+        this.setMIDIParameter(parameter, value);
+    }
+
+    // Then re-lock!
+    for (const [parameter, isLocked] of Object.entries(
+        snapshot.lockedMIDIParameters
+    ) as [keyof GlobalMIDIParameter, boolean][]) {
+        this.lockMIDIParameter(parameter, isLocked);
+    }
+
     // Restore channels
     for (let i = 0; i < snapshot.midiChannels.length; i++)
         this.midiChannels[i].applySnapshot(snapshot.midiChannels[i]);
@@ -155,33 +182,6 @@ export function applySnapshot(
         // The snapshot doesn't keep what was committed, so the restored set plays right away
         set.commit();
         this.purgeCachedPatch(set);
-    }
-
-    // Restore MIDI parameters
-    type MIDIParameterPair<K extends keyof GlobalMIDIParameter> = [
-        K,
-        GlobalMIDIParameter[K]
-    ];
-
-    // Unlock them first
-    for (const parameter of Object.keys(
-        snapshot.lockedMIDIParameters
-    ) as (keyof GlobalMIDIParameter)[]) {
-        this.lockMIDIParameter(parameter, false);
-    }
-
-    // Then set
-    for (const [parameter, value] of Object.entries(
-        snapshot.midiParameters
-    ) as MIDIParameterPair<keyof GlobalMIDIParameter>[]) {
-        this.setMIDIParameter(parameter, value);
-    }
-
-    // Then re-lock!
-    for (const [parameter, isLocked] of Object.entries(
-        snapshot.lockedMIDIParameters
-    ) as [keyof GlobalMIDIParameter, boolean][]) {
-        this.lockMIDIParameter(parameter, isLocked);
     }
 
     // Restore system parameters last

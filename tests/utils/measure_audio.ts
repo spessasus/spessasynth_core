@@ -1,4 +1,5 @@
-import { SAMPLE_RATE } from "./render_bank";
+import type { SpessaSynthProcessor } from "../../src";
+import { QUANTUM, SAMPLE_RATE } from "./render_bank";
 
 // None of these may take a broken sound (NaN) for silence, or the checks for silence would pass with it
 
@@ -46,6 +47,19 @@ export function frequency(buffer: Float32Array, from: number, to: number) {
         last = t;
     }
     return crossings > 0 ? (crossings * SAMPLE_RATE) / (last - first) : 0;
+}
+
+/**
+ * Plays key 69 on a channel of the synthesizer.
+ * @returns The pitch in cents from 440 Hz, which is the note of the sine sample.
+ */
+export function pitchOf(synth: SpessaSynthProcessor, channel: number) {
+    synth.noteOn(channel, 69, 127);
+    const left = new Float32Array(SAMPLE_RATE / 2);
+    const right = new Float32Array(left.length);
+    for (let i = 0; i + QUANTUM <= left.length; i += QUANTUM)
+        synth.process(left, right, i, QUANTUM);
+    return 1200 * Math.log2(frequency(left, 0.1, 0.4) / 440);
 }
 
 /**

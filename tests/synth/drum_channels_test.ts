@@ -8,12 +8,10 @@ import {
     type SpessaSynthProcessor
 } from "../../src";
 import { bankOfPatches, type TestPatch } from "../utils/bank_of_patches";
-import { frequency } from "../utils/measure_audio";
+import { pitchOf } from "../utils/measure_audio";
 import { GM2_ON, GM_ON, GS_RESET, XG_ON } from "../utils/midi_file";
 import {
     makeBank,
-    QUANTUM,
-    SAMPLE_RATE,
     sineSample,
     synthWith,
     voicesOf
@@ -323,7 +321,6 @@ describe("a bank without drums", () => {
 describe("the tuning (RPN) of a drum channel", () => {
     const drums = makeBank(sineSample());
     drums.presets[0].isGMGSDrum = true;
-    // In cents, the sample is 440 Hz at key 69
     function pitchAfter(system: number[], parameter: 1 | 2, value: number) {
         const synth = synthIn(system, drums);
         for (const [controller, data] of [
@@ -333,12 +330,7 @@ describe("the tuning (RPN) of a drum channel", () => {
             [dataEntryLSB, 0]
         ] as const)
             synth.controllerChange(9, controller, data);
-        synth.noteOn(9, 69, 127);
-        const left = new Float32Array(SAMPLE_RATE / 2);
-        const right = new Float32Array(SAMPLE_RATE / 2);
-        for (let i = 0; i + QUANTUM <= left.length; i += QUANTUM)
-            synth.process(left, right, i, QUANTUM);
-        return 1200 * Math.log2(frequency(left, 0.1, 0.4) / 440);
+        return pitchOf(synth, 9);
     }
 
     test("moves the pitch in XG with the coarse one", () => {

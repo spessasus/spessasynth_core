@@ -4,6 +4,7 @@ import type {
 } from "../../../soundbank/basic_soundbank/midi_patch";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import type { MIDIChannel } from "./midi_channel";
+import { selectPreset } from "./program_change";
 import type { ChannelGenerators } from "./awe32_nrpn";
 import type { ChannelSystemParameter } from "./parameters/system";
 import type { ChannelMIDIParameter } from "./parameters/midi";
@@ -189,27 +190,21 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     this.generators.offsetsEnabled = snapshot.generators.offsetsEnabled;
     this.generators.overridesEnabled = snapshot.generators.overridesEnabled;
 
-    for (let i = 0; i < 128; i++)
-        DrumParameterUtils.copyInto(snapshot.drumParams[i], this.drumParams[i]);
-
     // Disable to set patch
     // Restored in system params
     this.setSystemParameter("presetLock", false);
-    // The lookup patch has the TONE MAP-0 NUMBER applied already, so the program change below gets no map.
-    // The one in effect comes back after it, and the received one with the MIDI parameters below
-    this.lockMIDIParameter("toneMap0", false);
-    this.setMIDIParameter("toneMap0", 0);
     if (snapshot.patch) {
-        this.setBankMSB(snapshot.lookupPatch.bankMSB);
-        this.setBankLSB(snapshot.lookupPatch.bankLSB);
-        this.setIsGMGSDrum(snapshot.lookupPatch.isGMGSDrum);
-        // On XG this program change can switch the drum map (Drum Setup 2).
-        // It then sends a channelParamChange event before the MIDI parameters below restore the saved map.
-        // The final state is correct.
-        this.programChange(snapshot.lookupPatch.program);
-        // The bank selects that wait for the next program change
-        this.setBankMSB(snapshot.patch.bankMSB);
-        this.setBankLSB(snapshot.patch.bankLSB);
+        const { bankMSB, bankLSB, program, isGMGSDrum } = snapshot.patch;
+        Object.assign(this.patch, { bankMSB, bankLSB, program, isGMGSDrum });
+        Object.assign(this.lookupPatch, snapshot.lookupPatch);
+        // Not a program change, that could change the patch and the drum map again.
+        // A locked preset belongs to the system it was locked in
+        selectPreset.call(
+            this,
+            snapshot.systemParameters.presetLock
+                ? snapshot.lockedSystem
+                : this.channelSystem
+        );
         // The selected preset decides if this is a drum channel.
         // Only without a preset the flag from the snapshot is used
         if (!this.preset) this.setDrumFlag(snapshot.drumChannel);
@@ -217,7 +212,10 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
         this.setDrumFlag(snapshot.drumChannel);
     }
     this.activeToneMap = snapshot.activeToneMap;
-    this.lockedSystem = snapshot.lockedSystem;
+
+    // Selecting the preset reset them
+    for (let i = 0; i < 128; i++)
+        DrumParameterUtils.copyInto(snapshot.drumParams[i], this.drumParams[i]);
 
     // Restore MIDI parameters
     type MIDIParameterPair<K extends keyof ChannelMIDIParameter> = [
@@ -259,6 +257,9 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     ) as SystemParameterPair<keyof ChannelSystemParameter>[]) {
         this.setSystemParameter(parameter, value);
     }
+    // The preset lock above took the current system
+    this.lockedSystem = snapshot.lockedSystem;
+    this.updateInternalParams();
 
     if (snapshot.controllerMatrix) {
         this.matrix.applySnapshot(snapshot.controllerMatrix);

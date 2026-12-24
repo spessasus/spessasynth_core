@@ -1,0 +1,138 @@
+// Assertion tests for the snapshots of a synthesizer: another one that gets it has the same state.
+import { describe, expect, test } from "vitest";
+import {
+    MIDIControllers,
+    MIDIUtils,
+    type SpessaSynthProcessor
+} from "../../src";
+import { bankOfPatches } from "../utils/bank_of_patches";
+import { GM2_ON, GS_RESET, XG_ON } from "../utils/midi_file";
+import { synthWith } from "../utils/render_bank";
+
+const { bankSelect, bankSelectLSB, dataEntryMSB } = MIDIControllers;
+
+// Programs 0 and 8 of the melodic bank, a tone map, GM/GS kits, and the kits of GM2 and XG
+const bank = bankOfPatches(
+    [0, 8].flatMap((program) => [
+        [0, 0, program, false],
+        [0, 2, program, false],
+        [0, 0, program, true],
+        [0, 2, program, true],
+        [120, 0, program, false],
+        [127, 0, program, false]
+    ])
+);
+
+type Step = (synth: SpessaSynthProcessor) => void;
+
+const sysEx =
+    (data: number[]): Step =>
+    (synth) =>
+        synth.systemExclusive(data);
+const lockChannel10: Step = (synth) =>
+    synth.midiChannels[9].setSystemParameter("presetLock", true);
+const program =
+    (
+        channel: number,
+        value: number,
+        bankMSB?: number,
+        bankLSB?: number
+    ): Step =>
+    (synth) => {
+        if (bankMSB !== undefined)
+            synth.controllerChange(channel, bankSelect, bankMSB);
+        if (bankLSB !== undefined)
+            synth.controllerChange(channel, bankSelectLSB, bankLSB);
+        synth.programChange(channel, value);
+    };
+// Level and pan of drum key 40
+const drumValues =
+    (channel: number, level: number): Step =>
+    (synth) => {
+        for (const [parameter, value] of [
+            [0x1a, level],
+            [0x1c, 5]
+        ]) {
+            synth.controllerChange(
+                channel,
+                MIDIControllers.nonRegisteredParameterMSB,
+                parameter
+            );
+            synth.controllerChange(
+                channel,
+                MIDIControllers.nonRegisteredParameterLSB,
+                40
+            );
+            synth.controllerChange(channel, dataEntryMSB, value);
+        }
+    };
+const userDrumLevel = (level: number) =>
+    sysEx(MIDIUtils.gs(0x21, 0x02, 40, [level]));
+
+const STATES: [string, Step[]][] = [
+    ["drum values in GS", [sysEx(GS_RESET), program(9, 8), drumValues(9, 20)]],
+    [
+        "a drum channel with a tone map in GS",
+        [sysEx(GS_RESET), program(9, 8, 0, 2)]
+    ],
+    [
+        "a melodic channel 10 and drums on channel 1 in GS",
+        [
+            sysEx(GS_RESET),
+            sysEx(MIDIUtils.gs(0x40, 0x10, 0x15, [0])),
+            sysEx(MIDIUtils.gs(0x40, 0x11, 0x15, [2])),
+            program(9, 8),
+            drumValues(0, 20)
+        ]
+    ],
+    [
+        "a User Drum Set that was edited after its selection",
+        [sysEx(GS_RESET), userDrumLevel(20), program(9, 64), userDrumLevel(100)]
+    ],
+    ["drums in GM2", [sysEx(GM2_ON), program(2, 8, 120), drumValues(2, 20)]],
+    ["drums in XG", [sysEx(XG_ON), program(2, 8, 127), drumValues(2, 20)]],
+    [
+        "a kit of XG that is locked in GS",
+        [sysEx(XG_ON), program(9, 8), lockChannel10, sysEx(GS_RESET)]
+    ],
+    [
+        "a kit of GS that is locked in XG",
+        [sysEx(GS_RESET), program(9, 8, 0, 2), lockChannel10, sysEx(XG_ON)]
+    ]
+];
+
+const TARGETS: [string, Step[]][] = [
+    ["a new synthesizer", []],
+    [
+        "one in GS with other drum values and the drum locks",
+        [
+            sysEx(GS_RESET),
+            userDrumLevel(79),
+            program(9, 64),
+            drumValues(9, 77),
+            (synth) => {
+                synth.setSystemParameter("drumLock", true);
+                synth.setSystemParameter("userDrumLock", true);
+            }
+        ]
+    ],
+    ["one in XG", [sysEx(XG_ON), program(9, 8), program(0, 8, 127)]],
+    ["one in GM2", [sysEx(GM2_ON), program(9, 8), program(0, 8, 120)]]
+];
+
+function synthAfter(steps: Step[]) {
+    const synth = synthWith(bank);
+    for (const step of steps) step(synth);
+    return synth;
+}
+
+describe.each(STATES)("a snapshot with %s", (_, steps) => {
+    const snapshot = synthAfter(steps).getSnapshot();
+
+    test.each(TARGETS)("brings it to %s", (_, before) => {
+        const synth = synthAfter(before);
+        // It goes through postMessage in the browser
+        synth.applySnapshot(structuredClone(snapshot));
+        expect(synth.getSnapshot()).toEqual(snapshot);
+    });
+});

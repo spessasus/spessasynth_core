@@ -1268,14 +1268,6 @@ export class MIDIChannel {
     /**
      * @internal
      */
-    protected setIsGMGSDrum(isGMGSDrum: boolean) {
-        if (this._systemParameters.presetLock) return;
-        this.patch.isGMGSDrum = isGMGSDrum;
-    }
-
-    /**
-     * @internal
-     */
     protected resetGeneratorOverrides() {
         this.generators.overrides.fill(GENERATOR_OVERRIDE_NO_CHANGE_VALUE);
         this.generators.overridesEnabled = false;
