@@ -525,6 +525,9 @@ test("port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its valu
             { ticks: 480, preferredSystem: "gs" }
         )
     );
+    // After the last note the lock would stay out
+    midi.noteOn(600, 1, 9, 38, 100);
+    midi.noteOff(720, 1, 9, 38);
     midi.flush();
     modify(midi, {
         channels: new Map([

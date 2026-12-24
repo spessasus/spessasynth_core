@@ -1605,7 +1605,7 @@ test("a fine tune that waits for a place doesn't move the notes", () => {
 const partParam = (
     ticks: number,
     part: number,
-    parameter: "drumMap" | "keyShift" | "rxChannel" | "toneMap0",
+    parameter: "drumMap" | "fineTune" | "keyShift" | "rxChannel" | "toneMap0",
     value: number,
     system: "gs" | "xg" = "gs"
 ) =>
@@ -2203,24 +2203,54 @@ for (const [name, clear, wanted] of [
     });
 }
 
-// A program change or drum map as System Exclusive after the last note.
-// The drum locks don't go in again after it, they would make the song longer
-for (const [name, late] of [
+// System Exclusives after the last note, where the last voice message ends the song.
+// So no lock goes in again after them, and a changed one doesn't become a channel message
+const drumLevel = channel({ drumParams: new Map([[38, { level: 50 }]]) }, 9);
+for (const [name, early, late, change] of [
     [
         "tone number",
-        [MIDIMessage.systemExclusive(9600, MIDIUtils.gsToneNumber(9, 0, 0, 8))]
+        [],
+        [MIDIMessage.systemExclusive(9600, MIDIUtils.gsToneNumber(9, 0, 0, 8))],
+        drumLevel
     ],
-    ["drum map", partParam(9600, 9, "drumMap", 2)]
+    ["drum map", [], partParam(9600, 9, "drumMap", 2), drumLevel],
+    [
+        "drum setup for the map of two parts",
+        partParam(0, 10, "drumMap", 1),
+        MIDIUtils.fromAnalyzedMessage(
+            {
+                type: "Map Drum Setup",
+                system: "gs",
+                drumMap: 1,
+                key: 38,
+                parameter: "level",
+                value: 30
+            },
+            { ticks: 9600 }
+        ),
+        drumLevel
+    ],
+    [
+        "fine tune",
+        [],
+        partParam(9600, 0, "fineTune", 20),
+        channel({ fineTune: 30 })
+    ],
+    [
+        "receive channel that ends a shared channel",
+        [partOneOnChannelZero()],
+        [partOneOn(1, 9600)],
+        channel({ fineTune: 130, keyShift: 1 })
+    ]
 ] as const) {
     test(`a ${name} after the last note doesn't make the song longer`, () => {
         const midi = newFile([]);
-        addNotes(midi, 9, [10, 480]);
+        midi.tracks[0].pushEvents(...early);
+        for (const part of [0, 9, 10]) addNotes(midi, part, [10, 480]);
         midi.tracks[1].pushEvents(...late);
         midi.flush();
         const length = midi.lastVoiceEventTick;
-        midi.modify([
-            at(0, channel({ drumParams: new Map([[38, { level: 50 }]]) }, 9))
-        ]);
+        midi.modify([at(0, change)]);
         expect(midi.lastVoiceEventTick).toBe(length);
     });
 }

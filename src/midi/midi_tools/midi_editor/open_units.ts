@@ -57,9 +57,6 @@ export function writeBankLocks(ctx: EditContext, part: number) {
  * @internal
  */
 export function openMovedKits(ctx: EditContext, written: readonly number[]) {
-    // Another message after the last voice message would make the song longer
-    if (written.length === 0 || ctx.cursor.ticks > ctx.scan.lastVoiceTick)
-        return;
     for (const w of written) {
         const parameter = w % PART_PARAMETER_COUNT;
         if (parameter !== PROGRAM_PARAMETER && parameter !== DRUM_MAP_PARAMETER)
@@ -105,6 +102,7 @@ export function openMovedKits(ctx: EditContext, written: readonly number[]) {
  * An open unit is not tried again while the routing and the track are the same as at its last failed try,
  * nothing else decides where it can go, except a new value (see writeStep).
  * A unit that can't be placed is open after the try, one that goes in is not.
+ * Nothing goes in after the last voice message of the file, another one would make the song longer.
  * @param ctx The edit context.
  * @param part The part.
  * @param unit The unit.
@@ -117,6 +115,7 @@ export function tryUnit(
     unit: LockUnit,
     attempt: "first note" | "before" | "after"
 ) {
+    if (ctx.cursor.ticks > ctx.scan.lastVoiceTick) return;
     const locks = ctx.locks;
     const status = ctx.parts[part];
     const track = ctx.cursor.track;
@@ -278,13 +277,11 @@ export function openWrittenUnits(
         const part = Math.floor(written / PART_PARAMETER_COUNT);
         const unit = ctx.locks.writeBackUnits[written];
         if (unit !== undefined) openUnit(ctx, part, unit, owner);
-        // A melodic part has no drum parameters to reset, and the first note writes every drum lock.
-        // After the last voice message (a program change can be a System Exclusive) they would make the song longer
+        // A melodic part has no drum parameters to reset, and the first note writes every drum lock
         if (
             parameter === PROGRAM_PARAMETER &&
             ctx.locks.unitOrder[part]?.has("drums") === true &&
             !ctx.parts[part].isFirstNoteOn &&
-            ctx.cursor.ticks <= ctx.scan.lastVoiceTick &&
             isDrumPart(ctx, part)
         )
             openUnit(ctx, part, "drums", owner);

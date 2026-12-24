@@ -211,13 +211,16 @@ export function handleSysEx(
         };
         // Like a lock, the entry goes where it reaches only its part (see findPlaceForPart).
         // That is a channel message on a channel only the part receives, otherwise the part SysEx.
-        // A part parameter without a channel message has only the SysEx
+        // A part parameter without a channel message has only the SysEx.
+        // So does one after the last voice message, where a channel message would make the song longer
         const placement = findPlaceForPart(
             placer,
             part,
             {
                 channel:
-                    sysExOnly || onChannel(0, e.ticks) === undefined
+                    sysExOnly ||
+                    e.ticks > ctx.scan.lastVoiceTick ||
+                    onChannel(0, e.ticks) === undefined
                         ? undefined
                         : (midiChannel, ticks) =>
                               onChannel(midiChannel, ticks) ?? [],
