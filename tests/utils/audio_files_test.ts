@@ -374,7 +374,7 @@ describe("length", () => {
         expect(decoded.subarray(0, 44_100)).toEqual(first);
     });
 
-    // A part that ends before its last packet does decodes longer than its length.
+    // A part can end before its last packet does. It decodes longer than its length then.
     // The next part still starts where the length says
     test("a chained stream starts each part where its length says", () => {
         const shortFirst = setLastPosition(monoVorbis, 40_000);

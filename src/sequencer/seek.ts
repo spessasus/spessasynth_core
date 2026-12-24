@@ -297,10 +297,10 @@ export interface SeekTarget {
  *   seek, and neither does a part that listens to a device port no port of the file addresses.
  * - The sostenuto pedal is kept as a value, it holds no notes after the seek.
  * - The tracker doesn't know the synthesizer's own settings, so the note state set at the end can differ from
- *   playback with a locked controller (CC 5, 65 or 84), a locked system, a muted channel, a preset lock, black MIDI
- *   mode, a preset the host gives through onMissingPreset, drum keys with note on reception off, MIDI Tuning
- *   Standard tunings, the host's key shift settings, or a device ID the synthesizer is set to (the tracker accepts
- *   the SysEx of every device ID).
+ *   playback. That happens with a locked controller (CC 5, 65 or 84), a locked system, a muted channel, a preset lock,
+ *   black MIDI mode, a preset the host gives through onMissingPreset, drum keys with note on reception off, MIDI Tuning
+ *   Standard tunings and the host's key shift settings. It also happens when the synthesizer is set to a device ID,
+ *   because the tracker accepts the SysEx of every device ID.
  * - The device limits of {@link externalSeekTarget}.
  * - After the GS reset of an external seek, a device keeps a TONE MAP-0 that a program change already used. Program
  *   changes before the file's TONE MAP-0 can play another map than from a fresh start.

@@ -7,6 +7,10 @@
     "additionalProperties": false,
     "required": ["trimThreshold", "paths", "spessasynth"],
     "properties": {
+        "$schema": {
+            "type": "string",
+            "description": "The path of this schema, for the editor."
+        },
         "trimThreshold": {
             "type": "number",
             "description": "Amplitude threshold below which leading audio samples are considered silence and trimmed.",

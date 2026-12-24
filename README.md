@@ -231,7 +231,7 @@ a more capable MIDI editor, and a faster synthesis engine!
 
 ### Short example: MIDI to wav converter
 
-For use with node.js
+For use with Node.js
 
 ```ts
 import * as fs from "node:fs/promises";
