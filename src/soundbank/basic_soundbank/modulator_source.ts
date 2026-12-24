@@ -227,7 +227,7 @@ export class ModulatorSource {
         let value;
         let is14Bit = false;
         if (this.isCC) {
-            // A controller is its 7-bit value alone, the LSB controllers are sources of their own
+            // A controller is its 7-bit value alone, without its LSB controller
             value = channel.midiControllers[this.index] >> 7;
         } else {
             switch (this.index) {

@@ -612,10 +612,11 @@ describe("a channel reset", () => {
     });
 });
 
-test("Reset All Controllers resets 12 controllers, the pitch wheel and the pressure", () => {
-    expect(RP_15_RESET_CC_NUMS).toHaveLength(12);
-    expect(RP_15_RESET_CC_NUMS).toContain(MIDIControllers.sustainPedal);
-    expect(RP_15_RESET_CC_NUMS).not.toContain(mainVolume);
+test("Reset All Controllers resets 10 controllers, the pitch wheel and the pressure", () => {
+    // SFe 4.0, section 11.5
+    expect(RP_15_RESET_CC_NUMS.toString()).toBe(
+        "1,11,64,65,66,67,101,100,99,98"
+    );
     expect(RP_15_PITCH_WHEEL).toBe(8192);
     expect(RP_15_PRESSURE).toBe(0);
 });

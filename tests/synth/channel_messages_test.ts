@@ -104,8 +104,8 @@ test("CC 1 and CC 33 don't change each other (SFe 4.0, section 11.3)", () => {
     expect(values()).toEqual([10, 7]);
 });
 
-// The recommended practice RP-015
-test("Reset All Controllers also resets the LSB of the wheel and of the expression", () => {
+// Every controller that isn't in the recommended practice RP-015 keeps its value (SFe 4.0, section 11.5)
+test("Reset All Controllers leaves the LSB of the wheel and of the expression alone", () => {
     const synth = synthWith();
     const expressionLSB = 43 as MIDIController;
     for (const controller of [
@@ -118,9 +118,9 @@ test("Reset All Controllers also resets the LSB of the wheel and of the expressi
     synth.controllerChange(0, resetAllControllers, 0);
     const { midiControllers } = synth.midiChannels[0];
     expect(midiControllers[modulationWheel]).toBe(0);
-    expect(midiControllers[modulationWheelLSB]).toBe(0);
+    expect(midiControllers[modulationWheelLSB]).toBe(50 << 7);
     expect(midiControllers[expression]).toBe(127 << 7);
-    expect(midiControllers[expressionLSB]).toBe(0);
+    expect(midiControllers[expressionLSB]).toBe(50 << 7);
 });
 
 describe("the pitch wheel", () => {

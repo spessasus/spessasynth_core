@@ -319,14 +319,11 @@ describe("No Controller", () => {
 });
 
 // Section 11.3
-test("the LSB controllers are sources of their own", () => {
-    const { synth, value } = play(linearCC(modulationWheelLSB), (s) => {
+test("a controller is not combined with its LSB controller", () => {
+    const { value } = play(linearCC(modulationWheel), (s) => {
+        s.controllerChange(0, modulationWheel, 64);
         s.controllerChange(0, modulationWheelLSB, 127);
     });
-    expect(value()).toBe(HIGHEST);
-    synth.controllerChange(0, modulationWheel, 10);
-    expect(value()).toBe(HIGHEST);
-    synth.controllerChange(0, modulationWheelLSB, 64);
     expect(value()).toBe(8192);
 });
 

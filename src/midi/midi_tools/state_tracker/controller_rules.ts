@@ -61,9 +61,7 @@ setResetValue(MIDIControllers.nonRegisteredParameterMSB, DEFAULT_NRPN);
  */
 export const RP_15_RESET_CC_NUMS: MIDIController[] = [
     MIDIControllers.modulationWheel,
-    MIDIControllers.modulationWheelLSB,
     MIDIControllers.expression,
-    MIDIControllers.expressionLSB,
     MIDIControllers.sustainPedal,
     MIDIControllers.portamentoOnOff,
     MIDIControllers.sostenutoPedal,
@@ -134,7 +132,7 @@ export function channelResetAction(controller: number) {
 /**
  * Writes a controller into the 14-bit controller table.
  * The data entry LSB (CC 38) is also the lower 7 bits of the data entry (CC 6).
- * The other LSB controllers (CC 33 to 63) are independent 7-bit controllers (SFe 4.0, section 11.3).
+ * The other LSB controllers (CC 33 to 63) are not combined with theirs (SFe 4.0, section 11.3).
  * @param controllers The controller table.
  * @param controller The controller number.
  * @param value The 7-bit value.

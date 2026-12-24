@@ -364,9 +364,9 @@ const GENERAL_SOURCES = new Set<number>([
 ]);
 
 /**
- * If a reader ignores a modulator with this source. SF2 8.2.1 calls these controllers illegal:
- * bank select, data entry, the RPN and NRPN numbers and the channel mode messages.
- * The general controllers it does not list are reserved, the link included.
+ * If a reader ignores a modulator with this source. SF2 8.2.1 calls these controllers illegal or reserved:
+ * bank select, data entry, the LSB controllers (CC 32 to 63), the RPN and NRPN numbers and the channel mode messages.
+ * The general controllers it does not list are reserved too, the link included.
  * @param source The source to check.
  * @internal
  */
@@ -374,8 +374,7 @@ export const isIllegalSource = (source: ModulatorSource) =>
     source.isCC
         ? source.index === 0 ||
           source.index === 6 ||
-          source.index === 32 ||
-          source.index === 38 ||
+          (source.index >= 32 && source.index <= 63) ||
           (source.index >= 98 && source.index <= 101) ||
           source.index >= 120
         : !GENERAL_SOURCES.has(source.index);

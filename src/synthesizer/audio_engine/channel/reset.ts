@@ -168,7 +168,6 @@ export function resetRP15(this: MIDIChannel) {
             resetValue !== this._midiControllers[resetCC] &&
             !this.lockedControllers[resetCC]
         ) {
-            // The LSB controllers in the list (CC 33 and 43) are independent, so they are reset on their own
             this.controllerChange(resetCC, resetValue >> 7);
         }
     }

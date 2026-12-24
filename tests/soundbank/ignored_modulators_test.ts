@@ -57,7 +57,8 @@ describe("reading ignores a modulator with", () => {
 
     test("nothing special isn't one of them", () => {
         expect(isIgnored({})).toBe(false);
-        expect(isIgnored({ source: CC | 119 })).toBe(false);
+        for (const cc of [1, 5, 7, 31, 64, 97, 102, 119])
+            expect(isIgnored({ source: CC | cc }), `CC ${cc}`).toBe(false);
         // The absolute value
         expect(isIgnored({ transform: 2 })).toBe(false);
     });
@@ -79,8 +80,8 @@ describe("reading ignores a modulator with", () => {
             expect(isIgnored(modulator)).toBe(true);
         });
 
-    // SF2 calls them illegal (section 8.2.1)
-    for (const cc of [0, 6, 32, 38, 98, 101, 120, 127])
+    // SF2 calls them illegal or reserved for LSB controllers (section 8.2.1)
+    for (const cc of [0, 6, 32, 33, 38, 43, 63, 98, 101, 120, 127])
         test(`CC ${cc} as its source`, () => {
             expect(isIgnored({ source: CC | cc })).toBe(true);
         });
