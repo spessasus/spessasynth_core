@@ -123,7 +123,7 @@ export interface RenderEvent {
 
 /**
  * Renders the bank on channel 0, applying the events at their times (rounded to the quantum).
- * @returns the left channel.
+ * @returns both channels and how many voices still play at the end.
  */
 export async function render(
     bank: BasicSoundBank,

@@ -1,11 +1,15 @@
 // Assertion tests for the song list of the sequencer and what happens at the end of a song.
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { BasicMIDI, SpessaLog, type SpessaSynthSequencer } from "../../src";
 import { makeBank, sineSample } from "../utils/render_bank";
 import { addNote, midiFile } from "../utils/midi_file";
 import { makeSequencer, playFor, renderFor } from "../utils/run_sequencer";
 
 SpessaLog.setLogLevel(false, false, false);
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
 
 // 960 ticks last a second
 const songOf = (seconds: number) =>
@@ -51,6 +55,19 @@ test("an empty song list unloads the song and pauses", () => {
     expect(events).toEqual(["list of 0"]);
     expect(seq.midiData).toBeUndefined();
     expect(seq.paused).toBe(true);
+});
+
+test("shuffle mode plays every song once, in another order", () => {
+    // It always takes the middle one of the songs that are left
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const seq = makeSequencer();
+    seq.shuffleMode = true;
+    seq.loadNewSongList([songOf(1), songOf(2), songOf(3)]);
+    const durations = [0, 1, 2].map((index) => {
+        seq.songIndex = index;
+        return seq.midiData?.duration;
+    });
+    expect(durations).toEqual([2, 3, 1]);
 });
 
 describe("a song with a duration of 0", () => {

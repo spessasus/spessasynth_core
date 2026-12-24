@@ -61,6 +61,19 @@ describe("the points of a curve", () => {
         expect(halfRamp().getY(16_383)).toBe(16_384);
     });
 
+    test("are whole numbers from 0 to 16384", () => {
+        for (const wrong of [-1, 0.5, 16_385]) {
+            for (const point of [
+                { x: wrong, y: 0 },
+                { x: 0, y: wrong }
+            ])
+                expect(
+                    () => new CustomCurve([{ x: 0, y: 0 }, point]),
+                    `x ${point.x}, y ${point.y}`
+                ).toThrow("out of range");
+        }
+    });
+
     test("can't be edited one by one", () => {
         const { points } = stepCurve();
         expect(() => {

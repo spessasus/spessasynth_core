@@ -1,4 +1,4 @@
-// Assertion tests for the ports that messages for an external device go out on, in playback and in a seek.
+// Assertion tests for the messages that go out to an external device and their ports, in playback and in a seek.
 import { describe, expect, test } from "vitest";
 import {
     type BasicMIDI,
@@ -33,6 +33,25 @@ function sentBySeek(midi: BasicMIDI) {
     seq.currentTime = midi.duration;
     return withoutStops(sent).slice(1);
 }
+
+// The text of a message doesn't have it
+test("a note goes out with its velocity", () => {
+    const midi = midiFile([0], (m) => {
+        m.noteOn(0, 1, 2, 60, 35);
+        m.noteOff(480, 1, 2, 60, 20);
+    });
+    const { seq } = makeExternalSequencer(midi);
+    const messages = new Array<number[]>();
+    seq.onEventCall = (e) => {
+        if (e.type === "midiMessage") messages.push(e.data.message);
+    };
+    seq.play();
+    playFor(seq, midi.duration + 1);
+    expect(messages.slice(0, 2)).toEqual([
+        [0x92, 60, 35],
+        [0x82, 60, 20]
+    ]);
+});
 
 const NOTE = ["note 60 ch0", "note off 60 ch0"];
 

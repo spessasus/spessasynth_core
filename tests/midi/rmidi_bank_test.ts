@@ -70,10 +70,12 @@ function play(midi: BasicMIDI, main: BasicSoundBank) {
     seq.play();
     const l = new Float32Array(1024);
     const r = new Float32Array(1024);
-    while (!seq.paused) {
+    // With a limit, as nothing stops a test that never ends
+    for (let i = 0; i < 10_000 && !seq.paused; i++) {
         seq.processTick();
         synth.process(l, r, 0, 1024);
     }
+    expect(seq.paused, "the song ends").toBe(true);
     return notes;
 }
 

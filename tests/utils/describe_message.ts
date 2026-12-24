@@ -12,6 +12,7 @@ const RESETS = new Map([
 
 /**
  * Describes a MIDI message in short, such as `cc7 ch0=50`, `program ch9=25`, `gs 40 11 19 5a` or `GS reset`.
+ * A note goes without its velocity (`note 60 ch0`).
  * A GS or XG message for the default device goes without its header, its checksum and the F7.
  * Everything else, such as a GS message with a wrong checksum, is given as its bytes.
  * @param message The status byte and the data bytes.

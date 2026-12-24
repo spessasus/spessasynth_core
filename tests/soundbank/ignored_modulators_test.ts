@@ -67,6 +67,7 @@ describe("reading ignores a modulator with", () => {
         ["a link as its source", { source: LINK }],
         ["a link as its amount source", { amountSource: LINK }],
         ["a link as its destination", { destination: 0x80_00 | fineTune }],
+        ["the unknown curve type 5", { source: (5 << 10) | CC | 5 }],
         ["the unknown transform 1", { transform: 1 }],
         ["the unknown transform 7", { transform: 7 }],
         ["the unused destination 14", { destination: 14 }],
