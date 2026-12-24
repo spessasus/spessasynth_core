@@ -30,14 +30,25 @@ expect.extend({
     }
 });
 
-// Typed arrays with the same values are equal. Vitest compares the class too, but bytes read from a file are an
-// IndexedByteArray and not a Uint8Array
-const isTypedArray = (value: unknown): value is Uint8Array =>
-    ArrayBuffer.isView(value) && !(value instanceof DataView);
+/**
+ * The values of a typed array or of a written file, which is an ArrayBuffer.
+ */
+const valuesOf = (data: unknown) => {
+    if (data instanceof ArrayBuffer) return new Uint8Array(data);
+    return ArrayBuffer.isView(data) && !(data instanceof DataView)
+        ? (data as Uint8Array)
+        : undefined;
+};
 
+// Arrays with the same values are equal. Vitest compares the class of typed arrays too, but bytes read from a file are
+// An IndexedByteArray and not a Uint8Array. It never looks into an ArrayBuffer, so any two of them would be equal
 expect.addEqualityTesters([
-    (a: unknown, b: unknown) =>
-        isTypedArray(a) && isTypedArray(b)
-            ? a.length === b.length && a.every((v, i) => Object.is(v, b[i]))
-            : undefined
+    (a: unknown, b: unknown) => {
+        const [first, second] = [valuesOf(a), valuesOf(b)];
+        if (!first || !second) return;
+        return (
+            first.length === second.length &&
+            first.every((v, i) => Object.is(v, second[i]))
+        );
+    }
 ]);

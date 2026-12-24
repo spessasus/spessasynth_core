@@ -31,3 +31,11 @@ test("typed arrays with the same values are equal, whatever their class is", () 
     expect(new Float32Array([NaN, 0])).toEqual(new Float32Array([NaN, 0]));
     expect(new Float32Array([0])).not.toEqual(new Float32Array([-0]));
 });
+
+test("written files are compared by their bytes", () => {
+    const file = (...bytes: number[]) => new Uint8Array(bytes).buffer;
+    expect(file(1, 2, 3)).toEqual(file(1, 2, 3));
+    expect(file(1, 2, 3)).not.toEqual(file(1, 2, 4));
+    expect(file(1, 2, 3)).not.toEqual(file(1, 2));
+    expect({ saved: file(1) }).not.toMatchObject({ saved: file(2) });
+});
