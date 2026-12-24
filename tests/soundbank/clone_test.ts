@@ -158,7 +158,8 @@ test("samples without data stay without data", () => {
     expect(copy).toMatchObject({ hasData: false, sampleLength: 20 });
 });
 
-test("copyFrom keeps the bank the same", async () => {
+// What a copy keeps of each element is tested in whole_bank_test.ts
+test("copyFrom also copies the presets with the same name", async () => {
     const bank = await makeTestBank();
     const twin = new BasicPreset(bank);
     twin.name = bank.presets[0].name;
@@ -166,7 +167,6 @@ test("copyFrom keeps the bank the same", async () => {
     twin.createZone(bank.instruments[1]);
     bank.addPresets([twin]);
     const copy = BasicSoundBank.copyFrom(bank);
-    // Every preset is copied, even when names repeat
     expect(copy.presets).toHaveLength(bank.presets.length);
     // The copy has the order of the presets, so only the size is the same
     expect(
