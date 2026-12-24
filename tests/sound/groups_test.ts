@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { MIDIControllers, MIDIMessageTypes, MIDIUtils } from "../../src";
 import { DelayMemory } from "../../src/synthesizer/audio_engine/effects/dsp/delay_memory";
 import { GS_EFFECT_LIST } from "../../src/synthesizer/audio_engine/effects/gs/implementation/dsp/effect_list";
+import { XG_EFFECT_TYPES } from "../../src/synthesizer/audio_engine/effects/xg/implementation/dsp/effect_list";
 import {
     EFFECTS_OFF,
     getRenderSettings,
@@ -105,6 +106,24 @@ test("a song plays every GS insertion effect", () => {
         (Effect) => new Effect(44_100, new DelayMemory()).type
     );
     expect(getMissing(types, new Set(played))).toEqual([]);
+});
+
+test("a song plays every XG effect", () => {
+    const played = messages
+        .filter(
+            (m) =>
+                m.type === "XG Reverb Param" ||
+                m.type === "XG Chorus Param" ||
+                m.type === "XG Variation Param" ||
+                m.type === "XG Insertion Param"
+        )
+        .filter((m) => m.parameter === "type")
+        .map((m) => m.value);
+    // The blocks share most types, so one of them is enough
+    const types = Object.values(XG_EFFECT_TYPES).flatMap((block) => [
+        ...block.keys()
+    ]);
+    expect(getMissing([...new Set(types)], new Set(played))).toEqual([]);
 });
 
 test.each(Object.keys(EFFECTS_OFF) as SoundEffect[])(

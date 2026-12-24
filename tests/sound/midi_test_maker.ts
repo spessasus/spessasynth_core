@@ -72,6 +72,11 @@ class EFXTest {
     }
 }
 
+/**
+ * A change of an effect parameter, with its name for the text event.
+ */
+type EffectChange = readonly [parameter: number, value: number, name: string];
+
 interface MIDITestOptions {
     startTicks: number;
     timeDivision: number;
@@ -247,7 +252,7 @@ export class MIDITestMaker extends MIDIBuilder {
     }
 
     /**
-     * Plays a riff through an insertion effect, then a chord after each change of a parameter.
+     * Plays a riff through a GS insertion effect, then a chord after each change of a parameter.
      * @param typeMSB The first byte of the type.
      * @param typeLSB The second byte of the type.
      * @param name The name of the effect.
@@ -257,17 +262,38 @@ export class MIDITestMaker extends MIDIBuilder {
         typeMSB: number,
         typeLSB: number,
         name: string,
-        changes: [parameter: number, value: number, name: string][]
+        changes: EffectChange[]
     ) {
         this.text(name);
         const efx = this.efx(typeMSB, typeLSB);
-        this.riff();
-        for (const [parameter, value, change] of changes) {
-            this.text(`${name}, ${change}`);
-            efx.setParam(parameter, value);
-            this.chord();
-        }
-        return this;
+        return this.playChanges(name, changes, (parameter, value) =>
+            efx.setParam(parameter, value)
+        );
+    }
+
+    /**
+     * Plays a riff through the XG variation effect, then a chord after each change of a parameter.
+     * @param typeMSB The first byte of the type.
+     * @param typeLSB The second byte of the type.
+     * @param name The name of the effect.
+     * @param changes The changes, one on top of the other: the number of the parameter (1 to 16), its value and a name.
+     */
+    public playVariation(
+        typeMSB: number,
+        typeLSB: number,
+        name: string,
+        changes: EffectChange[]
+    ) {
+        this.text(name).xg(0x02, 0x01, 0x40, [typeMSB, typeLSB]);
+        return this.playChanges(name, changes, (parameter, value) =>
+            // The first 10 have two bytes, the others one
+            parameter <= 10
+                ? this.xg(0x02, 0x01, 0x40 + 2 * parameter, [
+                      value >> 7,
+                      value & 0x7f
+                  ])
+                : this.xg(0x02, 0x01, 0x65 + parameter, [value])
+        );
     }
 
     public sweepGS(
@@ -475,6 +501,20 @@ export class MIDITestMaker extends MIDIBuilder {
         // Wait a little
         this.wait(960).cc(1, 1);
         this.flush();
+        return this;
+    }
+
+    private playChanges(
+        name: string,
+        changes: EffectChange[],
+        set: (parameter: number, value: number) => void
+    ) {
+        this.riff();
+        for (const [parameter, value, change] of changes) {
+            this.text(`${name}, ${change}`);
+            set(parameter, value);
+            this.chord();
+        }
         return this;
     }
 }
