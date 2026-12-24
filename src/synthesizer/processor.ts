@@ -618,12 +618,6 @@ export class SpessaSynthProcessor {
      */
     private readonly xgInsertionBufferR;
     /**
-     * Last time the priorities were assigned.
-     * Used to prevent assigning priorities multiple times when more than one voice is triggered during a quantum.
-     * @internal
-     */
-    private lastPriorityAssignmentTime = 0;
-    /**
      * Synth's event queue from the main thread
      */
     private eventQueue: {
@@ -998,42 +992,55 @@ export class SpessaSynthProcessor {
 
     /**
      * Assigns the first available voice for use.
-     * If none available, will assign priorities.
+     * If none is available, it takes the least important one.
      * @internal
      */
     public assignVoice() {
-        for (let i = 0; i < this.systemParameters.voiceCap; i++) {
+        const cap = this.systemParameters.voiceCap;
+        for (let i = 0; i < cap; i++) {
             const v = this.voices[i];
-            if (!v.isActive) {
-                // Prevent this voice from being stolen
-                v.priority = Infinity;
-                return v;
-            }
+            if (!v.isActive) return v;
         }
-        // No match, assign priorities
         if (this.systemParameters.autoAllocateVoices) {
             SpessaLog.info(
-                `%cAllocating a new voice, total count %c${this.systemParameters.voiceCap + 1}.`,
+                `%cAllocating a new voice, total count %c${cap + 1}.`,
                 ConsoleColors.info,
                 ConsoleColors.value
             );
-            // Allocate a new voice and return it
-            this.allocateNewVoices(1);
-            const v = this.voices[this.voices.length - 1];
+            // Allocate a new voice and return it. A limit that was lowered before left some above it
+            if (cap === this.voices.length) this.allocateNewVoices(1);
             // @ts-expect-error Setter here, readonly for consumers
             this.systemParameters.voiceCap++;
-            // Prevent this voice from being stolen
-            v.priority = Infinity;
-            return v;
+            return this.voices[cap];
         }
-        this.assignVoicePriorities();
-        let lowest = this.voices[0];
-        for (let i = 0; i < this.systemParameters.voiceCap; i++) {
-            const v = this.voices[i];
-            if (v.priority < lowest.priority) lowest = v;
+        SpessaLog.info(
+            "%cPolyphony exceeded, stealing a voice",
+            ConsoleColors.warn
+        );
+        let leastImportant = this.voices[0];
+        let lowestPriority = Infinity;
+        for (let i = 0; i < cap; i++) {
+            const voice = this.voices[i];
+            // The new notes would count as silent and steal each other's voices
+            if (voice.startTime === this.currentTime) continue;
+            // Less velocity = less important
+            let priority = voice.velocity / 25; // Map to 0-5
+            // Drums are important
+            if (this.midiChannels[voice.channel].drumChannel) priority += 5;
+            // Released voices aren't, even if their note off came just now
+            if (this.currentTime >= voice.releaseStartTime) priority -= 5;
+            // The newer, more important
+            // Decay 2 (SFe) and sustain count the same, so a sustaining voice ranks as it always did
+            priority -= Math.min(4, voice.volEnv.state);
+            priority -= voice.volEnv.attenuationCb / 200;
+            if (!(priority < lowestPriority)) {
+                continue;
+            }
+
+            leastImportant = voice;
+            lowestPriority = priority;
         }
-        lowest.priority = Infinity;
-        return lowest;
+        return leastImportant;
     }
 
     /**
@@ -2649,39 +2656,6 @@ export class SpessaSynthProcessor {
             ConsoleColors.info
         );
         while (this.midiChannels.length < needed) this.createMIDIChannel();
-    }
-
-    /**
-     * Assigns priorities to the voices.
-     * Gets the priority of a voice based on its channel and state.
-     * Higher priority means the voice is more important and should be kept longer.
-     */
-    private assignVoicePriorities() {
-        if (this.lastPriorityAssignmentTime === this.currentTime) return;
-        SpessaLog.info(
-            "%cPolyphony exceeded, stealing voices",
-            ConsoleColors.warn
-        );
-        this.lastPriorityAssignmentTime = this.currentTime;
-        const cap = this.systemParameters.voiceCap;
-        for (let i = 0; i < cap; i++) {
-            const voice = this.voices[i];
-            voice.priority = 0;
-            if (this.midiChannels[voice.channel].drumChannel) {
-                // Important
-                voice.priority += 5;
-            }
-            if (voice.isInRelease) {
-                // Not important
-                voice.priority -= 5;
-            }
-            // Less velocity = less important
-            voice.priority += voice.velocity / 25; // Map to 0-5
-            // The newer, more important
-            // Decay 2 (SFe) and sustain count the same, so a sustaining voice ranks as it always did
-            voice.priority -= Math.min(4, voice.volEnv.state);
-            voice.priority -= voice.volEnv.attenuationCb / 200;
-        }
     }
 
     private updatePresetList(resetSynth: boolean) {

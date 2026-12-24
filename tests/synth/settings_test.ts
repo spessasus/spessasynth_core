@@ -347,6 +347,37 @@ describe("the voice limit", () => {
         expect(count(synth, 69, 71)).toBe(3);
     });
 
+    test("can go down before autoAllocateVoices is on", () => {
+        const synth = synthWith(sine);
+        synthSetting("voiceCap", 2)(synth);
+        synthSetting("autoAllocateVoices", true)(synth);
+        expect(count(synth, 60, 62, 64, 65)).toBe(4);
+    });
+
+    // The keys that sound after both groups of notes, with room for four. A negative key ends its note
+    const soundingAfter = (first: number[], second: number[]) => {
+        const synth = synthWith(slowRelease);
+        synthSetting("voiceCap", 4)(synth);
+        for (const keys of [first, second]) {
+            for (const key of keys)
+                if (key < 0) synth.noteOff(0, -key);
+                else synth.noteOn(0, key, 100);
+            renderFor(synth, 0.05);
+        }
+        const active = synth.voices.filter((v) => v.isActive);
+        return new Set(active.map((v) => v.midiNote));
+    };
+
+    test("leaves a new chord whole", () => {
+        const chord = [72, 76, 79, 84];
+        expect(soundingAfter([60, 62], chord)).toEqual(new Set(chord));
+    });
+
+    test("takes the notes that end at the same moment first", () => {
+        const sounding = soundingAfter([60, 62, 64, 65], [-65, 72, -64, 76]);
+        expect(sounding).toEqual(new Set([60, 62, 72, 76]));
+    });
+
     const { voiceCap } = DEFAULT_GLOBAL_SYSTEM_PARAMETERS;
 
     test.each([

@@ -108,11 +108,6 @@ export class Voice {
     public readonly volEnv;
 
     /**
-     * Priority of the voice. Used for stealing.
-     */
-    public priority = 0;
-
-    /**
      * If the voice is currently active.
      * If not, it can be used.
      */
