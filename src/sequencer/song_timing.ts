@@ -1,7 +1,6 @@
 import type { BasicMIDI } from "../midi/basic_midi";
 import { MIDIMessageTypes } from "../midi/enums";
 import { getTempo } from "../midi/midi_tools/midi_utils";
-import { SpessaLog } from "../utils/loggin";
 
 /**
  * The event times and stop indexes of the loaded song.
@@ -60,8 +59,7 @@ export class SongTiming {
             this.times = new Float64Array(
                 Math.max(timeline.length, this.times.length * 2)
             );
-        const defaultTick = 60 / (120 * timeDivision);
-        let oneTickToSeconds = defaultTick;
+        let oneTickToSeconds = 60 / (120 * timeDivision);
         let time = 0;
         let lastTicks = 0;
         for (let i = 0; i < timeline.length; i++) {
@@ -70,11 +68,8 @@ export class SongTiming {
             time += oneTickToSeconds * (event.ticks - lastTicks);
             lastTicks = event.ticks;
             this.times[i] = time;
-            if (event.statusByte !== MIDIMessageTypes.setTempo) continue;
-            oneTickToSeconds = 60 / (getTempo(event) * timeDivision);
-            if (oneTickToSeconds !== 0) continue;
-            oneTickToSeconds = defaultTick;
-            SpessaLog.info("invalid tempo! falling back to 120 BPM");
+            if (event.statusByte === MIDIMessageTypes.setTempo)
+                oneTickToSeconds = 60 / (getTempo(event) * timeDivision);
         }
         this.endIndex = this.firstIndexAfterTick(midi.lastVoiceEventTick);
         this.loopStart = -1;

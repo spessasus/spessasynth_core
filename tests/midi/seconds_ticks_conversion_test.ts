@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { MIDIBuilder, MIDIMessageTypes } from "../../src";
+import { makeSequencer, playFor } from "../utils/run_sequencer";
 
 const LOOP_END = 4321;
 
@@ -30,6 +31,23 @@ test("the time follows the tempo changes", () => {
     // One beat at 60 BPM, then half a beat at 240 BPM
     expect(midi.midiTicksToSeconds(480)).toBeCloseTo(1, 10);
     expect(midi.midiTicksToSeconds(720)).toBeCloseTo(1.125, 10);
+});
+
+test("a tempo of 0 counts as 120 BPM, also for the note times and the sequencer", () => {
+    const midi = new MIDIBuilder({ timeDivision: 480, initialTempo: 60 });
+    midi.addEvent(480, 0, MIDIMessageTypes.setTempo, [0, 0, 0]);
+    midi.noteOn(960, 0, 0, 60, 100);
+    midi.noteOff(1440, 0, 0, 60);
+    midi.flush();
+    // One beat at 60 BPM, then two at 120
+    expect(midi.duration).toBe(2);
+    expect(midi.getNoteTimes()[0]).toEqual([
+        { midiNote: 60, start: 1.5, length: 0.5, velocity: 100 }
+    ]);
+    const seq = makeSequencer(midi);
+    seq.play();
+    playFor(seq, 10);
+    expect(seq.synth.currentTime).toBeNear(2, 0.01);
 });
 
 test("the loop is read", () => {

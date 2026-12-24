@@ -123,14 +123,14 @@ export function systemOf(syx: MIDIMessage): MIDISystem {
 /**
  * Reads the tempo of a Set Tempo meta message.
  * @param message The message.
- * @returns The tempo in beats per minute (BPM). It's `Infinity` for an invalid message with a beat length of zero.
+ * @returns The tempo in beats per minute (BPM). An invalid message with a beat length of zero counts as 120 BPM.
  * @throws If it is not a Set Tempo message.
  */
 export function getTempo(message: MIDIMessage) {
     if (message.statusByte !== MIDIMessageTypes.setTempo)
         throw new Error("Not a Set Tempo message.");
     // The message has the length of a beat in microseconds
-    return 60_000_000 / readBigEndian(message.data, 3);
+    return 60_000_000 / (readBigEndian(message.data, 3) || 500_000);
 }
 
 /**
