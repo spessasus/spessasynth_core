@@ -90,35 +90,27 @@ function dropPortEvents(m: MIDIBuilder) {
             m.tracks[1].deleteEvent(i);
 }
 
-// The presets the notes play, as "part:preset" in playing order.
-// With the state, also the part's drum flag, MIDI parameters and the drum parameters of the key.
-// The sound controllers are in it too (70-79, where the NRPN part parameters land).
-function playedPresets(
-    mid: BasicMIDI,
-    main: BasicSoundBank,
-    withState = false
-) {
+// Plays a song and returns the preset of each note as "part:preset", in playing order.
+// The state of the part at each note is its drum flag, its MIDI parameters, its sound controllers
+// (70-79, where the NRPN part parameters land) and the drum parameters of the key
+function play(mid: BasicMIDI, main: BasicSoundBank) {
     const synth = new SpessaSynthProcessor(11_025, {
         effectsEnabled: false,
         maxBufferSize: 1024
     });
     synth.soundBankManager.addSoundBank(main, "main");
-    const played = new Array<string>();
+    const presets = new Array<string>();
+    const states = new Array<string>();
     const original = synth.getVoices.bind(synth);
     synth.getVoices = (channel, midiNote, velocity) => {
         const part = synth.midiChannels[channel];
-        const name = `${channel}:${part.preset?.name ?? "none"}`;
-        if (!withState) {
-            played.push(name);
-            return original(channel, midiNote, velocity);
-        }
-        const parameters = part.midiParameters;
+        presets.push(`${channel}:${part.preset?.name ?? "none"}`);
         const sound = Array.from(
             part.midiControllers.slice(70, 80),
             (v) => v >> 7
         );
-        played.push(
-            `${name} ${part.drumChannel} ${JSON.stringify(parameters)} ${sound.join(",")} ${JSON.stringify(part.drumParams[midiNote])}`
+        states.push(
+            `${part.drumChannel} ${JSON.stringify(part.midiParameters)} ${sound.join(",")} ${JSON.stringify(part.drumParams[midiNote])}`
         );
         return original(channel, midiNote, velocity);
     };
@@ -133,8 +125,11 @@ function playedPresets(
         if (seq.paused) break;
         synth.process(l, r, 0, 1024);
     }
-    return played;
+    return { presets, states };
 }
+
+const playedPresets = (mid: BasicMIDI, main: BasicSoundBank) =>
+    play(mid, main).presets;
 
 // The written file plays the same presets as the original file with the bank as its main bank
 function checkPlays(
@@ -144,20 +139,19 @@ function checkPlays(
     embedded = bank,
     main = decoy
 ) {
-    const before = playedPresets(parse(m), embedded);
-    const after = playedPresets(out, main);
+    const before = play(parse(m), embedded);
+    const after = play(out, main);
     check(
-        before.length > 0 && before.join(", ") === after.join(", "),
+        before.presets.length > 0 &&
+            before.presets.join(", ") === after.presets.join(", "),
         `${name}: plays the same presets from the embedded bank`,
-        `expected [${before.join(", ")}], got [${after.join(", ")}]`
+        `expected [${before.presets.join(", ")}], got [${after.presets.join(", ")}]`
     );
-    const stateBefore = playedPresets(parse(m), embedded, true);
-    const stateAfter = playedPresets(out, main, true);
-    const differs = stateBefore.findIndex((v, i) => v !== stateAfter[i]);
+    const differs = before.states.findIndex((v, i) => v !== after.states[i]);
     check(
-        differs === -1 && stateBefore.length === stateAfter.length,
+        differs === -1 && before.states.length === after.states.length,
         `${name}: keeps the drum flag, the MIDI parameters and the drum parameters`,
-        `expected ${stateBefore[differs]}, got ${stateAfter[differs]}`
+        `expected ${before.presets[differs]} ${before.states[differs]}, got ${after.states[differs]}`
     );
 }
 
@@ -982,12 +976,8 @@ for (const variant of ["two F7", "bad checksum"]) {
     m.noteOn(20, 1, 1, 60, 100);
     m.noteOff(100, 1, 1, 60);
     const out = writeAndRead(m);
-    const before = playedPresets(parse(m), bank, true).map((v) =>
-        v.slice(v.search(/ (true|false) \{/))
-    );
-    const after = playedPresets(out, decoy, true).map((v) =>
-        v.slice(v.search(/ (true|false) \{/))
-    );
+    const before = play(parse(m), bank).states;
+    const after = play(out, decoy).states;
     check(
         before.join(", ") === after.join(", "),
         "xg kit class: the part keeps its drum setup",

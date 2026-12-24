@@ -154,13 +154,14 @@ export function render(
     const input = getInput(rate);
     const levels = new Float64Array(Math.ceil((seconds * rate) / QUANTUM));
     let peak = 0;
-    let silence = 0;
+    let loudest = 0;
+    let quiet = 0;
     const left = new Float32Array(QUANTUM);
     const right = new Float32Array(QUANTUM);
     const outputLeft = new Float32Array(QUANTUM);
     const outputRight = new Float32Array(QUANTUM);
-    // The longest delay is 1.5 seconds, so nothing comes after 2 seconds of silence
-    for (let n = 0; n < levels.length && silence < 2 * rate; n++) {
+    // The longest delay is 1.5 seconds, so nothing loud comes after 2 quiet seconds
+    for (let n = 0; n < levels.length && quiet < 2 * rate; n++) {
         const start = n * QUANTUM;
         for (let i = 0; i < QUANTUM; i++) {
             const plays = (start + i) / rate < playSeconds;
@@ -181,8 +182,8 @@ export function render(
             if (!(top <= peak)) peak = top;
         }
         levels[n] = Math.sqrt(energy / (2 * QUANTUM));
-        const isSilent = start > playSeconds * rate && energy < 1e-12;
-        silence = isSilent ? silence + QUANTUM : 0;
+        if (start < playSeconds * rate) loudest = Math.max(loudest, levels[n]);
+        else quiet = levels[n] <= 0.01 * loudest ? quiet + QUANTUM : 0;
     }
     return {
         peak,
