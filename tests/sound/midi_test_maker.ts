@@ -261,6 +261,20 @@ export class MIDITestMaker extends MIDIBuilder {
     }
 
     /**
+     * Plays a note on channel 1 and the same or another one on channel 2, one second at 120 BPM.
+     * Two notes with the same pitch add up. If one of them is only a few cents off, they beat.
+     * So the loudness shows every change of the pitch on channel 1, as long as channel 2 stays as it is.
+     * @param key The key on channel 1.
+     * @param otherKey The key on channel 2.
+     */
+    public playPair(key = 60, otherKey = key) {
+        this.switchChannel(1).noteOn(otherKey, 100);
+        this.switchChannel(0).note(key, 100, 720);
+        this.switchChannel(1).noteOff(otherKey);
+        return this.switchChannel(0).wait(240);
+    }
+
+    /**
      * Plays a riff through a GS insertion effect, then a chord after each change of a parameter.
      * @param typeMSB The first byte of the type.
      * @param typeLSB The second byte of the type.
@@ -495,17 +509,33 @@ export class MIDITestMaker extends MIDIBuilder {
     }
 
     /**
+     * Value is 7-bit only
      * @param nrpn
      * @param value 7-bit only
-     * @param fine The LSB of the value, 7-bit too.
      */
-    public nrpn(nrpn: number, value: number, fine = 0) {
+    public nrpn(nrpn: number, value: number) {
         this.nonRegisteredParameter(
             this.ticks,
             0,
             this.channel,
             nrpn,
-            (value << 7) | fine
+            value << 7
+        );
+        return this;
+    }
+
+    /**
+     * Sends an NRPN with a 14-bit value that counts from the center, like those of the AWE32 and of SoundFont 2.
+     * @param nrpn The number of the parameter.
+     * @param offset The distance from the center, -8192 to 8191.
+     */
+    public nrpnOffset(nrpn: number, offset: number) {
+        this.nonRegisteredParameter(
+            this.ticks,
+            0,
+            this.channel,
+            nrpn,
+            8192 + offset
         );
         return this;
     }

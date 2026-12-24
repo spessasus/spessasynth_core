@@ -25,4 +25,5 @@ It looks at 9 frequency bands of both channels, four times a second. Differences
 - GitHub does the same for each group in the `Sound` jobs, against the target branch of a pull request or the last push.
   A red one only means that the sound changed. The table and the WAV files are on the page of the run.
 - A new song is one more file in a group. The first run stores its loudness.
+  With `export const customVibrato = true` it plays with the synthesizer's own vibrato, which is off by default.
 - A new group is a folder with songs, a line in `sound/groups.ts` that says which effects its songs play with, and a `<group>_test.ts`.

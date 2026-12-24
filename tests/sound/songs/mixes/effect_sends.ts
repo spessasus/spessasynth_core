@@ -75,13 +75,13 @@ const playSends = (system: "gs" | "xg") => {
 
 playSends("gs");
 
-// The AWE32 sends are 0 to 255, counted from the center of the data entry
+// The AWE32 sends are 0 to 255
 for (const [nrpn, name] of [
     [25, "chorus"],
     [26, "reverb"]
 ] as const) {
-    test.text(`AWE32 NRPN, ${name}`).nrpn((127 << 7) | nrpn, 65, 127);
-    play(60).nrpn((127 << 7) | nrpn, 64);
+    test.text(`AWE32 NRPN, ${name}`).nrpnOffset((127 << 7) | nrpn, 255);
+    play(60).nrpnOffset((127 << 7) | nrpn, 0);
 }
 
 test.reset("xg");

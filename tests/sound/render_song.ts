@@ -20,6 +20,10 @@ export interface RenderSettings {
      * The system parameters to turn on after these messages, such as `gsReverbLock`.
      */
     locks: Extract<keyof GlobalSystemParameter, `${string}Lock`>[];
+    /**
+     * If the vibrato NRPNs control the synthesizer's own vibrato. No MIDI message can turn that on.
+     */
+    customVibrato?: boolean;
 }
 
 /**
@@ -41,6 +45,7 @@ export async function renderSong(
     synth.soundBankManager.addSoundBank(bank, "test");
     for (const message of settings.messages) synth.systemExclusive(message);
     for (const lock of settings.locks) synth.setSystemParameter(lock, true);
+    if (settings.customVibrato) synth.setSystemParameter("customVibrato", true);
 
     const sequencer = new SpessaSynthSequencer(synth);
     // So the time in the sound is the time in the song

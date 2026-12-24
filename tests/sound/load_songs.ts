@@ -6,6 +6,14 @@ import { getRenderSettings, SOUND_GROUPS, type SoundGroup } from "./groups";
 import type { Cue } from "./loudness";
 import type { MIDITestMaker } from "./midi_test_maker";
 
+/**
+ * What a song file exports.
+ */
+interface SongFile {
+    song: MIDITestMaker;
+    customVibrato?: boolean;
+}
+
 function getCues(song: BasicMIDI): Cue[] {
     const decoder = new TextDecoder();
     return song.tracks
@@ -26,13 +34,13 @@ export async function loadSongs(group: SoundGroup) {
     const settings = getRenderSettings(SOUND_GROUPS[group]);
     return Promise.all(
         readdirSync(folder).map(async (file) => {
-            const { song } = (await import(
+            const { song, customVibrato } = (await import(
                 pathToFileURL(path.join(folder, file)).href
-            )) as { song: MIDITestMaker };
+            )) as SongFile;
             return {
                 name: path.basename(file, ".ts"),
                 song,
-                settings,
+                settings: { ...settings, customVibrato },
                 cues: getCues(song)
             };
         })
