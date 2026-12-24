@@ -19,7 +19,7 @@ import type { IndexedByteArray } from "../../utils/indexed_array";
 import { ModulatorSource } from "./modulator_source";
 import type { SoundFontWriteIndexes } from "../soundfont/write/types";
 import { CustomCurve, type CustomCurveUser } from "./custom_curve";
-import { type ModulatorCurve, SOURCE_VALUE_7_BIT } from "./modulator_curve";
+import type { ModulatorCurve } from "./modulator_curve";
 
 /**
  * Modulators.ts
@@ -501,7 +501,7 @@ const defaultSoundFont2Modulators = [
 // The points are (CC value, y), each CC value at its source value (SFe 4.0, section 7.3)
 const getCurve = (name: string, points: [number, number][]) =>
     new CustomCurve(
-        points.map(([cc, y]) => ({ x: SOURCE_VALUE_7_BIT[cc], y })),
+        points.map(([cc, y]) => ({ x: cc * 128, y })),
         name
     );
 

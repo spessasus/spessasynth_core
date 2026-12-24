@@ -45,9 +45,9 @@ export type CustomCurveUser = BasicInstrument | BasicPreset | BasicSoundBank;
  */
 export interface CustomCurvePoint {
     /**
-     * The source value, 0 to 16,384, after the center-max mapping of SFe 4.0, section 7.2.
-     * A 7-bit value `v` up to 64 is at `v * 128`, above it at `round(8192 + 8192 * (v - 64) / 63)`, so 127 is 16,384.
-     * A 14-bit value `w` up to 8192 is at `w`, above it at `round(8192 + 8192 * (w - 8192) / 8191)`.
+     * The source value, 0 to 16,384 (SFe 4.0, section 7.2.1).
+     * A 7-bit value `v` is at `v * 128`, so 64 is the center (8192) and 127 is at 16,256. A 14-bit value is used as it is.
+     * The No Controller source is at 16,384, and so is a value of 0 when the direction is negative.
      */
     x: number;
     /**
@@ -338,7 +338,7 @@ export class CustomCurve extends ModulatorCurve {
      * @internal
      */
     public getValue(raw: number, isBipolar: boolean, isNegative: boolean) {
-        // The reversed value is 16384 - x like the SF2 curves, so 64 stays the center
+        // The reversed value is 16384 - x, so 64 stays the center
         const x = isNegative ? 16_384 - raw : raw;
         const y = this.getY(x);
         // Rounded to a float like the built-in curve tables
@@ -362,9 +362,5 @@ export class CustomCurve extends ModulatorCurve {
             writeWord(data, this.data[START_SIZE + i]);
             writeWord(data, this.data[START_SIZE + count + i]);
         }
-    }
-
-    protected evaluate(value: number, isBipolar: boolean) {
-        return this.getValue(Math.round(value * 16_384), isBipolar, false);
     }
 }

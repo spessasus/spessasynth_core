@@ -67,11 +67,12 @@ describe("reading an SF2 file", () => {
 
     test("turns the default modulator off", () => {
         const synth = synthWith(bank);
-        synth.controllerChange(0, filterResonance, 127);
+        // 32 of 64 steps above the center, so half of both modulators
+        synth.controllerChange(0, filterResonance, 96);
         synth.noteOn(0, 60, 100);
         const [voice] = voicesOf(synth, 60);
         expect(voice.modulatedGenerators[filterQOffset]).toBe(0);
-        expect(voice.modulatedGenerators[initialFilterQ]).toBe(400);
+        expect(voice.modulatedGenerators[initialFilterQ]).toBe(200);
     });
 
     // The next reader adds it again

@@ -97,8 +97,8 @@ describe("a new bank", () => {
 test("the curve of the attack time is in the middle at CC 69 and ends at CC 127", () => {
     const [curve] = new BasicSoundBank().customCurves;
     expect(curve.name).toBe("Attack time");
-    expect(curve.points).toContainEqual({ x: 8842, y: 8192 });
-    expect(curve.points.at(-1)!.x).toBe(16_384);
+    expect(curve.points).toContainEqual({ x: 128 * 69, y: 8192 });
+    expect(curve.points.at(-1)!.x).toBe(128 * 127);
 });
 
 describe("the standard list", () => {

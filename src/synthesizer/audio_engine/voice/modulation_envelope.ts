@@ -1,11 +1,9 @@
 import { rawTimecentsToSeconds } from "./unit_converter";
-import { ModulatorCurve } from "../../../soundbank/basic_soundbank/modulator_curve";
 import { type Voice } from "./voice";
 import {
     type GeneratorType,
     GeneratorTypes
 } from "../../../soundbank/basic_soundbank/generator_types";
-import { ModulatorCurveTypes } from "../../../soundbank/enums";
 
 /**
  * Modulation_envelope.ts
@@ -15,12 +13,10 @@ const MODENV_PEAK = 1;
 
 // 1000 should be precise enough
 const CONVEX_ATTACK = new Float32Array(1000);
-// Unipolar positive
-const convexTable = ModulatorCurve.fromType(ModulatorCurveTypes.convex)
-    .tables[0];
 for (let i = 0; i < CONVEX_ATTACK.length; i++) {
     // This makes the db linear (I think)
-    CONVEX_ATTACK[i] = convexTable[Math.trunc((i / 1000) * 16_384)];
+    // The convex curve of the modulators is not used here, as it stops at 127/128 (SFe 4.0, section 8.1.6)
+    CONVEX_ATTACK[i] = Math.max(0, 1 + (5 / 12) * Math.log10(i / 1000));
 }
 
 /**

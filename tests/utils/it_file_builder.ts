@@ -1,18 +1,22 @@
+// First channel: the note C-5 with sample 1
+const ONE_NOTE = [0x81, 3, 60, 1];
+
 /**
  * Builds an Impulse Tracker module in sample mode. It has one looped square wave at volume 40 of 64,
  * and a pattern of 64 rows that plays it once.
+ * @param rows The packed first rows of the pattern, without the zero at their end.
+ * @param pan The pan of all channels, from 0 (left) to 64 (right).
+ * @param sampleLength The length of the square wave in sample points, it has 64 in each period.
  */
-export function buildITFile() {
+export function buildITFile(rows = [ONE_NOTE], pan = 32, sampleLength = 64) {
     const packedPattern = [
-        // First channel: the note C-5 with sample 1
-        0x81,
-        3,
-        60,
-        1,
-        // The end of each row
-        ...new Array<number>(64).fill(0)
+        // Each row ends with a zero
+        ...rows.flatMap((row) => [...row, 0]),
+        ...new Array<number>(64 - rows.length).fill(0)
     ];
-    const wave = Array.from({ length: 64 }, (_, i) => (i < 32 ? 0x40 : 0xc0));
+    const wave = Array.from({ length: sampleLength }, (_, i) =>
+        i % 64 < 32 ? 0x40 : 0xc0
+    );
 
     // The parts follow each other
     const orders = 0xc0;
@@ -38,8 +42,8 @@ export function buildITFile() {
     view.setUint16(0x2c, 9, true);
     // Global volume, mix volume, speed, tempo and pan separation
     file.set([128, 48, 6, 125, 128], 0x30);
-    // All channels in the middle at full volume
-    file.fill(32, 0x40, 0x80);
+    // All channels at full volume
+    file.fill(pan, 0x40, 0x80);
     file.fill(64, 0x80, 0xc0);
     // The first pattern, then the end
     file.set([0, 255], orders);

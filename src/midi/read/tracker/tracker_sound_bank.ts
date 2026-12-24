@@ -11,20 +11,17 @@ import {
 import { Modulator } from "../../../soundbank/basic_soundbank/modulator";
 import { ModulatorSource } from "../../../soundbank/basic_soundbank/modulator_source";
 import { ModulatorCurveTypes } from "../../../soundbank/enums";
-import type { MIDIController } from "../../enums";
+import { type MIDIController, MIDIControllers } from "../../enums";
 import {
     FILTER_CUTOFF_CC,
-    FILTER_CUTOFF_EXTRA_CC,
+    FILTER_CUTOFF_FINE_CC,
     FILTER_CUTOFF_RANGE,
     FILTER_RESONANCE_CC,
-    FILTER_RESONANCE_EXTRA_CC,
+    FILTER_RESONANCE_FINE_CC,
     FILTER_RESONANCE_RANGE,
     OFFSET_COARSE_CC,
-    OFFSET_COARSE_EXTRA_CC,
     OFFSET_FINE_CC,
-    OFFSET_FINE_EXTRA_CC,
-    OFFSET_FINEST_CC,
-    OFFSET_FINEST_EXTRA_CC
+    OFFSET_FINEST_CC
 } from "./tracker_midi_track";
 import {
     type TrackerLoopType,
@@ -37,36 +34,26 @@ import {
 const modulator = (
     cc: MIDIController,
     destination: GeneratorType,
-    amount: number
+    amount: number,
+    isBipolar = false
 ) =>
     new Modulator(
-        new ModulatorSource(cc, ModulatorCurveTypes.linear, true),
+        new ModulatorSource(cc, ModulatorCurveTypes.linear, true, isBipolar),
         new ModulatorSource(),
         destination,
         amount,
         0
     );
-// Both controllers of a pair (see OFFSET_FINE_EXTRA_CC) get the same modulator
-const pair = (
+// The modulators of a 14-bit value, where the low bits are worth 1/128 of the high ones.
+// The amounts are multiples of 128, so the smaller one is whole as the file stores it
+const modulators14 = (
     cc: MIDIController,
-    extra: MIDIController,
+    fine: MIDIController,
     destination: GeneratorType,
     amount: number
 ) => [
     modulator(cc, destination, amount),
-    modulator(extra, destination, amount)
-];
-// A 14-bit pair and its LSB, which is worth 1/128 of the pair.
-// The amounts are multiples of 128, so the LSB amount is whole as the file stores it.
-// The LSB is sent alone, so above 64 it is only close to linear (under a cent of cutoff)
-const pair14 = (
-    cc: MIDIController,
-    extra: MIDIController,
-    destination: GeneratorType,
-    amount: number
-) => [
-    ...pair(cc, extra, destination, amount),
-    modulator((cc + 32) as MIDIController, destination, amount / 128)
+    modulator(fine, destination, amount / 128)
 ];
 
 /**
@@ -316,47 +303,38 @@ export class TrackerSampleBank {
             // The sample offset controllers modulate the sample start.
             // The largest amount, each step is 255.99 sample points.
             // The synthesizer truncates the result, so offsets land one sample point early
-            ...pair(
-                OFFSET_FINE_CC,
-                OFFSET_FINE_EXTRA_CC,
-                GeneratorTypes.startAddrsOffset,
-                32_767
-            ),
+            modulator(OFFSET_FINE_CC, GeneratorTypes.startAddrsOffset, 32_767),
             // 2 sample points per step
-            ...pair(
-                OFFSET_FINEST_CC,
-                OFFSET_FINEST_EXTRA_CC,
-                GeneratorTypes.startAddrsOffset,
-                256
-            ),
-            // Slightly above 128 so the truncated result is exactly the controller value
-            ...pair(
+            modulator(OFFSET_FINEST_CC, GeneratorTypes.startAddrsOffset, 256),
+            modulator(
                 OFFSET_COARSE_CC,
-                OFFSET_COARSE_EXTRA_CC,
                 GeneratorTypes.startAddrsCoarseOffset,
-                129
+                128
             ),
             // The resonant filter, zero leaves it open
-            ...pair14(
+            ...modulators14(
                 FILTER_CUTOFF_CC,
-                FILTER_CUTOFF_EXTRA_CC,
+                FILTER_CUTOFF_FINE_CC,
                 GeneratorTypes.initialFilterFc,
                 -FILTER_CUTOFF_RANGE
             ),
-            ...pair14(
+            ...modulators14(
                 FILTER_RESONANCE_CC,
-                FILTER_RESONANCE_EXTRA_CC,
+                FILTER_RESONANCE_FINE_CC,
                 GeneratorTypes.initialFilterQ,
                 FILTER_RESONANCE_RANGE
             ),
             // The synthesizer lowers the gain by half of the resonance, trackers do not.
             // The gain generator is SFe only, a negative attenuation would stop at 0
-            ...pair14(
+            ...modulators14(
                 FILTER_RESONANCE_CC,
-                FILTER_RESONANCE_EXTRA_CC,
+                FILTER_RESONANCE_FINE_CC,
                 GeneratorTypes.gain,
                 FILTER_RESONANCE_RANGE / 2
-            )
+            ),
+            // Replaces the default one, which ends just before the right side at 127.
+            // This one is completely left at 1 and completely right at 127
+            modulator(MIDIControllers.pan, GeneratorTypes.pan, 508, true)
         ];
 
         for (const [preset, layout] of this.layouts.entries()) {

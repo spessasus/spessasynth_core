@@ -6,7 +6,6 @@ import {
     MatrixSources,
     MIDIControllers
 } from "../../../midi/enums";
-import { SOURCE_VALUE_14_BIT } from "../../../soundbank/basic_soundbank/modulator_curve";
 
 const SOURCE_COUNT = 6;
 export const MATRIX_DESTINATION_COUNT = 11;
@@ -16,6 +15,10 @@ export const MATRIX_DESTINATION_COUNT = 11;
 export const MATRIX_CHANNEL_ROW = 128 * MATRIX_DESTINATION_COUNT;
 
 const D = MatrixDestinations;
+
+// Exactly -1 and +1 at the ends. The center is 8192, so there is one step less above it
+const wheelPosition = (pitchWheel: number) =>
+    (pitchWheel - 8192) / (pitchWheel > 8192 ? 8191 : 8192);
 
 /**
  * Centered destinations rest at 64, the LFO depths at 0.
@@ -208,9 +211,7 @@ export class ControllerMatrix implements ControllerMatrixSnapshot {
         if (!this.active) return;
         const v = this.values;
         v[MatrixSources.modulationWheel] = (controllers[1] >> 7) / 127;
-        // The pitch wheel maps like an SFe source (center-max), so 16383 is exactly +1
-        v[MatrixSources.pitchWheel] =
-            (SOURCE_VALUE_14_BIT[params.pitchWheel] - 8192) / 8192;
+        v[MatrixSources.pitchWheel] = wheelPosition(params.pitchWheel);
         v[MatrixSources.channelPressure] = params.pressure / 127;
         v[MatrixSources.polyPressure] = 0;
         v[MatrixSources.cc1] = (controllers[params.cc1] >> 7) / 127;
@@ -227,8 +228,7 @@ export class ControllerMatrix implements ControllerMatrixSnapshot {
         for (let key = 0; key < 128; key++) {
             const p = polyPressures[key];
             if (perNote)
-                v[MatrixSources.pitchWheel] =
-                    (SOURCE_VALUE_14_BIT[pitchWheels[key]] - 8192) / 8192;
+                v[MatrixSources.pitchWheel] = wheelPosition(pitchWheels[key]);
             else if (p === 0) continue;
             v[MatrixSources.polyPressure] = p / 127;
             this.computeRow(key * MATRIX_DESTINATION_COUNT);

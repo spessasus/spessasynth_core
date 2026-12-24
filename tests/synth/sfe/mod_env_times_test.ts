@@ -1,4 +1,4 @@
-// Assertion tests for the hold time of the modulation envelopes together with the key scaling.
+// Assertion tests for the attack of the modulation envelopes, and for their hold time together with the key scaling.
 import { expect, test } from "vitest";
 import {
     GeneratorLimits,
@@ -31,6 +31,25 @@ function levelAt(
     envelope.init(voice);
     return envelope.process(voice, seconds);
 }
+
+// SFe 4.0, section 8.1.6. The convex curve of the modulators ends at 127/128, the attack doesn't
+test("an attack of 1 s follows the convex curve up to exactly 1", () => {
+    for (const [seconds, expected] of [
+        [0, 0],
+        [0.002, 0],
+        [0.1, 1 - 5 / 12],
+        [0.5, 1 + (5 / 12) * Math.log10(0.5)],
+        [0.99, 1 + (5 / 12) * Math.log10(0.99)],
+        [1, 1]
+    ])
+        expect(
+            levelAt(seconds, {
+                [GeneratorTypes.attackModEnv2]: 0,
+                [GeneratorTypes.holdModEnv2]: 0
+            }),
+            `after ${seconds} s`
+        ).toBeNear(expected, 0.003);
+});
 
 test("-32768 is no hold, whatever the key", () => {
     const level = levelAt(0.5, {

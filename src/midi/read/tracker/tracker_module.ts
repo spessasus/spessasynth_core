@@ -14,17 +14,14 @@ import * as MIDIUtils from "../../midi_tools/midi_utils";
 import { TrackerChannel } from "./tracker_channel";
 import {
     FILTER_CUTOFF_CC,
-    FILTER_CUTOFF_EXTRA_CC,
+    FILTER_CUTOFF_FINE_CC,
     FILTER_CUTOFF_RANGE,
     FILTER_RESONANCE_CC,
-    FILTER_RESONANCE_EXTRA_CC,
+    FILTER_RESONANCE_FINE_CC,
     FILTER_RESONANCE_RANGE,
     OFFSET_COARSE_CC,
-    OFFSET_COARSE_EXTRA_CC,
     OFFSET_FINE_CC,
-    OFFSET_FINE_EXTRA_CC,
     OFFSET_FINEST_CC,
-    OFFSET_FINEST_EXTRA_CC,
     TrackerMIDITrack
 } from "./tracker_midi_track";
 import { TrackerSampleBank } from "./tracker_sound_bank";
@@ -35,18 +32,10 @@ import type {
     TrackerSample
 } from "./types";
 
-// A controller value whose modulator source value is closest to the fraction (0 to 1).
-// 64 is the center and 127 the end (SFe 4.0, section 7.2, center-max), so the upper half has 63 steps
-const toControllerValue = (fraction: number) =>
-    Math.min(
-        127,
-        Math.max(
-            0,
-            Math.round(
-                fraction <= 0.5 ? fraction * 128 : 64 + (fraction - 0.5) * 126
-            )
-        )
-    );
+// The volume controllers have a squared response
+const toVolumeController = (volume: number) =>
+    Math.min(127, Math.round(127 * Math.sqrt(volume)));
+
 /**
  * One MIDI tick is one tracker tick.
  * With 24 ticks per quarter note, the MIDI tempo in BPM equals the tracker tempo,
@@ -939,22 +928,11 @@ export abstract class TrackerModule {
             }
             output.selectPreset(ticks, preset);
             const units = Math.floor(offset / 256);
-            output.controllerChangePair(
-                ticks,
-                OFFSET_FINE_CC,
-                OFFSET_FINE_EXTRA_CC,
-                units & 0x7f
-            );
-            output.controllerChangePair(
-                ticks,
-                OFFSET_COARSE_CC,
-                OFFSET_COARSE_EXTRA_CC,
-                units >> 7
-            );
-            output.controllerChangePair(
+            output.controllerChange(ticks, OFFSET_FINE_CC, units & 0x7f);
+            output.controllerChange(ticks, OFFSET_COARSE_CC, units >> 7);
+            output.controllerChange(
                 ticks,
                 OFFSET_FINEST_CC,
-                OFFSET_FINEST_EXTRA_CC,
                 Math.floor((offset & 0xff) / 2),
                 true
             );
@@ -1026,7 +1004,6 @@ export abstract class TrackerModule {
         output: TrackerMIDITrack,
         ticks: number
     ) {
-        // Volume controllers have a squared response
         const volume = channel.tremorMuted
             ? 0
             : Math.min(64, Math.max(0, channel.volume + channel.volumeDelta)) /
@@ -1056,22 +1033,23 @@ export abstract class TrackerModule {
         output.controllerChange(
             ticks,
             MIDIControllers.mainVolume,
-            toControllerValue(Math.sqrt(volume))
+            toVolumeController(volume)
         );
         output.controllerChange(
             ticks,
             MIDIControllers.expression,
-            toControllerValue(Math.sqrt(expression))
+            toVolumeController(expression)
         );
         const angle =
             (this.squareRootPanning
                 ? Math.atan2(Math.sqrt(clamped), Math.sqrt(256 - clamped))
                 : Math.atan2(clamped, 256 - clamped)) /
             (Math.PI / 2);
+        // From 1 to 127, see the pan modulator of the sound bank
         output.controllerChange(
             ticks,
             MIDIControllers.pan,
-            toControllerValue(angle)
+            Math.round(1 + angle * 126)
         );
 
         // Resonant filter, zero leaves it open
@@ -1101,14 +1079,14 @@ export abstract class TrackerModule {
         output.controllerChange14(
             ticks,
             FILTER_CUTOFF_CC,
-            FILTER_CUTOFF_EXTRA_CC,
+            FILTER_CUTOFF_FINE_CC,
             cutoff,
             true
         );
         output.controllerChange14(
             ticks,
             FILTER_RESONANCE_CC,
-            FILTER_RESONANCE_EXTRA_CC,
+            FILTER_RESONANCE_FINE_CC,
             resonance,
             true
         );

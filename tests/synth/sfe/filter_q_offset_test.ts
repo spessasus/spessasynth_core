@@ -68,7 +68,9 @@ describe("the default modulator from CC 71 only adds above 64:", () => {
         [0, 0],
         [32, 0],
         [64, 0],
-        [127, 250]
+        [96, 125],
+        // 63 of the 64 steps to 250
+        [127, 246]
     ])
         test(`${value} adds ${offset}`, () => {
             const synth = synthWith(makeBank(sineSample()));

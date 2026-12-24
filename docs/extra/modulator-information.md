@@ -16,7 +16,7 @@ If it is set, the index is the MIDI controller number.
 
 | Index | Name                   | Description                                                                                                                                                                                                                                                                                                                |
 | ----- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0     | No controller          | The end of the range (x = 16384): 1 in the positive direction, 0 (unipolar) or -1 (bipolar) in the negative one. A custom curve gives its value at 16384, or at 0 in the negative direction.                                                                                                                               |
+| 0     | No controller          | Always 1 with the types 0 to 3, whatever the polarity and the direction are. A custom curve gives its value at 16384, or at 0 in the negative direction.                                                                                                                                                                   |
 | 2     | Note on velocity       | The MIDI velocity the note was pressed with.                                                                                                                                                                                                                                                                               |
 | 3     | Note on key number     | The MIDI key number received.                                                                                                                                                                                                                                                                                              |
 | 10    | Poly pressure          | The MIDI poly pressure message received for this note number.                                                                                                                                                                                                                                                              |
@@ -35,6 +35,10 @@ Below are the defined curve types of modulators:
 - 2 Convex - exponential ramp, the inverse of concave
 - 3 Switch - below 0.5 is 0 (or -1 for bipolar), 0.5 and above is 1. The negative direction is the opposite
 - 4 Custom (SFe) - a curve stored in the bank, see [SFe Format](https://spessasus.github.io/spessasynth_sfe/spec.html#721-custom-curves)
+
+As in SoundFont 2, the highest value of a source does not reach exactly 1 with the types 0 to 2. A controller at 127
+gives 127/128, or 126/128 if the source is bipolar, because 64 is its center. The pitch wheel ends at 8191/8192. The
+exact values are in [section 7.2 of the SFe specification](https://spessasus.github.io/spessasynth_sfe/spec.html#72-modulator-source-enumerators).
 
 ## Ignored modulators
 
