@@ -141,16 +141,6 @@ export class WaveSample extends DLSVerifier {
             zone.sample.originalKey
         );
 
-        // A lot of sound banks like to set scale tuning to 0 in drums and keep the key at 60
-        // Since we implement scale tuning via a dls articulator and fluid doesn't support these,
-        // Change the root key here
-        if (
-            zone.getGenerator(GeneratorTypes.scaleTuning, 100) === 0 &&
-            zone.keyRange.max === zone.keyRange.min
-        ) {
-            waveSample.unityNote = zone.keyRange.min;
-        }
-
         /*
          Note: this may slightly change the generators themselves when doing SF -> DLS -> SF, but the tuning remains the same
          Testcase: Helicopter from GeneralUser-GS v2.0.1
@@ -158,6 +148,16 @@ export class WaveSample extends DLSVerifier {
          This then gets converted into -12 coarse and -98 tune which is still correct!
         */
         waveSample.fineTune = zone.fineTuning + zone.sample.pitchCorrection;
+
+        // A lot of sound banks like to set scale tuning to 0 in drums and keep the key at 60
+        // Since we implement scale tuning via a dls articulator and fluid doesn't support these,
+        // Change the root key here. The tuning gets the pitch of other scale tunings
+        const scaleTuning = zone.getGenerator(GeneratorTypes.scaleTuning, 100);
+        const key = zone.keyRange.min;
+        if (scaleTuning !== 100 && zone.keyRange.max === key) {
+            waveSample.fineTune += (key - waveSample.unityNote) * scaleTuning;
+            waveSample.unityNote = key;
+        }
         const attenuationCb = zone.getGenerator(
             GeneratorTypes.initialAttenuation,
             0

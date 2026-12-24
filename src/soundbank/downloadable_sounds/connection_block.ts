@@ -56,6 +56,12 @@ const invalidGeneratorTypes = new Set<GeneratorType>([
 ] as const);
 
 /**
+ * Limits an amount per key for DLS, which stores it times 128 in 16 bits. A larger one would come back as another value.
+ */
+export const limitPerKey = (amount: number) =>
+    Math.max(-255, Math.min(255, amount));
+
+/**
  * Represents a single DLS articulator (connection block)
  */
 export class ConnectionBlock {
@@ -551,7 +557,7 @@ export class ConnectionBlock {
                 return {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.pitch,
-                    amount: amount * 128,
+                    amount: limitPerKey(amount) * 128,
                     isBipolar: false // According to table 4, this should be false.
                 };
             }

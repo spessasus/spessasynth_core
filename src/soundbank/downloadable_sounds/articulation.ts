@@ -1,4 +1,5 @@
 import { type GeneratorType, GeneratorTypes } from "../enums";
+import { GeneratorLimits } from "../basic_soundbank/generator_types";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import {
     readLittleEndianIndexed,
@@ -8,7 +9,7 @@ import { IndexedByteArray } from "../../utils/indexed_array";
 import { DLSVerifier } from "./dls_verifier";
 import { BasicZone } from "../basic_soundbank/basic_zone";
 import type { BasicInstrumentZone } from "../basic_soundbank/basic_instrument_zone";
-import { ConnectionBlock } from "./connection_block";
+import { ConnectionBlock, limitPerKey } from "./connection_block";
 import { type DLSDestination, DLSDestinations, DLSSources } from "./enums";
 import { SpessaLog } from "../../utils/loggin";
 
@@ -71,13 +72,9 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
             }
             const absoluteValue = zone.getGenerator(
                 absoluteCounterpart,
-                undefined
+                GeneratorLimits[absoluteCounterpart].def
             );
-            if (absoluteValue === undefined) {
-                // There's no absolute generator here.
-                continue;
-            }
-            const dlsRelative = relativeGenerator.value * -128;
+            const dlsRelative = limitPerKey(relativeGenerator.value) * -128;
             const subtraction = (60 / 128) * dlsRelative;
             const newAbsolute = absoluteValue - subtraction;
             zone.setGenerator(relativeGenerator.type, dlsRelative, false);
@@ -188,25 +185,20 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
             // And scale means the keyNumToVolEnvDecay
             const keyToGenValue = value / -128;
             zone.setGenerator(keyToGen, keyToGenValue);
-            // Airfont 340 fix
-            if (keyToGenValue > 120) {
-                return;
-            }
-            // Apply correction
-            const correction = Math.round((60 / 128) * value);
 
-            const realValueConnection = this.connectionBlocks.find(
+            const realValue = this.connectionBlocks.find(
                 (block) =>
                     block.isStaticParameter &&
                     block.destination === dlsDestination
-            );
-            if (realValueConnection) {
-                // Overwrite existing
-                zone.setGenerator(
-                    realGen,
-                    correction + realValueConnection.shortScale
-                );
-            }
+            )?.shortScale;
+            if (realValue === undefined) return;
+            // A time that was cut off at the 40 seconds of DLS would get far too short.
+            // Testcase: Airfont_340.dls, Chimes
+            if (keyToGenValue > 120 && realValue === 6386) return;
+
+            // Apply correction, overwrite existing
+            const correction = Math.round((60 / 128) * value);
+            zone.setGenerator(realGen, correction + realValue);
         };
 
         for (const connection of this.connectionBlocks) {

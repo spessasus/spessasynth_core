@@ -1,6 +1,7 @@
 // Writing a bank as DLS keeps how its presets play: preset offsets, preset modulators that match a default one,
-// Loop points outside the sample or in reverse order, and the log groups when writing fails
-import { expect, test } from "vitest";
+// Loop points outside the sample or in reverse order, the values that depend on the key, and the log groups when
+// Writing fails
+import { describe, expect, test } from "vitest";
 import {
     type BasicSoundBank,
     GeneratorTypes,
@@ -10,7 +11,8 @@ import {
     SpessaLog
 } from "../../src";
 import { DownloadableSoundsRegion } from "../../src/soundbank/downloadable_sounds/region";
-import { makeBank, sineSample } from "../utils/render_bank";
+import { pitchOf } from "../utils/measure_audio";
+import { makeBank, sineSample, synthWith } from "../utils/render_bank";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -159,6 +161,96 @@ test("a zone loop with both points before the sample is written as no loop", () 
     const mode = voiceOf(viaDLS(bank)).generators[GeneratorTypes.sampleModes];
     expect(original).toMatchObject({ start: 0, end: 0 });
     expect(mode).toBe(0);
+});
+
+// DLS holds these per key amounts times 128 in 16 bits, so they end at about 255
+describe("a time that depends on the key", () => {
+    const times = [
+        [
+            "volume hold",
+            GeneratorTypes.keyNumToVolEnvHold,
+            GeneratorTypes.holdVolEnv
+        ],
+        [
+            "volume decay",
+            GeneratorTypes.keyNumToVolEnvDecay,
+            GeneratorTypes.decayVolEnv
+        ],
+        [
+            "modulation hold",
+            GeneratorTypes.keyNumToModEnvHold,
+            GeneratorTypes.holdModEnv
+        ],
+        [
+            "modulation decay",
+            GeneratorTypes.keyNumToModEnvDecay,
+            GeneratorTypes.decayModEnv
+        ]
+    ] as const;
+    // DLS counts the keys from 0 and SF2 from 60, so the time of the zone has to move with the amount
+    describe.each(times)("%s", (_, perKey, time) => {
+        test.each([
+            [100, 100],
+            [-50, -50],
+            // Testcase: GeneralUser-GS.sf2, Slap Bass 2
+            [165, 165],
+            // Testcase: A320U.sf2, Oboe
+            [399, 255],
+            [-961, -255]
+        ])("keeps its value at key 60 with %i per key", (amount, written) => {
+            const withTime = makeBank(sineSample(), {
+                [perKey]: amount,
+                [time]: -1200
+            });
+            expect(voiceOf(viaDLS(withTime)).generators).toMatchObject({
+                [perKey]: written,
+                [time]: -1200
+            });
+            // A zone without a time has the default one
+            const withoutTime = makeBank(sineSample(), { [perKey]: amount });
+            expect(voiceOf(viaDLS(withoutTime)).generators).toMatchObject({
+                [perKey]: written,
+                [time]: -12_000
+            });
+        });
+    });
+});
+
+describe("the scale tuning", () => {
+    test.each([
+        [0, 0],
+        [50, 50],
+        [200, 200],
+        [600, 255]
+    ])("of a zone with more keys: %i is written as %i", (scale, written) => {
+        const bank = makeBank(sineSample(), {
+            [GeneratorTypes.scaleTuning]: scale
+        });
+        expect(
+            voiceOf(viaDLS(bank)).generators[GeneratorTypes.scaleTuning]
+        ).toBe(written);
+    });
+
+    // Drum zones use it to play another pitch. Testcase: SGM-V2.01.sf2, with root key 46 and 500 on the keys 47 to 50
+    test.each([0, 50, 100, 500])(
+        "of a zone with one key: %i keeps the pitch",
+        (scale) => {
+            const bank = makeBank(
+                sineSample(),
+                {
+                    [GeneratorTypes.scaleTuning]: scale,
+                    [GeneratorTypes.overridingRootKey]: 66,
+                    [GeneratorTypes.fineTune]: 20
+                },
+                (zone) => {
+                    zone.keyRange = { min: 69, max: 69 };
+                }
+            );
+            const expected = 3 * scale + 20;
+            expect(pitchOf(synthWith(bank), 0)).toBeNear(expected, 1);
+            expect(pitchOf(synthWith(viaDLS(bank)), 0)).toBeNear(expected, 1);
+        }
+    );
 });
 
 test("a failed write closes the log group of the instrument it was writing", () => {
