@@ -432,6 +432,19 @@ async function renderTarget(
     }
 }
 
+// Every render keeps a whole sound bank in memory, so only one for each processor core runs at a time
+async function renderAll(
+    files: string[],
+    render: (file: string) => Promise<void>
+) {
+    const queue = files.values();
+    await Promise.all(
+        Array.from({ length: os.availableParallelism() }, async () => {
+            for (const file of queue) await render(file);
+        })
+    );
+}
+
 if (totalFilesToRender === 0) {
     console.info("Nothing to render with native targets!");
 } else {
@@ -504,8 +517,8 @@ if (totalFilesToRender === 0) {
             console.info(
                 `Queueing ${filesToRender.length} files for ${renderTargetName}.`
             );
-            await Promise.all(
-                filesToRender.map((file) => renderSingleFile(file, false))
+            await renderAll(filesToRender, (file) =>
+                renderSingleFile(file, false)
             );
         } else {
             for (const file of filesToRender) {
@@ -550,13 +563,11 @@ console.info(`Queueing ${midiFiles.length} files for render.`);
 console.time("SpessaSynth render completed in");
 
 let totalRendered = 0;
-await Promise.all(
-    midiFiles.map(async (file) => {
-        await runWorker(file);
-        totalRendered++;
-        console.info(`Finished rendering ${file}`);
-    })
-);
+await renderAll(midiFiles, async (file) => {
+    await runWorker(file);
+    totalRendered++;
+    console.info(`Finished rendering ${file}`);
+});
 
 console.timeEnd("SpessaSynth render completed in");
 console.groupEnd();
