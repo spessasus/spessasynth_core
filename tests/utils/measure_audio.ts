@@ -1,7 +1,9 @@
 import { SAMPLE_RATE } from "./render_bank";
 
+// None of these may take a broken sound (NaN) for silence, or the checks for silence would pass with it
+
 /**
- * RMS level in dB of the buffer between the two times.
+ * RMS level in dB of the buffer between the two times, -Infinity for silence.
  */
 export function levelDb(buffer: Float32Array, from: number, to: number) {
     const start = Math.floor(from * SAMPLE_RATE);
@@ -9,7 +11,7 @@ export function levelDb(buffer: Float32Array, from: number, to: number) {
     let sum = 0;
     for (let i = start; i < end; i++) sum += buffer[i] * buffer[i];
     const rms = Math.sqrt(sum / Math.max(1, end - start));
-    return rms > 0 ? 20 * Math.log10(rms) : -Infinity;
+    return 20 * Math.log10(rms);
 }
 
 /**
@@ -50,7 +52,7 @@ export function frequency(buffer: Float32Array, from: number, to: number) {
  * Index of the first sample with an absolute value above the threshold, or -1.
  */
 export function firstSound(buffer: Float32Array, threshold = 1e-4) {
-    return buffer.findIndex((v) => Math.abs(v) > threshold);
+    return buffer.findIndex((v) => !(Math.abs(v) <= threshold));
 }
 
 /**
@@ -58,14 +60,16 @@ export function firstSound(buffer: Float32Array, threshold = 1e-4) {
  */
 export function lastSound(buffer: Float32Array, threshold = 1e-4) {
     for (let i = buffer.length - 1; i >= 0; i--)
-        if (Math.abs(buffer[i]) > threshold) return i;
+        if (!(Math.abs(buffer[i]) <= threshold)) return i;
     return -1;
 }
 
 /**
- * Largest absolute difference between two buffers.
+ * Largest absolute difference between two buffers of the same length.
  */
 export function maxDifference(a: Float32Array, b: Float32Array) {
+    if (a.length !== b.length)
+        throw new Error("The buffers have different lengths.");
     let diff = 0;
     for (let i = 0; i < a.length; i++)
         diff = Math.max(diff, Math.abs(a[i] - b[i]));

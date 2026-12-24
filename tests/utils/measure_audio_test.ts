@@ -53,3 +53,21 @@ test("maxDifference finds the largest difference", () => {
     expect(maxDifference(a, b)).toBe(0.5);
     expect(maxDifference(b, a)).toBe(0.5);
 });
+
+test("maxDifference refuses buffers of different lengths", () => {
+    const short = new Float32Array(2);
+    const long = new Float32Array(3);
+    expect(() => maxDifference(short, long)).toThrow("different lengths");
+    expect(() => maxDifference(long, short)).toThrow("different lengths");
+});
+
+// Otherwise a synthesizer that only gives NaN would pass every check for silence
+test("a sound with NaN isn't silence", () => {
+    const broken = new Float32Array(SAMPLE_RATE);
+    broken[100] = NaN;
+    expect(levelDb(broken, 0, 1)).toBeNaN();
+    expect(loudest(broken, 0, 1)).toBeNaN();
+    expect(firstSound(broken)).toBe(100);
+    expect(lastSound(broken)).toBe(100);
+    expect(maxDifference(broken, new Float32Array(SAMPLE_RATE))).toBeNaN();
+});
