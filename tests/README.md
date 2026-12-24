@@ -23,6 +23,7 @@ At most 3 files run at the same time, so the computer stays usable.
 ## Writing a test
 
 The tests use [Vitest](https://vitest.dev). Every file ending in `_test.ts` in the folders above is found on its own, except in `needs_files`.
+A new folder next to them has to be added in `vitest.config.js` and in `.github/workflows/pr-checks.yml`.
 
 - A test is about one thing, and its name says what happens: `test("a reset turns it off", ...)`.
 - Make the data in code. No test may read a file that isn't in the repo, and there are no binary files in it.
@@ -63,6 +64,7 @@ lists what changed and writes both versions of the changed songs to `sound/outpu
 - Without a commit it takes the last one, so it shows what your uncommitted changes do.
 - `--group <name>` plays only one group.
 - `--exact` also fails when only the samples changed, for work that must not change the sound at all.
+- A commit from before SFe 4 can't read the test bank, so every song shows an error with it.
 
 ### Adding a song
 
@@ -75,9 +77,9 @@ A new song is one more file in a group. The first run stores its loudness, so li
 
 ## On GitHub
 
-Two workflows run for every pull request and every push to `master` and the version branches.
+Two workflows run for pull requests and for pushes to `master` and the version branches.
 
 - `PR checks` runs the same tests as `npm test`, in four jobs. A red one means that something is broken, or that the stored text of a sound is missing or old.
-- `Sound changes` plays the songs with the new code and with the target branch of the pull request, or with the push before. There is one job for each group.
+- `Sound changes` runs when something in `src` or `tests/sound` changed. It plays the songs with the new code and with the target branch of the pull request, or with the push before. There is one job for each group.
   A red one only means that the sound of this group changed. That's fine if it was the plan, and a hint if it wasn't.
   The table and the WAV files of the changed songs are on the page of the run.

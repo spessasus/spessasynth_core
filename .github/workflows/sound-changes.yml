@@ -14,13 +14,14 @@ permissions:
 
 # Every push is compared with the one before it, so only a pull request cancels its older runs
 concurrency:
-    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+    group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.number || github.sha }}
     cancel-in-progress: true
 
 jobs:
     groups:
         name: List the groups
         runs-on: ubuntu-latest
+        timeout-minutes: 15
         outputs:
             groups: ${{ steps.list.outputs.groups }}
         steps:
@@ -35,6 +36,7 @@ jobs:
         name: Sound (${{ matrix.group }})
         needs: groups
         runs-on: ubuntu-latest
+        timeout-minutes: 15
         strategy:
             fail-fast: false
             matrix:
