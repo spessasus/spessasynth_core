@@ -4,7 +4,8 @@
 // With --exact a song also counts as changed when only its samples did and not its loudness.
 // The changed songs are in the output folder afterwards, one WAV file for each version.
 // Both versions use the installed dependencies
-import { execFile, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
     appendFileSync,
     copyFileSync,
@@ -15,7 +16,7 @@ import {
     writeFileSync
 } from "node:fs";
 import path from "node:path";
-import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { AudioFiles, SpessaLog } from "../../src";
 import { SOUND_GROUPS, type SoundGroup } from "./groups";
 import { loadSongs } from "./load_songs";
@@ -66,21 +67,28 @@ function unpack(commit: string, folder: string) {
 async function play(version: "old" | "new", code: string) {
     const output = path.join(TEMP, version);
     mkdirSync(output);
-    await promisify(execFile)(process.execPath, [
-        ...process.execArgv,
-        path.join(code, "tests/sound/render_files.ts"),
-        INPUT,
-        output
-    ]);
+    const renderFiles = path.join(code, "tests/sound/render_files.ts");
+    const child = spawn(
+        process.execPath,
+        [...process.execArgv, renderFiles, INPUT, output],
+        { stdio: ["ignore", "ignore", "inherit"] }
+    );
+    const [exitCode, signal] = (await once(child, "close")) as [
+        number | null,
+        NodeJS.Signals | null
+    ];
     return (song: string) => {
         const error = path.join(output, `${song}_error.txt`);
         if (existsSync(error))
             return `${version} version: ${readFileSync(error, "utf8")}`;
-        const file = readFileSync(path.join(output, `${song}.f32`));
+        const file = path.join(output, `${song}.f32`);
+        if (!existsSync(file))
+            return `${version} version: ended before this song was done (${signal ?? `exit code ${exitCode}`})`;
+        const data = readFileSync(file);
         const sound = new Float32Array(
-            file.buffer,
-            file.byteOffset,
-            file.length / Float32Array.BYTES_PER_ELEMENT
+            data.buffer,
+            data.byteOffset,
+            data.length / Float32Array.BYTES_PER_ELEMENT
         );
         const length = sound.length / 2;
         return [sound.subarray(0, length), sound.subarray(length)];
@@ -134,8 +142,13 @@ for (const group of groups) {
         const before = readOld(name);
         const after = readNew(name);
         if (typeof before === "string" || typeof after === "string") {
-            const errors = [before, after].filter((x) => typeof x === "string");
-            table.push(`| ${name} | ${errors.join(", ")} | |`);
+            const errors = [before, after]
+                .filter((x) => typeof x === "string")
+                .join(", ")
+                // A row is one line, and a | would start the next column
+                .replaceAll(/\s+/g, " ")
+                .replaceAll("|", String.raw`\|`);
+            table.push(`| ${name} | ${errors} | |`);
             process.exitCode = 1;
             continue;
         }
