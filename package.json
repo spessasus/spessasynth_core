@@ -60,8 +60,12 @@
         "url": "https://github.com/spessasus/spessasynth_core/issues",
         "email": "spesekspesek@gmail.com"
     },
-    "engines": {
-        "node": ">=24"
+    "devEngines": {
+        "runtime": {
+            "name": "node",
+            "version": ">=24",
+            "onFail": "warn"
+        }
     },
     "files": [
         "dist",
