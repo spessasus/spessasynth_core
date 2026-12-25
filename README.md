@@ -15,10 +15,10 @@ It allows you to:
 - Play tracker modules (MOD, XM, S3M, IT) as MIDI files!
 - [and more!](#current-features)
 
-### v4.4.0 The XG Update is here!
+### v4.5.0 is here!
 
-Featuring full Yamaha XG effects, tracker module playback,
-a more capable MIDI editor, and a faster synthesis engine!
+Featuring MIDI ports and receive channels like on the hardware, a MIDI editor that can change
+a song at any point in time, GS and XG bulk dumps, and accurate seeking!
 
 > **Tip:**
 >
@@ -99,6 +99,8 @@ a more capable MIDI editor, and a faster synthesis engine!
       NRPN Compatibility Layer](https://spessasus.github.io/spessasynth_core/extra/midi-implementation#awe32-nrpn-compatibility-layer)
     - [**Roland GS** and **Yamaha XG**
       support!](https://spessasus.github.io/spessasynth_core/extra/midi-implementation#system-exclusives)
+    - **Bulk dumps:** _Reads the settings a Sound Canvas or MU series module sends!_
+    - **Receive channels and ports:** _Layer several parts on one channel, like on the hardware!_
 
 ### Powerful and Fast MIDI Sequencer
 
@@ -107,6 +109,7 @@ a more capable MIDI editor, and a faster synthesis engine!
   channels!_
 - **Smart preloading:** Only preloads the samples used in the MIDI file for smooth playback _(down to key and
   velocity!)_
+- **Accurate seeking:** _Skip anywhere and hear what the song would play there!_
 - **Lyrics support:** _Add karaoke to your program!_
 - **Raw lyrics available:** Decode in any encoding! _(Kanji? No problem!)_
 - **Loop points support:** _Ensures seamless loops!_
@@ -122,7 +125,8 @@ a more capable MIDI editor, and a faster synthesis engine!
 - **Key range detection:** _Detect the key range of the MIDI!_
 - **Easy MIDI editing:**
   Use [helper functions](https://spessasus.github.io/spessasynth_core/classes/BasicMIDI/#modify) to modify the
-  song to your needs!
+  song to your needs, at any point in time!
+- **Read and write GS and XG messages:** _Turn System Exclusives into readable objects, and back!_
 - **Loop detection:** _Automatically detects loops in MIDIs (e.g., from **Touhou Project**)_
 - **First note detection:** _Skip unnecessary silence at the start by jumping to the first note!_
 - **Lyrics support:** _Both regular MIDI and .kar files!_
