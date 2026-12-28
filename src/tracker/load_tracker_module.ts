@@ -1,5 +1,5 @@
-import type { BasicMIDI } from "../../basic_midi";
-import type { IndexedByteArray } from "../../../utils/indexed_array";
+import type { BasicMIDI } from "../midi/basic_midi";
+import type { IndexedByteArray } from "../utils/indexed_array";
 import type { TrackerModule } from "./tracker_module";
 import { ProTrackerModule } from "./protracker";
 import { FastTrackerModule } from "./fasttracker";

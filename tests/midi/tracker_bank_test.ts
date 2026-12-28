@@ -4,6 +4,7 @@ import {
     BasicMIDI,
     type BasicSoundBank,
     GeneratorTypes,
+    SongLoader,
     SoundBankLoader
 } from "../../src";
 import {
@@ -11,13 +12,13 @@ import {
     FILTER_CUTOFF_FINE_CC,
     FILTER_RESONANCE_CC,
     FILTER_RESONANCE_FINE_CC
-} from "../../src/midi/read/tracker/tracker_midi_track";
+} from "../../src/tracker/tracker_midi_track";
 import { buildITFile } from "../utils/it_file_builder";
 import { readBackSF2 } from "../utils/read_back";
 import { synthWith, voicesOf } from "../utils/render_bank";
 import { makeSequencer, playFor } from "../utils/run_sequencer";
 
-const midi = BasicMIDI.fromArrayBuffer(buildITFile().buffer, "test.it");
+const midi = SongLoader.fromArrayBuffer(buildITFile().buffer, "test.it");
 const file = midi.embeddedSoundBank!;
 const bank = SoundBankLoader.fromArrayBuffer(file);
 
@@ -45,7 +46,7 @@ test("an RMI file made from the module has the same bank", () => {
 // Plays a module until its first note and returns the generators of the voice
 function playNote(...module: Parameters<typeof buildITFile>) {
     const { buffer } = buildITFile(...module);
-    const seq = makeSequencer(BasicMIDI.fromArrayBuffer(buffer, "test.it"));
+    const seq = makeSequencer(SongLoader.fromArrayBuffer(buffer, "test.it"));
     seq.play();
     const voices = () => voicesOf(seq.synth, 60);
     playFor(seq, 1, () => voices().length > 0);

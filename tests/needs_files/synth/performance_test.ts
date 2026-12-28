@@ -1,6 +1,6 @@
 // Process arguments
 import {
-    BasicMIDI,
+    SongLoader,
     BasicSoundBank,
     SoundBankLoader,
     SpessaSynthProcessor,
@@ -33,7 +33,7 @@ export async function runPerformanceTest(
 ) {
     const sf = await fs.readFile(sfPath);
     const mid = await fs.readFile(midPath);
-    const midi = BasicMIDI.fromArrayBuffer(mid.buffer);
+    const midi = SongLoader.fromArrayBuffer(mid.buffer);
     const sampleRate = 44_100;
     const sampleCount = Math.ceil(44_100 * (midi.duration + 2));
     const sbk = SoundBankLoader.fromArrayBuffer(sf.buffer);

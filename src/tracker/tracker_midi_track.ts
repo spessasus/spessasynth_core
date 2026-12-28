@@ -1,16 +1,16 @@
-import { MIDITrack } from "../../midi_track";
-import { MIDIMessage } from "../../midi_message";
-import { IndexedByteArray } from "../../../utils/indexed_array";
-import { getStringBytes } from "../../../utils/byte_functions/string";
-import * as MIDIUtils from "../../midi_tools/midi_utils";
-import { MELODIC_MAP } from "../../midi_tools/sysex_data";
-import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
+import { MIDITrack } from "../midi/midi_track";
+import { MIDIMessage } from "../midi/midi_message";
+import { IndexedByteArray } from "../utils/indexed_array";
+import { getStringBytes } from "../utils/byte_functions/string";
+import * as MIDIUtils from "../midi/midi_tools/midi_utils";
+import { MELODIC_MAP } from "../midi/midi_tools/sysex_data";
+import { MIDI_DRUM_CHANNEL } from "../synthesizer/audio_engine/synth_constants";
 import {
     type MIDIController,
     MIDIControllers,
     type MIDIMessageType,
     MIDIMessageTypes
-} from "../../enums";
+} from "../midi/enums";
 
 /**
  * The controller that sets the sample offset in units of 32,768 sample points (high 7 bits).

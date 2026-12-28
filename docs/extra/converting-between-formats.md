@@ -161,11 +161,11 @@ const output = mid.writeRMIDI(sfontBinary, {
 
 ## Tracker module (MOD/XM/S3M/IT) To RMI
 
-Tracker modules are loaded as MIDI files with an embedded sound bank. The bank is written as SFe, since SF2 can't store
+`SongLoader` loads tracker modules as MIDI files with an embedded sound bank. The bank is written as SFe, since SF2 can't store
 the gain modulators that keep the level of resonant filters.
 
 ```ts
-const mid = BasicMIDI.fromArrayBuffer(input);
+const mid = SongLoader.fromArrayBuffer(input);
 const output = mid.writeRMIDI(mid.embeddedSoundBank!, {
     // The presets of the converted sound bank are already in the right banks
     correctBankOffset: false

@@ -30,6 +30,7 @@ _If you're looking for the SpessaSynth web app, it can be found [here](https://s
 - {@link SoundBankLoader} - Responsible for loading SF2, SF3 and DLS files.
 - {@link BasicSoundBank} - Represents a sound bank with samples, which can be used by {@link SpessaSynthProcessor}.
 - {@link BasicMIDI} - Represents a MIDI sequence, which can be used by {@link SpessaSynthSequencer}.
+- {@link SongLoader} - Loads MIDI files and tracker modules as {@link BasicMIDI}.
 
 ### Other Useful API Docs
 

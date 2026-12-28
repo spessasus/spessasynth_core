@@ -1,6 +1,6 @@
-import type { IndexedByteArray } from "../../../utils/indexed_array";
-import { readBinaryString } from "../../../utils/byte_functions/string";
-import { readBigEndian } from "../../../utils/byte_functions/big_endian";
+import type { IndexedByteArray } from "../utils/indexed_array";
+import { readBinaryString } from "../utils/byte_functions/string";
+import { readBigEndian } from "../utils/byte_functions/big_endian";
 import {
     emptySample,
     MIDDLE_C_PERIOD,

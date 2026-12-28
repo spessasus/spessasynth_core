@@ -32,7 +32,6 @@ import { MIDITrack } from "./midi_track";
 import { parseSMFInternal } from "./read/midi";
 import { parseRMIDIInternal } from "./read/rmidi";
 import { loadXMF } from "./read/xmf";
-import { loadTrackerModule } from "./read/tracker/load_tracker_module";
 import type {
     CallableSoundBank,
     MIDIFormat,
@@ -357,7 +356,7 @@ export class BasicMIDI {
     }
 
     /**
-     * Loads a MIDI file (SMF, RMIDI, XMF, Tracker Modules) from a given ArrayBuffer.
+     * Loads a MIDI file (SMF, RMIDI, XMF) from a given ArrayBuffer.
      * @param arrayBuffer The ArrayBuffer containing the binary file data.
      * @param fileName The _optional_ name of the file, will be used if the MIDI file does not have a name.
      *
@@ -366,7 +365,10 @@ export class BasicMIDI {
      * and populates the BasicMIDI instance with the parsed data.
      * It supports Standard MIDI Files (SMF), RIFF MIDI (RMIDI), and Extensible Music Format (XMF).
      * It also handles embedded soundbanks in RMIDI and XMF files.
-     * Tracker modules are converted into MIDI with an embedded sound bank.
+     *
+     * > **Tip**
+     * >
+     * > {@link SongLoader.fromArrayBuffer} reads the same files and tracker modules too.
      */
     public static fromArrayBuffer(
         arrayBuffer: ArrayBuffer,
@@ -389,12 +391,6 @@ export class BasicMIDI {
             }
 
             default: {
-                if (
-                    initialString !== "MThd" &&
-                    loadTrackerModule(mid, binaryData, fileName)
-                ) {
-                    break;
-                }
                 // Assume Standard MIDI File
                 parseSMFInternal(mid, binaryData, fileName);
                 break;
@@ -405,7 +401,7 @@ export class BasicMIDI {
 
     // noinspection JSUnusedGlobalSymbols
     /**
-     * Loads a MIDI file (SMF, RMIDI, XMF, Tracker Modules) from a given file.
+     * Loads a MIDI file (SMF, RMIDI, XMF) from a given file.
      * @param file The file to load.
      */
     public static async fromFile(file: File) {

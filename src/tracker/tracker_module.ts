@@ -1,16 +1,16 @@
-import type { BasicMIDI } from "../../basic_midi";
-import { MIDITrack } from "../../midi_track";
-import { MIDIMessage } from "../../midi_message";
+import type { BasicMIDI } from "../midi/basic_midi";
+import { MIDITrack } from "../midi/midi_track";
+import { MIDIMessage } from "../midi/midi_message";
 import {
     MIDIControllers,
     type MIDIMessageType,
     MIDIMessageTypes
-} from "../../enums";
-import { IndexedByteArray } from "../../../utils/indexed_array";
-import { getStringBytes } from "../../../utils/byte_functions/string";
-import { SpessaLog } from "../../../utils/loggin";
-import { ConsoleColors } from "../../../utils/other";
-import * as MIDIUtils from "../../midi_tools/midi_utils";
+} from "../midi/enums";
+import { IndexedByteArray } from "../utils/indexed_array";
+import { getStringBytes } from "../utils/byte_functions/string";
+import { SpessaLog } from "../utils/loggin";
+import { ConsoleColors } from "../utils/other";
+import * as MIDIUtils from "../midi/midi_tools/midi_utils";
 import { TrackerChannel } from "./tracker_channel";
 import {
     FILTER_CUTOFF_CC,

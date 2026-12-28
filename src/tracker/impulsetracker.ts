@@ -30,9 +30,9 @@
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-import type { IndexedByteArray } from "../../../utils/indexed_array";
-import { readBinaryString } from "../../../utils/byte_functions/string";
-import { readLittleEndian } from "../../../utils/byte_functions/little_endian";
+import type { IndexedByteArray } from "../utils/indexed_array";
+import { readBinaryString } from "../utils/byte_functions/string";
+import { readLittleEndian } from "../utils/byte_functions/little_endian";
 import {
     emptyEnvelope,
     emptySample,

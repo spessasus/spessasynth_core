@@ -1,17 +1,17 @@
-import { BasicSoundBank } from "../../../soundbank/basic_soundbank/basic_soundbank";
-import { encodePCM } from "../../../utils/audio_files/pcm";
-import { EmptySample } from "../../../soundbank/basic_soundbank/basic_sample";
-import { BasicInstrument } from "../../../soundbank/basic_soundbank/basic_instrument";
-import { BasicPreset } from "../../../soundbank/basic_soundbank/basic_preset";
-import { Generator } from "../../../soundbank/basic_soundbank/generator";
+import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
+import { encodePCM } from "../utils/audio_files/pcm";
+import { EmptySample } from "../soundbank/basic_soundbank/basic_sample";
+import { BasicInstrument } from "../soundbank/basic_soundbank/basic_instrument";
+import { BasicPreset } from "../soundbank/basic_soundbank/basic_preset";
+import { Generator } from "../soundbank/basic_soundbank/generator";
 import {
     type GeneratorType,
     GeneratorTypes
-} from "../../../soundbank/basic_soundbank/generator_types";
-import { Modulator } from "../../../soundbank/basic_soundbank/modulator";
-import { ModulatorSource } from "../../../soundbank/basic_soundbank/modulator_source";
-import { ModulatorCurveTypes } from "../../../soundbank/enums";
-import { type MIDIController, MIDIControllers } from "../../enums";
+} from "../soundbank/basic_soundbank/generator_types";
+import { Modulator } from "../soundbank/basic_soundbank/modulator";
+import { ModulatorSource } from "../soundbank/basic_soundbank/modulator_source";
+import { ModulatorCurveTypes } from "../soundbank/enums";
+import { type MIDIController, MIDIControllers } from "../midi/enums";
 import {
     FILTER_CUTOFF_CC,
     FILTER_CUTOFF_FINE_CC,

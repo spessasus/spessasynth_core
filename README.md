@@ -155,7 +155,7 @@ a song at any point in time, GS and XG bulk dumps, and accurate seeking!
 
 #### Read and play tracker modules
 
-- **MOD, XM, S3M and IT support:** _ProTracker, FastTracker 2, Scream Tracker 3 and Impulse Tracker modules load just like MIDI files!_
+- **MOD, XM, S3M and IT support:** _ProTracker, FastTracker 2, Scream Tracker 3 and Impulse Tracker modules are read with the same `SongLoader` as MIDI files!_
 - **Converted to MIDI with an embedded sound bank:** Every sample becomes a preset, and the song can be saved as an RMIDI file!
 - **Accurate playback:** _Effects, effect memory, instrument envelopes and auto-vibrato are converted to MIDI events!_
 - **Sample offset support:** _Implemented with SoundFont modulators!_
