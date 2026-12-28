@@ -430,6 +430,12 @@ export class ScreamTrackerModule extends TrackerModule {
 
             case ScreamTrackerEffects.tremolo: {
                 channel.setTremolo(param);
+                channel.tremolo(64, false);
+                break;
+            }
+
+            case ScreamTrackerEffects.tremor: {
+                channel.tremor(param);
                 break;
             }
 
@@ -533,7 +539,7 @@ export class ScreamTrackerModule extends TrackerModule {
             }
 
             case ScreamTrackerEffects.tremolo: {
-                channel.tremolo(64);
+                channel.tremolo(64, true);
                 break;
             }
 
@@ -584,6 +590,8 @@ export class ScreamTrackerModule extends TrackerModule {
                 channel.targetPeriod = this.noteToPeriod(note, channel);
             } else if (this.selectSample(channel, note)) {
                 this.triggerNote(channel, note);
+            } else {
+                channel.stop = true;
             }
         }
         if (channel.rowVolume) {

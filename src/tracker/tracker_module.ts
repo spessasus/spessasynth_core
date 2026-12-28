@@ -277,6 +277,10 @@ export abstract class TrackerModule {
      */
     protected jumpOverridesLoop = false;
     /**
+     * If the pattern after a pattern loop starts at the row of the loop instead of its first row (Fast Tracker).
+     */
+    protected loopMovesNextPattern = false;
+    /**
      * The sample variants used by the playback, they become the presets of the sound bank.
      */
     protected sampleBank = new TrackerSampleBank([]);
@@ -304,6 +308,10 @@ export abstract class TrackerModule {
     private positionJump = -1;
     protected breakRow = -1;
     private patternLoopRow = -1;
+    /**
+     * The row where the next pattern starts when this one plays to its end.
+     */
+    private nextPatternRow = 0;
     protected patternDelay = 0;
     private rowDelaySet = false;
     private songEnded = false;
@@ -444,7 +452,9 @@ export abstract class TrackerModule {
                     row = 0;
                 } else {
                     order++;
-                    row = 0;
+                    row = this.nextPatternRow;
+                    this.nextPatternRow = 0;
+                    jumped = true;
                     continue;
                 }
             }
@@ -540,7 +550,11 @@ export abstract class TrackerModule {
                 !(this.jumpOverridesLoop && this.positionJump >= 0)
             ) {
                 row = this.patternLoopRow;
+                if (this.loopMovesNextPattern) {
+                    this.nextPatternRow = row;
+                }
             } else if (doJump) {
+                this.nextPatternRow = 0;
                 order = this.positionJump >= 0 ? this.positionJump : order + 1;
                 row = Math.max(0, this.breakRow);
                 jumped = true;

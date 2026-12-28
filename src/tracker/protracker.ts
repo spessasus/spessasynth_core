@@ -560,7 +560,7 @@ export class ProTrackerModule extends TrackerModule {
             }
 
             case ProTrackerEffects.tremolo: {
-                channel.tremolo(32);
+                channel.tremolo(32, true);
                 break;
             }
 

@@ -391,10 +391,11 @@ export class TrackerChannel {
     }
 
     /**
-     * Computes the tremolo volume offset and advances the position.
+     * Computes the tremolo volume offset for the current position.
      * @param divisor The depth divisor.
+     * @param advance If the position should advance.
      */
-    public tremolo(divisor: number) {
+    public tremolo(divisor: number, advance: boolean) {
         let value = TrackerChannel.getWaveform(
             this.tremoloWaveform,
             this.tremoloPosition
@@ -406,7 +407,9 @@ export class TrackerChannel {
             value = position < 32 ? position * 4 : 128 - position * 4;
         }
         this.volumeDelta = (value * this.tremoloDepth) / divisor;
-        this.tremoloPosition += this.tremoloSpeed;
+        if (advance) {
+            this.tremoloPosition += this.tremoloSpeed;
+        }
     }
 
     /**

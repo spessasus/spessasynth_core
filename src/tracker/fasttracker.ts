@@ -205,6 +205,7 @@ function readEnvelope(
  */
 export class FastTrackerModule extends ProTrackerModule {
     protected readonly formatName: string = "Fast Tracker 2 XM";
+    protected loopMovesNextPattern = true;
     private linearFrequencies = false;
 
     /**
@@ -586,7 +587,10 @@ export class FastTrackerModule extends ProTrackerModule {
             }
         }
 
-        // Vibrato is applied on the first tick without advancing
+        // Vibrato and tremolo are applied on the first tick without advancing
+        if (effect === ProTrackerEffects.tremolo) {
+            channel.tremolo(32, false);
+        }
         if (
             effect === ProTrackerEffects.vibrato ||
             effect === ProTrackerEffects.vibratoVolumeSlide ||
