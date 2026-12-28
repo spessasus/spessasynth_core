@@ -444,8 +444,9 @@ export interface PartStatus {
     fineTuneWritten: boolean;
 
     /**
-     * If the part's locked patch went in since the last reset. It goes in once although the part may have that patch,
-     * after that only when the part doesn't have it anymore.
+     * If the part's locked patch went in since the last reset, and since the last edit of the User Drum Set it plays.
+     * Up to the first note it goes in once although the part may have that patch, after that only when the part doesn't
+     * have it anymore.
      */
     patchWritten: boolean;
 

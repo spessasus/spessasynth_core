@@ -2651,6 +2651,42 @@ describe("a locked drum kit keeps the file's own drum edits before the first not
         expect(programsOf(midi).map((e) => e.ticks)).toEqual([120]);
     });
 
+    // Only a program change reads a User Drum Set
+    for (const system of ["the file's", "the options'"])
+        test(`${system} User Drum Set edits after a drum edit are heard`, () => {
+            const isFile = system === "the file's";
+            const midi = newFile([]);
+            midi.tracks[1].pushEvents(drumEdit(20, "gs", { channel: 9 }));
+            if (isFile)
+                midi.tracks[1].pushEvents(
+                    MIDIUtils.fromAnalyzedMessage(
+                        {
+                            type: "User Drum Setup",
+                            drumSet: 0,
+                            midiNote: 40,
+                            parameter: "level",
+                            value: 20
+                        },
+                        { ticks: 30, port: 0, preferredSystem: "gs" }
+                    )
+                );
+            addNotes(midi, 9, [200]);
+            midi.modify([
+                at(0, {
+                    ...channel({ patch: drumPatch(64) }, 9),
+                    ...(!isFile && {
+                        midiParams: { system: "clear" },
+                        userDrumParams: new Map([
+                            [0, new Map([[40, { level: 20 }]])]
+                        ])
+                    })
+                })
+            ]);
+            expect(
+                playTo(midi, 300, drumBank).midiChannels[9].drumParams[40].level
+            ).toBe(20);
+        });
+
     test("a locked melodic patch still waits for the first note", () => {
         const midi = newFile([]);
         midi.tracks[1].pushEvents(drumEdit(20, "gs", { drumMap: 1 }));

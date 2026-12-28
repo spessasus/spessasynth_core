@@ -59,6 +59,11 @@ export function writeBankLocks(ctx: EditContext, part: number) {
  * @internal
  */
 export function writeDrumKits(ctx: EditContext, parts: Iterable<number>) {
+    // The setup of a cleared system goes in right before the song's first note.
+    // Only a program change after it reads its User Drum Sets, so the kits wait and the file's drum edits before it are lost
+    const setup = ctx.scan.clearedSystemSetup;
+    if (setup && ctx.cursor.ticks < setup.ticks && ctx.options.userDrumParams)
+        return;
     for (const part of parts) {
         if (
             ctx.parts[part]?.isFirstNoteOn !== true ||
