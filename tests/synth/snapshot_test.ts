@@ -3,10 +3,10 @@ import { describe, expect, test } from "vitest";
 import {
     MIDIControllers,
     MIDIUtils,
-    type SpessaSynthProcessor,
+    SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../src";
-import { bankOfPatches } from "../utils/bank_of_patches";
+import { bankOfPatches, type TestPatch } from "../utils/bank_of_patches";
 import { addNote, GM2_ON, GS_RESET, midiFile, XG_ON } from "../utils/midi_file";
 import { synthWith } from "../utils/render_bank";
 
@@ -138,22 +138,26 @@ describe.each(STATES)("a snapshot with %s", (_, steps) => {
     });
 });
 
-// Rendering a song to a file applies the snapshot, changes some settings and then loads the song
-describe("a song with its own sound bank, loaded after a snapshot", () => {
-    const ownBank = bankOfPatches(
-        [
-            [0, 0, 0, false],
-            [0, 0, 5, false]
-        ],
-        "own "
-    );
-    const song = midiFile([0], (m) => {
+/**
+ * A song with a sound bank of these patches.
+ */
+function songOf(patches: TestPatch[]) {
+    const midi = midiFile([0], (m) => {
         addNote(m, 0, 480, 1, 0);
     });
-    song.embeddedSoundBank = ownBank.writeSF2();
+    midi.embeddedSoundBank = bankOfPatches(patches, "own ").writeSF2();
+    return midi;
+}
 
-    function loadSong(synth: SpessaSynthProcessor) {
-        new SpessaSynthSequencer(synth).loadNewSongList([song]);
+// Rendering a song to a file applies the snapshot, changes some settings and then loads the song
+describe("a song with its own sound bank, loaded after a snapshot", () => {
+    const song = songOf([
+        [0, 0, 0, false],
+        [0, 0, 5, false]
+    ]);
+
+    function loadSong(synth: SpessaSynthProcessor, midi = song) {
+        new SpessaSynthSequencer(synth).loadNewSongList([midi]);
     }
 
     test("keeps the settings changed since", () => {
@@ -178,6 +182,39 @@ describe("a song with its own sound bank, loaded after a snapshot", () => {
         expect(synth.midiChannels[0].preset?.name).toBe("0:0:0");
         loadSong(synth);
         expect(synth.midiChannels[0].preset?.name).toBe("own 0:0:5");
+    });
+
+    test("plays the drum kit of that bank on a channel locked on a drum kit", () => {
+        const kits = songOf([[0, 0, 0, true]]);
+        const melodic = bankOfPatches([[0, 0, 0, false]]);
+        const playing = synthWith(melodic);
+        loadSong(playing, kits);
+        playing.midiChannels[9].setSystemParameter("presetLock", true);
+        const synth = synthWith(melodic);
+        synth.applySnapshot(playing.getSnapshot());
+        expect(synth.midiChannels[9].drumChannel).toBe(false);
+        loadSong(synth, kits);
+        expect(synth.midiChannels[9].preset?.name).toBe("own 0:0:0 drums");
+        expect(synth.midiChannels[9].drumChannel).toBe(true);
+    });
+
+    test("keeps a locked XG kit when the synthesizer has no other bank", () => {
+        const xgSong = songOf([
+            [0, 0, 0, false],
+            [127, 0, 0, false]
+        ]);
+        const synth = new SpessaSynthProcessor(44_100);
+        loadSong(synth, xgSong);
+        synth.systemExclusive(XG_ON);
+        synth.controllerChange(5, bankSelect, 127);
+        synth.programChange(5, 0);
+        const channel = synth.midiChannels[5];
+        channel.setSystemParameter("presetLock", true);
+        expect(channel.preset?.name).toBe("own 127:0:0");
+        loadSong(synth, xgSong);
+        expect(channel.preset?.name).toBe("own 127:0:0");
+        expect(channel.lockedSystem).toBe("xg");
+        expect(channel.drumChannel).toBe(true);
     });
 
     test("gives a locked channel its preset back after a song without that bank", () => {

@@ -83,7 +83,7 @@ import { DefaultXGChorus } from "./audio_engine/effects/xg/implementation/chorus
 import { DefaultXGVariation } from "./audio_engine/effects/xg/implementation/variation";
 import { DefaultXGInsertion } from "./audio_engine/effects/xg/implementation/insertion";
 import { DecodedSampleCache } from "./audio_engine/decoded_sample_cache";
-import { reportPreset } from "./audio_engine/channel/program_change";
+import { selectPreset } from "./audio_engine/channel/program_change";
 import { setGSMacroInternal } from "./audio_engine/effects/gs/macros";
 import { receiversOfInternal } from "./audio_engine/receivers";
 
@@ -2084,26 +2084,6 @@ export class SpessaSynthProcessor {
         this.callEvent("presetListChange", mainFont);
         this.getDefaultPresets();
         for (const c of this.midiChannels) {
-            const lock = c.systemParameters.presetLock;
-            // A locked channel keeps its patch and the system it was locked in.
-            // A program change would look up the MIDI patch in the current system,
-            // Which can turn a locked drum kit melodic.
-            // We look up the patch it asked for, because the preset it got may only be a replacement for a missing one
-            if (lock && c.preset) {
-                const preset = this.soundBankManager.getPreset(
-                    c.lookupPatch,
-                    c.lockedSystem,
-                    isDefaultDrumPart(c.channel)
-                );
-                if (preset) {
-                    c.preset = preset;
-                    // The other channels send it from their program change below.
-                    // The new bank can give a locked channel another preset, so the host hears about it too
-                    if (resetSynth) reportPreset.call(c, preset);
-                    continue;
-                }
-                // The lookup only fails when no bank has any preset, and then the code below finds none either
-            }
             if (!resetSynth) {
                 // Only point the channel at the new preset object.
                 // No program change, so controllers, drum parameters and playing voices stay as they are
@@ -2115,11 +2095,20 @@ export class SpessaSynthProcessor {
                 if (preset) c.preset = preset;
                 continue;
             }
-            // Unlock and set
+            if (!c.systemParameters.presetLock) {
+                c.programChange(c.patch.program);
+                continue;
+            }
+            // A locked channel keeps its patch and the system it was locked in, also while there is no sound bank.
+            // A program change would look up the MIDI patch in the current system,
+            // Which can turn a locked drum kit melodic.
+            // It gets unlocked for a moment, because the new preset can turn it into a drum channel or back
+            const { lockedSystem } = c;
             c.setSystemParameter("presetLock", false);
-            c.programChange(c.patch.program);
-            // Restore
-            c.setSystemParameter("presetLock", lock);
+            selectPreset.call(c, lockedSystem);
+            c.setSystemParameter("presetLock", true);
+            c.lockedSystem = lockedSystem;
+            c.updateInternalParams();
         }
         if (resetSynth) this.reset();
     }

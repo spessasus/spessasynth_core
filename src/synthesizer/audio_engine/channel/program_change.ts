@@ -1,5 +1,4 @@
 import type { MIDIChannel } from "./midi_channel";
-import type { SynthesizerPatch } from "../../types";
 import type { MIDISystem } from "../../../soundbank/types";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../synth_constants";
 import { UserDrumSet } from "../user_drum_set";
@@ -118,14 +117,6 @@ export function selectPreset(this: MIDIChannel, system: MIDISystem) {
         }
     }
 
-    reportPreset.call(this, preset);
-}
-
-/**
- * Tells the host which preset the channel has now.
- * @param preset The preset.
- */
-export function reportPreset(this: MIDIChannel, preset: SynthesizerPatch) {
     // Do not spread the preset as we don't want to copy it entirely.
     this.synthCore.callEvent("programChange", {
         channel: this.channel,
