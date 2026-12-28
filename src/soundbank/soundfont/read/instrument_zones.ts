@@ -36,8 +36,8 @@ export function applyInstrumentZones(
                 instrument.createSoundFontZone(mods, readGens, samples);
             } else if (i === 0) {
                 // Global zone, only the first zone may be global
-                instrument.globalZone.addGenerators(...gens);
-                instrument.globalZone.addModulators(...mods);
+                instrument.globalZone.addGenerators(gens);
+                instrument.globalZone.addModulators(mods);
             }
             // Other zones without a sample must be ignored (SF2 2.04 section 7.9)
         }

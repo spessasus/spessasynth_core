@@ -125,7 +125,7 @@ function formatTwo(tracks: number[][]) {
 function newFile() {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     return midi;
 }
 
@@ -220,7 +220,7 @@ test("requested reverb is written before the notes", () => {
     midi.addTrack("track 1");
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(960, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(960, "gs")]);
     midi.flush();
     modify(midi, {
         gsReverbParams: {
@@ -245,7 +245,7 @@ test("a map 1 drum edit of a locked parameter stays for part 10, part 4 gets its
     midi.noteOn(0, 1, 3, 38, 100);
     midi.noteOff(240, 1, 3, 38);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -293,7 +293,7 @@ test("a User Drum Set bulk dump with one locked note is split, the others keep t
     const midi = newFile();
     const levels = Array.from({ length: 40 }, (_, i) => 50 + i);
     // Set 0, level (address 0x01 in the bulk dump), notes 0 to 39
-    midi.tracks[0].pushEvents(MIDIUtils.gsMessage(0, 0x29, 0x01, 0, levels));
+    midi.tracks[0].pushEvents([MIDIUtils.gsMessage(0, 0x29, 0x01, 0, levels)]);
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
     midi.flush();
@@ -323,7 +323,7 @@ test("a User Drum Set bulk dump with one locked note is split, the others keep t
 // An oversized bulk dump with one locked note.
 test("notes above 127 in a bulk dump do not throw", () => {
     const midi = newFile();
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.gsMessage(
             0,
             0x29,
@@ -331,7 +331,7 @@ test("notes above 127 in a bulk dump do not throw", () => {
             0,
             Array.from({ length: 140 }, () => 60)
         )
-    );
+    ]);
     midi.noteOn(480, 1, 9, 36, 100);
     midi.flush();
     expect(() => {
@@ -346,7 +346,7 @@ test("notes above 127 in a bulk dump do not throw", () => {
 test("a map 1 drum edit reaches a part locked to map 1, it gets its lock back", () => {
     const midi = newFile();
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 2,
@@ -359,7 +359,7 @@ test("a map 1 drum edit reaches a part locked to map 1, it gets its lock back", 
     midi.noteOn(0, 1, 2, 36, 100);
     midi.noteOff(240, 1, 2, 36);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -429,7 +429,7 @@ test("channel setup uses XG drums when an XG reset gets added", () => {
 test("a drum kit lock on part 10 removes the file's message that turns its drums off", () => {
     const midi = newFile();
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 9,
@@ -514,7 +514,7 @@ test("port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its valu
     midi.noteOff(240, 2, 0, 38);
     // Map 1 edit sent on port 0
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -561,7 +561,7 @@ test("port 0's map 1 edit stays for part 10, a drum lock on port 1 gets its valu
 test("setups after a replaced GM reset use the fallback system", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gm")]);
     midi.noteOn(0, 1, 2, 36, 100);
     midi.noteOff(240, 1, 2, 36);
     midi.flush();
@@ -594,7 +594,7 @@ test("the file's drum mode change is removed, only the setup's stays", () => {
     midi.noteOff(240, 1, 2, 36);
     // The file turns the drums off later
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 2,
@@ -642,7 +642,7 @@ test("a file without tracks doesn't throw", () => {
 test("the GM reset of a setup file becomes GS, followed by the reverb", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gm")]);
     midi.controllerChange(0, 1, 0, MIDIControllers.mainVolume, 100);
     midi.flush();
     modify(midi, {
@@ -667,7 +667,7 @@ test("the GM reset of a setup file becomes GS, followed by the reverb", () => {
 test("GM can't be requested as the system", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gm")]);
     midi.flush();
     // The types exclude GM, this is what a JavaScript caller gets
     expect(() => {
@@ -680,7 +680,7 @@ test("GM can't be requested as the system", () => {
 test("clearing the patch only removes program changes, not the drum mode", () => {
     const midi = newFile();
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 10,
@@ -706,7 +706,7 @@ test("only XG effects requested in a file with a GS reset after the first note: 
     midi.addTrack("track 1");
     midi.noteOn(0, 1, 3, 36, 100);
     midi.noteOff(240, 1, 3, 36);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(480, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(480, "gs")]);
     midi.noteOn(960, 1, 3, 36, 100);
     midi.flush();
     modify(midi, {
@@ -738,7 +738,7 @@ test("XG effects are written in a file whose only reset comes after its notes", 
     midi.addTrack("track 1");
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(960, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(960, "xg")]);
     midi.flush();
     modify(midi, {
         xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
@@ -770,7 +770,7 @@ test("XG effects are written when the notes after the reset are all on a cleared
     midi.noteOff(240, 1, 1, 60);
     // Move the reset after the first note, then only channel 3 plays
     midi.tracks[0].deleteEvent(midi.tracks[0].events.length - 1);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(480, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(480, "gs")]);
     midi.noteOn(960, 1, 3, 60, 100);
     midi.noteOff(1200, 1, 3, 60);
     midi.flush();
@@ -795,7 +795,7 @@ describe("a bulk dump with a locked entry is split", () => {
             const midi = newFile();
             const dump = MIDIUtils.gsMessage(0, 0x29, a2, 0, values);
             dump.data[1] = device;
-            midi.tracks[0].pushEvents(dump);
+            midi.tracks[0].pushEvents([dump]);
             midi.noteOn(480, 1, 9, 36, 100);
             midi.flush();
             modify(midi, {
@@ -833,7 +833,7 @@ describe("a bulk dump with a locked entry is split", () => {
 test("the GM reset becomes XG and the XG reverb is written", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gm")]);
     midi.noteOn(0, 1, 0, 60, 100);
     midi.noteOff(240, 1, 0, 60);
     midi.flush();
@@ -1028,18 +1028,18 @@ for (const lockPatch of [false, true]) {
     test(`the file's Drum Setup 2 edit is removed (${lockPatch ? "locked patch" : "the file's bank 127"})`, () => {
         const midi = new MIDIBuilder({ name: "fixes", format: 1 });
         midi.addTrack("track 1");
-        midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
         midi.controllerChange(0, 1, 1, MIDIControllers.bankSelect, 127);
         midi.programChange(0, 1, 1, 0);
         midi.noteOn(480, 1, 1, 38, 100);
         midi.noteOff(720, 1, 1, 38);
         // Drum Setup 2, key 38 pitch coarse, after the first note (where a locked patch is written)
-        midi.tracks[0].pushEvents(
+        midi.tracks[0].pushEvents([
             MIDIMessage.systemExclusive(
                 600,
                 [0x43, 0x10, 0x4c, 0x31, 38, 0x00, 0x45, 0xf7]
             )
-        );
+        ]);
         midi.flush();
         modify(midi, {
             channels: new Map([
@@ -1072,7 +1072,7 @@ for (const lockPatch of [false, true]) {
 test("the synth keeps the locked melodic map after the file's bank 127 program change", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.noteOn(0, 1, 3, 60, 100);
     midi.noteOff(240, 1, 3, 60);
     midi.controllerChange(480, 1, 3, MIDIControllers.bankSelect, 127);
@@ -1124,9 +1124,9 @@ test("the locked receive channel is written once, relative to the port", () => {
 test("the tone number keeps its program change without the locked bank select", () => {
     const midi = newFile();
     // Part 1 is channel 0
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.gsMessage(10, 0x40, 0x11, 0x00, [5, 33])
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
@@ -1185,9 +1185,9 @@ const wrapSummary = (midi: BasicMIDI) =>
 // That writes the bank too, so the lock comes again after it. No MIDI Port event, track 0 has none and stays on port A
 test("a block B tone number with a locked bank select keeps its program as a tone number from port A", () => {
     const midi = newFile();
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.gsMessage(10, 0x50, 0x11, 0x00, [5, 33])
-    );
+    ]);
     midi.tracks[0].events = midi.tracks[0].events.filter((e) => !isPort(e));
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
@@ -1260,7 +1260,7 @@ test("no redundant RPN MSB before the data entry after a corrected fine tune", (
 // The part gets program 0 with the locked bank at its first note, since the file has no program change
 test("a one-byte tone number does not turn its checksum into a program change", () => {
     const midi = newFile();
-    midi.tracks[0].pushEvents(MIDIUtils.gsMessage(10, 0x40, 0x11, 0x00, [5]));
+    midi.tracks[0].pushEvents([MIDIUtils.gsMessage(10, 0x40, 0x11, 0x00, [5])]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
@@ -1280,7 +1280,7 @@ test("a one-byte tone number does not turn its checksum into a program change", 
 test("a snapshot locked to GM applies, the GM reset gets the GS fallback", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gm")]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
@@ -1356,7 +1356,7 @@ test("a relative fine tune on block B: the file's GS part fine tune is written a
 // Nothing sits between them, so they share one wrap
 test("two locks for port C at two ticks share one wrap", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(rxPortA(32), rxPortA(33));
+    midi.tracks[1].pushEvents([rxPortA(32), rxPortA(33)]);
     midi.noteOn(5, 1, 0, 60, 100);
     midi.controllerChange(10, 1, 0, MIDIControllers.pan, 30);
     midi.noteOn(20, 1, 1, 60, 100);
@@ -1384,12 +1384,12 @@ test("two locks for port C at two ticks share one wrap", () => {
 test("the locked drum map of a block B part is written again for that part", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.reset(0, "xg"),
         // Part 17 (channel 16): drum kit bank, then the program change
         MIDIUtils.xgMessage(10, 0x08, 16, 0x01, [127]),
         MIDIUtils.xgMessage(20, 0x08, 16, 0x03, [0])
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.addTrack("port B", 1);
@@ -1457,7 +1457,7 @@ test("no port wrap on a note track without a port event, the program goes back a
 // Parts 32 and 33 as in the test above, the locks come back right after the file's pans on channels 0 and 1 at 10 and 20
 test("an event between two wraps keeps them apart", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(rxPortA(32), rxPortA(33));
+    midi.tracks[1].pushEvents([rxPortA(32), rxPortA(33)]);
     midi.noteOn(5, 1, 0, 60, 100);
     midi.noteOn(5, 1, 1, 60, 100);
     midi.controllerChange(10, 1, 0, MIDIControllers.pan, 30);
@@ -1593,7 +1593,7 @@ test("a GS 50 reset from port B is a reset (the device takes 5x from positions A
 // The file's message stays and the lock reads back as the file's value
 test("a cross-group Rx lock is not written as another channel", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     for (const p of [0, 4]) {
         midi.addTrack(`port ${p}`, p);
         midi.noteOn(480, midi.tracks.length - 1, 6, 60, 100);
@@ -1617,7 +1617,7 @@ test("a cross-group Rx lock warns once, also after more resets", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     for (const p of [0, 4]) midi.addTrack(`port ${p}`, p);
     for (const ticks of [0, 480, 960]) {
-        midi.tracks[0].pushEvents(MIDIUtils.reset(ticks, "xg"));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(ticks, "xg")]);
         for (const track of [1, 2]) {
             midi.noteOn(ticks + 100, track, 6, 60, 100);
             midi.noteOff(ticks + 200, track, 6, 60);
@@ -1638,7 +1638,7 @@ test("a cross-group Rx lock warns once, also after more resets", () => {
 // The file's RX PORT for the part is removed, so the written Rx keeps its meaning
 test("the RX PORT of a part with a locked Rx channel is removed", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     for (const p of [0, 1]) {
         midi.addTrack(`port ${p}`, p);
         midi.noteOn(480, p + 1, 0, 60, 100);
@@ -1690,7 +1690,7 @@ function entriesFromPorts(midi: BasicMIDI) {
 // The synth plays part 16 on channel 2
 test("an Rx lock on another port of the group is written as RX PORT, then Rx", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     for (const p of [0, 1]) {
         midi.addTrack(`port ${p}`, p);
         midi.noteOn(480, p + 1, 0, 60, 100);
@@ -1741,7 +1741,7 @@ for (const system of ["gm2", "gm"] as const) {
     test(`${system}: the drum level edit takes effect`, () => {
         const midi = new MIDIBuilder({ name: "fixes", format: 1 });
         midi.addTrack("track 1");
-        midi.tracks[0].pushEvents(MIDIUtils.reset(0, system));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(0, system)]);
         midi.noteOn(10, 1, 9, 38, 100);
         midi.noteOff(1000, 1, 9, 38);
         midi.flush();
@@ -2156,13 +2156,13 @@ describe("the editor's state tracker follows the output", () => {
     const build = () => {
         const midi = new MIDIBuilder({ name: "fixes", format: 1 });
         midi.addTrack("port A");
-        midi.tracks[0].pushEvents(
+        midi.tracks[0].pushEvents([
             MIDIUtils.reset(0, "gm"),
             // Part 10 ignores NRPN, parts 1 and 2 of block B get a tone number each
             MIDIUtils.gsMessage(5, 0x40, 0x10, 0x0a, [0]),
             MIDIUtils.gsMessage(10, 0x50, 0x11, 0x00, [5, 33]),
             MIDIUtils.gsMessage(20, 0x50, 0x12, 0x00, [5, 34])
-        );
+        ]);
         // Channel 0: a vibrato rate NRPN, the fine tune RPN goes in at the first note, then a kept data entry
         midi.nonRegisteredParameter(5, 1, 0, (1 << 7) | 0x08, 64 << 7);
         midi.noteOn(480, 1, 0, 60, 100);
@@ -2271,7 +2271,7 @@ for (const [name, change] of [
     test(`${name}: no selection is written for layered parts`, () => {
         const midi = new MIDIBuilder({ name: "layer", format: 1 });
         midi.addTrack("port A");
-        midi.tracks[0].pushEvents(
+        midi.tracks[0].pushEvents([
             MIDIUtils.reset(0, "gs"),
             ...MIDIUtils.fromAnalyzedMessage(
                 {
@@ -2283,7 +2283,7 @@ for (const [name, change] of [
                 },
                 { ticks: 50, preferredSystem: "gs", port: 0 }
             )
-        );
+        ]);
         const nrpn = MIDIControllers.nonRegisteredParameterMSB;
         const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
         midi.controllerChange(10, 1, 3, nrpn, 20);
@@ -2318,7 +2318,7 @@ for (const [name, change] of [
 test("no selection is written for data entries nothing receives", () => {
     const midi = new MIDIBuilder({ name: "rx lock", format: 1 });
     midi.addTrack("port A");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     const nrpn = MIDIControllers.nonRegisteredParameterMSB;
     const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
     midi.controllerChange(10, 1, 0, nrpn, 1);
@@ -2348,7 +2348,7 @@ test("no selection is written for data entries nothing receives", () => {
 test("clearing a selection controller throws, the editor never writes it back or deletes it", () => {
     const midi = new MIDIBuilder({ name: "cleared cc", format: 1 });
     midi.addTrack("port A");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     const nrpn = MIDIControllers.nonRegisteredParameterMSB;
     midi.controllerChange(10, 1, 0, nrpn, 1);
     midi.controllerChange(
@@ -2379,7 +2379,7 @@ test("the Rx locks go in before channel 0's selection, part 3 reads it without a
     const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
     const midi = new MIDIBuilder({ name: "swap", format: 1 });
     midi.addTrack("port A");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     midi.controllerChange(10, 1, 0, nrpn, 1);
     midi.controllerChange(10, 1, 0, nrpnLSB, 8);
     midi.controllerChange(10, 1, 3, nrpn, 20);
@@ -2424,7 +2424,7 @@ test("no selection of another channel is written on the channel", () => {
     const nrpnLSB = MIDIControllers.nonRegisteredParameterLSB;
     const midi = new MIDIBuilder({ name: "rx clear", format: 1 });
     midi.addTrack("port A");
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.reset(0, "gs"),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -2436,7 +2436,7 @@ test("no selection of another channel is written on the channel", () => {
             },
             { ticks: 50, preferredSystem: "gs", port: 0 }
         )
-    );
+    ]);
     midi.controllerChange(10, 1, 3, nrpn, 20);
     midi.controllerChange(10, 1, 3, nrpnLSB, 8);
     midi.controllerChange(10, 1, 3, MIDIControllers.dataEntryMSB, 64);
@@ -2505,10 +2505,10 @@ test("part 16 ends with its locked pitch bend range", () => {
             },
             ticks
         );
-    midi.tracks[1].pushEvents(rxPort(0, 0));
+    midi.tracks[1].pushEvents([rxPort(0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(200, 1, 0, 60);
-    midi.tracks[1].pushEvents(rxPort(1, 300));
+    midi.tracks[1].pushEvents([rxPort(1, 300)]);
     midi.addTrack("port B", 1);
     midi.noteOn(100, 2, 5, 62, 100);
     midi.noteOff(200, 2, 5, 62);
@@ -2529,7 +2529,7 @@ test("part 16 ends with its locked pitch bend range", () => {
 // So part 16 keeps the reset the file gave it. Part 0 loses its lock there, the editor warns about it at the end
 test("the part that shares the channel keeps the file's reset", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -2539,7 +2539,7 @@ test("the part that shares the channel keeps the file's reset", () => {
             },
             0
         )
-    );
+    ]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.controllerChange(150, 1, 0, MIDIControllers.expression, 40);
     midi.controllerChange(300, 1, 0, MIDIControllers.resetAllControllers, 0);
@@ -2573,7 +2573,7 @@ test("the fine tune lock of part 32 goes in before its next note", () => {
         Object.assign(MIDIUtils.gsMessage(0, 0x40, 0x11, 0x02, [value]), {
             ticks
         });
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -2584,10 +2584,10 @@ test("the fine tune lock of part 32 goes in before its next note", () => {
             0
         ),
         rx0(0x10, 0)
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(600, 1, 0, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         rx0(0x00, 650),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -2599,7 +2599,7 @@ test("the fine tune lock of part 32 goes in before its next note", () => {
             { ticks: 700, preferredSystem: "gs" }
         ),
         rx0(0x10, 900)
-    );
+    ]);
     midi.noteOn(1200, 1, 0, 62, 100);
     midi.noteOff(96 * 40, 1, 0, 62);
     midi.flush();
@@ -2626,10 +2626,10 @@ test("the locked patch goes in whole once the part receives the channel", () => 
         Object.assign(MIDIUtils.gsMessage(0, 0x40, 0x11, 0x02, [value]), {
             ticks
         });
-    midi.tracks[1].pushEvents(rx0(0x10, 0));
+    midi.tracks[1].pushEvents([rx0(0x10, 0)]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(600, 1, 0, 60);
-    midi.tracks[1].pushEvents(rx0(0x00, 1000));
+    midi.tracks[1].pushEvents([rx0(0x00, 1000)]);
     midi.noteOn(1200, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -2668,10 +2668,10 @@ test("the drum level lock goes in once the part receives the channel", () => {
         Object.assign(MIDIUtils.gsMessage(0, 0x40, 0x10, 0x02, [value]), {
             ticks
         });
-    midi.tracks[1].pushEvents(rx9(0x10, 0));
+    midi.tracks[1].pushEvents([rx9(0x10, 0)]);
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(600, 1, 9, 36);
-    midi.tracks[1].pushEvents(rx9(0x09, 1000));
+    midi.tracks[1].pushEvents([rx9(0x09, 1000)]);
     midi.noteOn(1200, 1, 9, 36, 100);
     midi.noteOff(96 * 40, 1, 9, 36);
     midi.flush();
@@ -2732,7 +2732,7 @@ test("the pitch wheel, pressure and expression locks come back right after the r
 test("the locked drum map comes back right after the program change, once", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.noteOn(0, 1, 3, 60, 100);
     midi.noteOff(240, 1, 3, 60);
     midi.controllerChange(480, 1, 3, MIDIControllers.bankSelect, 127);
@@ -2771,9 +2771,9 @@ test("the locked drum map comes back right after the program change, once", () =
 // The first note writes every lock
 test("the locked bank select is written before the program change and at the first note", () => {
     const midi = newFile();
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.gsMessage(10, 0x40, 0x11, 0x00, [5, 33])
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
@@ -2806,7 +2806,7 @@ test("the file's data entry after a lock still sets the pitch bend range", () =>
         Object.assign(MIDIUtils.gsMessage(0, 0x40, 0x11, 0x02, [value]), {
             ticks
         });
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -2817,10 +2817,10 @@ test("the file's data entry after a lock still sets the pitch bend range", () =>
             0
         ),
         rx0(0x10, 0)
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(600, 1, 0, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         rx0(0x00, 650),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -2831,10 +2831,10 @@ test("the file's data entry after a lock still sets the pitch bend range", () =>
             },
             { ticks: 700, preferredSystem: "gs" }
         )
-    );
+    ]);
     midi.controllerChange(800, 1, 0, MIDIControllers.registeredParameterMSB, 0);
     midi.controllerChange(800, 1, 0, MIDIControllers.registeredParameterLSB, 0);
-    midi.tracks[1].pushEvents(rx0(0x10, 900));
+    midi.tracks[1].pushEvents([rx0(0x10, 900)]);
     midi.controllerChange(950, 1, 0, MIDIControllers.dataEntryMSB, 5);
     midi.noteOn(1200, 1, 0, 62, 100);
     midi.noteOff(96 * 40, 1, 0, 62);
@@ -2853,11 +2853,11 @@ test("the file's data entry after a lock still sets the pitch bend range", () =>
 // The drum mode is not written again without the patch it belongs to
 test("no drum mode without its patch", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         Object.assign(MIDIUtils.gsMessage(0, 0x40, 0x13, 0x02, [0x00]), {
             ticks: 0
         })
-    );
+    ]);
     for (let i = 0; i < 5; i++) {
         midi.noteOn(200 + i * 100, 1, 0, 60, 100);
         midi.noteOff(250 + i * 100, 1, 0, 60);
@@ -2901,9 +2901,9 @@ test("no drum mode without its patch", () => {
 test("the locked patch comes back once, after the file's program change", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 16,
@@ -2958,7 +2958,7 @@ test("the locked patch comes back once, after the file's program change", () => 
 test("part 0's relative fine tune goes on its own file tune, part 5 keeps the file's", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     const rx = (part: number, value: number, ticks: number) =>
         MIDIUtils.fromAnalyzedMessage(
             {
@@ -2980,14 +2980,18 @@ test("part 0's relative fine tune goes on its own file tune, part 5 keeps the fi
             },
             { ticks }
         );
-    midi.tracks[1].pushEvents(rx(0, -1, 0), rx(5, 0, 0), ...fineTune(30, 100));
+    midi.tracks[1].pushEvents([
+        rx(0, -1, 0),
+        rx(5, 0, 0),
+        ...fineTune(30, 100)
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(600, 1, 0, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         ...fineTune(20, 700),
         rx(0, 0, 800),
         rx(5, 5, 800)
-    );
+    ]);
     midi.noteOn(1200, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -3017,9 +3021,9 @@ test("the pitch wheel lock comes back before a note that only reaches the part i
     midi.noteOn(100, 1, 3, 60, 100);
     midi.noteOff(150, 1, 3, 60);
     midi.controllerChange(200, 1, 5, MIDIControllers.resetAllControllers, 0);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         MIDIUtils.gsMessage(300, 0x40, 0x16, 0x02, [0x06])
-    );
+    ]);
     midi.noteOn(400, 1, 5, 62, 100);
     midi.noteOff(96 * 40, 1, 5, 62);
     midi.flush();
@@ -3045,7 +3049,7 @@ test("the volume lock goes in while the patch lock still waits", () => {
     const midi = newFile();
     const track1 = midi.tracks[1];
     track1.deleteEvent(track1.events.findIndex((e) => isPort(e)));
-    track1.pushEvents(
+    track1.pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -3055,14 +3059,14 @@ test("the volume lock goes in while the patch lock still waits", () => {
             },
             0
         )
-    );
+    ]);
     midi.controllerChange(100, 1, 0, MIDIControllers.mainVolume, 40);
     midi.noteOn(400, 1, 0, 60, 100);
     midi.noteOff(500, 1, 0, 60);
     midi.addTrack("port A", 0);
-    midi.tracks[2].pushEvents(
+    midi.tracks[2].pushEvents([
         MIDIUtils.gsMessage(200, 0x40, 0x11, 0x00, [8, 5])
-    );
+    ]);
     midi.noteOn(300, 2, 0, 62, 100);
     midi.noteOff(96 * 40, 2, 0, 62);
     midi.addTrack("port C", 2);
@@ -3095,7 +3099,7 @@ test("the volume lock goes in while the patch lock still waits", () => {
 test("a waiting fine tune unit keeps the file's -100 cents", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     // Part 0 receives nothing at its first note, part 5 plays channel 0
     const rx = (part: number, value: number) =>
         MIDIUtils.fromAnalyzedMessage(
@@ -3108,11 +3112,11 @@ test("a waiting fine tune unit keeps the file's -100 cents", () => {
             },
             { ticks: 0, port: 0, preferredSystem: "xg" }
         )[0];
-    midi.tracks[1].pushEvents(rx(0, -1), rx(5, 0));
+    midi.tracks[1].pushEvents([rx(0, -1), rx(5, 0)]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(600, 1, 0, 60);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 channel: 0,
@@ -3140,7 +3144,7 @@ test("a waiting fine tune unit keeps the file's -100 cents", () => {
 // So the lock comes back right after the pan as a part pan SysEx between MIDI Port events for port C
 test("the random pan lock comes back right after the pan, wrapped for port C", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -3150,7 +3154,7 @@ test("the random pan lock comes back right after the pan, wrapped for port C", (
             },
             0
         )
-    );
+    ]);
     midi.controllerChange(100, 1, 0, MIDIControllers.pan, 30);
     midi.noteOn(200, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
@@ -3176,10 +3180,10 @@ const rxPortA16 = () => rxPortA(16);
 // That copy reaches part 16 too, so part 16's lock comes back right after it
 test("part 16 keeps its fine tune lock after part 0's corrected fine tune", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(rxPortA16());
+    midi.tracks[1].pushEvents([rxPortA16()]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 channel: 0,
@@ -3213,10 +3217,10 @@ test("part 16 keeps its fine tune lock after part 0's corrected fine tune", () =
 // Its program goes back as a tone number for part 0 alone. Part 0 keeps the file's program
 test("part 0 keeps the file's program, part 16's patch doesn't go on channel 0", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         rxPortA16(),
         MIDIUtils.gsMessage(200, 0x40, 0x11, 0x00, [8, 5])
-    );
+    ]);
     midi.noteOn(300, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.addTrack("port B", 1);
@@ -3251,7 +3255,7 @@ test("20 000 write backs that can't be placed stay fast", () => {
     const midi = newFile();
     const track1 = midi.tracks[1];
     track1.deleteEvent(track1.events.findIndex((e) => isPort(e)));
-    track1.pushEvents(rxPortA16());
+    track1.pushEvents([rxPortA16()]);
     midi.noteOn(10, 1, 0, 60, 100);
     const bends = 20_000;
     for (let i = 0; i < bends; i++)
@@ -3288,10 +3292,10 @@ test("a cleared fine tune adds the relative one to 0", () => {
             },
             { ticks, preferredSystem: "gs" }
         );
-    midi.tracks[1].pushEvents(...fineTune(40, 10));
+    midi.tracks[1].pushEvents(fineTune(40, 10));
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(150, 1, 0, 60);
-    midi.tracks[1].pushEvents(...fineTune(90, 200));
+    midi.tracks[1].pushEvents(fineTune(90, 200));
     midi.noteOn(300, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -3318,10 +3322,12 @@ test("a cleared fine tune adds the relative one to 0", () => {
 test("the drum map lock comes back after the patch lock it was overwritten by", () => {
     const midi = newFile();
     // Part 0 Rx OFF
-    midi.tracks[1].pushEvents(MIDIUtils.gsMessage(0, 0x40, 0x11, 0x02, [0x10]));
+    midi.tracks[1].pushEvents([
+        MIDIUtils.gsMessage(0, 0x40, 0x11, 0x02, [0x10])
+    ]);
     midi.noteOn(100, 1, 2, 60, 100);
     midi.noteOff(150, 1, 2, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -3332,7 +3338,7 @@ test("the drum map lock comes back after the patch lock it was overwritten by", 
             },
             200
         )
-    );
+    ]);
     midi.programChange(300, 1, 0, 5);
     midi.noteOn(400, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
@@ -3366,8 +3372,8 @@ test("the drum map lock comes back after the patch lock it was overwritten by", 
 test("part 3's patch lock goes in before the note that part 0's first note locks reach it with", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
-    midi.tracks[1].pushEvents(
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
+    midi.tracks[1].pushEvents([
         MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
@@ -3378,7 +3384,7 @@ test("part 3's patch lock goes in before the note that part 0's first note locks
             },
             { ticks: 0, port: 0, preferredSystem: "xg" }
         )[0]
-    );
+    ]);
     midi.noteOn(80, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -3465,7 +3471,7 @@ test("the part that plays another part's channel gets the difference as its key 
     midi.noteOff(150, 1, 0, 60);
     midi.noteOn(200, 1, 2, 62, 100);
     midi.noteOff(250, 1, 2, 62);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -3476,7 +3482,7 @@ test("the part that plays another part's channel gets the difference as its key 
             },
             300
         )
-    );
+    ]);
     midi.noteOn(400, 1, 2, 64, 100);
     midi.noteOff(96 * 40, 1, 2, 64);
     midi.flush();
@@ -3754,7 +3760,7 @@ const partVolumes = (midi: BasicMIDI, part: number) =>
  */
 function twoPortFile(messages: MIDIMessage[], noteTicks: number[]) {
     const midi = newFile();
-    midi.tracks[1].pushEvents(...messages);
+    midi.tracks[1].pushEvents(messages);
     for (const ticks of noteTicks) {
         midi.noteOn(ticks, 1, 0, 60, 100);
         midi.noteOff(ticks + 50, 1, 0, 60);
@@ -3811,9 +3817,9 @@ test("own channel: b3 07 before the first note on channel 3, no SysEx", () => {
 test("XG: part 17 listens to channel 0 (Rcv CHANNEL), its CC 7 lock is an XG part volume (08 11 0B)", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 17,
@@ -3848,12 +3854,12 @@ test("XG: part 17 listens to channel 0 (Rcv CHANNEL), its CC 7 lock is an XG par
 // After the reset it goes in as b2 07 before the first note on channel 2
 test("reset restores Rx: part SysEx in the first span, b2 07 after the reset", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(gsRx(2, 0, 0));
+    midi.tracks[1].pushEvents([gsRx(2, 0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(200, 1, 0, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         Object.assign(MIDIUtils.reset(500, "gs"), { ticks: 500 })
-    );
+    ]);
     midi.noteOn(600, 1, 2, 60, 100);
     midi.noteOff(700, 1, 2, 60);
     midi.flush();
@@ -3875,7 +3881,7 @@ test("reset restores Rx: part SysEx in the first span, b2 07 after the reset", (
  */
 function layeredVolumeFile() {
     const midi = newFile();
-    midi.tracks[1].pushEvents(gsRx(2, 0, 0));
+    midi.tracks[1].pushEvents([gsRx(2, 0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.controllerChange(200, 1, 0, MIDIControllers.mainVolume, 50);
     midi.controllerChange(300, 1, 0, MIDIControllers.mainVolume, 60);
@@ -3935,7 +3941,7 @@ describe("clearing a part on a layered channel", () => {
      */
     const clearPart = (part: number) => {
         const midi = newFile();
-        midi.tracks[1].pushEvents(gsRx(1, 0, 0));
+        midi.tracks[1].pushEvents([gsRx(1, 0, 0)]);
         midi.noteOn(100, 1, 0, 60, 100);
         midi.noteOff(200, 1, 0, 60);
         midi.noteOn(100, 1, 1, 62, 100);
@@ -4008,12 +4014,12 @@ test("no form: the pitch wheel goes on channel 0 once, with one warning", () => 
  */
 function nameRoutedLayer(...messages: MIDIMessage[]) {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     midi.addTrack("A01", 0);
     midi.noteOn(10, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.addTrack("C01", 2);
-    midi.tracks[2].pushEvents(
+    midi.tracks[2].pushEvents([
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
@@ -4024,7 +4030,7 @@ function nameRoutedLayer(...messages: MIDIMessage[]) {
             { ticks: 0, port: 2, preferredSystem: "gs" }
         ),
         ...messages
-    );
+    ]);
     midi.noteOn(100, 2, 9, 62, 100);
     midi.noteOff(96 * 40, 2, 9, 62);
     for (const track of [midi.tracks[1], midi.tracks[2]])
@@ -4091,7 +4097,7 @@ test("part 1 gets its relative fine tune on top of the file's tune from channel 
     const midi = newFile();
     midi.noteOn(100, 1, 1, 60, 100);
     midi.noteOff(150, 1, 1, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsRx(1, 0, 200),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -4102,7 +4108,7 @@ test("part 1 gets its relative fine tune on top of the file's tune from channel 
             },
             { ticks: 300, preferredSystem: "gs" }
         )
-    );
+    ]);
     midi.noteOn(400, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -4121,7 +4127,7 @@ test("an Rx-locked part keeps its own tune, the moved channel's fine tune is for
     const midi = newFile();
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(150, 1, 0, 60);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsRx(0, 1, 200),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -4132,7 +4138,7 @@ test("an Rx-locked part keeps its own tune, the moved channel's fine tune is for
             },
             { ticks: 300, preferredSystem: "gs" }
         )
-    );
+    ]);
     midi.noteOn(400, 1, 0, 60, 100);
     midi.noteOn(400, 1, 1, 62, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
@@ -4155,7 +4161,7 @@ test("an Rx-locked part keeps its own tune, the moved channel's fine tune is for
 test("split halves: part 1 ends on the file's 60 cents plus its 30", () => {
     const tune = Math.round(60 * 81.92 + 8192);
     const midi = newFile();
-    midi.tracks[1].pushEvents(gsRx(1, 0, 0));
+    midi.tracks[1].pushEvents([gsRx(1, 0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.controllerChange(200, 1, 0, MIDIControllers.registeredParameterMSB, 0);
     midi.controllerChange(200, 1, 0, MIDIControllers.registeredParameterLSB, 1);
@@ -4216,7 +4222,7 @@ test("a bank select locked for every receiving part goes", () => {
 test("the RPN's second half after a part fine tune SysEx still completes the RPN", () => {
     const tune = Math.round(10 * 81.92 + 8192);
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         MIDIUtils.gsMessage(0, 0x40, 0x11, 0x02, [5]),
         MIDIUtils.gsMessage(0, 0x40, 0x16, 0x02, [0x10]),
         MIDIMessage.controllerChange(
@@ -4234,7 +4240,7 @@ test("the RPN's second half after a part fine tune SysEx still completes the RPN
         MIDIMessage.controllerChange(600, 5, MIDIControllers.dataEntryMSB, 80),
         MIDIUtils.gsMessage(700, 0x40, 0x11, 0x2a, [tune >> 7, tune & 0x7f]),
         MIDIMessage.controllerChange(800, 5, MIDIControllers.dataEntryLSB, 64)
-    );
+    ]);
     midi.noteOn(480, 1, 5, 60, 100);
     midi.noteOff(96 * 40, 1, 5, 60);
     midi.flush();
@@ -4250,7 +4256,7 @@ test("the RPN's second half after a part fine tune SysEx still completes the RPN
 test("XG: the part keeps its locked kit and drum map after another part's program change", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("port A", 0);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         MIDIUtils.reset(0, "xg"),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -4262,7 +4268,7 @@ test("XG: the part keeps its locked kit and drum map after another part's progra
             },
             { ticks: 0, port: 0, preferredSystem: "xg" }
         )
-    );
+    ]);
     midi.noteOn(480, 1, 1, 60, 100);
     midi.controllerChange(1000, 1, 1, MIDIControllers.bankSelect, 0);
     midi.programChange(1000, 1, 1, 10);
@@ -4298,7 +4304,7 @@ test("XG: the part keeps its locked kit and drum map after another part's progra
 // Part 2 gets its patch as a GS tone number before its first note and right after each one
 test("patch on a layer: the file's program changes stay, part 2 gets its patch as a tone number", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(gsRx(2, 0, 0));
+    midi.tracks[1].pushEvents([gsRx(2, 0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.programChange(200, 1, 0, 10);
     midi.programChange(300, 1, 0, 20);
@@ -4349,10 +4355,10 @@ test("patch on a layer: the file's program changes stay, part 2 gets its patch a
 test("the corrected part fine tune goes back as a part SysEx for part 0 alone", () => {
     const midi = newFile();
     const tune = Math.round(30 * 81.92 + 8192);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         rxPortA16(),
         MIDIUtils.gsMessage(600, 0x40, 0x11, 0x2a, [tune >> 7, tune & 0x7f])
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.addTrack("port B", 1);
@@ -4372,9 +4378,9 @@ test("the corrected part fine tune goes back as a part SysEx for part 0 alone", 
 test("the corrected fine tune is an RPN on the part's own channel", () => {
     const tune = Math.round(30 * 81.92 + 8192);
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         MIDIUtils.gsMessage(600, 0x40, 0x11, 0x2a, [tune >> 7, tune & 0x7f])
-    );
+    ]);
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -4400,7 +4406,7 @@ test("the corrected fine tune is an RPN on the part's own channel", () => {
  */
 function layeredTuneFile() {
     const midi = newFile();
-    midi.tracks[1].pushEvents(gsRx(2, 0, 0));
+    midi.tracks[1].pushEvents([gsRx(2, 0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(200, 1, 0, 60);
     midi.noteOn(400, 1, 0, 60, 100);
@@ -4425,7 +4431,7 @@ const tuningOf = (midi: BasicMIDI, seconds: number) => {
 // Part 2 gets its own +40 back at its first note
 test("a part on the lead's channel keeps the file's fine tune of the channel", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsRx(2, 0, 0),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -4436,7 +4442,7 @@ test("a part on the lead's channel keeps the file's fine tune of the channel", (
             },
             { ticks: 50, preferredSystem: "gs" }
         )
-    );
+    ]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -4474,7 +4480,7 @@ test("each part on a channel plays its own key shift", () => {
 test("the file's key shift stays, the layered part's difference follows right after it", () => {
     const midi = layeredTuneFile();
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 channel: 0,
@@ -4558,7 +4564,7 @@ test("a part that moves onto another part's channel gets the key shift differenc
     const midi = newFile();
     midi.noteOn(100, 1, 2, 60, 100);
     midi.noteOff(200, 1, 2, 60);
-    midi.tracks[1].pushEvents(gsRx(2, 0, 300), gsRx(2, 2, 96 * 20));
+    midi.tracks[1].pushEvents([gsRx(2, 0, 300), gsRx(2, 2, 96 * 20)]);
     midi.noteOn(400, 1, 0, 60, 100);
     midi.noteOff(96 * 10, 1, 0, 60);
     midi.noteOn(96 * 21, 1, 2, 60, 100);
@@ -4598,7 +4604,7 @@ const keyShiftEntries = (midi: BasicMIDI, part: number) =>
 // The drum part has no key shift for the difference, so it gets none and a warning
 test("a drum part on a shifted lead's channel gets no key shift, with a warning", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(gsRx(9, 0, 0));
+    midi.tracks[1].pushEvents([gsRx(9, 0, 0)]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -4619,7 +4625,7 @@ test("a drum part on a shifted lead's channel gets no key shift, with a warning"
 // So part 2 would need 3 + 24 = 27. It gets 24 (the part message's limit), warned
 test("a key shift difference beyond 24 semitones is limited to 24, with a warning", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         gsRx(2, 0, 0),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -4630,7 +4636,7 @@ test("a key shift difference beyond 24 semitones is limited to 24, with a warnin
             },
             { ticks: 50, preferredSystem: "gs" }
         )
-    );
+    ]);
     midi.noteOn(100, 1, 0, 60, 100);
     midi.noteOff(96 * 40, 1, 0, 60);
     midi.flush();
@@ -4682,9 +4688,9 @@ test("a snapshot with a channel key shift of 1.5 semitones applies its whole par
 test("a part that becomes a drum part loses the key shift difference, and gets it back as melodic", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 2,
@@ -4754,9 +4760,9 @@ const pitchWheelsBeforeNote = (midi: BasicMIDI) =>
 test("XG: the lead's fine tune stays on the shared channel, the other part's lock is reported", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 2,
@@ -4899,9 +4905,9 @@ test("a waiting key shift goes in after the lead's first note, before the note",
 test("the XG SFX kit off channel 10 is a drum part, it gets no key shift difference and the warning", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 2,
@@ -4934,9 +4940,9 @@ test("the XG SFX kit off channel 10 is a drum part, it gets no key shift differe
 test("part 10 keeps its drum flag with bank 0, it gets no key shift difference and the warning", () => {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 9,
@@ -5014,7 +5020,7 @@ test("a melodic patch on GS part 10 turns its drums off, the synth plays the pro
 test("a map 1 edit before the first note of a part that gets a drum patch stays for part 10", () => {
     const midi = newFile();
     midi.tracks[0].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -5060,7 +5066,7 @@ test("a map 1 edit before the first note of a part that gets a drum patch stays 
 // A cleared part locks no key, so the map 2 edit of key 36 stays, and the map 1 edit goes for part 10's lock
 test("a cleared part's drum map message goes, the map edits are decided by the parts left on each map", () => {
     const midi = newFile();
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         gsPartMessage(
             {
                 type: "Channel MIDI Param",
@@ -5083,7 +5089,7 @@ test("a cleared part's drum map message goes, the map edits are decided by the p
                 { ticks: 960, preferredSystem: "gs" }
             )
         )
-    );
+    ]);
     midi.noteOn(480, 1, 3, 36, 100);
     midi.noteOff(720, 1, 3, 36);
     midi.noteOn(480, 1, 9, 36, 100);
@@ -5117,7 +5123,7 @@ function mapEditFile(changes: Map<number, ChannelModification>) {
     midi.noteOn(0, 1, 10, 38, 100);
     midi.noteOff(240, 1, 10, 38);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -5255,11 +5261,11 @@ test("a map edit stays over a cleared key, with a warning and nothing written ba
 // 38's level, so the edit can't keep both. The lock wins: the edit goes, with a warning that names part 26
 test("a map edit goes when a locking part shares its channel, with a warning naming the part that loses it", () => {
     const midi = newFile();
-    midi.tracks[1].pushEvents(rxPortA(25));
+    midi.tracks[1].pushEvents([rxPortA(25)]);
     midi.noteOn(0, 1, 9, 38, 100);
     midi.noteOff(240, 1, 9, 38);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -5312,7 +5318,7 @@ test("a map edit stays when the locking part has a channel of its own, its lock 
     midi.noteOn(0, 1, 9, 38, 100);
     midi.noteOff(240, 1, 9, 38);
     midi.tracks[1].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Map Drum Setup",
                 system: "gs",
@@ -5389,7 +5395,7 @@ function rxOffMapEditFile(rxBack?: number) {
     midi.noteOff(240, 1, 9, 38);
     midi.noteOn(0, 1, 10, 38, 100);
     midi.noteOff(240, 1, 10, 38);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         rx9(0x10, 300),
         ...MIDIUtils.fromAnalyzedMessage(
             {
@@ -5402,8 +5408,8 @@ function rxOffMapEditFile(rxBack?: number) {
             },
             { ticks: 480, preferredSystem: "gs" }
         )
-    );
-    if (rxBack !== undefined) midi.tracks[1].pushEvents(rx9(rxBack, 600));
+    ]);
+    if (rxBack !== undefined) midi.tracks[1].pushEvents([rx9(rxBack, 600)]);
     midi.noteOn(650, 1, 9, 38, 100);
     midi.noteOff(700, 1, 9, 38);
     midi.noteOn(650, 1, 10, 38, 100);
@@ -5547,8 +5553,8 @@ function dumpFile(
 ) {
     const midi = new MIDIBuilder({ name: "dump", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, system));
-    midi.tracks[0].pushEvents(MIDIMessage.systemExclusive(10, dump));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, system)]);
+    midi.tracks[0].pushEvents([MIDIMessage.systemExclusive(10, dump)]);
     for (const channel of noteChannels) {
         midi.noteOn(96, 1, channel, 60, 100);
         midi.noteOff(480, 1, channel, 60);
@@ -5795,10 +5801,10 @@ test("a locked patch removes the part's tone map entries of a GS packet, the oth
 test("an XG dump in a GS output: the poly mode and the bank come back as GS part SysEx", () => {
     const midi = new MIDIBuilder({ name: "dump", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         MIDIUtils.reset(0, "xg"),
         MIDIMessage.systemExclusive(10, xgMultiPartDump())
-    );
+    ]);
     midi.noteOn(96, 1, 1, 60, 100);
     midi.noteOff(480, 1, 1, 60);
     midi.flush();

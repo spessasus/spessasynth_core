@@ -65,8 +65,14 @@ export class MIDITrack {
      * @param index The index at which to add these events.
      * @param events The events to add.
      */
-    public addEvents(index: number, ...events: MIDIMessage[]) {
-        (this.events as MIDIMessage[]).splice(index, 0, ...events);
+    public addEvents(index: number, events: readonly MIDIMessage[]) {
+        // In parts, a very long list doesn't fit into the arguments of one call
+        for (let i = 0; i < events.length; i += 10_000)
+            (this.events as MIDIMessage[]).splice(
+                index + i,
+                0,
+                ...events.slice(i, i + 10_000)
+            );
     }
 
     /**
@@ -81,7 +87,7 @@ export class MIDITrack {
      * Appends events to the end of the track.
      * @param events The events to add.
      */
-    public pushEvents(...events: MIDIMessage[]) {
-        (this.events as MIDIMessage[]).push(...events);
+    public pushEvents(events: readonly MIDIMessage[]) {
+        for (const event of events) (this.events as MIDIMessage[]).push(event);
     }
 }

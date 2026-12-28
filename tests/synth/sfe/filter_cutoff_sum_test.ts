@@ -33,12 +33,14 @@ const play = (cutoff: number, constant = 0, generators: Generators = {}) =>
                 if (constant !== 0)
                     zone.addModulators(
                         // No controller as both sources is a constant 1
-                        new Modulator(
-                            new ModulatorSource(),
-                            new ModulatorSource(),
-                            GeneratorTypes.initialFilterFc,
-                            constant
-                        )
+                        [
+                            new Modulator(
+                                new ModulatorSource(),
+                                new ModulatorSource(),
+                                GeneratorTypes.initialFilterFc,
+                                constant
+                            )
+                        ]
                     );
             }
         ),
@@ -100,7 +102,7 @@ const move = async (
             sample,
             { [GeneratorTypes.initialFilterFc]: from, ...generators },
             (zone) => {
-                zone.addModulators(
+                zone.addModulators([
                     new Modulator(
                         new ModulatorSource(
                             MIDIControllers.modulationWheel,
@@ -111,7 +113,7 @@ const move = async (
                         GeneratorTypes.initialFilterFc,
                         to - from
                     )
-                );
+                ]);
             }
         ),
         [

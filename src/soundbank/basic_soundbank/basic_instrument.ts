@@ -332,7 +332,10 @@ export class BasicInstrument {
             if (existingGlobal)
                 existingGlobal.transformAmount =
                     checkedModulator.transformAmount;
-            else globalZone.addModulators(Modulator.copyFrom(checkedModulator));
+            else
+                globalZone.addModulators([
+                    Modulator.copyFrom(checkedModulator)
+                ]);
             // Delete it from local zones.
             for (const zone of this.zones) {
                 const modulator = zone.modulators.find((m) =>

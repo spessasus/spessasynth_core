@@ -84,9 +84,9 @@ for (const zone of [
 ]) {
     zone.velRange = { min: 1, max: 100 };
     zone.setGenerator(GeneratorTypes.coarseTune, 2);
-    zone.addModulators(
+    zone.addModulators([
         fromCC(MIDIControllers.modulationWheel, GeneratorTypes.fineTune, 50)
-    );
+    ]);
 }
 
 test("no name is there twice, so everything is compared", () => {

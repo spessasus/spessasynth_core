@@ -278,7 +278,7 @@ describe("the pitch", () => {
 test("a locked offset of 5 Hz holds over the file's own 3 Hz", () => {
     const midi = new MIDIBuilder({ name: "pitch offset", format: 1 });
     midi.addTrack("A", 0);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     midi.addEvent(10, 1, 0xf0, offset(1, hz(3)));
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);

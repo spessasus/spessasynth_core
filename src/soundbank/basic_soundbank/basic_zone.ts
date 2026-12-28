@@ -140,7 +140,7 @@ export class BasicZone {
         }
         const index = this.generators.findIndex((g) => g.type === type);
         if (index === -1) {
-            this.addGenerators(new Generator(type, value, validate));
+            this.addGenerators([new Generator(type, value, validate)]);
         } else {
             this.generators[index] = new Generator(type, value, validate);
         }
@@ -151,7 +151,7 @@ export class BasicZone {
      * @param generators The generators to add.
      * @internal
      */
-    public addGenerators(...generators: Generator[]) {
+    public addGenerators(generators: readonly Generator[]) {
         for (const g of generators) {
             switch (g.type) {
                 default: {
@@ -187,12 +187,12 @@ export class BasicZone {
      * Adds modulators to the zone and links the custom curves they use.
      * @param modulators The modulators to add. A modulator can only be in one zone, add a copy to use it again.
      */
-    public addModulators(...modulators: Modulator[]) {
+    public addModulators(modulators: readonly Modulator[]) {
         Modulator.checkAddable(modulators);
         if (this.curveUser) {
             for (const m of modulators) m.linkCurves(this.curveUser);
         }
-        this.storedModulators.push(...modulators);
+        for (const m of modulators) this.storedModulators.push(m);
     }
 
     /**
@@ -216,7 +216,7 @@ export class BasicZone {
         Modulator.checkAddable(modulators, this.storedModulators);
         for (const m of this.storedModulators) m.unlinkCurves();
         this.storedModulators = [];
-        this.addModulators(...modulators);
+        this.addModulators(modulators);
     }
 
     /**

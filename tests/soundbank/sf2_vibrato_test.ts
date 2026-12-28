@@ -23,7 +23,7 @@ const RANGE = ModulatorControllerSources.modulationDepthRange;
 
 const bankWith = (...modulators: Modulator[]) =>
     makeBank(sineSample(), {}, (zone) => {
-        zone.addModulators(...modulators);
+        zone.addModulators(modulators);
     });
 const modulatorsIn = (bank: BasicSoundBank) =>
     bank.instruments[0].zones[0].modulators.map(String);

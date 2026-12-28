@@ -365,16 +365,16 @@ export abstract class TrackerModule {
             type: MIDIMessageType,
             data: ArrayLike<number>
         ) =>
-            conductor.pushEvents(
+            conductor.pushEvents([
                 new MIDIMessage(ticks, type, new IndexedByteArray(data))
-            );
+            ]);
         conductorEvent(
             0,
             MIDIMessageTypes.trackName,
             getStringBytes(this.title)
         );
         // GS reset, so the synthesizer starts from a known state
-        conductor.pushEvents(MIDIUtils.reset(0, "gs"));
+        conductor.pushEvents([MIDIUtils.reset(0, "gs")]);
         const writeTempo = (ticks: number) => {
             // One MIDI quarter note is 24 ticks
             const microseconds = Math.round(

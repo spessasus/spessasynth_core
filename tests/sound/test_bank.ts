@@ -342,7 +342,7 @@ export async function makeTestBank() {
                 if (velocities) added.velRange = velocities;
                 // Copies, because a modulator belongs to one zone only and the bank can be made again
                 added.addModulators(
-                    ...modulators.map((m) => Modulator.copyFrom(m))
+                    modulators.map((m) => Modulator.copyFrom(m))
                 );
                 bank.addCustomCurves(
                     modulators

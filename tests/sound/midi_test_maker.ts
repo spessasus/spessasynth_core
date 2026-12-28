@@ -115,7 +115,7 @@ export class MIDITestMaker extends MIDIBuilder {
         this.system = o.system;
         this.track = this.tracks[0];
         // Add after MIDIBuilder stuff (track name + port)
-        this.track.pushEvents(MIDIUtilities.reset(0, o.system));
+        this.track.pushEvents([MIDIUtilities.reset(0, o.system)]);
     }
 
     public switchChannel(channel: number) {
@@ -133,7 +133,7 @@ export class MIDITestMaker extends MIDIBuilder {
 
     public reset(system: MIDISystem) {
         this.text(`${system.toUpperCase()} RESET`);
-        this.track.pushEvents(MIDIUtilities.reset(this.ticks, system));
+        this.track.pushEvents([MIDIUtilities.reset(this.ticks, system)]);
         this.system = system;
         return this.wait(480);
     }
@@ -143,7 +143,7 @@ export class MIDITestMaker extends MIDIBuilder {
         value: GlobalMIDIParameter[P]
     ) {
         this.track.pushEvents(
-            ...MIDIUtilities.fromAnalyzedMessage(
+            MIDIUtilities.fromAnalyzedMessage(
                 {
                     type: "Global MIDI Param",
                     parameter,
@@ -167,7 +167,7 @@ export class MIDITestMaker extends MIDIBuilder {
                 ? { channel: this.channel }
                 : { part: this.channel };
         this.track.pushEvents(
-            ...MIDIUtilities.fromAnalyzedMessage(
+            MIDIUtilities.fromAnalyzedMessage(
                 {
                     type: "Channel MIDI Param",
                     ...address,

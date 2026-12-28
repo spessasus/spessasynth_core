@@ -483,7 +483,7 @@ test("the state tracker takes a group B dump on a track of port B like its 50 me
         midi.noteOn(0, 1, 0, 60, 100);
         midi.noteOff(480, 1, 0, 60);
         midi.addTrack("B", 1);
-        midi.tracks[2].pushEvents(MIDIUtils.reset(0, "gs"));
+        midi.tracks[2].pushEvents([MIDIUtils.reset(0, "gs")]);
         for (const syx of messages) midi.systemExclusive(10, 2, syx);
         midi.noteOn(20, 2, 0, 60, 100);
         midi.noteOff(480, 2, 0, 60);

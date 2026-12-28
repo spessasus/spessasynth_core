@@ -4,13 +4,16 @@ import {
     BasicSoundBank,
     CustomCurve,
     GeneratorTypes,
+    MIDIControllers,
     Modulator,
     ModulatorSource,
     SoundBankLoader
 } from "../../src";
+import { fromCC } from "../utils/modulators";
 
 // More than V8 takes as call arguments with its default stack
 const PRESET_COUNT = 400_000;
+const MODULATOR_COUNT = 200_000;
 
 const makeCurve = () =>
     new CustomCurve([
@@ -49,7 +52,7 @@ test("presets with a curve each are added, listed and merged", () => {
         presetCurves.push(curve);
         preset
             .createZone(instrument)
-            .addModulators(
+            .addModulators([
                 new Modulator(
                     new ModulatorSource(1, curve, true),
                     new ModulatorSource(),
@@ -57,7 +60,7 @@ test("presets with a curve each are added, listed and merged", () => {
                     100,
                     0
                 )
-            );
+            ]);
         curvePresets.push(preset);
     }
 
@@ -101,4 +104,22 @@ test("the written bank loads with every preset", () => {
     for (const preset of presets) bank.presets.push(preset);
     const loaded = SoundBankLoader.fromArrayBuffer(bank.writeSFe());
     expect(loaded.presets).toHaveLength(bank.presets.length);
+});
+
+test("a zone with this many modulators is written and read back", () => {
+    const small = SoundBankLoader.fromArrayBuffer(
+        BasicSoundBank.getSampleSoundBankFile()
+    );
+    const { globalZone } = small.instruments[0];
+    globalZone.setModulators(
+        Array.from({ length: MODULATOR_COUNT }, (_, i) =>
+            fromCC(MIDIControllers.expression, GeneratorTypes.pan, i % 100)
+        )
+    );
+    const loaded = SoundBankLoader.fromArrayBuffer(small.writeSFe());
+    const { modulators } = loaded.instruments[0].globalZone;
+    expect(modulators).toHaveLength(MODULATOR_COUNT);
+    expect(modulators[MODULATOR_COUNT - 1].transformAmount).toBe(
+        (MODULATOR_COUNT - 1) % 100
+    );
 });

@@ -300,7 +300,7 @@ test("the synthesizer passes them by, without a log about it or a change in the 
 test("the state tracker applies them and no part changes", () => {
     const midi = new MIDIBuilder({ name: "ignored", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.systemExclusive(0, 1, xg(0x08, 0x01, 0x72, 0x40));
     midi.noteOn(0, 1, 1, 60, 100);
     midi.noteOff(480, 1, 1, 60);

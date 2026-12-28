@@ -305,7 +305,7 @@ const isProgramChange = (e: MIDIMessage) =>
 function newFile(noteTicks: number[], system: "gs" | "xg" = "gs") {
     const midi = new MIDIBuilder({ name: "timed", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, system));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, system)]);
     for (const ticks of noteTicks) {
         midi.noteOn(ticks, 1, 0, 60, 100);
         midi.noteOff(ticks + 60, 1, 0, 60);
@@ -443,7 +443,7 @@ test("entries before the first note give one message", () => {
 
 test("the first note after a reset later in the song gets the new value", () => {
     const midi = volumeFile([0, 480, 960]);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(720, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(720, "gs")]);
     midi.flush();
     midi.modify([at(0, volume(1)), at(480, volume(2))]);
     expect(volumeBeforeNote(midi, 0)).toBe(1);
@@ -517,7 +517,7 @@ test("a note at the tick of the change plays with the new value", () => {
 
 test("a reset at the tick of the change, the first note after it writes the new value", () => {
     const midi = newFile([0, 480]);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(480, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(480, "gs")]);
     midi.flush();
     midi.modify(fromOneToTwo);
     expect(valuesOf(midi)).toBe("0:1,480:2");
@@ -634,7 +634,7 @@ test("turning random pan off in the middle of the song writes the locked pan", (
 
 test("two parts on one channel each play their own change", () => {
     const midi = heldFile(1920);
-    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.tracks[0].pushEvents([partOneOnChannelZero()]);
     midi.flush();
     const volumes = (first: number, second: number): ModifyMIDIOptions => ({
         channels: new Map([
@@ -665,7 +665,7 @@ describe("a file that picks its ports by track name", () => {
      */
     const changeVolume = (letter: string, port: number) => {
         const midi = new MIDIBuilder({ name: "names", format: 1 });
-        midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
         for (const [i, name] of ["A1 piano", `${letter}1 bass`].entries()) {
             const track = i + 1;
             midi.addTrack(name, i * port);
@@ -864,7 +864,7 @@ test("a cleared system has the first value in its setup and the change at its ti
     const midi = newFile([]);
     midi.noteOn(240, 1, 0, 60, 100);
     midi.noteOff(960, 1, 0, 60);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(1920, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(1920, "gs")]);
     midi.flush();
     midi.modify([
         at(0, { midiParams: { system: "clear", volume: 1 } }),
@@ -879,7 +879,7 @@ test("a cleared system has the first value in its setup and the change at its ti
 test("a change before the first meaningful reset goes in at its tick, and in the reset's setup", () => {
     const midi = newFile([0, 480, 960]);
     deleteReset(midi);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(960, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(960, "gs")]);
     midi.flush();
     midi.modify([at(480, masterVolume(0.5))]);
     const entries = setupWith(midi, "Global MIDI Param");
@@ -891,7 +891,7 @@ test("a change before the first meaningful reset goes in at its tick, and in the
 test("a User Drum Set changes at its tick, and the file's own change after it is gone", () => {
     const midi = heldFile(1920);
     midi.tracks[0].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "User Drum Setup",
                 drumSet: 0,
@@ -967,7 +967,7 @@ test("the whole semitones of a fine tune go into the notes, a later one changes 
 
 test("the notes of a channel play with the shift of its lead part, the other part keeps its own tuning", () => {
     const midi = newFile([0, 960]);
-    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.tracks[0].pushEvents([partOneOnChannelZero()]);
     midi.flush();
     midi.modify([
         at(0, channel({ midiParams: { fineTune: 210 } })),
@@ -1028,7 +1028,7 @@ describe("a drum patch turns part 10 back into a drum part", () => {
     test("after the file turned its drums off", () => {
         const midi = file();
         midi.tracks[0].pushEvents(
-            ...MIDIUtils.fromAnalyzedMessage(
+            MIDIUtils.fromAnalyzedMessage(
                 {
                     type: "Channel MIDI Param",
                     part: 9,
@@ -1095,7 +1095,7 @@ test("a wrong value after the last event still throws", () => {
 // Part 1 shares the channel of part 0. A pan of 0 is random on GS, so it has no part message there
 test("a later value goes in where the one before it had no place", () => {
     const midi = heldFile(1920);
-    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.tracks[0].pushEvents([partOneOnChannelZero()]);
     midi.flush();
     const pan = (value: number) =>
         channel({ controllers: new Map([[MIDIControllers.pan, value]]) }, 1);
@@ -1118,7 +1118,7 @@ describe.each([
 ] as const)("an XG %s on a shared channel", (_, parameter, value, original) => {
     const file = () => {
         const midi = newFile([0, 960], "xg");
-        midi.tracks[0].pushEvents(partOneOn(0, 0, "xg"));
+        midi.tracks[0].pushEvents([partOneOn(0, 0, "xg")]);
         midi.flush();
         return midi;
     };
@@ -1140,7 +1140,7 @@ describe.each([
 
     test("goes in once the other part leaves the channel", () => {
         const midi = file();
-        midi.tracks[0].pushEvents(partOneOn(1, 720, "xg"));
+        midi.tracks[0].pushEvents([partOneOn(1, 720, "xg")]);
         midi.flush();
         midi.modify([change]);
         expect(keysOf(midi)).toBe("0:60,960:60/60:60,1020:60");
@@ -1151,9 +1151,9 @@ describe.each([
 // The System Exclusive is on a track that plays after the one the change goes on
 test("a change at the tick where its part leaves a shared channel reaches only that part", () => {
     const midi = newFile([0, 1200]);
-    midi.tracks[0].pushEvents(partOneOnChannelZero());
+    midi.tracks[0].pushEvents([partOneOnChannelZero()]);
     midi.addTrack("track 3");
-    midi.tracks[2].pushEvents(partOneOn(1, 480));
+    midi.tracks[2].pushEvents([partOneOn(1, 480)]);
     midi.flush();
     midi.modify([
         at(480, {
@@ -1218,7 +1218,7 @@ describe("a locked pan turns off a random pan", () => {
     test("that the file turned on", () => {
         const midi = heldFile(1920);
         midi.tracks[0].pushEvents(
-            ...MIDIUtils.fromAnalyzedMessage(
+            MIDIUtils.fromAnalyzedMessage(
                 {
                     type: "Channel MIDI Param",
                     part: 0,
@@ -1311,7 +1311,7 @@ describe("a late XG effect", () => {
     ) => {
         const midi = heldFile(1920);
         deleteReset(midi);
-        if (reset) midi.tracks[0].pushEvents(MIDIUtils.reset(0, reset));
+        if (reset) midi.tracks[0].pushEvents([MIDIUtils.reset(0, reset)]);
         midi.flush();
         return warningsOf(() => {
             midi.modify([at(0, first), at(480, change)]);
@@ -1345,7 +1345,7 @@ describe("a late XG effect", () => {
 test("the global options of tick 0 still wait for the first meaningful reset", () => {
     const midi = newFile([0, 480, 960]);
     deleteReset(midi);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(960, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(960, "gs")]);
     midi.flush();
     midi.modify([at(0, masterVolume(0.5))]);
     const entries = setupWith(midi, "Global MIDI Param volume");
@@ -1361,7 +1361,7 @@ describe("a change at the tick of a System Exclusive that ends the song", () => 
 
     test("replaces it", () => {
         const midi = newFile([0]);
-        midi.tracks[0].pushEvents(...volumeAt700());
+        midi.tracks[0].pushEvents(volumeAt700());
         midi.flush();
         midi.modify([at(700, masterVolume(0.5))]);
         expect(setupWith(midi, "Global MIDI Param volume")).toBe(
@@ -1371,7 +1371,7 @@ describe("a change at the tick of a System Exclusive that ends the song", () => 
 
     test("goes after the reset of a setup file", () => {
         const midi = new MIDIBuilder({ name: "setup", format: 1 });
-        midi.tracks[0].pushEvents(MIDIUtils.reset(480, "gs"));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(480, "gs")]);
         midi.flush();
         midi.modify([at(480, masterVolume(0.5))]);
         expect(setupWith(midi, "Global MIDI Param")).toBe(
@@ -1382,7 +1382,7 @@ describe("a change at the tick of a System Exclusive that ends the song", () => 
     // Files from the disk end with one
     test("goes before the End of Track", () => {
         const file = newFile([0]);
-        file.tracks[0].pushEvents(...volumeAt700());
+        file.tracks[0].pushEvents(volumeAt700());
         file.flush();
         const midi = BasicMIDI.fromArrayBuffer(file.writeMIDI());
         const warnings = warningsOf(() => {
@@ -1398,7 +1398,7 @@ describe("a change at the tick of a System Exclusive that ends the song", () => 
 test("a global change before the first note goes in at its tick, and again after a reset between the notes", () => {
     const midi = newFile([480, 1200]);
     deleteReset(midi);
-    midi.tracks[0].pushEvents(MIDIUtils.reset(960, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(960, "gs")]);
     midi.flush();
     midi.modify([at(240, masterVolume(0.5))]);
     const entries = setupWith(midi, "Global MIDI Param volume");
@@ -1523,7 +1523,7 @@ describe("a change after the last note is not written", () => {
     ] as const) {
         test(name, () => {
             const midi = newFile([0, 960]);
-            midi.tracks[1].pushEvents(...events);
+            midi.tracks[1].pushEvents(events);
             midi.flush();
             const before = lengthOf(midi);
             midi.modify([at(0, volume(50)), at(4800, volume(20))]);
@@ -1588,7 +1588,7 @@ describe("a wrong value throws before the file is changed", () => {
 // XG has no part message for a fine tune
 test("a fine tune that waits for a place doesn't move the notes", () => {
     const midi = newFile([], "xg");
-    midi.tracks[0].pushEvents(partOneOn(0, 0, "xg"));
+    midi.tracks[0].pushEvents([partOneOn(0, 0, "xg")]);
     midi.registeredParameter(0, 1, 0, 1, 0);
     for (const ticks of [100, 960]) {
         midi.noteOn(ticks, 1, 0, 60, 100);
@@ -1686,7 +1686,7 @@ describe("a drum map without a locked patch keeps the drum kit", () => {
 describe("part 1 of a file that turns it into a drum part on map 2 with kit 8", () => {
     const played = (ticks: number, change: ChannelModification) => {
         const midi = newFile([]);
-        midi.tracks[1].pushEvents(...partParam(0, 0, "drumMap", 2));
+        midi.tracks[1].pushEvents(partParam(0, 0, "drumMap", 2));
         midi.programChange(0, 1, 0, 8);
         addNotes(midi, 0, [10, 960]);
         midi.modify([at(ticks, channel(change))]);
@@ -1850,10 +1850,10 @@ for (const ticks of [0, 480]) {
     test(`a drum map at tick ${ticks} keeps the part's kit and leaves the other part alone`, () => {
         const midi = newFile([]);
         midi.programChange(0, 1, 9, 8);
-        midi.tracks[1].pushEvents(...partParam(0, 10, "drumMap", 2));
+        midi.tracks[1].pushEvents(partParam(0, 10, "drumMap", 2));
         midi.controllerChange(0, 1, 10, MIDIControllers.bankSelectLSB, 3);
         midi.programChange(0, 1, 10, 24);
-        midi.tracks[1].pushEvents(...partParam(2, 10, "rxChannel", 9));
+        midi.tracks[1].pushEvents(partParam(2, 10, "rxChannel", 9));
         addNotes(midi, 9, [10, 960]);
         const warnings = warningsOf(() => {
             midi.modify([
@@ -1885,7 +1885,7 @@ for (const ticks of [0, 480]) {
 for (const ticks of [0, 480]) {
     test(`a melodic patch at tick ${ticks} plays from its own map`, () => {
         const midi = newFile([]);
-        midi.tracks[1].pushEvents(...partParam(0, 0, "toneMap0", 1));
+        midi.tracks[1].pushEvents(partParam(0, 0, "toneMap0", 1));
         midi.programChange(0, 1, 0, 5);
         addNotes(midi, 0, [10, 960]);
         midi.modify([
@@ -1907,11 +1907,11 @@ describe("a locked kit stays on the drum map that the file gives the part, also 
                 const midi = newFile([], system);
                 for (const start of [0, 900]) {
                     if (start > 0)
-                        midi.tracks[1].pushEvents(
+                        midi.tracks[1].pushEvents([
                             MIDIUtils.reset(start, system)
-                        );
+                        ]);
                     midi.tracks[1].pushEvents(
-                        ...partParam(start, 10, "drumMap", 2, system)
+                        partParam(start, 10, "drumMap", 2, system)
                     );
                     midi.programChange(start, 1, 10, 8);
                     addNotes(midi, 10, [start + 10, start + 600]);
@@ -1956,7 +1956,7 @@ for (const system of ["gs", "xg"] as const) {
 for (const ticks of [0, 480]) {
     test(`a patch with bank LSB 1 at tick ${ticks} reaches only its part`, () => {
         const midi = newFile([]);
-        midi.tracks[1].pushEvents(...partParam(0, 1, "rxChannel", 0));
+        midi.tracks[1].pushEvents(partParam(0, 1, "rxChannel", 0));
         midi.programChange(2, 1, 0, 5);
         addNotes(midi, 0, [10, 960]);
         const warnings = warningsOf(() => {
@@ -2005,7 +2005,7 @@ test("a locked bank select stays when a drum map puts the bank back to 0", () =>
 test("a drum map message of the file puts the part back to the first kit, also when a locked map removes it", () => {
     const midi = newFile([]);
     midi.programChange(0, 1, 9, 8);
-    midi.tracks[1].pushEvents(...partParam(500, 9, "drumMap", 2));
+    midi.tracks[1].pushEvents(partParam(500, 9, "drumMap", 2));
     addNotes(midi, 9, [10, 960]);
     midi.modify([at(0, channel({ midiParams: { drumMap: 1 } }, 9))]);
     expect(kitAt(midi, 9, 20)).toBe("map 1, program 8, LSB 0");
@@ -2048,9 +2048,9 @@ describe("a value above 127 in a damaged file doesn't stop the edit", () => {
 
 test("a lock that still waits for a place when a reset comes is reported", () => {
     const midi = newFile([]);
-    midi.tracks[1].pushEvents(...partParam(0, 10, "rxChannel", 9));
+    midi.tracks[1].pushEvents(partParam(0, 10, "rxChannel", 9));
     addNotes(midi, 9, [10, 700]);
-    midi.tracks[1].pushEvents(MIDIUtils.reset(900, "gs"));
+    midi.tracks[1].pushEvents([MIDIUtils.reset(900, "gs")]);
     midi.flush();
     const warnings = warningsOf(() => {
         midi.modify([
@@ -2080,7 +2080,7 @@ test("the first kit needs no program change after a drum map", () => {
 for (const ticks of [0, 480]) {
     test(`an XG drum map at tick ${ticks} keeps the kit`, () => {
         const midi = newFile([], "xg");
-        midi.tracks[1].pushEvents(...partParam(0, 10, "drumMap", 3, "xg"));
+        midi.tracks[1].pushEvents(partParam(0, 10, "drumMap", 3, "xg"));
         midi.programChange(1, 1, 10, 8);
         addNotes(midi, 10, [10, 960]);
         midi.modify([at(ticks, channel({ midiParams: { drumMap: 2 } }, 10))]);
@@ -2132,9 +2132,9 @@ test("a later bank select lock doesn't change the kit before the next program ch
 // The key shift waits for a note, that is nothing to warn about
 test("no warning for a part that played nothing before a reset", () => {
     const midi = newFile([]);
-    midi.tracks[1].pushEvents(...partParam(0, 1, "rxChannel", 0));
-    midi.tracks[1].pushEvents(...partParam(10, 1, "keyShift", 2));
-    midi.tracks[1].pushEvents(MIDIUtils.reset(480, "gs"));
+    midi.tracks[1].pushEvents(partParam(0, 1, "rxChannel", 0));
+    midi.tracks[1].pushEvents(partParam(10, 1, "keyShift", 2));
+    midi.tracks[1].pushEvents([MIDIUtils.reset(480, "gs")]);
     addNotes(midi, 0, [960]);
     const warnings = warningsOf(() =>
         midi.modify([at(0, channel({ keyShift: 3 }))])
@@ -2246,9 +2246,9 @@ for (const [name, early, late, change] of [
 ] as const) {
     test(`a ${name} after the last note doesn't make the song longer`, () => {
         const midi = newFile([]);
-        midi.tracks[0].pushEvents(...early);
+        midi.tracks[0].pushEvents(early);
         for (const part of [0, 9, 10]) addNotes(midi, part, [10, 480]);
-        midi.tracks[1].pushEvents(...late);
+        midi.tracks[1].pushEvents(late);
         midi.flush();
         const length = midi.lastVoiceEventTick;
         midi.modify([at(0, change)]);
@@ -2295,7 +2295,7 @@ describe("a fine tune doesn't move the notes of a drum part", () => {
     test("until the file turns it into a melodic part", () => {
         const midi = newFile([]);
         addNotes(midi, 9, [0, 960]);
-        midi.tracks[1].pushEvents(...partParam(480, 9, "drumMap", 0));
+        midi.tracks[1].pushEvents(partParam(480, 9, "drumMap", 0));
         midi.flush();
         midi.modify([at(0, channel({ midiParams: { fineTune: 250 } }, 9))]);
         expect(keysOf(midi).split("/", 1)).toEqual(["0:38,960:40"]);
@@ -2307,7 +2307,7 @@ describe("a fine tune doesn't move the notes of a drum part", () => {
 // The notes stay and the melodic part gets its semitones as a key shift
 test("a melodic part on a drum part's channel gets the semitones as its key shift", () => {
     const midi = newFile([]);
-    midi.tracks[0].pushEvents(partOneOn(9, 0, "gs"));
+    midi.tracks[0].pushEvents([partOneOn(9, 0, "gs")]);
     addNotes(midi, 9, [10, 960]);
     midi.flush();
     midi.modify([
@@ -2375,7 +2375,7 @@ for (const [bank, fineTune, wanted] of [
 ]) {
     test(`XG part on drum map 2 with bank ${bank} and a fine tune of ${fineTune} plays key ${wanted}`, () => {
         const midi = newFile([], "xg");
-        midi.tracks[1].pushEvents(...partParam(1, 1, "drumMap", 2, "xg"));
+        midi.tracks[1].pushEvents(partParam(1, 1, "drumMap", 2, "xg"));
         midi.controllerChange(5, 1, 1, MIDIControllers.bankSelect, bank);
         midi.programChange(5, 1, 1, 0);
         addNotes(midi, 1, [10, 960]);
@@ -2399,10 +2399,10 @@ const toneMapAt = (midi: BasicMIDI, ticks: number) => {
 for (const ticks of [0, 480]) {
     test(`bank LSB 0 locked from tick ${ticks} wins over the file's tone map`, () => {
         const midi = newFile([]);
-        midi.tracks[1].pushEvents(...partParam(1, 0, "toneMap0", 1));
+        midi.tracks[1].pushEvents(partParam(1, 0, "toneMap0", 1));
         midi.programChange(5, 1, 0, 16);
         midi.programChange(600, 1, 0, 17);
-        midi.tracks[1].pushEvents(...partParam(700, 0, "toneMap0", 2));
+        midi.tracks[1].pushEvents(partParam(700, 0, "toneMap0", 2));
         midi.programChange(800, 1, 0, 18);
         addNotes(midi, 0, [10, 650, 960]);
         midi.modify([
@@ -2427,7 +2427,7 @@ for (const ticks of [0, 480]) {
 test("a part that is melodic again plays the tone map its program change had", () => {
     const midi = newFile([]);
     midi.programChange(5, 1, 0, 5);
-    midi.tracks[1].pushEvents(...partParam(300, 0, "toneMap0", 3));
+    midi.tracks[1].pushEvents(partParam(300, 0, "toneMap0", 3));
     addNotes(midi, 0, [10, 960]);
     midi.modify([
         at(0, channel({ midiParams: { drumMap: 1 } })),
@@ -2441,9 +2441,9 @@ test("a part that is melodic again plays the tone map its program change had", (
 for (const isCleared of [false, true]) {
     test(`the part gets the file's tone map${isCleared ? " only when it isn't cleared" : ""}`, () => {
         const midi = newFile([]);
-        midi.tracks[1].pushEvents(...partParam(1, 0, "toneMap0", 3));
+        midi.tracks[1].pushEvents(partParam(1, 0, "toneMap0", 3));
         midi.programChange(5, 1, 0, 5);
-        midi.tracks[1].pushEvents(...partParam(300, 0, "toneMap0", 0));
+        midi.tracks[1].pushEvents(partParam(300, 0, "toneMap0", 0));
         addNotes(midi, 0, [10, 960]);
         midi.modify([
             at(
@@ -2474,10 +2474,10 @@ for (const [system, part, drumMap, wanted] of [
     test(`${system} part ${part} plays bank ${wanted} with a cleared bank select`, () => {
         const midi = new MIDIBuilder({ name: "timed", format: 1 });
         midi.addTrack("track 1");
-        midi.tracks[0].pushEvents(MIDIUtils.reset(0, system));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(0, system)]);
         if (part === 1)
             midi.tracks[1].pushEvents(
-                ...partParam(1, part, "drumMap", drumMap, "xg")
+                partParam(1, part, "drumMap", drumMap, "xg")
             );
         midi.programChange(5, 1, part, 8);
         addNotes(midi, part, [10, 960]);
@@ -2563,7 +2563,7 @@ for (const isPlayedBefore of [true, false]) {
 // Part 33 receives its channel too, so the pan has no channel message for it
 test("a random pan that never went in doesn't take the locked pan away", () => {
     const midi = new MIDIBuilder({ name: "names", format: 1 });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     for (const [i, name] of ["A1 piano", "C1 bass"].entries()) {
         midi.addTrack(name, i * 2);
         const { events } = midi.tracks[i + 1];
@@ -2572,7 +2572,7 @@ test("a random pan that never went in doesn't take the locked pan away", () => {
         );
     }
     midi.tracks[2].pushEvents(
-        ...MIDIUtils.fromAnalyzedMessage(
+        MIDIUtils.fromAnalyzedMessage(
             {
                 type: "Channel MIDI Param",
                 part: 33,
@@ -2619,9 +2619,9 @@ test("a random pan that never went in doesn't take the locked pan away", () => {
 // The map message resets the values and nothing can write them again for that part alone, so the part stays on its map
 test("locked drum values on a shared channel stay when the file changes the drum map", () => {
     const midi = newFile([]);
-    midi.tracks[0].pushEvents(partOneOn(9, 0));
+    midi.tracks[0].pushEvents([partOneOn(9, 0)]);
     addNotes(midi, 9, [10, 600]);
-    midi.tracks[1].pushEvents(...partParam(1200, 9, "drumMap", 2));
+    midi.tracks[1].pushEvents(partParam(1200, 9, "drumMap", 2));
     addNotes(midi, 9, [1300, 1800]);
     const warnings = warningsOf(() => {
         midi.modify([
@@ -2716,7 +2716,7 @@ for (const [name, system, before, lone, wanted] of [
                           0x4f
                       ];
             const sum = body.reduce((a, b) => a + b, 0);
-            midi.tracks[1].pushEvents(
+            midi.tracks[1].pushEvents([
                 MIDIMessage.systemExclusive(160, [
                     ...(system === "gs"
                         ? [0x41, 0x10, 0x42, 0x12]
@@ -2725,7 +2725,7 @@ for (const [name, system, before, lone, wanted] of [
                     (128 - (sum % 128)) % 128,
                     0xf7
                 ])
-            );
+            ]);
             midi.controllerChange(
                 170,
                 1,
@@ -2793,7 +2793,7 @@ for (const system of ["gs", "xg"] as const) {
         midi.controllerChange(5, 1, 0, MIDIControllers.bankSelect, 3);
         midi.programChange(5, 1, 0, 5);
         midi.programChange(600, 1, 0, 6);
-        midi.tracks[1].pushEvents(MIDIUtils.reset(1000, system));
+        midi.tracks[1].pushEvents([MIDIUtils.reset(1000, system)]);
         midi.programChange(1010, 1, 0, 7);
         addNotes(midi, 0, [480, 700, 1100]);
         midi.modify([at(0, bankLock(8, 2))]);
@@ -2807,9 +2807,9 @@ for (const system of ["gs", "xg"] as const) {
 
 test("a locked bank wins over the bank of a GS tone number", () => {
     const midi = newFile([]);
-    midi.tracks[1].pushEvents(
+    midi.tracks[1].pushEvents([
         MIDIMessage.systemExclusive(5, gsToneNumber(0, 0, 3, 5))
-    );
+    ]);
     addNotes(midi, 0, [480]);
     midi.modify([at(0, bankLock(8, undefined))]);
     expect(patchAt(midi, 0, 480)).toBe("8:0:5");
@@ -2817,7 +2817,7 @@ test("a locked bank wins over the bank of a GS tone number", () => {
 
 test("a locked bank only reaches its own part on a shared channel", () => {
     const midi = newFile([]);
-    midi.tracks[1].pushEvents(partOneOnChannelZero());
+    midi.tracks[1].pushEvents([partOneOnChannelZero()]);
     midi.programChange(5, 1, 0, 5);
     addNotes(midi, 0, [480]);
     midi.modify([at(0, bankLock(8, undefined, 1))]);
@@ -2870,7 +2870,7 @@ for (const [system, wanted] of [
     test(`a locked bank is written ${system === "gm" ? "no more" : "again"} after a ${system.toUpperCase()} reset`, () => {
         const midi = newFile([]);
         deleteReset(midi);
-        midi.tracks[0].pushEvents(MIDIUtils.reset(300, system));
+        midi.tracks[0].pushEvents([MIDIUtils.reset(300, system)]);
         for (const t of [5, 200, 400]) midi.programChange(t, 1, 0, 5);
         addNotes(midi, 0, [10]);
         midi.modify([at(0, bankLock(8, 3))]);

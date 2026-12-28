@@ -109,7 +109,7 @@ describe("an ignored modulator doesn't replace the default one", () => {
         );
     const amountsOf = (modulator: Modulator, readBack: typeof readBackSFe) => {
         const bank = makeBank(sineSample(), {}, (zone) => {
-            zone.addModulators(modulator);
+            zone.addModulators([modulator]);
         });
         const [voice] = readBack(bank).presets[0].getVoiceParameters(60, 100);
         return voice.modulators
@@ -146,7 +146,7 @@ describe("writing SF2 leaves out", () => {
     const destinationsIn = (list: readonly Modulator[]) =>
         list.map((m) => m.destination);
     const bank = makeBank(sineSample(), {}, (zone, b) => {
-        zone.addModulators(
+        zone.addModulators([
             toDestination(invalid),
             new Modulator(
                 linearCC(expression),
@@ -157,14 +157,14 @@ describe("writing SF2 leaves out", () => {
             ),
             toDestination(keyRange),
             toDestination(exclusiveClass)
-        );
+        ]);
         b.defaultModulators = [...b.defaultModulators, toDestination(invalid)];
     });
-    bank.presets[0].zones[0].addModulators(
+    bank.presets[0].zones[0].addModulators([
         toDestination(exclusiveClass),
         toDestination(startAddrsOffset),
         toDestination(pan)
-    );
+    ]);
     const read = readBackSF2(bank);
 
     test("the invalid ones of an instrument zone", () => {

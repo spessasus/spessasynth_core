@@ -251,9 +251,9 @@ export class DownloadableSoundsInstrument
                 (m) => m.destination !== GeneratorTypes.reverbEffectsSend
             )
         ) {
-            instrument.globalZone.addModulators(
+            instrument.globalZone.addModulators([
                 Modulator.copyFrom(DEFAULT_DLS_REVERB)
-            );
+            ]);
         }
         // Chorus
         if (
@@ -261,9 +261,9 @@ export class DownloadableSoundsInstrument
                 (m) => m.destination !== GeneratorTypes.chorusEffectsSend
             )
         ) {
-            instrument.globalZone.addModulators(
+            instrument.globalZone.addModulators([
                 Modulator.copyFrom(DEFAULT_DLS_CHORUS)
-            );
+            ]);
         }
 
         // Remove generators with default values

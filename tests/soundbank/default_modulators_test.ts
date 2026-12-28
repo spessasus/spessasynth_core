@@ -127,7 +127,7 @@ describe("the standard list", () => {
         expect(curve.isIdentical(standardCurve)).toBe(true);
 
         const bank = makeBank(sineSample(), {}, (zone) => {
-            zone.addModulators(copy);
+            zone.addModulators([copy]);
         });
         bank.addCustomCurves([curve]);
         const [read] = readBackSFe(bank).instruments[0].zones[0].modulators;

@@ -152,10 +152,9 @@ describe("the bank offset of a DLS file", () => {
 
     test("stays when an edit adds a bank select", () => {
         const midi = load(rmid(bank));
-        midi.tracks[0].addEvents(
-            0,
+        midi.tracks[0].addEvents(0, [
             MIDIMessage.controllerChange(0, 0, bankSelect, 8)
-        );
+        ]);
         midi.flush();
         expect(midi.bankOffset).toBe(0);
     });

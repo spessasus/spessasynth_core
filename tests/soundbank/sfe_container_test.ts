@@ -1075,14 +1075,14 @@ describe("the log groups", () => {
         const large = load(file);
         // More modulators than 16-bit indices allow
         for (let i = 0; i < 66_000; i++)
-            large.instruments[0].globalZone.addModulators(
+            large.instruments[0].globalZone.addModulators([
                 new Modulator(
                     new ModulatorSource(),
                     new ModulatorSource(),
                     GeneratorTypes.pan,
                     1
                 )
-            );
+            ]);
         expect(() => large.writeSF2({ writeExtendedLimits: false })).toThrow();
 
         const curved = load(file);
@@ -1096,9 +1096,9 @@ describe("the log groups", () => {
                 "not in the bank"
             )
         );
-        curved.instruments[0].globalZone.addModulators(
+        curved.instruments[0].globalZone.addModulators([
             new Modulator(source, new ModulatorSource(), GeneratorTypes.pan, 1)
-        );
+        ]);
         expect(() => curved.writeSFe()).toThrow();
         expect(open).toBe(0);
     });

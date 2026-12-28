@@ -41,8 +41,8 @@ export function applyPresetZones(
                 preset.createSoundFontZone(mods, readGens, instruments);
             } else if (i === 0) {
                 // Global zone, only the first zone may be global
-                preset.globalZone.addGenerators(...gens);
-                preset.globalZone.addModulators(...mods);
+                preset.globalZone.addGenerators(gens);
+                preset.globalZone.addModulators(mods);
             }
             // Other zones without an instrument must be ignored (SF2 2.04 section 7.5)
         }

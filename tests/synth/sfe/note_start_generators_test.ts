@@ -37,7 +37,7 @@ function voiceWith(
     sample = sineSample()
 ) {
     const bank = makeBank(sample, generators, (zone) => {
-        zone.addModulators(...modulators);
+        zone.addModulators(modulators);
     });
     const synth = synthWith(bank);
     // Half
@@ -98,9 +98,9 @@ describe("the start offset", () => {
 test("the scale tuning is the one from the start of the note, whatever its modulator does later", async () => {
     // One octave above the sample, 100 cents for each key. Half of the controller makes them 50 cents
     const bank = makeBank(sineSample(), {}, (zone) => {
-        zone.addModulators(
+        zone.addModulators([
             fromCC(generalPurposeController1, scaleTuning, -100)
-        );
+        ]);
     });
     const left = await renderLeft(
         bank,

@@ -130,7 +130,7 @@ describe("writing", () => {
         const bank = makeBank(sineSample(), {}, (zone, b) => {
             b.defaultModulators = [];
             b.customCurves = curves;
-            zone.addModulators(
+            zone.addModulators([
                 new Modulator(
                     new ModulatorSource(
                         MIDIControllers.undefinedCC21,
@@ -141,7 +141,7 @@ describe("writing", () => {
                     GeneratorTypes.fineTune,
                     200
                 )
-            );
+            ]);
         });
         const copy = readBackSFe(bank);
         const [modulator] = copy.instruments[0].zones[0].modulators;

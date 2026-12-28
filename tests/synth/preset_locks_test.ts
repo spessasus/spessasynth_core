@@ -56,7 +56,7 @@ const makeSong = (
     add?: (m: MIDIBuilder) => void
 ) =>
     midiFile([0], (m) => {
-        if (system) m.tracks[0].pushEvents(reset(0, system));
+        if (system) m.tracks[0].pushEvents([reset(0, system)]);
         add?.(m);
         addNote(m, 20, 400, 1, channel);
         addNote(m, 960, 1900, 1, channel);

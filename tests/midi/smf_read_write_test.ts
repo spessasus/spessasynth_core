@@ -307,10 +307,9 @@ describe("a written file", () => {
     // The reader takes no data after one
     test("has a system common message without its data", () => {
         const midi = read(mthd(1), mtrk(NOTE));
-        midi.tracks[0].addEvents(
-            1,
+        midi.tracks[0].addEvents(1, [
             new MIDIMessage(5, 0xf2, new IndexedByteArray([0x10, 0x20]))
-        );
+        ]);
         midi.flush();
         expect(tracksOf(writeAndRead(midi))).toEqual([
             ["0: 90 3c 64", "5: f2", "96: 80 3c 40", "96: 2f"]
@@ -322,10 +321,9 @@ describe("a written file", () => {
         const length = 1_000_000;
         const midi = read(mthd(1), mtrk(NOTE));
         const data = new Uint8Array(length).fill(0x10);
-        midi.tracks[0].addEvents(
-            0,
+        midi.tracks[0].addEvents(0, [
             new MIDIMessage(0, 0xf0, new IndexedByteArray(data))
-        );
+        ]);
         midi.flush();
         expect(writeAndRead(midi).tracks[0].events[0].data).toHaveLength(
             length

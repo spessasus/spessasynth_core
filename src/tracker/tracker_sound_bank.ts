@@ -356,16 +356,16 @@ export class TrackerSampleBank {
 
             const instrument = new BasicInstrument();
             instrument.name = name;
-            instrument.globalZone.addGenerators(
+            instrument.globalZone.addGenerators([
                 new Generator(GeneratorTypes.releaseVolEnv, RELEASE_TIMECENTS),
                 new Generator(GeneratorTypes.initialAttenuation, attenuation),
                 new Generator(
                     GeneratorTypes.sampleModes,
                     layout.playLoopEnd > layout.playLoopStart ? 1 : 0
                 )
-            );
+            ]);
             instrument.globalZone.addModulators(
-                ...modulators.map((m) => Modulator.copyFrom(m))
+                modulators.map((m) => Modulator.copyFrom(m))
             );
             for (const [c, source] of channels.entries()) {
                 let data = source;
@@ -405,13 +405,13 @@ export class TrackerSampleBank {
                 if (channels.length > 1) {
                     // Stereo samples play both channels panned hard left and right.
                     // Trackers play each channel at the level of a centered mono sample, 3 dB lower.
-                    zone.addGenerators(
+                    zone.addGenerators([
                         new Generator(GeneratorTypes.pan, c ? 500 : -500),
                         new Generator(
                             GeneratorTypes.initialAttenuation,
                             attenuation + 30
                         )
-                    );
+                    ]);
                 }
             }
             bank.addInstruments([instrument]);

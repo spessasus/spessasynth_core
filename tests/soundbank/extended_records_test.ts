@@ -243,7 +243,7 @@ describe("a bank", () => {
         fromCC(undefinedCC20, pan, 5)
     ];
     const bank = makeBank(sineSample(), {}, (zone, b) => {
-        zone.addModulators(...modulators);
+        zone.addModulators(modulators);
         b.defaultModulators = defaultModulators;
         b.addCustomCurves([curveA, curveB]);
     });

@@ -44,14 +44,14 @@ function play(
 ) {
     const bank = makeBank(sineSample(), {}, (zone, b) => {
         b.defaultModulators = [];
-        zone.addModulators(
+        zone.addModulators([
             new Modulator(
                 source,
                 new ModulatorSource(),
                 GeneratorTypes.initialFilterFc,
                 FULL
             )
-        );
+        ]);
     });
     const synth = synthWith(bank);
     setup?.(synth);

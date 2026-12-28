@@ -264,7 +264,7 @@ export class MIDIEditor {
                 clearedSetup,
                 ports.port(skippedTrack)
             );
-            midi.tracks[skippedTrack].addEvents(0, ...setup);
+            midi.tracks[skippedTrack].addEvents(0, setup);
             for (const e of setup) output.process(e, skippedTrack);
             clearedSetup = undefined;
         }
@@ -348,10 +348,9 @@ export class MIDIEditor {
         const index = events.findIndex(
             (e) => e.ticks > 0 || e.statusByte >= MIDIMessageTypes.noteOff
         );
-        midi.tracks[0].addEvents(
-            index === -1 ? events.length : index,
+        midi.tracks[0].addEvents(index === -1 ? events.length : index, [
             MIDIUtils.reset(0, system)
-        );
+        ]);
         SpessaLog.info(
             `%c${system} reset not detected. Adding it.`,
             ConsoleColors.info

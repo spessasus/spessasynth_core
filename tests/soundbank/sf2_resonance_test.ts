@@ -43,9 +43,9 @@ const replacement = resonance(
 // The modulator is in the instrument zone and in the preset zone
 function makeResonanceBank() {
     const bank = makeBank(sineSample(), {}, (zone) => {
-        zone.addModulators(Modulator.copyFrom(toQ));
+        zone.addModulators([Modulator.copyFrom(toQ)]);
     });
-    bank.presets[0].zones[0].addModulators(Modulator.copyFrom(toQ));
+    bank.presets[0].zones[0].addModulators([Modulator.copyFrom(toQ)]);
     return bank;
 }
 const zonesOf = ({ instruments, presets }: ReturnType<typeof makeBank>) => ({

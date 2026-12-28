@@ -96,7 +96,7 @@ export function correctBankOffsetInternal(
                 first.ticks === 0
                 ? 1
                 : 0,
-            MIDIUtils.reset(0, "gs")
+            [MIDIUtils.reset(0, "gs")]
         );
     }
 
@@ -211,7 +211,7 @@ function splitSelectingDumps(mid: BasicMIDI) {
                 MIDIMessage.systemExclusive(dump.ticks, m)
             );
             track.events[i] = messages[0];
-            track.addEvents(i + 1, ...messages.slice(1));
+            track.addEvents(i + 1, messages.slice(1));
             i += messages.length - 1;
             dumps.push({ trackNum, dump, messages });
         }

@@ -354,7 +354,7 @@ export class WrittenFile {
             // So the track goes back to the wrapped port there. A port event changes nothing else
             if (port !== undefined && this.ports.port(track) !== port)
                 this.pass(portEvent(event.ticks, port));
-            this.midi.tracks[track].addEvents(index++, event);
+            this.midi.tracks[track].addEvents(index++, [event]);
             this.indexes[track]++;
             this.pass(event);
         }

@@ -36,10 +36,10 @@ describe("different modulators are added, at the note on and after a controller 
     ] as const)
         test(name, () => {
             const bank = bankWithCutoff(cutoff);
-            zoneOf(bank).addModulators(
+            zoneOf(bank).addModulators([
                 fromCC(generalPurposeController5, initialFilterFc, amounts[0]),
                 fromCC(generalPurposeController6, initialFilterFc, amounts[1])
-            );
+            ]);
             const synth = synthWith(bank);
             synth.controllerChange(0, generalPurposeController5, value);
             synth.controllerChange(0, generalPurposeController6, value);
@@ -67,13 +67,13 @@ describe("only the last one of identical modulators applies", () => {
 
     test("in an instrument zone", () => {
         const bank = bankWithCutoff(5000);
-        zoneOf(bank).addModulators(...twoIdentical());
+        zoneOf(bank).addModulators(twoIdentical());
         expect(cutoffOf(bank)).toBe(5500);
     });
 
     test("in a preset zone, also when it is flattened", () => {
         const bank = bankWithCutoff(5000);
-        bank.presets[0].zones[0].addModulators(...twoIdentical());
+        bank.presets[0].zones[0].addModulators(twoIdentical());
         expect(cutoffOf(bank)).toBe(5500);
         expect(amountsWhenFlat(bank)).toEqual([500]);
     });
@@ -87,8 +87,8 @@ describe("only the last one of identical modulators applies", () => {
     // The preset adds to the instrument
     test("in the instrument when the preset has it too", () => {
         const bank = bankWithCutoff(5000);
-        zoneOf(bank).addModulators(...twoIdentical());
-        bank.presets[0].zones[0].addModulators(fixed(initialFilterFc, 100));
+        zoneOf(bank).addModulators(twoIdentical());
+        bank.presets[0].zones[0].addModulators([fixed(initialFilterFc, 100)]);
         expect(cutoffOf(bank)).toBe(5600);
         expect(amountsWhenFlat(bank)).toEqual([600]);
     });

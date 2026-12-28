@@ -53,10 +53,10 @@ const fromVelocity = (destination: GeneratorType, amount: number) =>
         amount
     );
 const bank = makeBank(sineSample(), values, (zone, b) => {
-    zone.addModulators(
+    zone.addModulators([
         fromVelocity(GeneratorTypes.modEnv2ToPitch, 100),
         fromVelocity(GeneratorTypes.fineTune, 10)
-    );
+    ]);
     b.defaultModulators = [
         fromVelocity(GeneratorTypes.maxFilterFc, -500),
         fromVelocity(GeneratorTypes.pan, 20)

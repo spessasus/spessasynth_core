@@ -473,7 +473,7 @@ export class EventCursor {
             this.passFrom = index;
         }
         for (const item of events) {
-            this.midi.tracks[track].addEvents(index, item);
+            this.midi.tracks[track].addEvents(index, [item]);
             const state = this.wrapState[track];
             if (state && PortTracker.portOf(item) !== undefined)
                 state.hasPort = true;

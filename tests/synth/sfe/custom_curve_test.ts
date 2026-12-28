@@ -98,7 +98,7 @@ describe("a modulator with a custom curve", () => {
         true
     );
     const bank = makeBank(sineSample(), {}, (zone, b) => {
-        zone.addModulators(zoneModulator);
+        zone.addModulators([zoneModulator]);
         b.defaultModulators = [...b.defaultModulators, defaultModulator];
         b.addCustomCurves([step, ramp]);
     });
@@ -140,10 +140,10 @@ describe("the curve list of a bank", () => {
         ];
         const named = new CustomCurve(points, NAME);
         const bank = makeBank(sineSample(), {}, (zone, b) => {
-            zone.addModulators(
+            zone.addModulators([
                 curveModulator(named, GeneratorTypes.pan, 100),
                 curveModulator(named, GeneratorTypes.fineTune, 10, true)
-            );
+            ]);
             b.addCustomCurves([new CustomCurve(points, "Unused"), named]);
         });
         return { bank, named };
@@ -232,7 +232,9 @@ describe("the curve list of a bank", () => {
     test("has to have every used curve before the bank is written", () => {
         const curve = halfRamp();
         const bank = makeBank(sineSample(), {}, (zone) => {
-            zone.addModulators(curveModulator(curve, GeneratorTypes.pan, 100));
+            zone.addModulators([
+                curveModulator(curve, GeneratorTypes.pan, 100)
+            ]);
         });
         expect(curve.useCount).toBe(1);
         expect(() => bank.writeSFe()).toThrow(
@@ -244,19 +246,19 @@ describe("the curve list of a bank", () => {
 test("a modulator can only be in one zone", () => {
     const modulator = curveModulator(halfRamp(), GeneratorTypes.pan, 100);
     const bank = makeBank(sineSample(), {}, (zone) => {
-        zone.addModulators(modulator);
+        zone.addModulators([modulator]);
     });
     expect(() => {
-        bank.instruments[0].globalZone.addModulators(modulator);
+        bank.instruments[0].globalZone.addModulators([modulator]);
     }).toThrow("already belongs to a zone");
 });
 
 describe("the sound of a step of 20 dB at CC 64", () => {
     const step = stepCurve();
     const bank = makeBank(sineSample(), {}, (zone) => {
-        zone.addModulators(
+        zone.addModulators([
             curveModulator(step, GeneratorTypes.initialAttenuation, 200)
-        );
+        ]);
     });
     const levelAt = async (value: number) => {
         const left = await renderLeft(

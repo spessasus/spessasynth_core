@@ -623,10 +623,10 @@ export class BasicPreset implements MIDIPatchFull {
                 if (zone.velRange.min === 0 && zone.velRange.max === 127) {
                     zone.velRange.min = -1;
                 }
-                zone.addGenerators(...finalGenList);
+                zone.addGenerators(finalGenList);
                 // Copies: the bank's own modulators belong to their zones
                 zone.addModulators(
-                    ...finalModList.map((m) => Modulator.copyFrom(m))
+                    finalModList.map((m) => Modulator.copyFrom(m))
                 );
             }
         }

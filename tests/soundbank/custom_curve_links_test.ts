@@ -81,7 +81,7 @@ test("deleting an instrument or a preset takes its uses of a curve away, restori
     const [preset] = bank.presets;
     for (const { globalZone, zones } of [instrument, preset])
         for (const zone of [globalZone, zones[0]])
-            zone.addModulators(withCurve(curve));
+            zone.addModulators([withCurve(curve)]);
     expect(curve.useCount).toBe(4);
 
     bank.deletePreset(preset);
@@ -105,7 +105,7 @@ describe("a modulator that is in a zone already", () => {
         const taken = withCurve(curve);
         const bank = makeBank(sineSample(), {}, (zone, b) => {
             b.addCustomCurves([curve]);
-            zone.addModulators(taken);
+            zone.addModulators([taken]);
         });
         const [{ globalZone, zones }] = bank.instruments;
         return { bank, curve, taken, zone: zones[0], globalZone };
@@ -115,24 +115,24 @@ describe("a modulator that is in a zone already", () => {
         const { curve, globalZone, taken } = makeZones();
         const other = withCurve(curve, undefinedCC21);
         expect(() => {
-            globalZone.addModulators(other, taken);
+            globalZone.addModulators([other, taken]);
         }).toThrow(TAKEN);
         expect(globalZone.modulators).toEqual([]);
         expect(curve.useCount).toBe(1);
 
-        globalZone.addModulators(other);
+        globalZone.addModulators([other]);
         expect(globalZone.modulators).toEqual([other]);
         expect(curve.useCount).toBe(2);
         // Also not into the same zone again
         expect(() => {
-            globalZone.addModulators(other);
+            globalZone.addModulators([other]);
         }).toThrow(TAKEN);
     });
 
     test("makes setModulators keep the old ones", () => {
         const { curve, globalZone, taken } = makeZones();
         const old = withCurve(curve, undefinedCC21);
-        globalZone.addModulators(old);
+        globalZone.addModulators([old]);
         expect(() => {
             globalZone.setModulators([taken]);
         }).toThrow(TAKEN);
@@ -155,7 +155,7 @@ describe("a modulator that is in a zone already", () => {
         const { curve, zone } = makeZones();
         const twice = withCurve(curve, undefinedCC21);
         expect(() => {
-            zone.addModulators(twice, twice);
+            zone.addModulators([twice, twice]);
         }).toThrow(TAKEN);
         expect(curve.useCount).toBe(1);
     });
@@ -165,10 +165,10 @@ describe("a clone", () => {
     const curves = [curveTo(16_384), curveTo(8192)];
     const source = makeBank(sineSample(), {}, (zone, b) => {
         b.addCustomCurves(curves);
-        zone.addModulators(
+        zone.addModulators([
             withCurve(curves[0]),
             withCurve(curves[1], undefinedCC21)
-        );
+        ]);
     });
 
     // With a name for each copy, the next clone would copy them again
@@ -196,7 +196,7 @@ describe("a clone", () => {
 test("writing DLS leaves the modulators and the links alone", () => {
     const send = fromCC(MIDIControllers.chorusDepth, chorusEffectsSend, 350);
     const bank = makeBank(sineSample(), {}, (zone) => {
-        zone.addModulators(send);
+        zone.addModulators([send]);
     });
     const read = SoundBankLoader.fromArrayBuffer(bank.writeDLS());
     expect(bank.instruments[0].zones[0].modulators).toEqual([send]);

@@ -71,7 +71,7 @@ test("a preset modulator adds to the default modulator that it matches, so it ad
         const bank = makeBank(sineSample());
         const presetModulator = Modulator.copyFrom(velocityToAttenuation);
         presetModulator.transformAmount = amount;
-        bank.presets[0].globalZone.addModulators(presetModulator);
+        bank.presets[0].globalZone.addModulators([presetModulator]);
         return bank;
     };
     const amountOf = (modulators: readonly Modulator[]) =>

@@ -89,11 +89,11 @@ export function writeSF2Elements(
             mods = toSF2Modulators(mods, isPreset);
         }
         currentGenIndex += gens.length;
-        generators.push(...gens);
+        for (const g of gens) generators.push(g);
 
         modulatorIndexes.push(currentModIndex);
         currentModIndex += mods.length;
-        modulators.push(...mods);
+        for (const m of mods) modulators.push(m);
     };
 
     for (const el of elements) {

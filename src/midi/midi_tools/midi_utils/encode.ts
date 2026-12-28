@@ -78,7 +78,7 @@ export const DEFAULT_MIDI_ENCODE_OPTIONS: MIDIEncodeOptions = {
  *
  * // A pitch wheel range of 12 semitones on channel 3 at tick 480 (an RPN), written into a track
  * track.pushEvents(
- *     ...MIDIUtils.fromAnalyzedMessage(
+ *     MIDIUtils.fromAnalyzedMessage(
  *         {
  *             type: "Channel MIDI Param",
  *             channel: 3,

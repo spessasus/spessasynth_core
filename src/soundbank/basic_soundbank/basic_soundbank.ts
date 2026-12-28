@@ -301,11 +301,11 @@ export class BasicSoundBank {
 
         const inst = new BasicInstrument();
         inst.name = "Saw Wave";
-        inst.globalZone.addGenerators(
+        inst.globalZone.addGenerators([
             new Generator(GeneratorTypes.initialAttenuation, 150),
             new Generator(GeneratorTypes.releaseVolEnv, -1000),
             new Generator(GeneratorTypes.sampleModes, 1)
-        );
+        ]);
 
         inst.createZone(sample);
         const zone2 = inst.createZone(sample);

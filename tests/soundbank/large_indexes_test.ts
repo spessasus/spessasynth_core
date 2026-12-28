@@ -26,7 +26,7 @@ test("SF2 has 65,536 modulators only with extended limits", () => {
         const second = zone.parentInstrument.createZone(zone.sample);
         for (const z of [zone, second])
             z.addModulators(
-                ...Array.from({ length: COUNT }, (_, i) =>
+                Array.from({ length: COUNT }, (_, i) =>
                     fromCC(
                         MIDIControllers.expression,
                         GeneratorTypes.pan,

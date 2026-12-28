@@ -475,7 +475,7 @@ test("the state tracker takes a dump on a track of port B like its single messag
         midi.noteOn(0, 1, 0, 60, 100);
         midi.noteOff(480, 1, 0, 60);
         midi.addTrack("B", 1);
-        midi.tracks[2].pushEvents(MIDIUtils.reset(0, "xg"));
+        midi.tracks[2].pushEvents([MIDIUtils.reset(0, "xg")]);
         for (const syx of messages) midi.systemExclusive(10, 2, syx);
         midi.noteOn(20, 2, 1, 60, 100);
         midi.noteOff(480, 2, 1, 60);

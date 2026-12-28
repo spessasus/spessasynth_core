@@ -814,7 +814,7 @@ export class ConnectionBlock {
         );
         // A mod wheel vibrato follows RPN 5 like it does in SF2
         if (specialDestination) followModulationDepth(mod);
-        zone.addModulators(mod);
+        zone.addModulators([mod]);
     }
 
     /**

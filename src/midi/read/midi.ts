@@ -285,9 +285,9 @@ export function parseSMFInternal(
                     trackData.currentIndex + dataSize
                 )
             );
-            track.pushEvents(
+            track.pushEvents([
                 new MIDIMessage(totalTicks, statusByte, eventData)
-            );
+            ]);
 
             // Advance the track chunk
             trackData.currentIndex += dataSize;

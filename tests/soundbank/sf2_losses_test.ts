@@ -44,7 +44,7 @@ test("generators, alternating loops, modulators and custom curves are counted", 
         { [sampleModes]: 4, [gain]: 30 },
         (zone, b) => {
             b.addCustomCurves([curve]);
-            zone.addModulators(
+            zone.addModulators([
                 new Modulator(
                     new ModulatorSource(
                         MIDIControllers.undefinedCC20,
@@ -55,7 +55,7 @@ test("generators, alternating loops, modulators and custom curves are counted", 
                     pan,
                     100
                 )
-            );
+            ]);
         }
     );
     expect(bank.getSF2Losses()).toEqual({

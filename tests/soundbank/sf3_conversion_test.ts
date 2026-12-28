@@ -36,14 +36,14 @@ const bank = makeBank(
         const noise = noiseSample();
         b.addSamples([noise]);
         zone.parentInstrument.createZone(noise);
-        zone.addModulators(
+        zone.addModulators([
             fromCC(reverbDepth, reverbEffectsSend, 1000),
             // SF2 can't store it exactly
             fromCC(chorusDepth, chorusEffectsSend, 503),
             vibrato(1600),
             // SF2 doesn't have the destination
             fromCC(modulationWheel, vibLfoToVolume, 100)
-        );
+        ]);
     }
 );
 bank.presets[0].zones[0].setGenerator(initialAttenuation, 60);

@@ -20,12 +20,12 @@ const { chorusDepth, reverbDepth } = MIDIControllers;
 // A send in the instrument zone, in the preset zone and in the default modulators
 function bankWith(amount: number) {
     const bank = makeBank(sineSample(), {}, (zone, b) => {
-        zone.addModulators(fromCC(reverbDepth, reverbEffectsSend, amount));
+        zone.addModulators([fromCC(reverbDepth, reverbEffectsSend, amount)]);
         b.defaultModulators = [fromCC(reverbDepth, reverbEffectsSend, amount)];
     });
-    bank.presets[0].zones[0].addModulators(
+    bank.presets[0].zones[0].addModulators([
         fromCC(chorusDepth, chorusEffectsSend, amount)
-    );
+    ]);
     return bank;
 }
 const amountsIn = (bank: BasicSoundBank) =>
@@ -106,7 +106,7 @@ describe("the amount is the same in SF2 for", () => {
     ] as const)
         test(name, () => {
             const bank = makeBank(sineSample(), {}, (zone) => {
-                zone.addModulators(modulator);
+                zone.addModulators([modulator]);
             });
             const [read] = readBackSF2(bank).instruments[0].zones[0].modulators;
             expect(String(read)).toBe(String(modulator));

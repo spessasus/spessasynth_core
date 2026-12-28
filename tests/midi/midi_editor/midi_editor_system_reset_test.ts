@@ -36,7 +36,7 @@ const lockOpts: ModifyMIDIOptions = {
 // So one program and one reverb setup, both after the second reset.
 {
     const midi = new MIDITestMaker("Reset: duplicate GS at the start");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     midi.note(60, 100).flush();
     runMIDIEditorTest(midi, lockOpts);
 }
@@ -46,7 +46,7 @@ const lockOpts: ModifyMIDIOptions = {
 // So one program after XG. The GS reverb isn't written for XG.
 {
     const midi = new MIDITestMaker("Reset: mixed GS -> XG at the start");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "xg"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.note(60, 100).flush();
     runMIDIEditorTest(midi, lockOpts);
 }
@@ -58,7 +58,7 @@ const lockOpts: ModifyMIDIOptions = {
     const midi = new MIDITestMaker("Reset: mixed XG -> GS at the start", {
         system: "xg"
     });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     midi.note(60, 100).flush();
     runMIDIEditorTest(midi, lockOpts);
 }
@@ -129,7 +129,7 @@ const lockOpts: ModifyMIDIOptions = {
     const midi = new MIDITestMaker("Reset: GM -> GS at the start", {
         system: "gm"
     });
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     midi.note(60, 100).flush();
     runMIDIEditorTest(midi, lockOpts);
 }
@@ -140,7 +140,7 @@ const lockOpts: ModifyMIDIOptions = {
 // With the setup after the replaced reset only.
 {
     const midi = new MIDITestMaker("GS -> GM at the start");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gm"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gm")]);
     midi.note(60, 100).flush();
     runMIDIEditorTest(midi, lockOpts);
 }

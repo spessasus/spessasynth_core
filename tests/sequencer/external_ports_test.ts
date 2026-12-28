@@ -240,10 +240,10 @@ test("a port that gets notes in an edit of the loaded song keeps its messages", 
         addNote(m, 480, 960, 1, 0);
     });
     const { seq, sent } = makeExternalSequencer(midi);
-    midi.tracks[2].pushEvents(
+    midi.tracks[2].pushEvents([
         new MIDIMessage(480, 0x90, new Uint8Array([62, 100])),
         new MIDIMessage(960, 0x80, new Uint8Array([62, 64]))
-    );
+    ]);
     midi.flush();
     sent.length = 0;
     seq.currentTime = midi.duration;

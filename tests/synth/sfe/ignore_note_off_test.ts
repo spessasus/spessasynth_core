@@ -116,7 +116,7 @@ describe("a modulator to it", () => {
 
     test("applies in an instrument zone", async () => {
         const bank = makeBank(sineSample(), {}, (zone) => {
-            zone.addModulators(fixed(ignoreNoteOff, 1));
+            zone.addModulators([fixed(ignoreNoteOff, 1)]);
         });
         expect(await levelAfterNoteOff(bank)).toBeNear(HELD_LEVEL, 0.1);
     });
@@ -128,7 +128,7 @@ describe("a modulator to it", () => {
         test(`is ignored in ${name}, also when it is flattened`, async () => {
             const bank = makeBank(sineSample());
             const [preset] = bank.presets;
-            zoneOf(preset).addModulators(fixed(ignoreNoteOff, 1));
+            zoneOf(preset).addModulators([fixed(ignoreNoteOff, 1)]);
             expect(await levelAfterNoteOff(bank)).toBeLessThan(-90);
             const [{ modulators }] = preset.toFlattenedInstrument().zones;
             const destinations = modulators.map((m) => m.destination);

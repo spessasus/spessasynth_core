@@ -568,7 +568,7 @@ export function upgradeSF2Bank(bank: BasicSoundBank, hasDMOD: boolean) {
     for (const instrument of bank.instruments) {
         for (const zone of [instrument.globalZone, ...instrument.zones]) {
             if (hasResonanceModulator(zone.modulators))
-                zone.addModulators(resonanceTwin());
+                zone.addModulators([resonanceTwin()]);
         }
     }
 }

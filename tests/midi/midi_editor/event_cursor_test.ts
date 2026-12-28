@@ -24,7 +24,7 @@ function newFile(...tracks: number[][]) {
     for (const [t, values] of tracks.entries()) {
         midi.addTrack(`track ${t}`);
         midi.tracks[t].pushEvents(
-            ...values.map((v, i) => marker((i + 1) * 10, v))
+            values.map((v, i) => marker((i + 1) * 10, v))
         );
     }
     return midi;

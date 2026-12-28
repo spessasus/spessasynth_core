@@ -14,7 +14,7 @@ test("a preset zone with a reserved generator can be written as DLS", () => {
     const bank = SoundBankLoader.fromArrayBuffer(
         BasicSoundBank.getSampleSoundBankFile()
     );
-    bank.presets[0].zones[0].addGenerators(new Generator(RESERVED_1, 0));
+    bank.presets[0].zones[0].addGenerators([new Generator(RESERVED_1, 0)]);
 
     const back = SoundBankLoader.fromArrayBuffer(bank.writeDLS());
     expect(back.presets).toHaveLength(bank.presets.length);

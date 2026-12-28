@@ -34,7 +34,7 @@ afterEach(() => {
 const newFile = () => {
     const midi = new MIDIBuilder({ name: "test", format: 1 });
     midi.addTrack("track 1");
-    midi.tracks[0].pushEvents(MIDIUtils.reset(0, "gs"));
+    midi.tracks[0].pushEvents([MIDIUtils.reset(0, "gs")]);
     return midi;
 };
 
@@ -64,7 +64,7 @@ test("a User Drum Set bulk dump with one locked key becomes its other keys, in t
     const midi = newFile();
     // Set 1, level packet, keys 0 to 39 at levels 50 to 89
     const levels = Array.from({ length: 40 }, (_, i) => 50 + i);
-    midi.tracks[0].pushEvents(MIDIUtils.gsMessage(0, 0x29, 0x01, 0, levels));
+    midi.tracks[0].pushEvents([MIDIUtils.gsMessage(0, 0x29, 0x01, 0, levels)]);
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
     midi.flush();
@@ -112,7 +112,7 @@ test("a User Drum Set bulk dump with one locked key becomes its other keys, in t
 test("a song exported with the User Drum lock gets the locked keys and loses its own", async () => {
     const midi = newFile();
     // The song binds key 36 to key 38 and changes the level of key 40
-    midi.tracks[0].pushEvents(
+    midi.tracks[0].pushEvents([
         ...MIDIUtils.fromAnalyzedMessage(
             {
                 type: "User Drum Setup",
@@ -133,7 +133,7 @@ test("a song exported with the User Drum lock gets the locked keys and loses its
             },
             { ticks: 0 }
         )
-    );
+    ]);
     midi.programChange(0, 1, 9, 64);
     midi.noteOn(480, 1, 9, 36, 100);
     midi.noteOff(720, 1, 9, 36);
@@ -249,7 +249,7 @@ test("a User Drum change after the program change doesn't change the used keys",
     const midi = newFile();
     const bindKey36To = (key: number, ticks: number) => {
         midi.tracks[1].pushEvents(
-            ...MIDIUtils.fromAnalyzedMessage(
+            MIDIUtils.fromAnalyzedMessage(
                 {
                     type: "User Drum Setup",
                     drumSet: 0,

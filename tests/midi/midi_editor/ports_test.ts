@@ -51,7 +51,7 @@ test("a lock on another port puts the track back on its own port", () => {
         m.systemExclusive(0, 0, GS_RESET);
         for (const part of [32, 33])
             conductor.pushEvents(
-                ...MIDIUtils.fromAnalyzedMessage(
+                MIDIUtils.fromAnalyzedMessage(
                     {
                         type: "Channel MIDI Param",
                         part,
@@ -63,10 +63,10 @@ test("a lock on another port puts the track back on its own port", () => {
             );
         m.systemExclusive(5, 0, MIDIUtils.gs(0x40, 0x11, 0x00, [8, 5]));
         // The builder keeps voice messages off the conductor track, the file format allows them
-        conductor.pushEvents(
+        conductor.pushEvents([
             MIDIMessage.controllerChange(600, 0, MIDIControllers.pan, 30),
             MIDIMessage.controllerChange(700, 1, MIDIControllers.pan, 40)
-        );
+        ]);
         for (const track of [1, 2])
             for (const channel of [0, 1]) addNote(m, 480, 720, track, channel);
     });

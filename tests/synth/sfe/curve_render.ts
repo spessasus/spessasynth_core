@@ -42,41 +42,43 @@ function bankFor(mode: CurveMode) {
     return makeBank(sineSample(), {}, (zone) => {
         zone.addModulators(
             // CC to tuning and to cutoff, both on the 7-bit grid
-            new Modulator(
-                new ModulatorSource(CC, curve, true, true),
-                new ModulatorSource(),
-                GeneratorTypes.fineTune,
-                50
-            ),
-            new Modulator(
-                new ModulatorSource(CC, curve, true, false),
-                new ModulatorSource(),
-                GeneratorTypes.initialFilterFc,
-                -2400
-            ),
-            // Pitch wheel (14-bit, mostly off the grid) to tuning and to volume
-            new Modulator(
-                new ModulatorSource(
-                    ModulatorControllerSources.pitchWheel,
-                    curve,
-                    false,
-                    true
+            [
+                new Modulator(
+                    new ModulatorSource(CC, curve, true, true),
+                    new ModulatorSource(),
+                    GeneratorTypes.fineTune,
+                    50
                 ),
-                new ModulatorSource(),
-                GeneratorTypes.fineTune,
-                30
-            ),
-            new Modulator(
-                new ModulatorSource(
-                    ModulatorControllerSources.pitchWheel,
-                    curve,
-                    false,
-                    false
+                new Modulator(
+                    new ModulatorSource(CC, curve, true, false),
+                    new ModulatorSource(),
+                    GeneratorTypes.initialFilterFc,
+                    -2400
                 ),
-                new ModulatorSource(),
-                GeneratorTypes.initialAttenuation,
-                100
-            )
+                // Pitch wheel (14-bit, mostly off the grid) to tuning and to volume
+                new Modulator(
+                    new ModulatorSource(
+                        ModulatorControllerSources.pitchWheel,
+                        curve,
+                        false,
+                        true
+                    ),
+                    new ModulatorSource(),
+                    GeneratorTypes.fineTune,
+                    30
+                ),
+                new Modulator(
+                    new ModulatorSource(
+                        ModulatorControllerSources.pitchWheel,
+                        curve,
+                        false,
+                        false
+                    ),
+                    new ModulatorSource(),
+                    GeneratorTypes.initialAttenuation,
+                    100
+                )
+            ]
         );
     });
 }

@@ -346,14 +346,13 @@ export function parseTracks(this: BasicMIDI) {
         this.tracks.length > 0 &&
         this.tracks.every((t) => t.events[0]?.ticks !== 0)
     ) {
-        this.tracks[0].addEvents(
-            0,
+        this.tracks[0].addEvents(0, [
             new MIDIMessage(
                 0,
                 MIDIMessageTypes.trackName,
                 this.binaryName?.slice() ?? new IndexedByteArray(0)
             )
-        );
+        ]);
     }
     this.duration = this.midiTicksToSeconds(this.lastVoiceEventTick);
 
