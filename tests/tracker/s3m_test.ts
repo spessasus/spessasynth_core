@@ -224,7 +224,7 @@ describe("pitch", () => {
             "C-4 .. .. U88",
             "C-4 .. .. H00"
         ]);
-        expectPeriods(channel, 7, [1712 + 63.5, 1712 + 63.5]);
+        expectPeriods(channel, 6, [1712 + 63.5, 1712 + 63.5]);
         expectPeriods(channel, 13, [1712 + 16, 1712 + 16]);
         expectPeriods(channel, 19, [1712 + 16, 1712 + 16]);
     });

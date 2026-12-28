@@ -220,6 +220,29 @@ test("the pitch envelope has half semitones", () => {
         ).toBeNear(semitones, 0.01);
 });
 
+// S79 and S7A are the same for the pan envelope
+test("S7B stops the pitch envelope, S7C goes on", () => {
+    const channel = play(["C-5 01", "... .. ... S7B", "... .. ... S7C"], {
+        pitchEnvelope: {
+            points: [
+                [0, 0],
+                [64, 32]
+            ]
+        }
+    });
+    for (const [tick, semitones] of [
+        [5, 1.25],
+        [6, 1.25],
+        [11, 1.25],
+        [12, 1.5],
+        [13, 1.75]
+    ])
+        expect(
+            12 * Math.log2(channel[tick]!.hertz / 8363),
+            `tick ${tick}`
+        ).toBeNear(semitones, 0.01);
+});
+
 describe("the fadeout", () => {
     // 128 of 1024 on each tick
     const levels = [1, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125, 0];

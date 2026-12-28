@@ -229,11 +229,16 @@ describe("volume", () => {
             "C-5 01 v32 D01",
             "... .. a05",
             "... .. d00",
-            "... .. ... D00"
+            "... .. ... D00",
+            "... .. c03",
+            "... .. c00"
         ]);
         // 32 - 5 + 5, then 5 down on 5 ticks, then 1 down
         expect(volumesOf(channel, 12, 20)).toEqual([
             32, 27, 22, 17, 12, 7, 7, 6
+        ]);
+        expect(volumesOf(channel, 29, 36)).toEqual([
+            17, 17, 20, 23, 26, 29, 32
         ]);
     });
 

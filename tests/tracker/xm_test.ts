@@ -162,7 +162,7 @@ describe("the file", () => {
         ]);
     });
 
-    test("has a message and the artist, when OpenMPT saved it", () => {
+    test("has the tracker, and also a message and the artist from OpenMPT", () => {
         const { midi } = playModule(
             xmFile([["C-4 01"]], {
                 extensions: [
@@ -175,6 +175,7 @@ describe("the file", () => {
             })
         );
         expect(midi.getRMIDInfo("artist")).toBe("Somebody");
+        expect(midi.getRMIDInfo("software")).toBe("Test");
         expect(midi.getRMIDInfo("comment")).toContain(
             "Hello\nthere\n\nInstrument 1"
         );
@@ -211,6 +212,20 @@ describe("pitch", () => {
         const channel = play(["C-4 01 .. 104"], { linear: false });
         for (const [tick, period] of [1712, 1696, 1680].entries())
             expect((1712 * 8363) / channel[tick]!.hertz).toBeNear(period, 1);
+    });
+
+    // Half a semitone up
+    test("the Amiga table has the finetune too", () => {
+        expectPitch(
+            playModule(
+                xmFile([["C-4 01"]], {
+                    linear: false,
+                    instruments: [{ samples: [{ finetune: 64 }] }]
+                })
+            ).first,
+            0,
+            [32]
+        );
     });
 
     test("E1x and E2x slide once by 4 * x, X1x and X2x by x", () => {

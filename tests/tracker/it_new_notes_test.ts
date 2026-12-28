@@ -116,6 +116,21 @@ describe("the duplicate check", () => {
     });
 });
 
+test("more than 256 notes at once stop the quietest one", () => {
+    const notes = new Array<string>(64).fill("C-5 01");
+    const { channels } = playModule(
+        itFile([["C-5 01 ... A01", "C-5 01 v10", ...notes.slice(2)], notes], {
+            instruments: [{ newNoteAction: 1 }],
+            orders: [0, 1, 1, 1, 1]
+        })
+    );
+    const volumesAt = (tick: number) =>
+        channels.flatMap((channel) => channel[tick]?.volume ?? []);
+    expect(volumesAt(255)).toHaveLength(256);
+    expect(volumesAt(255)).toContain(10);
+    expect(volumesAt(256)).toEqual(new Array<number>(256).fill(64));
+});
+
 test("a note at volume 0 does not go to the background", () => {
     expect(
         voicesAt(8, ["C-5 01", "... .. v00", "C-5 02"], { newNoteAction: 1 })

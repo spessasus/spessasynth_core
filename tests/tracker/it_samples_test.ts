@@ -1,5 +1,6 @@
 // Assertion tests for the samples of Impulse Tracker modules: their data formats, loops and playback.
 import { describe, expect, test } from "vitest";
+import { GeneratorTypes } from "../../src";
 import { itFile } from "../utils/tracker_files/it_file";
 import { playModule, startsOf } from "../utils/tracker_files/play_module";
 
@@ -53,6 +54,29 @@ describe("the data", () => {
         };
         expect(pointsOf(sample, "Sample 1 L")).toEqual([256, 512]);
         expect(pointsOf(sample, "Sample 1 R")).toEqual([768, 1024]);
+    });
+
+    // Each side is 3 dB lower, together they are as loud as a sample in the center
+    test("plays on both sides in stereo", () => {
+        const { bank } = playSample({
+            length: 2,
+            data: { flags: 4, convert: 1, bytes: [1, 2, 3, 4] }
+        });
+        const [{ zones, globalZone }] = bank.instruments;
+        expect(
+            zones.map((zone) => [
+                zone.sample.name,
+                zone.getGenerator(GeneratorTypes.pan, null),
+                zone.getGenerator(GeneratorTypes.initialAttenuation, 0) -
+                    globalZone.getGenerator(
+                        GeneratorTypes.initialAttenuation,
+                        0
+                    )
+            ])
+        ).toEqual([
+            ["Sample 1 L", -500, 30],
+            ["Sample 1 R", 500, 30]
+        ]);
     });
 });
 
