@@ -196,7 +196,7 @@ test("the synth preloads the same presets and keys", () => {
             return original(preset, midiNote, velocity);
         }
     );
-    midi.preloadSynth(synth);
+    synth.preload(midi.getUsedProgramsAndKeys(synth.soundBankManager));
     expect(asked).toEqual(new Set(["0:0:16 drums, key 36", "0:0:16, key 60"]));
     expect(usedOf(midi.getUsedProgramsAndKeys(bank))).toEqual(
         new Map([

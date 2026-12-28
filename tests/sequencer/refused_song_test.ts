@@ -1,5 +1,5 @@
 // Assertion tests for songs that fail to load: a refused sound bank, a preload or a listener that throws.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
     type BasicMIDI,
     BasicSoundBank,
@@ -27,7 +27,7 @@ function songWithBank() {
 }
 
 function songWithFailingPreload(midi: BasicMIDI) {
-    midi.preloadSynth = () => {
+    midi.getUsedProgramsAndKeys = () => {
         throw new Error("Failed to preload");
     };
     return midi;
@@ -127,9 +127,9 @@ test("a song is preloaded without the embedded sound bank of the song before it"
     expect(seq.synth.soundBankManager.soundBankList).toHaveLength(1);
     const next = song();
     let bankCount = -1;
-    next.preloadSynth = (synth) => {
-        bankCount = synth.soundBankManager.soundBankList.length;
-    };
+    vi.spyOn(seq.synth, "preload").mockImplementation(() => {
+        bankCount = seq.synth.soundBankManager.soundBankList.length;
+    });
     seq.loadNewSongList([next]);
     expect(bankCount).toBe(0);
 });

@@ -9,8 +9,6 @@ import type {
     GenericRange,
     PresetsWithKeyCombinations
 } from "../soundbank/types";
-import type { SynthesizerSnapshot } from "../synthesizer/audio_engine/synthesizer_snapshot";
-import type { SpessaSynthProcessor } from "../synthesizer/processor";
 import {
     getStringBytes,
     readBinaryString
@@ -25,7 +23,6 @@ import { MIDIMessage } from "./midi_message";
 import { PortTracker } from "./midi_tools/port_tracker";
 import { MIDIStateTracker } from "./midi_tools/state_tracker/midi_state_tracker";
 import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
-import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
 import { getTempo } from "./midi_tools/midi_utils";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
@@ -575,36 +572,6 @@ export class BasicMIDI {
     }
 
     /**
-     * Preloads all voices for this sequence in a given {@link SpessaSynthProcessor}.
-     * This caches all the needed voices for playing back this sequence, resulting in a smooth playback.
-     * The sequencer calls this function by default when loading the songs. (it can be disabled: {@link SpessaSynthSequencer.preload}).
-     * @param synth The synthesizer to preload.
-     */
-    public preloadSynth(synth: SpessaSynthProcessor) {
-        SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
-        try {
-            // Smart preloading: load only samples used in the midi!
-            // The user drum sets are resolved by the scan, so it gets the presets of the sound banks alone
-            const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
-            for (const [preset, keys] of used) {
-                SpessaLog.info(
-                    `%cPreloading used samples on %c${preset.name}%c...`,
-                    ConsoleColors.info,
-                    ConsoleColors.recognized,
-                    ConsoleColors.info
-                );
-                for (const [midiNote, velocities] of keys) {
-                    for (const velocity of velocities) {
-                        synth.getVoicesForPreset(preset, midiNote, velocity);
-                    }
-                }
-            }
-        } finally {
-            SpessaLog.groupEnd();
-        }
-    }
-
-    /**
      * Updates all parameters. Call this after editing the contents of {@link BasicMIDI.tracks} (the events).
      *
      * This updates parameters like `firstNoteOn`, `lastVoiceEventTick` or `loop`.
@@ -669,7 +636,7 @@ export class BasicMIDI {
      *
      * // Get the snapshot and apply it
      * const snapshot = synth.getSnapshot();
-     * midi.applySnapshot(snapshot);
+     * midi.modify([snapshotToModification(snapshot)]);
      *
      * // Write midi
      * const midiBinary = midi.writeMIDI();
@@ -852,35 +819,6 @@ export class BasicMIDI {
     }
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Applies a {@link SynthesizerSnapshot} to the sequence _in place_.
-     * This means changing the programs and controllers if they are locked.
-     *
-     * For example, if channel 1 has locked preset on `Drawbar Organ`,
-     * this will remove all program changes for channel 1 and add one before the channel's first note on
-     * (and again after every system reset) to change the program to
-     * `Drawbar organ` (using bank MSB/LSB and program change).
-     * Muted channels are removed from the sequence.
-     *
-     * > **Warning**
-     * >
-     * > `fineTune` parameter will be truncated to range -100 to 99 cents.
-     * > Overflow will be applied to the `keyShift` parameter.
-     * > A fractional `keyShift` is cut to its whole part.
-     * > Locked controllers the editor refuses (6, 38, 96-101, 120-127) are skipped with a warning.
-     *
-     * > **Note**
-     * >
-     * > System Parameters `fineTune` and `keyShift` are passed to the relative tuning parameters of the channels.
-     * > MIDI Parameters are passed directly.
-     * > Only locked MIDI parameters and controllers are applied.
-     *
-     * @param snapshot the snapshot to apply.
-     */
-    public applySnapshot(snapshot: SynthesizerSnapshot) {
-        applySnapshotInternal(this, snapshot);
-    }
-
     // noinspection JSUnusedGlobalSymbols
     /**
      * Gets the MIDI's decoded name.

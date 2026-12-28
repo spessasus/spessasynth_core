@@ -13,7 +13,8 @@ import {
     MIDIUtils,
     SpessaLog,
     SpessaSynthProcessor,
-    SpessaSynthSequencer
+    SpessaSynthSequencer,
+    snapshotToModification
 } from "../../../src";
 import { bankOfPatches, type TestPatch } from "../../utils/bank_of_patches";
 import { hex } from "../../utils/describe_message";
@@ -555,7 +556,7 @@ describe("the editor", () => {
         synth.systemExclusive(toneMap0(1, 2));
         synth.midiChannels[0].lockMIDIParameter("toneMap0", true);
         const warnings = warningsOf(() =>
-            editorFile().applySnapshot(synth.getSnapshot())
+            editorFile().modify([snapshotToModification(synth.getSnapshot())])
         );
         expect(warnings).toContainEqual(expect.stringContaining("TONE MAP-0"));
     });
@@ -567,7 +568,7 @@ describe("the editor", () => {
         synth.programChange(0, 48);
         synth.midiChannels[0].setSystemParameter("presetLock", true);
         const midi = editorFile();
-        midi.applySnapshot(synth.getSnapshot());
+        midi.modify([snapshotToModification(synth.getSnapshot())]);
         expect(presetAtEnd(midi)).toMatchObject({ bankLSB: 3, program: 48 });
     });
 });

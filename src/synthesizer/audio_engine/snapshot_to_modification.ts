@@ -1,34 +1,59 @@
-import type { BasicMIDI } from "../basic_midi";
-import type { SynthesizerSnapshot } from "../../synthesizer/audio_engine/synthesizer_snapshot";
+import type { SynthesizerSnapshot } from "./synthesizer_snapshot";
+import type { ChannelMIDIParameter } from "./channel/parameters/midi";
+import type { GlobalMIDIParameter } from "./parameters/midi";
 import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
-import type { MIDIController } from "../enums";
-import { SpessaLog } from "../../utils/loggin";
-import { BLOCKED_CONTROLLERS } from "./midi_editor/blocked_controllers";
-import { CONTROLLER_TABLE_SIZE } from "../../synthesizer/audio_engine/synth_constants";
+import type { MIDIController } from "../../midi/enums";
 import type {
     ChannelModification,
     ClearableParameter,
+    MIDIModification,
     ModifyMIDIOptions,
     UserDrumModification
-} from "./midi_editor/types";
-import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
-import type { GlobalMIDIParameter } from "../../synthesizer/audio_engine/parameters/midi";
-import * as DrumParameterUtils from "../drum_parameter_utils";
+} from "../../midi/midi_tools/midi_editor/types";
+import { SpessaLog } from "../../utils/loggin";
+import { BLOCKED_CONTROLLERS } from "../../midi/midi_tools/midi_editor/blocked_controllers";
+import { CONTROLLER_TABLE_SIZE } from "./synth_constants";
+import * as DrumParameterUtils from "../../midi/drum_parameter_utils";
 import * as BankSelectHacks from "../../utils/bank_select_hacks";
 
 /**
- * Modifies the sequence *in-place* according to the locked presets and controllers in the given snapshot.
+ * Turns the locked and changed settings of a snapshot into a change for {@link BasicMIDI.modify},
+ * so the MIDI file sounds like the synthesizer the snapshot is from.
  *
- * Note that System Parameters `fineTune` and `keyShift` are passed to the relative tuning parameters of the channels.
- * Only locked MIDI parameters and controllers are applied.
- * The controllers the editor can't lock (data entry, NRPN and RPN, channel mode messages, mono on and poly on)
- * are skipped, with one warning per channel. A locked poly mode parameter is applied, a locked TONE MAP-0 NUMBER is
- * skipped with a warning.
+ * For example, if channel 1 has locked preset on `Drawbar Organ`,
+ * the change will remove all program changes for channel 1 and add one before the channel's first note on
+ * (and again after every system reset) to change the program to
+ * `Drawbar organ` (using bank MSB/LSB and program change).
+ * Muted channels are removed from the sequence.
+ *
+ * > **Warning**
+ * >
+ * > `fineTune` parameter will be truncated to range -100 to 99 cents.
+ * > Overflow will be applied to the `keyShift` parameter.
+ * > A fractional `keyShift` is cut to its whole part.
+ * > Locked controllers the editor refuses (6, 38, 96-101, 120-127) are skipped with a warning,
+ * > and so is a locked `toneMap0`.
+ *
+ * > **Note**
+ * >
+ * > System Parameters `fineTune` and `keyShift` are passed to the relative tuning parameters of the channels.
+ * > MIDI Parameters are passed directly.
+ * > Only locked MIDI parameters and controllers are applied.
+ *
+ * @param snapshot The snapshot to turn into a change.
+ * @returns The change, it starts at tick 0.
+ *
+ * @example
+ *
+ * ```ts
+ * midi.modify([snapshotToModification(synth.getSnapshot())]);
+ * ```
+ *
+ * @group Synthesizer
  */
-export function applySnapshotInternal(
-    midi: BasicMIDI,
+export function snapshotToModification(
     snapshot: SynthesizerSnapshot
-) {
+): MIDIModification {
     const channels = new Map<number, ClearableParameter<ChannelModification>>();
     const globalKeyShift = snapshot.systemParameters.keyShift;
     const globalFineTune = snapshot.systemParameters.fineTune;
@@ -170,48 +195,46 @@ export function applySnapshotInternal(
         }
     }
 
-    midi.modify([
-        {
-            ticks: 0,
-            change: {
-                channels,
-                gsReverbParams: snapshot.systemParameters.gsReverbLock
-                    ? snapshot.gsReverbProcessor
-                    : undefined,
-                gsChorusParams: snapshot.systemParameters.gsChorusLock
-                    ? snapshot.gsChorusProcessor
-                    : undefined,
-                gsDelayParams: snapshot.systemParameters.gsDelayLock
-                    ? snapshot.gsDelayProcessor
-                    : undefined,
-                gsEqualizerParams: snapshot.systemParameters.gsEqualizerLock
-                    ? snapshot.gsEqualizerProcessor
-                    : undefined,
-                gsInsertionParams: snapshot.systemParameters.gsInsertionLock
-                    ? snapshot.gsInsertionBlock
-                    : undefined,
-                // XG blocks have dedicated locks mirroring the GS ones.
-                xgReverbParams: snapshot.systemParameters.xgReverbLock
-                    ? snapshot.xgReverbBlock
-                    : undefined,
-                xgChorusParams: snapshot.systemParameters.xgChorusLock
-                    ? snapshot.xgChorusBlock
-                    : undefined,
-                xgVariationParams: snapshot.systemParameters.xgVariationLock
-                    ? snapshot.xgVariationBlock
-                    : undefined,
-                xgInsertionParams: snapshot.systemParameters.xgInsertionLock
-                    ? new Map(
-                          snapshot.xgInsertionBlocks.map(
-                              (block, index) => [index, block] as const
-                          )
+    return {
+        ticks: 0,
+        change: {
+            channels,
+            gsReverbParams: snapshot.systemParameters.gsReverbLock
+                ? snapshot.gsReverbProcessor
+                : undefined,
+            gsChorusParams: snapshot.systemParameters.gsChorusLock
+                ? snapshot.gsChorusProcessor
+                : undefined,
+            gsDelayParams: snapshot.systemParameters.gsDelayLock
+                ? snapshot.gsDelayProcessor
+                : undefined,
+            gsEqualizerParams: snapshot.systemParameters.gsEqualizerLock
+                ? snapshot.gsEqualizerProcessor
+                : undefined,
+            gsInsertionParams: snapshot.systemParameters.gsInsertionLock
+                ? snapshot.gsInsertionBlock
+                : undefined,
+            // XG blocks have dedicated locks mirroring the GS ones.
+            xgReverbParams: snapshot.systemParameters.xgReverbLock
+                ? snapshot.xgReverbBlock
+                : undefined,
+            xgChorusParams: snapshot.systemParameters.xgChorusLock
+                ? snapshot.xgChorusBlock
+                : undefined,
+            xgVariationParams: snapshot.systemParameters.xgVariationLock
+                ? snapshot.xgVariationBlock
+                : undefined,
+            xgInsertionParams: snapshot.systemParameters.xgInsertionLock
+                ? new Map(
+                      snapshot.xgInsertionBlocks.map(
+                          (block, index) => [index, block] as const
                       )
-                    : undefined,
-                xgInsertionPartChannels: snapshot.xgInsertionPartChannels,
-                xgVariationPartChannel: snapshot.xgVariationPartChannel,
-                userDrumParams,
-                midiParams
-            }
+                  )
+                : undefined,
+            xgInsertionPartChannels: snapshot.xgInsertionPartChannels,
+            xgVariationPartChannel: snapshot.xgVariationPartChannel,
+            userDrumParams,
+            midiParams
         }
-    ]);
+    };
 }

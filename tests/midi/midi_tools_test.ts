@@ -11,7 +11,8 @@ import {
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
-    SpessaSynthSequencer
+    SpessaSynthSequencer,
+    snapshotToModification
 } from "../../src";
 import { frequency } from "../utils/measure_audio";
 import { addNote, GS_RESET, midiFile } from "../utils/midi_file";
@@ -142,7 +143,7 @@ test("a song exported with the User Drum lock gets the locked keys and loses its
     // The locked set has key 40 at level 70, the rest is default
     synth.systemExclusive(MIDIUtils.gs(0x21, 0x02, 40, [70]));
     synth.setSystemParameter("userDrumLock", true);
-    midi.applySnapshot(synth.getSnapshot());
+    midi.modify([snapshotToModification(synth.getSnapshot())]);
     const entries = userDrumEntries(midi);
     expect(entries.map((x) => x.midiNote)).not.toContain(36);
     const levels = entries.filter(
@@ -204,7 +205,7 @@ describe("a song exported with a global key shift and fine tune has the pitches 
             synth.midiChannels[2].setSystemParameter("keyShift", 3);
             if (playsSong) pitchesIn(synth, song);
             const exported = BasicMIDI.copyFrom(song);
-            exported.applySnapshot(synth.getSnapshot());
+            exported.modify([snapshotToModification(synth.getSnapshot())]);
             const wanted = [6530, 6500, 6930, 6500, 6930];
             expect(pitchesIn(synth, song)).toEqual(wanted);
             expect(pitchesIn(synthWith(bank), exported)).toEqual(wanted);

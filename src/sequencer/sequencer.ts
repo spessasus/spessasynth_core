@@ -97,7 +97,7 @@ export class SpessaSynthSequencer {
 
     /**
      * A boolean indicating if the smart preloading should be enabled. It is highly recommended.
-     * This causes the sequencer to {@link BasicMIDI.preloadSynth} all the songs when loading them (except for those with embedded sound banks).
+     * This causes the sequencer to {@link SpessaSynthProcessor.preload} the voices of all the songs when loading them (except for those with embedded sound banks).
      *
      * Defaults to true.
      */
@@ -515,7 +515,11 @@ export class SpessaSynthSequencer {
             try {
                 for (const song of this.songs) {
                     if (song.embeddedSoundBank === undefined) {
-                        song.preloadSynth(this.synth);
+                        this.synth.preload(
+                            song.getUsedProgramsAndKeys(
+                                this.synth.soundBankManager
+                            )
+                        );
                     }
                 }
             } catch (error) {

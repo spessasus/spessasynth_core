@@ -42,7 +42,10 @@ import { CachedVoice } from "./audio_engine/voice/voice_cache";
 
 import { MIDIMessage } from "../midi/midi_message";
 import type { SysExAcceptedArray, UserDrumSetParameter } from "../midi/types";
-import type { MIDISystem } from "../soundbank/types";
+import type {
+    MIDISystem,
+    PresetsWithKeyCombinations
+} from "../soundbank/types";
 import { DefaultGSChorus } from "./audio_engine/effects/gs/implementation/chorus";
 import { DefaultGSDelay } from "./audio_engine/effects/gs/implementation/delay";
 import { DefaultGSEqualizer } from "./audio_engine/effects/gs/implementation/equalizer";
@@ -1733,6 +1736,37 @@ export class SpessaSynthProcessor {
         // Advance the time appropriately
         // @ts-expect-error This is readonly to consumers
         this.currentTime += sampleCount * this.sampleTime;
+    }
+
+    /**
+     * Loads the voices for these keys, so the first notes that need them play without a delay.
+     * The sequencer does this by default for the songs it loads (it can be disabled: {@link SpessaSynthSequencer.preload}).
+     * @param used The presets and their keys and velocities, for example from {@link BasicMIDI.getUsedProgramsAndKeys}
+     * with the {@link SpessaSynthProcessor.soundBankManager} of this synthesizer.
+     *
+     * @example
+     *
+     * ```ts
+     * synth.preload(midi.getUsedProgramsAndKeys(synth.soundBankManager));
+     * ```
+     */
+    public preload(used: PresetsWithKeyCombinations<SynthesizerPatch>) {
+        SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
+        try {
+            for (const [preset, keys] of used) {
+                SpessaLog.info(
+                    `%cPreloading used samples on %c${preset.name}%c...`,
+                    ConsoleColors.info,
+                    ConsoleColors.recognized,
+                    ConsoleColors.info
+                );
+                for (const [midiNote, velocities] of keys)
+                    for (const velocity of velocities)
+                        this.getVoicesForPreset(preset, midiNote, velocity);
+            }
+        } finally {
+            SpessaLog.groupEnd();
+        }
     }
 
     /**

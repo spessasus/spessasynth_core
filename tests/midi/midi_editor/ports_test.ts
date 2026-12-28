@@ -6,7 +6,8 @@ import {
     MIDIUtils,
     type ModifyMIDIOptions,
     SpessaLog,
-    SpessaSynthProcessor
+    SpessaSynthProcessor,
+    snapshotToModification
 } from "../../../src";
 import { eventsOf } from "../../utils/describe_message";
 import {
@@ -128,7 +129,7 @@ function insertionPart(port: number, part: number) {
         addNote(m, 480, 720, 1, 2);
         addNote(m, 480, 720, 2, 2);
     });
-    midi.applySnapshot(snapshot);
+    midi.modify([snapshotToModification(snapshot)]);
     return {
         part: snapshot.xgInsertionPartChannels[0],
         events: eventsOf(midi, 0).filter((e) => /port|xg 03 00 0c/.test(e))

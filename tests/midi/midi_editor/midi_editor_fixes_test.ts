@@ -16,7 +16,8 @@ import {
     SpessaSynthSequencer,
     type ChannelModification,
     type ModifyMIDIOptions,
-    type UserDrumModification
+    type UserDrumModification,
+    snapshotToModification
 } from "../../../src";
 import type { MIDISystem } from "../../../src/soundbank/types";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
@@ -1286,7 +1287,7 @@ test("a snapshot locked to GM applies, the GM reset gets the GS fallback", () =>
     const synth = new SpessaSynthProcessor(44_100);
     synth.processMessage(MIDIUtils.reset(0, "gm"));
     synth.lockMIDIParameter("system", true);
-    midi.applySnapshot(synth.getSnapshot());
+    midi.modify([snapshotToModification(synth.getSnapshot())]);
 
     const systems = sysExResults(midi)
         .flatMap((r) => r.results)
@@ -3552,7 +3553,7 @@ describe("controllers that select banks, write parameters or are channel mode me
         synth.midiChannels[0].controllerChange(cc, 0);
         synth.midiChannels[0].lockController(cc, true);
         const warnings = warningsOf(() =>
-            midi.applySnapshot(synth.getSnapshot())
+            midi.modify([snapshotToModification(synth.getSnapshot())])
         );
         return { events: midi.tracks.flatMap((t) => t.events), warnings };
     };
@@ -4665,7 +4666,7 @@ test("a snapshot with a channel key shift of 1.5 semitones applies its whole par
     midi.flush();
     const synth = new SpessaSynthProcessor(44_100);
     synth.midiChannels[0].setSystemParameter("keyShift", 1.5);
-    midi.applySnapshot(synth.getSnapshot());
+    midi.modify([snapshotToModification(synth.getSnapshot())]);
 
     const notes = midi.tracks[1].events
         .filter((e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn)

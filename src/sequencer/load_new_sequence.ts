@@ -30,7 +30,11 @@ export function loadNewSequenceInternal(
 
             // Preload if it has an embedded sound bank
             if (this.preload) {
-                parsedMIDI.preloadSynth(this.synth);
+                this.synth.preload(
+                    parsedMIDI.getUsedProgramsAndKeys(
+                        this.synth.soundBankManager
+                    )
+                );
             }
         } catch (error) {
             this.unloadSong();

@@ -1,5 +1,5 @@
 // Assertion tests for a locked preset and a locked bank select: what the channel plays in the synthesizer, and in a song
-// That gets them from a snapshot (BasicMIDI.applySnapshot).
+// That gets them from a snapshot (snapshotToModification).
 import { describe, expect, test } from "vitest";
 import {
     BasicMIDI,
@@ -10,7 +10,8 @@ import {
     type MIDISystem,
     MIDIUtils,
     type SpessaSynthProcessor,
-    SpessaSynthSequencer
+    SpessaSynthSequencer,
+    snapshotToModification
 } from "../../src";
 import { bankOfPatches, type TestPatch } from "../utils/bank_of_patches";
 import { pitchOf } from "../utils/measure_audio";
@@ -89,7 +90,7 @@ function playExport(
     ticks?: number
 ) {
     const copy = BasicMIDI.copyFrom(song);
-    copy.applySnapshot(from.getSnapshot());
+    copy.modify([snapshotToModification(from.getSnapshot())]);
     const synth = synthWith(bank);
     playTo(synth, copy, ticks);
     return synth;
