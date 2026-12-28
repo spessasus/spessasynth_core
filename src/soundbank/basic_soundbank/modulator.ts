@@ -282,7 +282,7 @@ export class Modulator {
             `Secondary source: ${this.secondarySource.toString()}\n` +
             `to: ${this.destinationName}\n` +
             `amount: ${this.transformAmount}` +
-            (this.transformType === 2 ? "absolute value" : "")
+            (this.transformType === 2 ? " absolute value" : "")
         );
     }
 

@@ -16,7 +16,8 @@ import {
     lockedBankKit,
     missingFromKit,
     tuningUnitValue,
-    wantedKit
+    wantedKit,
+    warnOnce
 } from "./part_status";
 import { outputSystem } from "./edit_rules";
 import {
@@ -101,7 +102,9 @@ export function writeUnit(
     const rx = change.midiParams?.rxChannel;
     if (unit === "rx" && typeof rx === "number" && !canWriteRxLock(part, rx)) {
         // The file's message stays (decideChannelParam keeps it)
-        SpessaLog.warn(
+        warnOnce(
+            ctx,
+            `rx lock ${part}`,
             `Can not lock the receive channel of ${part} to ${rx}: it is outside the part's group of 4 ports.`
         );
         return true;

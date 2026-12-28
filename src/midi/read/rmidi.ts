@@ -43,14 +43,12 @@ export function parseRMIDIInternal(
     binaryData.currentIndex += 8;
     const rmid = readBinaryStringIndexed(binaryData, 4);
     if (rmid !== "RMID") {
-        SpessaLog.groupEnd();
         throw new SyntaxError(
             `Invalid RMIDI Header! Expected "RMID", got "${rmid}"`
         );
     }
     const riff = RIFFChunk.read(binaryData);
     if (riff.header !== "data") {
-        SpessaLog.groupEnd();
         throw new SyntaxError(
             `Invalid RMIDI Chunk header! Expected "data", got "${riff.header}"`
         );

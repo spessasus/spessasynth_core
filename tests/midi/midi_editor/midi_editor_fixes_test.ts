@@ -1612,6 +1612,27 @@ test("a cross-group Rx lock is not written as another channel", () => {
     expect(rx).toHaveLength(0);
 });
 
+test("a cross-group Rx lock warns once, also after more resets", () => {
+    const midi = new MIDIBuilder({ name: "fixes", format: 1 });
+    for (const p of [0, 4]) midi.addTrack(`port ${p}`, p);
+    for (const ticks of [0, 480, 960]) {
+        midi.tracks[0].pushEvents(MIDIUtils.reset(ticks, "xg"));
+        for (const track of [1, 2]) {
+            midi.noteOn(ticks + 100, track, 6, 60, 100);
+            midi.noteOff(ticks + 200, track, 6, 60);
+        }
+    }
+    midi.flush();
+    const warnings = warningsOf(() => {
+        modify(midi, {
+            channels: new Map([[70, { midiParams: { rxChannel: 5 } }]])
+        });
+    });
+    expect(
+        warnings.filter((w) => w.includes("lock the receive channel"))
+    ).toHaveLength(1);
+});
+
 // A locked Rx channel also freezes the port the part listens to (like the synth).
 // The file's RX PORT for the part is removed, so the written Rx keeps its meaning
 test("the RX PORT of a part with a locked Rx channel is removed", () => {

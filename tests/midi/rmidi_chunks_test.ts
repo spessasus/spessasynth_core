@@ -160,3 +160,22 @@ describe("the bank offset of a DLS file", () => {
         expect(midi.bankOffset).toBe(0);
     });
 });
+
+test.each([
+    ["the RMID header", [...text("RIFF"), ...le(4, 4), ...text("ABCD")]],
+    ["the data chunk", chunk("RIFF", [...text("RMID"), ...chunk("fact", smf)])]
+])("a file without %s closes no log group of the caller", (_, file) => {
+    let open = 0;
+    const functions = { ...SpessaLog.logFunctions };
+    SpessaLog.logFunctions.group = () => open++;
+    SpessaLog.logFunctions.groupCollapsed = () => open++;
+    SpessaLog.logFunctions.groupEnd = () => open--;
+    SpessaLog.groupEnabled = true;
+    try {
+        expect(() => load(new Uint8Array(file))).toThrow("Invalid RMIDI");
+    } finally {
+        SpessaLog.groupEnabled = false;
+        Object.assign(SpessaLog.logFunctions, functions);
+    }
+    expect(open).toBe(0);
+});
