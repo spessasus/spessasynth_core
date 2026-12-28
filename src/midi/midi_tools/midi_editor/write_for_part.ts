@@ -168,7 +168,7 @@ export function writeUnit(
 
 /**
  * Writes the drum map and the patch of a part (see {@link wantedKit}): what the part doesn't have in the output, and
- * a locked patch at the part's first note in any case.
+ * a locked patch once after a reset in any case.
  *
  * Each message passes to the output tracker at once, so what it changes besides its own value shows up before the next
  * one is worked out, and nothing here has to know these side effects:
@@ -208,7 +208,10 @@ function writeKit(
         if (placement) put(ctx, placement, part, "patch");
         return placement !== undefined;
     };
-    let isForced = isPatchLocked && (firstNote || status.rewritesPatch);
+    let isForced =
+        isPatchLocked &&
+        ((status.isFirstNoteOn && !status.patchWritten) ||
+            status.rewritesPatch);
     const writePatch = () => {
         if (!patch || !(isForced || missingFromKit(ctx, part, kit).patch))
             return true;
@@ -229,7 +232,7 @@ function writeKit(
             ConsoleColors.recognized
         );
         isForced = false;
-        return write(
+        const written = write(
             patchForm(
                 part,
                 patch,
@@ -237,6 +240,8 @@ function writeKit(
                 output.patch.bankLSB !== patch.bankLSB
             )
         );
+        status.patchWritten ||= written && isPatchLocked;
+        return written;
     };
 
     if (isXG && patch?.isGMGSDrum && !writePatch()) return false;

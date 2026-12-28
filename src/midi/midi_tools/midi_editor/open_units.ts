@@ -1,5 +1,6 @@
 import * as BankSelectHacks from "../../bank_select_hacks";
 import type * as AnalyzedMessage from "../analyzed_message";
+import { MELODIC_MAP } from "../sysex_data";
 import { drumSetupReaches } from "../state_tracker/part_rules";
 import {
     channelParameterId,
@@ -50,6 +51,30 @@ export function writeBankLocks(ctx: EditContext, part: number) {
 }
 
 /**
+ * Writes the locked drum kits of the parts that wait for their first note, for a drum edit of the file that comes next.
+ * A kit resets the drum values, so the ones the file sets before the first note are kept only when it goes in before
+ * them. The first note writes only what the part doesn't have of its kit by then.
+ * @param ctx The edit context.
+ * @param parts The parts that the drum edit can reach.
+ * @internal
+ */
+export function writeDrumKits(ctx: EditContext, parts: Iterable<number>) {
+    for (const part of parts) {
+        if (
+            ctx.parts[part]?.isFirstNoteOn !== true ||
+            ctx.locks.unitOrder[part]?.has("patch") !== true
+        )
+            continue;
+        const kit = wantedKit(ctx, part);
+        if (
+            kit?.patch?.isGMGSDrum ??
+            (kit?.drumMap ?? MELODIC_MAP) !== MELODIC_MAP
+        )
+            tryUnit(ctx, part, "patch", "before");
+    }
+}
+
+/**
  * Opens the kit of every part whose program or drum map an event of the file wrote, when the part doesn't have that
  * kit in the output. That happens when the edit deleted the event: a drum map message selects the first kit of its map.
  * Called after the output tracker processed the event. A part that waits for its first note gets its kit there.
@@ -97,7 +122,7 @@ export function openMovedKits(ctx: EditContext, written: readonly number[]) {
  * - `first note`: right before the part's first note on after a reset (see startPart).
  *   Only this try may go on a channel the part shares with other parts.
  * - `before`: right before an event that reaches the part in the output, for a unit that is open,
- *   or for a write back of the events written before the current event.
+ *   for a write back of the events written before the current event, or for a drum kit before the file's drum edits.
  * - `after`: right after the current event, which wrote the parameter in the output (a write back).
  *
  * An open unit is not tried again while the routing and the track are the same as at its last failed try,

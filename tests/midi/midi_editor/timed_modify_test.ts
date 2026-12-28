@@ -2558,6 +2558,113 @@ for (const isPlayedBefore of [true, false]) {
     });
 }
 
+// The kit's program change resets the drum values, so it goes in before the file's own drum edits.
+// The synthesizer plays a locked kit like that too, its drum edits come after the kit
+describe("a locked drum kit keeps the file's own drum edits before the first note", () => {
+    const drumEdit = (
+        ticks: number,
+        system: "gs" | "xg",
+        address: { channel: number } | { drumMap: number },
+        value = 40
+    ) =>
+        MIDIUtils.fromAnalyzedMessage(
+            {
+                ...("channel" in address
+                    ? { type: "Channel Drum Setup" }
+                    : { type: "Map Drum Setup" }),
+                ...address,
+                key: 38,
+                parameter: "level",
+                value
+            } as AnalyzedMessage.ChannelDrumSetup,
+            { ticks, port: 0, preferredSystem: system }
+        );
+    const levelAt = (midi: BasicMIDI, part = 9, ticks = 300) =>
+        playTo(midi, ticks, drumBank).midiChannels[part].drumParams[38].level;
+
+    for (const system of ["gs", "xg"] as const)
+        for (const [name, address] of [
+            ["an NRPN", { channel: 9 }],
+            ["a System Exclusive", { drumMap: system === "gs" ? 1 : 2 }]
+        ] as const) {
+            test(`${system}, ${name}`, () => {
+                const midi = newFile([], system);
+                midi.programChange(10, 1, 9, 0);
+                midi.tracks[1].pushEvents(drumEdit(20, system, address));
+                addNotes(midi, 9, [200, 400]);
+                midi.modify([at(0, channel({ patch: drumPatch(24) }, 9))]);
+                expect(levelAt(midi)).toBe(40);
+                expect(levelAt(midi, 9, 440)).toBe(40);
+                expect(
+                    programsOf(midi).map((e) => [e.ticks, e.data[0]])
+                ).toEqual([[20, 24]]);
+            });
+        }
+
+    test("also after a second reset", () => {
+        const midi = newFile([]);
+        addNotes(midi, 9, [10]);
+        midi.tracks[1].pushEvents([MIDIUtils.reset(100, "gs")]);
+        midi.tracks[1].pushEvents(drumEdit(120, "gs", { channel: 9 }));
+        addNotes(midi, 9, [200]);
+        midi.modify([at(0, channel({ patch: drumPatch(24) }, 9))]);
+        expect(levelAt(midi)).toBe(40);
+        expect(programsOf(midi).map((e) => e.ticks)).toEqual([10, 120]);
+    });
+
+    test("a melodic channel that gets a drum kit hears the edits of its drum map", () => {
+        const midi = newFile([]);
+        midi.tracks[1].pushEvents(drumEdit(20, "gs", { drumMap: 1 }));
+        addNotes(midi, 3, [200]);
+        midi.modify([at(0, channel({ patch: drumPatch(24) }, 3))]);
+        expect(levelAt(midi, 3)).toBe(40);
+    });
+
+    test("the file changes the drum map between two edits", () => {
+        const midi = newFile([]);
+        midi.tracks[1].pushEvents(drumEdit(20, "gs", { drumMap: 1 }, 30));
+        midi.tracks[1].pushEvents(partParam(40, 9, "drumMap", 2));
+        midi.tracks[1].pushEvents(drumEdit(60, "gs", { drumMap: 2 }));
+        addNotes(midi, 9, [200]);
+        midi.modify([at(0, channel({ patch: drumPatch(24) }, 9))]);
+        expect(levelAt(midi)).toBe(40);
+        expect(kitAt(midi, 9, 300)).toBe("map 2, program 24, LSB 0");
+    });
+
+    test("a locked drum map without a patch", () => {
+        const midi = newFile([]);
+        midi.programChange(10, 1, 9, 24);
+        midi.tracks[1].pushEvents(drumEdit(20, "gs", { channel: 9 }));
+        addNotes(midi, 9, [200]);
+        midi.modify([at(0, channel({ midiParams: { drumMap: 2 } }, 9))]);
+        expect(levelAt(midi)).toBe(40);
+        expect(kitAt(midi, 9, 300)).toBe("map 2, program 24, LSB 0");
+    });
+
+    test("a kit that gets locked later doesn't bring them back", () => {
+        const midi = newFile([]);
+        midi.tracks[1].pushEvents(drumEdit(20, "gs", { channel: 9 }, 30));
+        midi.tracks[1].pushEvents(drumEdit(120, "gs", { channel: 9 }));
+        addNotes(midi, 9, [200]);
+        midi.modify([at(100, channel({ patch: drumPatch(24) }, 9))]);
+        expect(levelAt(midi)).toBe(40);
+        expect(programsOf(midi).map((e) => e.ticks)).toEqual([120]);
+    });
+
+    test("a locked melodic patch still waits for the first note", () => {
+        const midi = newFile([]);
+        midi.tracks[1].pushEvents(drumEdit(20, "gs", { drumMap: 1 }));
+        addNotes(midi, 3, [200]);
+        midi.modify([
+            at(
+                0,
+                channel({ patch: { ...drumPatch(24), isGMGSDrum: false } }, 3)
+            )
+        ]);
+        expect(programsOf(midi).map((e) => e.ticks)).toEqual([200]);
+    });
+});
+
 // A locked random pan waits for a place while a later change turns it off again: the part keeps its locked pan.
 // Part 32 is on port C by the track's name, so nothing on the first track can reach it.
 // Part 33 receives its channel too, so the pan has no channel message for it

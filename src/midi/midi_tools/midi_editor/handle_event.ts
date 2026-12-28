@@ -10,6 +10,7 @@ import {
     decideEvent,
     leadPart,
     outputSystem,
+    parameterMeaning,
     playingParts
 } from "./edit_rules";
 import { unitsOf } from "./lock_units";
@@ -18,6 +19,7 @@ import {
     openMovedKeyShifts,
     tryUnit,
     writeBankLocks,
+    writeDrumKits,
     writeOpenUnits
 } from "./open_units";
 import { fileFineTune, isDrumPart, noteShiftOf, warnOnce } from "./part_status";
@@ -54,6 +56,9 @@ export function handleEvent(
             for (const entry of result.analyzed)
                 if (entry.type === "Program Change" && "part" in entry)
                     writeBankLocks(ctx, entry.part);
+        // A kit can put a part on the drum map first, so every part with a locked one counts
+        if (result.analyzed.some((entry) => entry.type === "Map Drum Setup"))
+            writeDrumKits(ctx, ctx.parts.keys());
         handleSysEx(ctx, e, ctx.ports.devicePort(track), result.analyzed);
         return;
     }
@@ -79,6 +84,8 @@ export function handleEvent(
     if (kept && (e.statusByte & 0xf0) === MIDIMessageTypes.programChange)
         for (const part of ctx.output.receiversOf(channel))
             writeBankLocks(ctx, part);
+    if (kept && setsDrumParameter(ctx, e, playing))
+        writeDrumKits(ctx, ctx.output.receiversOf(channel));
     // A cleared channel's message, or a locked controller, program change, pitch wheel or pressure.
     // It reads and selects nothing, so there is nothing to track
     if (decision.kind === "delete") {
@@ -206,6 +213,28 @@ function startPart(ctx: EditContext, part: number) {
     }
     status.isFirstNoteOn = false;
     return true;
+}
+
+/**
+ * If an event is the data entry of a drum NRPN.
+ * @param ctx The edit context.
+ * @param e The event.
+ * @param playing The parts that play it in the file.
+ */
+function setsDrumParameter(
+    ctx: EditContext,
+    e: MIDIMessage,
+    playing: readonly number[]
+) {
+    return (
+        (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange &&
+        e.data[0] === MIDIControllers.dataEntryMSB &&
+        playing.some(
+            (part) =>
+                parameterMeaning(ctx.source.parts[part]).type ===
+                "Channel Drum Setup"
+        )
+    );
 }
 
 /**

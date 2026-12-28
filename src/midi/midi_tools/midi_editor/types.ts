@@ -427,7 +427,7 @@ export interface MIDIModification {
 export interface PartStatus {
     /**
      * True while the part has not yet had its first note on after a reset. Its lock units are all written right before
-     * that note (see startPart).
+     * that note (see startPart), only a locked drum kit can go in earlier (see writeDrumKits).
      */
     isFirstNoteOn: boolean;
 
@@ -442,6 +442,12 @@ export interface PartStatus {
      * If the part's fine tune unit went in since its first note. Its whole semitones go into the notes only then.
      */
     fineTuneWritten: boolean;
+
+    /**
+     * If the part's locked patch went in since the last reset. It goes in once although the part may have that patch,
+     * after that only when the part doesn't have it anymore.
+     */
+    patchWritten: boolean;
 
     /**
      * If a User Drum Set change waits for the part's next program change (see writeStep). A locked patch goes in for it

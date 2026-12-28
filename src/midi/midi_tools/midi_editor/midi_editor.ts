@@ -85,8 +85,9 @@ import type { MIDIMessage } from "../../midi_message";
  * - A User Drum Set change is heard from the next program change that selects the set, like on a Sound Canvas.
  *   Only a locked patch that selects it is written again.
  * - A program change that the edit writes resets the part's drum values and takes the User Drum Set edits that wait for
- *   one, like any program change. Only the locked drum values go in again after it, the file's own are lost from there
- *   on (the editor doesn't follow them). With a locked drum kit that is about one in ten files with drums.
+ *   one, like any program change. Only the locked drum values go in again after it, the file's own before it are lost
+ *   (the editor doesn't follow them). A locked drum kit goes in before the file's first drum edit, so it loses none.
+ *   One that starts later in the song does, and so does a locked bank select that selects the program again.
  * - A program change or drum map of the file that a lock removes doesn't reset the drum values unless the edit writes
  *   the part's kit there, and the User Drum Set edits before it aren't heard.
  * - A part with a locked patch and locked drum values stays on its drum map on a channel it shares in GS, with a warning,

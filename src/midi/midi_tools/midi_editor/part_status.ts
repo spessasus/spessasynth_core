@@ -31,6 +31,7 @@ export function createPartStatus(
         isFirstNoteOn: true,
         openUnits: new Map(),
         fineTuneWritten: false,
+        patchWritten: false,
         rewritesPatch: false,
         needsLockedBank: locksBank(change)
     };

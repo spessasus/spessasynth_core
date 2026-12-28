@@ -113,6 +113,7 @@ function trackReset(ctx: EditContext, system: MIDISystem) {
     warnOpenUnits(ctx, ctx.cursor.ticks);
     for (const [part, status] of ctx.parts.entries()) {
         status.fineTuneWritten = false;
+        status.patchWritten = false;
         status.rewritesPatch = false;
         status.needsLockedBank = locksBank(
             ctx.options.channelChanges.get(part)
