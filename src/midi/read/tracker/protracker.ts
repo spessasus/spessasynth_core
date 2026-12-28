@@ -2,6 +2,7 @@ import type { IndexedByteArray } from "../../../utils/indexed_array";
 import { readBinaryString } from "../../../utils/byte_functions/string";
 import { readBigEndian } from "../../../utils/byte_functions/big_endian";
 import {
+    emptySample,
     MIDDLE_C_PERIOD,
     singleSampleInstrument,
     TrackerModule
@@ -166,22 +167,11 @@ export class ProTrackerModule extends TrackerModule {
                 loopLength: readBigEndian(binary, 2, offset + 28) * 2
             });
             this.samples.push({
-                name,
-                data: new Float32Array(0),
-                loopType: TrackerLoopTypes.none,
-                loopStart: 0,
-                loopEnd: 0,
+                ...emptySample(name),
                 volume: Math.min(64, binary[offset + 25]),
-                panning: -1,
                 finetune,
-                relativeNote: 0,
                 middleCRate:
-                    (AMIGA_CLOCK / MIDDLE_C_PERIOD) *
-                    Math.pow(2, finetune / 96),
-                vibratoType: 0,
-                vibratoSweep: 0,
-                vibratoDepth: 0,
-                vibratoRate: 0
+                    (AMIGA_CLOCK / MIDDLE_C_PERIOD) * Math.pow(2, finetune / 96)
             });
             this.instruments.push(singleSampleInstrument(name, i));
         }

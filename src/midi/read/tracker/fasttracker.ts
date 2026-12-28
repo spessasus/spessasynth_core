@@ -9,6 +9,7 @@ import {
 import type { TrackerChannel } from "./tracker_channel";
 import {
     emptyEnvelope,
+    FINE_SINE_TABLE,
     getEnvelopeValue,
     MIDDLE_C_PERIOD,
     MIDDLE_C_RATE
@@ -68,14 +69,6 @@ const VolumeColumnCommands = {
     panningSlideRight: 0xe,
     tonePortamento: 0xf
 } as const;
-
-/**
- * The 256-step sine table of the automatic vibrato.
- */
-const AUTO_VIBRATO_SINE = new Int8Array(256);
-for (let i = 0; i < 256; i++) {
-    AUTO_VIBRATO_SINE[i] = Math.round(64 * Math.sin((i * Math.PI) / 128));
-}
 
 /**
  * Advances the envelope position by one tick.
@@ -805,7 +798,7 @@ export class FastTrackerModule extends ProTrackerModule {
             let value;
             switch (sample.vibratoType) {
                 default: {
-                    value = -AUTO_VIBRATO_SINE[position];
+                    value = -FINE_SINE_TABLE[position];
                     break;
                 }
 

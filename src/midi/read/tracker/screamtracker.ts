@@ -3,6 +3,8 @@ import { readBinaryString } from "../../../utils/byte_functions/string";
 import { readLittleEndian } from "../../../utils/byte_functions/little_endian";
 import { SpessaLog } from "../../../utils/loggin";
 import {
+    emptySample,
+    FINETUNE_RATES,
     MIDDLE_C_PERIOD,
     MIDDLE_C_RATE,
     singleSampleInstrument,
@@ -72,14 +74,6 @@ const SHARED_MEMORY_EFFECTS = new Set<number>([
     ScreamTrackerEffects.tremolo,
     ScreamTrackerEffects.extended
 ]);
-
-/**
- * The middle C rates set by the fine-tuning (S2x) effect.
- */
-const FINETUNE_RATES = [
-    7895, 7941, 7985, 8046, 8107, 8169, 8232, 8280, 8363, 8413, 8463, 8529,
-    8581, 8651, 8723, 8757
-];
 
 /**
  * Reads a single sample point.
@@ -193,20 +187,10 @@ export class ScreamTrackerModule extends TrackerModule {
             const c2spd =
                 readLittleEndian(binary, 4, offset + 32) || MIDDLE_C_RATE;
             this.samples.push({
-                name,
-                data: new Float32Array(0),
-                loopType: TrackerLoopTypes.none,
-                loopStart: 0,
-                loopEnd: 0,
+                ...emptySample(name),
                 volume: Math.min(64, binary[offset + 28]),
-                panning: -1,
                 finetune: c2spd,
-                relativeNote: 0,
-                middleCRate: c2spd,
-                vibratoType: 0,
-                vibratoSweep: 0,
-                vibratoDepth: 0,
-                vibratoRate: 0
+                middleCRate: c2spd
             });
             this.instruments.push(singleSampleInstrument(name, i));
             if (binary[offset] !== 1) {

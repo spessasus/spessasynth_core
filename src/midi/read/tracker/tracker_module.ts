@@ -26,10 +26,11 @@ import {
 } from "./tracker_midi_track";
 import { TrackerSampleBank } from "./tracker_sound_bank";
 import { NOTE_MAX, TrackerPattern } from "./tracker_pattern";
-import type {
-    TrackerEnvelope,
-    TrackerInstrument,
-    TrackerSample
+import {
+    type TrackerEnvelope,
+    type TrackerInstrument,
+    TrackerLoopTypes,
+    type TrackerSample
 } from "./types";
 
 // The volume controllers have a squared response
@@ -73,6 +74,45 @@ const MAX_VOICES = 256;
  * The cutoff (in absolute cents) at which the synthesizer's filter is fully open.
  */
 const FILTER_OPEN_CENTS = 13_500;
+
+/**
+ * The middle C rates of the S2x fine-tuning effect of Scream Tracker 3 and Impulse Tracker.
+ */
+export const FINETUNE_RATES = [
+    7895, 7941, 7985, 8046, 8107, 8169, 8232, 8280, 8363, 8413, 8463, 8529,
+    8581, 8651, 8723, 8757
+];
+
+/**
+ * The 256-step sine table (-64 to 64) of Impulse Tracker and of the FastTracker 2 automatic vibrato.
+ */
+export const FINE_SINE_TABLE = new Int8Array(256);
+for (let i = 0; i < 256; i++) {
+    FINE_SINE_TABLE[i] = Math.round(64 * Math.sin((i * Math.PI) / 128));
+}
+
+/**
+ * Creates a sample without any audio, loop or vibrato.
+ * @param name The name of the sample.
+ */
+export function emptySample(name: string): TrackerSample {
+    return {
+        name,
+        data: new Float32Array(0),
+        loopType: TrackerLoopTypes.none,
+        loopStart: 0,
+        loopEnd: 0,
+        volume: 0,
+        panning: -1,
+        finetune: MIDDLE_C_RATE,
+        relativeNote: 0,
+        middleCRate: MIDDLE_C_RATE,
+        vibratoType: 0,
+        vibratoSweep: 0,
+        vibratoDepth: 0,
+        vibratoRate: 0
+    };
+}
 
 /**
  * Creates a disabled envelope.
@@ -497,7 +537,7 @@ export abstract class TrackerModule {
             const doJump = this.positionJump >= 0 || this.breakRow >= 0;
             if (
                 this.patternLoopRow >= 0 &&
-                !(doJump && this.jumpOverridesLoop && this.positionJump >= 0)
+                !(this.jumpOverridesLoop && this.positionJump >= 0)
             ) {
                 row = this.patternLoopRow;
             } else if (doJump) {

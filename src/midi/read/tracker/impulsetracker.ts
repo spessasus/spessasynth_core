@@ -35,6 +35,9 @@ import { readBinaryString } from "../../../utils/byte_functions/string";
 import { readLittleEndian } from "../../../utils/byte_functions/little_endian";
 import {
     emptyEnvelope,
+    emptySample,
+    FINE_SINE_TABLE,
+    FINETUNE_RATES,
     getEnvelopeValue,
     TrackerModule
 } from "./tracker_module";
@@ -173,14 +176,6 @@ const VOLUME_COLUMN_PORTAMENTO = [
 ];
 
 /**
- * The middle C rates of the S2x finetune values.
- */
-const FINETUNE_RATES = [
-    7895, 7941, 7985, 8046, 8107, 8169, 8232, 8280, 8363, 8413, 8463, 8529,
-    8581, 8651, 8723, 8757
-];
-
-/**
  * The volume multipliers (in 1/16) and offsets of the retrigger effect.
  */
 const RETRIGGER_MULTIPLIERS = [
@@ -220,32 +215,11 @@ const PRE_AMP_TABLE = [
 const MACRO_LENGTH = 32;
 
 /**
- * The Impulse Tracker sine table (256 steps, -64 to 64).
- */
-const SINE_TABLE = new Int8Array(256);
-for (let i = 0; i < 256; i++) {
-    SINE_TABLE[i] = Math.round(64 * Math.sin((i * Math.PI) / 128));
-}
-
-/**
  * The sample of an empty instrument keyboard slot that points to a sample that does not exist.
  */
 const EMPTY_SAMPLE: ImpulseTrackerSample = {
-    name: "",
-    data: new Float32Array(0),
-    loopType: TrackerLoopTypes.none,
-    loopStart: 0,
-    loopEnd: 0,
-    volume: 0,
-    globalVolume: 0,
-    panning: -1,
-    finetune: 8363,
-    relativeNote: 0,
-    middleCRate: 8363,
-    vibratoType: 0,
-    vibratoSweep: 0,
-    vibratoDepth: 0,
-    vibratoRate: 0
+    ...emptySample(""),
+    globalVolume: 0
 };
 
 /**
@@ -700,9 +674,7 @@ export class ImpulseTrackerModule extends TrackerModule {
             (trackerVersion === 0x2_14 &&
                 compatibleVersion === 0x2_02 &&
                 reserved === 0) ||
-            (trackerVersion === 0x2_17 &&
-                compatibleVersion === 0x2_00 &&
-                reserved === 0);
+            savedByModPlug;
         let highestChannel = usedChannels.lastIndexOf(true) + 1;
         const extensions = this.readExtensions(
             binary,
@@ -1110,7 +1082,7 @@ export class ImpulseTrackerModule extends TrackerModule {
             let delta: number;
             switch (sample.vibratoType) {
                 default: {
-                    delta = SINE_TABLE[position];
+                    delta = FINE_SINE_TABLE[position];
                     break;
                 }
 
@@ -1809,7 +1781,7 @@ export class ImpulseTrackerModule extends TrackerModule {
         position &= 0xff;
         switch (waveform & 3) {
             default: {
-                return SINE_TABLE[position];
+                return FINE_SINE_TABLE[position];
             }
 
             case 1: {
@@ -1909,7 +1881,6 @@ export class ImpulseTrackerModule extends TrackerModule {
             effect === ImpulseTrackerEffects.tonePortamentoVolumeSlide ||
             volumeCommand === VolumeCommands.tonePortamento;
         let startTick = 0;
-        ch.isFirstTick = firstTick;
 
         // A note and instrument that map to no sample make Impulse Tracker ignore the whole cell
         if (this.instrumentMode && instrumentNumber > 0) {
@@ -2031,13 +2002,13 @@ export class ImpulseTrackerModule extends TrackerModule {
                 ch.newNote = note;
                 ch.lastNote = note;
                 if (!porta) {
-                    this.checkNNA(ch, instrumentNumber, note, false);
+                    this.checkNNA(ch, instrumentNumber, note);
                 }
                 this.restorePanningAndFilter(ch);
             }
             if (instrumentNumber) {
                 const oldSample = ch.sample;
-                this.instrumentChange(ch, instrumentNumber, porta, true, true);
+                this.instrumentChange(ch, instrumentNumber, porta, true);
                 if (isNote(note)) {
                     ch.newInstrument = 0;
                     if (oldSample !== ch.sample && porta && ch.playing) {
@@ -2056,8 +2027,7 @@ export class ImpulseTrackerModule extends TrackerModule {
                         ch,
                         ch.newInstrument,
                         porta,
-                        !ch.sample && !ch.instrument,
-                        true
+                        !ch.sample && !ch.instrument
                     );
                     ch.newNote = note;
                     ch.newInstrument = 0;
@@ -2120,10 +2090,7 @@ export class ImpulseTrackerModule extends TrackerModule {
                 }
 
                 case VolumeCommands.tonePortamento: {
-                    this.tonePortamento(
-                        ch,
-                        VOLUME_COLUMN_PORTAMENTO[volumeParam & 0x0f]
-                    );
+                    this.tonePortamento(ch);
                     break;
                 }
 
@@ -2169,12 +2136,12 @@ export class ImpulseTrackerModule extends TrackerModule {
                 }
 
                 case VolumeCommands.portamentoUp: {
-                    this.portamento(ch, volumeParam << 2, 1, true);
+                    this.portamento(ch, 1, true);
                     break;
                 }
 
                 case VolumeCommands.portamentoDown: {
-                    this.portamento(ch, volumeParam << 2, -1, true);
+                    this.portamento(ch, -1, true);
                     break;
                 }
             }
@@ -2218,23 +2185,23 @@ export class ImpulseTrackerModule extends TrackerModule {
             }
 
             case ImpulseTrackerEffects.portamentoDown: {
-                this.portamento(ch, param, -1, false);
+                this.portamento(ch, -1, false);
                 break;
             }
 
             case ImpulseTrackerEffects.portamentoUp: {
-                this.portamento(ch, param, 1, false);
+                this.portamento(ch, 1, false);
                 break;
             }
 
             case ImpulseTrackerEffects.tonePortamento: {
-                this.tonePortamento(ch, param);
+                this.tonePortamento(ch);
                 break;
             }
 
             case ImpulseTrackerEffects.tonePortamentoVolumeSlide: {
                 this.volumeSlide(ch, param, false);
-                this.tonePortamento(ch, 0);
+                this.tonePortamento(ch);
                 break;
             }
 
@@ -2648,19 +2615,17 @@ export class ImpulseTrackerModule extends TrackerModule {
 
     /**
      * Processes the portamento up and down, including the fine (xFx) and extra fine (xEx) variants.
+     * The parameter comes from the memory, which was set from the row already.
      * @param ch The channel.
-     * @param param The effect parameter, the memory is used instead.
      * @param direction 1 for up, -1 for down.
      * @param regularOnly True for the volume column, which has no fine slides.
      */
     private portamento(
         ch: ImpulseTrackerChannel,
-        param: number,
         direction: number,
         regularOnly: boolean
     ) {
-        void param;
-        param = ch.oldPortamento;
+        const param = ch.oldPortamento;
         if (!regularOnly && param >= 0xe0) {
             if (param & 0x0f && ch.isFirstTick && ch.period) {
                 const fine = param & 0x0f;
@@ -2700,12 +2665,10 @@ export class ImpulseTrackerModule extends TrackerModule {
     }
 
     /**
-     * Processes the tone portamento.
+     * Processes the tone portamento, with the speed from the memory.
      * @param ch The channel.
-     * @param param The parameter, the memory was initialized with it already.
      */
-    private tonePortamento(ch: ImpulseTrackerChannel, param: number) {
-        void param;
+    private tonePortamento(ch: ImpulseTrackerChannel) {
         ch.portamentoActive = true;
         const delta = ch.portamentoSlide * 4;
         if (ch.period && ch.portamentoTarget && !ch.isFirstTick) {
@@ -2992,14 +2955,12 @@ export class ImpulseTrackerModule extends TrackerModule {
      * @param instrumentNumber The one-based instrument (or sample) number.
      * @param porta If there is a tone portamento.
      * @param updateVolume If the volume is reset to the sample's default.
-     * @param resetEnvelopes If the envelopes may be reset.
      */
     private instrumentChange(
         ch: ImpulseTrackerChannel,
         instrumentNumber: number,
         porta: boolean,
-        updateVolume: boolean,
-        resetEnvelopes: boolean
+        updateVolume: boolean
     ) {
         const instrument = this.instrumentMode
             ? this.itInstruments[instrumentNumber - 1]
@@ -3017,7 +2978,6 @@ export class ImpulseTrackerModule extends TrackerModule {
             if (instrument.sampleMap[note - 1] < 0) {
                 // Impulse Tracker ignores empty slots
                 ch.instrument = instrument;
-                ch.instrumentIndex = instrumentNumber - 1;
                 return;
             }
             sampleIndex = instrument.sampleMap[note - 1];
@@ -3027,7 +2987,6 @@ export class ImpulseTrackerModule extends TrackerModule {
                 return;
             }
             ch.instrument = undefined;
-            ch.instrumentIndex = -1;
             ch.newInstrument = 0;
             return;
         }
@@ -3061,7 +3020,6 @@ export class ImpulseTrackerModule extends TrackerModule {
             instrumentChanged = true;
         }
         ch.instrument = instrument;
-        ch.instrumentIndex = instrument ? instrumentNumber - 1 : -1;
 
         if (updateVolume) {
             ch.volume = sample ? sample.volume : 0;
@@ -3079,56 +3037,54 @@ export class ImpulseTrackerModule extends TrackerModule {
                 64
         );
 
-        if (resetEnvelopes) {
-            const hasNumber = instrumentNumber !== 0;
-            const reset =
-                !ch.playing ||
-                (hasNumber && porta && this.compatibleGxx) ||
-                (hasNumber &&
-                    !porta &&
-                    (ch.noteFade || ch.keyOff) &&
-                    this.oldEffects);
-            const resetAlways =
-                !ch.fadeout || instrumentChanged || !isNote(ch.rowNote);
-            if (reset) {
-                if (instrument) {
-                    if (resetAlways) {
-                        ch.resetEnvelopes();
-                    } else {
-                        // Envelope carry
-                        const carryReset = porta && this.compatibleGxx;
-                        const last = this.lastMovedVoice;
-                        const resetEnvelope = (
-                            envelope: TrackerEnvelope,
-                            state: ImpulseTrackerEnvelopeState,
-                            lastState?: ImpulseTrackerEnvelopeState
-                        ) => {
-                            if (!envelope.carry) {
-                                state.position = 0;
-                            } else if (carryReset) {
-                                state.position = lastState?.position ?? 0;
-                            }
-                        };
-                        resetEnvelope(
-                            instrument.volumeEnvelope,
-                            ch.volumeEnvelopeState,
-                            last?.volumeEnvelopeState
-                        );
-                        resetEnvelope(
-                            instrument.panningEnvelope,
-                            ch.panningEnvelopeState,
-                            last?.panningEnvelopeState
-                        );
-                        resetEnvelope(
-                            instrument.pitchEnvelope,
-                            ch.pitchEnvelopeState,
-                            last?.pitchEnvelopeState
-                        );
-                    }
+        const hasNumber = instrumentNumber !== 0;
+        const reset =
+            !ch.playing ||
+            (hasNumber && porta && this.compatibleGxx) ||
+            (hasNumber &&
+                !porta &&
+                (ch.noteFade || ch.keyOff) &&
+                this.oldEffects);
+        const resetAlways =
+            !ch.fadeout || instrumentChanged || !isNote(ch.rowNote);
+        if (reset) {
+            if (instrument) {
+                if (resetAlways) {
+                    ch.resetEnvelopes();
+                } else {
+                    // Envelope carry
+                    const carryReset = porta && this.compatibleGxx;
+                    const last = this.lastMovedVoice;
+                    const resetEnvelope = (
+                        envelope: TrackerEnvelope,
+                        state: ImpulseTrackerEnvelopeState,
+                        lastState?: ImpulseTrackerEnvelopeState
+                    ) => {
+                        if (!envelope.carry) {
+                            state.position = 0;
+                        } else if (carryReset) {
+                            state.position = lastState?.position ?? 0;
+                        }
+                    };
+                    resetEnvelope(
+                        instrument.volumeEnvelope,
+                        ch.volumeEnvelopeState,
+                        last?.volumeEnvelopeState
+                    );
+                    resetEnvelope(
+                        instrument.panningEnvelope,
+                        ch.panningEnvelopeState,
+                        last?.panningEnvelopeState
+                    );
+                    resetEnvelope(
+                        instrument.pitchEnvelope,
+                        ch.pitchEnvelopeState,
+                        last?.pitchEnvelopeState
+                    );
                 }
-            } else if (instrument && !instrument.volumeEnvelope.enabled) {
-                ch.volumeEnvelopeState.position = 0;
             }
+        } else if (instrument && !instrument.volumeEnvelope.enabled) {
+            ch.volumeEnvelopeState.position = 0;
         }
 
         if (!sample) {
@@ -3415,18 +3371,16 @@ export class ImpulseTrackerModule extends TrackerModule {
      * @param ch The channel.
      * @param instrumentNumber The one-based instrument number of the new note, 0 if none.
      * @param note The one-based note.
-     * @param forceCut If the previous note is always cut (retrigger).
      */
     private checkNNA(
         ch: ImpulseTrackerChannel,
         instrumentNumber: number,
-        note: number,
-        forceCut: boolean
+        note: number
     ) {
         if (!isNote(note)) {
             return;
         }
-        if (!this.instrumentMode || forceCut) {
+        if (!this.instrumentMode) {
             if (ch.playing) {
                 this.stopSample(ch);
             }
@@ -3581,8 +3535,9 @@ export class ImpulseTrackerModule extends TrackerModule {
         }
         const note = ch.newNote;
         const oldPeriod = ch.period;
-        if (isNote(note)) {
-            this.checkNNA(ch, 0, note, true);
+        // A retrigger always cuts the previous note
+        if (isNote(note) && ch.playing) {
+            this.stopSample(ch);
         }
         this.noteChange(ch, note, true, false);
         ch.volume = volume / 4;

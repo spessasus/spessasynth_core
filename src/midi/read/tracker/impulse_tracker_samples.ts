@@ -33,7 +33,7 @@
 import type { IndexedByteArray } from "../../../utils/indexed_array";
 import { readBinaryString } from "../../../utils/byte_functions/string";
 import { readLittleEndian } from "../../../utils/byte_functions/little_endian";
-import { MIDDLE_C_RATE } from "./tracker_module";
+import { emptySample, MIDDLE_C_RATE } from "./tracker_module";
 import { decodeADPCM } from "./fasttracker";
 import {
     type ImpulseTrackerSample,
@@ -259,11 +259,7 @@ export function readImpulseTrackerSample(
     c5Speed = Math.max(256, c5Speed);
     const defaultPanning = binary[offset + 0x2f];
     const sample: ImpulseTrackerSample = {
-        name,
-        data: new Float32Array(0),
-        loopType: TrackerLoopTypes.none,
-        loopStart: 0,
-        loopEnd: 0,
+        ...emptySample(name),
         volume: Math.min(64, binary[offset + 0x13]),
         globalVolume: Math.min(64, binary[offset + 0x11]),
         panning:
@@ -271,7 +267,6 @@ export function readImpulseTrackerSample(
                 ? Math.min(256, (defaultPanning & 0x7f) * 4)
                 : -1,
         finetune: c5Speed,
-        relativeNote: 0,
         middleCRate: c5Speed,
         // 0 sine, 1 ramp down, 2 square, 3 random, 4 ramp up (OpenMPT)
         vibratoType: binary[offset + 0x4f] & 7,

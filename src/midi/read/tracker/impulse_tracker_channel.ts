@@ -213,11 +213,6 @@ export class ImpulseTrackerChannel extends TrackerChannel {
     public oldTempo = 0;
     public oldExtended = 0;
 
-    /**
-     * The index of the playing instrument, -1 if none.
-     */
-    public instrumentIndex = -1;
-
     public constructor(index: number, panning: number, channelVolume: number) {
         super(index, panning);
         this.channelVolume = channelVolume;
