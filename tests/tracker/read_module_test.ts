@@ -1,8 +1,9 @@
 // Assertion tests for reading the files of all tracker formats: texts, channels, samples and their loops.
 import { describe, expect, test } from "vitest";
 import { GeneratorTypes } from "../../src";
+import { itFile } from "../utils/tracker_files/it_file";
 import { modFile } from "../utils/tracker_files/mod_file";
-import { playModule } from "../utils/tracker_files/play_module";
+import { playModule, startsOf } from "../utils/tracker_files/play_module";
 
 const attenuationOf = ({ bank }: ReturnType<typeof playModule>) =>
     bank.instruments[0].globalZone.getGenerator(
@@ -99,5 +100,107 @@ describe("MOD", () => {
         const sample = samples.get("Sample 1")!;
         expect(sample.getAudioData().length).toBe(100);
         expect(sample.loopEnd).toBe(100);
+    });
+});
+
+describe("IT", () => {
+    const levelOf = (options: Parameters<typeof itFile>[1]) =>
+        playModule(itFile([["C-5 01"]], options)).first[0]!.level;
+
+    test("a channel leaves out the values that it had before", () => {
+        const { channels } = playModule(
+            itFile(
+                [
+                    [
+                        "C-5 01 v20",
+                        "C-5 01 v20 | D-5 02 v30",
+                        "C-5 02 v20 | D-5 02 v30",
+                        "... .. v10"
+                    ]
+                ],
+                { samples: [{}, {}] }
+            )
+        );
+        const [first, second] = channels.map((channel) =>
+            [0, 6, 12, 18].map((tick) => {
+                const voice = channel[tick];
+                return voice && [voice.sample, voice.volume, voice.starts];
+            })
+        );
+        expect(first).toEqual([
+            ["Sample 1", 20, true],
+            ["Sample 1", 20, true],
+            ["Sample 2", 20, true],
+            ["Sample 2", 10, false]
+        ]);
+        expect(second).toEqual([
+            undefined,
+            ["Sample 2", 30, true],
+            ["Sample 2", 30, true],
+            ["Sample 2", 30, false]
+        ]);
+    });
+
+    test("254 in the order list is skipped, and 255 is the end", () => {
+        const { first } = playModule(
+            itFile([["C-5 01 ... C00"], ["D-5 01 ... C00"]], {
+                orders: [1, 254, 0, 255, 1]
+            })
+        );
+        expect(startsOf(first)).toEqual([0, 6]);
+        expect(first[6]!.hertz).toBeLessThan(first[0]!.hertz);
+        expect(first.length).toBe(12);
+    });
+
+    test("a pattern without data has 64 empty rows", () => {
+        const { first } = playModule(
+            itFile([[], ["C-5 01"]], { orders: [0, 1, 255] })
+        );
+        expect(startsOf(first)).toEqual([64 * 6]);
+    });
+
+    test("only the channels with something in them are there", () => {
+        const { channels } = playModule(
+            itFile([["| C-5 01 | | C-5 01"]], { pans: [0, 0, 32, 64] })
+        );
+        expect(channels.map(([voice]) => voice!.pan)).toEqual([0, 1]);
+    });
+
+    test("a muted channel has no notes, but its speed still counts", () => {
+        const { channels } = playModule(
+            itFile([["C-5 01 ... A03 | C-5 01", "| C-5 01"]], {
+                pans: [32 + 128]
+            })
+        );
+        expect(startsOf(channels[0])).toEqual([]);
+        expect(startsOf(channels[1])).toEqual([0, 3]);
+    });
+
+    test("surround is played in the center", () => {
+        const { first } = playModule(itFile([["C-5 01"]], { pans: [100] }));
+        expect(first[0]!.pan).toBe(0.5);
+    });
+
+    test("the song, the channel and the sample each have a volume", () => {
+        const full = levelOf({});
+        for (const options of [
+            { globalVolume: 64 },
+            { channelVolumes: [32] },
+            { samples: [{ globalVolume: 32 }] }
+        ])
+            expect(levelOf(options) / full).toBeNear(0.5, 0.02);
+    });
+
+    // OpenMPT: Impulse Tracker saves 31 as the slowest tempo
+    test("the tempo can be 31", () => {
+        const { midi } = playModule(itFile([["C-5 01"]], { tempo: 31 }));
+        expect(midi.midiTicksToSeconds(31)).toBeNear(2.5, 0.001);
+    });
+
+    test("half the mix volume is 6 dB quieter", () => {
+        const [full, half] = [48, 24].map((mixVolume) =>
+            attenuationOf(playModule(itFile([["C-5 01"]], { mixVolume })))
+        );
+        expect(half - full).toBeNear(60, 1);
     });
 });

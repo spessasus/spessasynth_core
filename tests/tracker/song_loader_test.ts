@@ -1,8 +1,8 @@
 // Assertion tests for SongLoader: MIDI files give the same song as BasicMIDI, and only it reads tracker modules.
 import { expect, test } from "vitest";
 import { BasicMIDI, SongLoader } from "../../src";
-import { buildITFile } from "../utils/it_file_builder";
 import { addNote, midiFile } from "../utils/midi_file";
+import { itFile } from "../utils/tracker_files/it_file";
 
 const song = midiFile([0], (m) => {
     addNote(m, 0, 480, 1, 0);
@@ -18,7 +18,7 @@ test.each([
 });
 
 test("a tracker module becomes a MIDI with a sound bank", () => {
-    const { buffer } = buildITFile();
+    const { buffer } = itFile([["C-5 01"]]);
     const midi = SongLoader.fromArrayBuffer(buffer, "module.it");
     expect(midi.fileName).toBe("module.it");
     expect(midi.embeddedSoundBank).toBeDefined();
@@ -27,7 +27,7 @@ test("a tracker module becomes a MIDI with a sound bank", () => {
 
 test("BasicMIDI refuses a tracker module", () => {
     expect(() =>
-        BasicMIDI.fromArrayBuffer(buildITFile().buffer, "module.it")
+        BasicMIDI.fromArrayBuffer(itFile([["C-5 01"]]).buffer, "module.it")
     ).toThrow("Invalid MIDI Header");
 });
 

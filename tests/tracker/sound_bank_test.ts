@@ -13,12 +13,12 @@ import {
     FILTER_RESONANCE_CC,
     FILTER_RESONANCE_FINE_CC
 } from "../../src/tracker/tracker_midi_track";
-import { buildITFile } from "../utils/it_file_builder";
 import { readBackSF2 } from "../utils/read_back";
 import { synthWith, voicesOf } from "../utils/render_bank";
 import { makeSequencer, playFor } from "../utils/run_sequencer";
+import { itFile } from "../utils/tracker_files/it_file";
 
-const midi = SongLoader.fromArrayBuffer(buildITFile().buffer, "test.it");
+const midi = SongLoader.fromArrayBuffer(itFile([["C-5 01"]]).buffer, "test.it");
 const file = midi.embeddedSoundBank!;
 const bank = SoundBankLoader.fromArrayBuffer(file);
 
@@ -44,8 +44,8 @@ test("an RMI file made from the module has the same bank", () => {
 });
 
 // Plays a module until its first note and returns the generators of the voice
-function playNote(...module: Parameters<typeof buildITFile>) {
-    const { buffer } = buildITFile(...module);
+function playNote(...module: Parameters<typeof itFile>) {
+    const { buffer } = itFile(...module);
     const seq = makeSequencer(SongLoader.fromArrayBuffer(buffer, "test.it"));
     seq.play();
     const voices = () => voicesOf(seq.synth, 60);
@@ -60,18 +60,16 @@ describe("the first note of a module", () => {
             [32, 0],
             [64, 500]
         ])
-            expect(playNote(undefined, pan)[GeneratorTypes.pan]).toBe(expected);
+            expect(
+                playNote([["C-5 01"]], { pans: [pan] })[GeneratorTypes.pan]
+            ).toBe(expected);
     });
 
     test("starts at the sample offset of its effects", () => {
         const generators = playNote(
-            [
-                // SA1 and then O12 with the note, so the offset is 0x1_12_00
-                [0x81, 8, 19, 0xa1],
-                [0x81, 11, 60, 1, 15, 0x12]
-            ],
-            undefined,
-            0x2_00_00
+            // SA1 and then O12 with the note, so the offset is 0x1_12_00
+            [["... .. ... SA1", "C-5 01 ... O12"]],
+            { samples: [{ length: 0x2_00_00 }] }
         );
         const start =
             Math.trunc(generators[GeneratorTypes.startAddrsOffset]) +
