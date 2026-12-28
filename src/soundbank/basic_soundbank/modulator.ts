@@ -17,7 +17,6 @@ import {
 } from "../../utils/byte_functions/little_endian";
 import type { IndexedByteArray } from "../../utils/indexed_array";
 import { ModulatorSource } from "./modulator_source";
-import type { SoundFontWriteIndexes } from "../soundfont/write/types";
 import { CustomCurve, type CustomCurveUser } from "./custom_curve";
 import type { ModulatorCurve } from "./modulator_curve";
 
@@ -290,14 +289,9 @@ export class Modulator {
     /**
      * @internal
      * @param modData
-     * @param indexes
      * @param sfe If this is an SFe file, where a modulator that uses a custom curve has the extended flag.
      */
-    public write(
-        modData: IndexedByteArray,
-        indexes?: SoundFontWriteIndexes,
-        sfe = false
-    ) {
+    public write(modData: IndexedByteArray, sfe = false) {
         writeWord(modData, this.primarySource.toSourceEnum());
         writeWord(modData, this.destination);
         writeWord(modData, this.transformAmount);
@@ -308,10 +302,6 @@ export class Modulator {
                 ? this.transformType | MODULATOR_EXTENDED_FLAG
                 : this.transformType
         );
-        if (!indexes) {
-            return;
-        }
-        indexes.mod++;
     }
 
     /**

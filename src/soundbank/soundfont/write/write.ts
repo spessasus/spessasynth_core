@@ -170,7 +170,7 @@ function writeSFFile(
         const dmodSize = MOD_BYTE_SIZE + mods.length * MOD_BYTE_SIZE;
         const dmodData = new IndexedByteArray(dmodSize);
         for (const mod of mods) {
-            mod.write(dmodData, undefined, isSFe);
+            mod.write(dmodData, isSFe);
         }
 
         // Terminal modulator, is zero

@@ -291,9 +291,6 @@ export class BasicZone {
     public getWriteGenerators(bank: BasicSoundBank) {
         // Instrument and preset zones use this parameter!
         // So "use" it here to please eslint
-        if (!bank) {
-            throw new Error("No bank provided! ");
-        }
         void bank;
 
         const generators = this.generators.filter(

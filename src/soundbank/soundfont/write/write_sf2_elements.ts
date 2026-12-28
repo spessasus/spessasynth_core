@@ -116,8 +116,7 @@ export function writeSF2Elements(
 
     const modSize = modulators.length * MOD_BYTE_SIZE;
     const modData = new IndexedByteArray(modSize);
-    for (const m of modulators)
-        m.write(modData, undefined, curveIndex !== undefined);
+    for (const m of modulators) m.write(modData, format === "sfe");
 
     // SFe extended modulator records (custom curves), one per flagged modulator, then the terminal.
     // Without them, xdta's pmod and imod only hold the terminal record.

@@ -74,16 +74,12 @@ export function toFullMIDIString(patch: MIDIPatchFull) {
  * @param patch2 The second patch.
  */
 export function matches(patch1: MIDIPatch, patch2: MIDIPatch) {
-    // Drum kits are told apart by the program,
-    // The MSB and the LSB
-    return patch1.isGMGSDrum || patch2.isGMGSDrum
-        ? patch1.isGMGSDrum === patch2.isGMGSDrum &&
-              patch1.program === patch2.program &&
-              patch1.bankMSB === patch2.bankMSB &&
-              patch1.bankLSB === patch2.bankLSB
-        : patch1.program === patch2.program &&
-              patch1.bankLSB === patch2.bankLSB &&
-              patch1.bankMSB === patch2.bankMSB;
+    return (
+        patch1.isGMGSDrum === patch2.isGMGSDrum &&
+        patch1.program === patch2.program &&
+        patch1.bankMSB === patch2.bankMSB &&
+        patch1.bankLSB === patch2.bankLSB
+    );
 }
 
 /**
@@ -164,7 +160,7 @@ export function selectPatch<T extends MIDIPatchFull>(
         // Which matches XG banks.
         // Testcase: 4gmgsmt-sf2_04-compat.sf2
         // Only match if the preset declares itself as drums
-        (!xgDrums || (xgDrums && isXGDrum(p)))
+        (!xgDrums || isXGDrum(p))
     ) {
         return p;
     }
@@ -333,9 +329,8 @@ function getAnyDrums<T extends MIDIPatchFull>(
     preferXG: boolean
 ): T {
     const p: T | undefined = presets.find(
-        preferXG // Get any XG drums
-            ? (p) => isXGDrum(p) // Get any GM/GS drums
-            : (p) => p.isGMGSDrum
+        // Get any XG drums or any GM/GS drums
+        (p) => (preferXG ? isXGDrum(p) : p.isGMGSDrum)
     );
     // Return the found preset
     return (

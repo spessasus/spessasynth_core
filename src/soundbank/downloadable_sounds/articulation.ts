@@ -96,51 +96,29 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
         const lart = RIFFChunk.findListType(chunks, "lart");
         const lar2 = RIFFChunk.findListType(chunks, "lar2");
 
-        if (lart) {
-            this.mode = "dls1";
-            while (lart.data.currentIndex < lart.data.length) {
-                const chunk = RIFFChunk.read(lart.data);
-                // Note:
-                // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
-                // "FarmGame.dls" has 'art1' in there.
-                // Hence, we allow art2 in lart and art1 in lar2.
-                if (chunk.header !== "art1" && chunk.header !== "art2")
-                    // There may be a cdl chunk, testcase romania_main.dls
-                    continue;
-                const artData = chunk.data;
-                const cbSize = readLittleEndianIndexed(artData, 4);
-                if (cbSize !== 8) {
-                    SpessaLog.warn(
-                        `CbSize in articulation mismatch. Expected 8, got ${cbSize}`
-                    );
-                }
-                const connectionsAmount = readLittleEndianIndexed(artData, 4);
-                for (let i = 0; i < connectionsAmount; i++) {
-                    this.connectionBlocks.push(ConnectionBlock.read(artData));
-                }
+        const list = lart ?? lar2;
+        if (!list) return;
+
+        this.mode = lart ? "dls1" : "dls2";
+        while (list.data.currentIndex < list.data.length) {
+            const chunk = RIFFChunk.read(list.data);
+            // Note:
+            // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
+            // "FarmGame.dls" has 'art1' in there.
+            // Hence, we allow art2 in lart and art1 in lar2.
+            if (chunk.header !== "art1" && chunk.header !== "art2")
+                // There may be a cdl chunk, testcase romania_main.dls
+                continue;
+            const artData = chunk.data;
+            const cbSize = readLittleEndianIndexed(artData, 4);
+            if (cbSize !== 8) {
+                SpessaLog.warn(
+                    `CbSize in articulation mismatch. Expected 8, got ${cbSize}`
+                );
             }
-        } else if (lar2) {
-            this.mode = "dls2";
-            while (lar2.data.currentIndex < lar2.data.length) {
-                const chunk = RIFFChunk.read(lar2.data);
-                // Note:
-                // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
-                // "FarmGame.dls" has 'art1' in there.
-                // Hence, we allow art2 in lart and art1 in lar2.
-                if (chunk.header !== "art1" && chunk.header !== "art2")
-                    // There may be a cdl chunk, testcase romania_main.dls
-                    continue;
-                const artData = chunk.data;
-                const cbSize = readLittleEndianIndexed(artData, 4);
-                if (cbSize !== 8) {
-                    SpessaLog.warn(
-                        `CbSize in articulation mismatch. Expected 8, got ${cbSize}`
-                    );
-                }
-                const connectionsAmount = readLittleEndianIndexed(artData, 4);
-                for (let i = 0; i < connectionsAmount; i++) {
-                    this.connectionBlocks.push(ConnectionBlock.read(artData));
-                }
+            const connectionsAmount = readLittleEndianIndexed(artData, 4);
+            for (let i = 0; i < connectionsAmount; i++) {
+                this.connectionBlocks.push(ConnectionBlock.read(artData));
             }
         }
     }

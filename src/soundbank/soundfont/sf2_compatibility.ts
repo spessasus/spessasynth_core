@@ -95,7 +95,12 @@ function isSendModulator(m: Modulator) {
 // The amount of 50 cents in the default modulator is 1600, SF2 has 50
 const SF2_DEPTH_SCALE = 32;
 
-function isDepthRange(s: ModulatorSource) {
+/**
+ * If a modulator source is the modulation depth range, which only SFe has.
+ * @param s The source.
+ * @internal
+ */
+export function isDepthRange(s: ModulatorSource) {
     return (
         !s.isCC && s.index === ModulatorControllerSources.modulationDepthRange
     );
@@ -411,8 +416,13 @@ function roundTripChanges(
     };
 }
 
-// Every generator a destination can be, the invalid one and endOper aside
-const KNOWN_DESTINATIONS = new Set<number>(Object.values(GeneratorTypes));
+/**
+ * Every generator a modulator destination can be, the invalid one and endOper (it only ends a generator list) aside.
+ * @internal
+ */
+export const KNOWN_DESTINATIONS = new Set<number>(
+    Object.values(GeneratorTypes)
+);
 KNOWN_DESTINATIONS.delete(GeneratorTypes.invalid);
 KNOWN_DESTINATIONS.delete(GeneratorTypes.endOper);
 
