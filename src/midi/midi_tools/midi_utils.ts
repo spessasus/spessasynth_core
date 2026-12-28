@@ -1934,11 +1934,10 @@ function analyzeGM(
         return analyzeTuning(syx, port, isRealtime) ?? unrecognized(syx);
     }
 
-    if (
-        // Device control (realtime)
-        isRealtime &&
-        syx[2] === 0x04
-    )
+    // Device control (realtime)
+    if (isRealtime && syx[2] === 0x04) {
+        // Every one of them has at least two data bytes, a message that is cut off doesn't
+        if (!(syx[4] <= 0x7f && syx[5] <= 0x7f)) return unrecognized(syx);
         switch (syx[3]) {
             default: {
                 return unrecognized(syx);
@@ -2064,6 +2063,7 @@ function analyzeGM(
                 }
             }
         }
+    }
 
     // General MIDI (non-realtime)
     if (isRealtime || syx[2] !== 0x09) return unrecognized(syx);

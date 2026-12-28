@@ -10,8 +10,9 @@ const XG = [0x43, 0x10, 0x4c];
 const GS_DRUM_LEVEL = [...GS, 0x41, 0x02];
 const GS_USER_DRUM_LEVEL = [...GS, 0x21, 0x02];
 const XG_DRUM = [...XG, 0x30];
+const DEVICE_CONTROL = [0x7f, 0x7f, 0x04];
 // Global Parameter Control, up to the first byte of the slot
-const GM2_EFFECT = [0x7f, 0x7f, 0x04, 0x05, 0x01, 0x01, 0x01, 0x01];
+const GM2_EFFECT = [...DEVICE_CONTROL, 0x05, 0x01, 0x01, 0x01, 0x01];
 const XG_MASTER_VOLUME = [0x00, 0x00, 0x04];
 
 // The missing bytes would be read as F7 or from another place, and the synthesizer only has 128 keys
@@ -30,6 +31,18 @@ describe("a message is ignored:", () => {
         ["GS reverb macro, no value", GS_RESET, [...GS, 0x40, 0x01, 0x30]],
         ["GS chorus macro, no value", GS_RESET, [...GS, 0x40, 0x01, 0x38]],
         ["GS delay macro, no value", GS_RESET, [...GS, 0x40, 0x01, 0x50]],
+        ["master volume, no value", GM2_ON, [...DEVICE_CONTROL, 0x01]],
+        ["master volume, one byte", GM2_ON, [...DEVICE_CONTROL, 0x01, 0]],
+        ["master balance, no value", GM2_ON, [...DEVICE_CONTROL, 0x02]],
+        ["master balance, one byte", GM2_ON, [...DEVICE_CONTROL, 0x02, 0]],
+        ["master fine tuning, no value", GM2_ON, [...DEVICE_CONTROL, 0x03]],
+        ["master fine tuning, one byte", GM2_ON, [...DEVICE_CONTROL, 0x03, 0]],
+        ["master coarse tuning, no value", GM2_ON, [...DEVICE_CONTROL, 0x04]],
+        [
+            "master coarse tuning, one byte",
+            GM2_ON,
+            [...DEVICE_CONTROL, 0x04, 0]
+        ],
         ["GM2 reverb type, no value", GM2_ON, [...GM2_EFFECT, 0x01, 0x00]],
         ["GM2 reverb time, no value", GM2_ON, [...GM2_EFFECT, 0x01, 0x01]],
         ["GM2 chorus type, no value", GM2_ON, [...GM2_EFFECT, 0x02, 0x00]],
