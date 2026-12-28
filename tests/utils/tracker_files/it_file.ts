@@ -217,6 +217,18 @@ export function itFile(patterns: string[][], options: ITOptions = {}) {
     const instrumentOffsets = instruments.map((instrument, i) =>
         add(instrumentBytes(instrument, i + 1))
     );
+    const patternOffsets = patterns.map((rows) => {
+        // Impulse Tracker doesn't store empty patterns
+        if (rows.length === 0) return 0;
+        const packed = packRows(rows);
+        // Every pattern has 64 rows
+        return add([
+            ...word(packed.length),
+            ...word(64),
+            ...long(0),
+            ...packed
+        ]);
+    });
     const sampleOffsets = samples.map((sample, i) => {
         const { length = 64, loop = [0, length] } = sample;
         const {
@@ -226,8 +238,8 @@ export function itFile(patterns: string[][], options: ITOptions = {}) {
                 p % 64 < 32 ? 0x40 : 0xc0
             )
         } = sample.data ?? {};
-        const dataOffset = add(bytes);
-        return add([
+        // The data comes after the header with its 80 bytes
+        const headerOffset = add([
             ...text("IMPS", 17),
             sample.globalVolume ?? 64,
             1 |
@@ -245,23 +257,12 @@ export function itFile(patterns: string[][], options: ITOptions = {}) {
             ...long(loop[1]),
             ...long(sample.c5Speed ?? 8363),
             ...(sample.sustainLoop ?? [0, 0]).flatMap((point) => long(point)),
-            ...long(dataOffset),
+            ...long(end + 80),
             ...(sample.vibrato ?? [0, 0, 0, 0])
         ]);
+        add(bytes);
+        return headerOffset;
     });
-    const patternOffsets = patterns.map((rows) => {
-        // Impulse Tracker doesn't store empty patterns
-        if (rows.length === 0) return 0;
-        const packed = packRows(rows);
-        // Every pattern has 64 rows
-        return add([
-            ...word(packed.length),
-            ...word(64),
-            ...long(0),
-            ...packed
-        ]);
-    });
-
     return new Uint8Array([
         ...header,
         ...[...instrumentOffsets, ...sampleOffsets, ...patternOffsets].flatMap(
