@@ -59,6 +59,8 @@ The `midi_tools/` directory.
     - `encode.ts` - `fromAnalyzedMessage`, turns an analyzed message back into MIDI messages.
     - `encode_channel_message.ts`, `encode_sysex.ts` - the two kinds of messages it writes.
     - `xg_effect_layout.ts` - reads and writes an XG effect parameter by the layout of its block.
+- `parse_tracks.ts` - reads the events of a `BasicMIDI` and updates its loop points, lyrics, duration and so on (`flush`).
+- `detect_ports.ts` - finds the ports of the tracks, the used parts and the number of channels.
 - `analyzed_message.ts` - the types of the messages returned by the `MIDIUtils` analysis.
 - `sysex_data.ts` - the GS/XG System Exclusive address tables read by both the analyzer and the encoder (effect, drum
   and part parameter addresses, the XG effect block layouts, the XG and GS parameters the synth has no sound for) and constants. Addresses with their own value rules
