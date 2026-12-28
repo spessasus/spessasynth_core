@@ -700,7 +700,7 @@ export abstract class TrackerModule {
         voice.rowEffect = 0;
         voice.rowParam = 0;
         voice.rowVolume = 0;
-        voice.trigger = false;
+        // A trigger stays, a duplicate check may have released the sustain loop on this tick
         voice.stop = false;
         voice.arpeggio = 0;
         voice.vibratoDelta = 0;
