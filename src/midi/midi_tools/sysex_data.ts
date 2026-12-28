@@ -496,6 +496,11 @@ for (const [address, parameter] of reverseMap(GSDelayAddressMap))
 export const GS_DRUM_PARAMETER_BY_ADDRESS = reverseMap(GSDrumParamMap);
 
 /**
+ * The GS user drum set parameters by the low nibble of the second address byte (`21 dx kk`).
+ */
+export const GS_USER_DRUM_PARAMETER_BY_ADDRESS = reverseMap(GSUserDrumParamMap);
+
+/**
  * The XG drum parameters by the third address byte (`3n kk xx`).
  */
 export const XG_DRUM_PARAMETER_BY_ADDRESS = reverseMap(XGDrumParamMap);

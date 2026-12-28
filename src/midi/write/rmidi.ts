@@ -3,10 +3,11 @@ import { RIFFChunk } from "../../utils/riff_chunk";
 import { getStringBytes } from "../../utils/byte_functions/string";
 import { ConsoleColors } from "../../utils/other";
 import { writeLittleEndianIndexed } from "../../utils/byte_functions/little_endian";
-import type { RMIDInfoData, RMIDInfoFourCC, RMIDIWriteOptions } from "../types";
+import type { RMIDInfoData, RMIDIWriteOptions } from "../types";
 import type { BasicMIDI } from "../basic_midi";
 import { SpessaLog } from "../../utils/loggin";
 import { correctBankOffsetInternal } from "./bank_offset/correct_bank_offset";
+import { RMIDI_INFO_CHUNKS } from "../rmidi_info";
 
 const DEFAULT_COPYRIGHT = "Created using SpessaSynth";
 
@@ -72,85 +73,12 @@ export function writeRMIDIInternal(
 
     // Info data for RMID
     const infoContent: Uint8Array[] = [];
-    const writeInfo = (type: RMIDInfoFourCC, data: Uint8Array) => {
-        infoContent.push(RIFFChunk.write(type, data));
-    };
-
-    for (const v of Object.entries(mid.rmidiInfo)) {
-        const type = v[0] as keyof RMIDInfoData;
-        const data = v[1];
+    for (const [field, data] of Object.entries(mid.rmidiInfo)) {
         // Empty chunks are illegal!
         if (data.length === 0) continue;
-
-        switch (type) {
-            case "album": {
-                // Note that there are two album chunks: IPRD and IALB
-                // Spessasynth uses IPRD, but writes both
-                writeInfo("IALB", data);
-                writeInfo("IPRD", data);
-                break;
-            }
-
-            case "software": {
-                writeInfo("ISFT", data);
-                break;
-            }
-
-            case "infoEncoding": {
-                writeInfo("IENC", data);
-                break;
-            }
-
-            case "creationDate": {
-                writeInfo("ICRD", data);
-                break;
-            }
-
-            case "picture": {
-                writeInfo("IPIC", data);
-                break;
-            }
-
-            case "name": {
-                writeInfo("INAM", data);
-                break;
-            }
-
-            case "artist": {
-                writeInfo("IART", data);
-                break;
-            }
-
-            case "genre": {
-                writeInfo("IGNR", data);
-                break;
-            }
-
-            case "copyright": {
-                writeInfo("ICOP", data);
-                break;
-            }
-
-            case "comment": {
-                writeInfo("ICMT", data);
-                break;
-            }
-
-            case "engineer": {
-                writeInfo("IENG", data);
-                break;
-            }
-
-            case "subject": {
-                writeInfo("ISBJ", data);
-                break;
-            }
-
-            case "midiEncoding": {
-                writeInfo("MENC", data);
-                break;
-            }
-        }
+        const chunks = RMIDI_INFO_CHUNKS[field as keyof RMIDInfoData];
+        for (const chunk of chunks)
+            infoContent.push(RIFFChunk.write(chunk, data));
     }
 
     // Bank offset

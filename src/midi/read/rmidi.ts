@@ -8,7 +8,7 @@ import {
 } from "../../utils/byte_functions/string";
 import { RIFFChunk } from "../../utils/riff_chunk";
 import { parseSMFInternal } from "./midi";
-import type { RMIDInfoFourCC } from "../types";
+import { RMIDI_INFO_FIELD_BY_CHUNK } from "../rmidi_info";
 import { MIDIControllers, MIDIMessageTypes } from "../enums";
 import { readLittleEndian } from "../../utils/byte_functions/little_endian";
 
@@ -121,115 +121,49 @@ export function parseRMIDIInternal(
                         );
                         continue;
                     }
-                    const headerTyped = infoChunk.header as RMIDInfoFourCC;
                     if (infoChunk.size === 0) {
                         // Empty chunks are illegal, drop them
                         SpessaLog.warn(
-                            `Discarding empty RMIDI Info: ${headerTyped}`
+                            `Discarding empty RMIDI Info: ${infoChunk.header}`
                         );
                         continue;
                     }
                     // Copy since it is kept and the chunk is a view into the whole file
                     const infoData = infoChunk.data.slice();
-                    switch (headerTyped) {
-                        default: {
+                    if (infoChunk.header === "DBNK") {
+                        // Invalid offsets are treated as missing.
+                        const offset =
+                            infoData.length === 2
+                                ? readLittleEndian(infoData, 2)
+                                : undefined;
+                        if (offset === undefined || offset > 127) {
                             SpessaLog.warn(
-                                `Unknown RMIDI Info: ${headerTyped as string}`
+                                `Invalid DBNK chunk (${offset ?? `${infoData.length} bytes`}), ignoring it.`
                             );
-                            outputMIDI.rmidiExtraChunks.info.push(
-                                RIFFChunk.write(infoChunk.header, infoData)
-                            );
-                            break;
+                            continue;
                         }
-
-                        case "INAM": {
-                            outputMIDI.rmidiInfo.name = infoData;
-                            break;
-                        }
-
-                        case "IALB": {
-                            outputMIDI.rmidiInfo.album = infoData;
-                            break;
-                        }
-
-                        case "IPRD": {
-                            outputMIDI.rmidiInfo.album ??= infoData;
-                            break;
-                        }
-
-                        case "ICRT":
-                        case "ICRD": {
-                            // Older RMIDIs written by spessasynth erroneously used ICRT instead of ICRD.
-                            outputMIDI.rmidiInfo.creationDate = infoData;
-                            break;
-                        }
-
-                        case "IART": {
-                            outputMIDI.rmidiInfo.artist = infoData;
-                            break;
-                        }
-
-                        case "IGNR": {
-                            outputMIDI.rmidiInfo.genre = infoData;
-                            break;
-                        }
-
-                        case "IPIC": {
-                            outputMIDI.rmidiInfo.picture = infoData;
-                            break;
-                        }
-
-                        case "ICOP": {
-                            outputMIDI.rmidiInfo.copyright = infoData;
-                            break;
-                        }
-
-                        case "ICMT": {
-                            outputMIDI.rmidiInfo.comment = infoData;
-                            break;
-                        }
-
-                        case "IENG": {
-                            outputMIDI.rmidiInfo.engineer = infoData;
-                            break;
-                        }
-
-                        case "ISFT": {
-                            outputMIDI.rmidiInfo.software = infoData;
-                            break;
-                        }
-
-                        case "ISBJ": {
-                            outputMIDI.rmidiInfo.subject = infoData;
-                            break;
-                        }
-
-                        case "IENC": {
-                            outputMIDI.rmidiInfo.infoEncoding = infoData;
-                            break;
-                        }
-
-                        case "MENC": {
-                            outputMIDI.rmidiInfo.midiEncoding = infoData;
-                            break;
-                        }
-
-                        case "DBNK": {
-                            // Invalid offsets are treated as missing.
-                            const offset =
-                                infoData.length === 2
-                                    ? readLittleEndian(infoData, 2)
-                                    : undefined;
-                            if (offset === undefined || offset > 127) {
-                                SpessaLog.warn(
-                                    `Invalid DBNK chunk (${offset ?? `${infoData.length} bytes`}), ignoring it.`
-                                );
-                                break;
-                            }
-                            dbnk = offset;
-                            break;
-                        }
+                        dbnk = offset;
+                        continue;
                     }
+                    const field = RMIDI_INFO_FIELD_BY_CHUNK.get(
+                        infoChunk.header
+                    );
+                    if (!field) {
+                        SpessaLog.warn(
+                            `Unknown RMIDI Info: ${infoChunk.header}`
+                        );
+                        outputMIDI.rmidiExtraChunks.info.push(
+                            RIFFChunk.write(infoChunk.header, infoData)
+                        );
+                        continue;
+                    }
+                    // IPRD is only read when there is no IALB before it
+                    if (
+                        infoChunk.header === "IPRD" &&
+                        outputMIDI.rmidiInfo.album
+                    )
+                        continue;
+                    outputMIDI.rmidiInfo[field] = infoData;
                 }
             } else {
                 outputMIDI.rmidiExtraChunks.file.push(

@@ -37,6 +37,7 @@ import {
     GSInsertionAddressMap,
     GSReverbAddressMap,
     GSUserDrumParamMap,
+    GS_USER_DRUM_PARAMETER_BY_ADDRESS,
     gsDataByteCount,
     hasDataBytes,
     isWholeParameterMessage,
@@ -771,17 +772,11 @@ function gm2GlobalParameter(slot: number, parameter: number, value: number) {
 }
 
 /**
- * The GM2 Global Parameter Control numbers of the GS chorus parameters.
+ * The GS chorus parameters by their GM2 Global Parameter Control number.
  */
-const GM2_CHORUS_PARAMETERS: Partial<
-    Record<AnalyzedMessage.GSChorusParam["parameter"], number>
-> = {
-    macro: 0,
-    rate: 1,
-    depth: 2,
-    feedback: 3,
-    sendLevelToReverb: 4
-};
+const GM2_CHORUS_PARAMETERS: readonly (
+    AnalyzedMessage.GSChorusParam["parameter"] | undefined
+)[] = ["macro", "rate", "depth", "feedback", "sendLevelToReverb"];
 
 /**
  * Encodes an analyzed message into System Exclusive data with the default device IDs.
@@ -1144,11 +1139,11 @@ function encodeSysEx(
         }
 
         case "GS Chorus Param": {
-            const gm2Parameter = GM2_CHORUS_PARAMETERS[msg.parameter];
+            const gm2Parameter = GM2_CHORUS_PARAMETERS.indexOf(msg.parameter);
             // GM2 has the GS chorus macros 0-5, the short delays (6 and 7) stay GS
             if (
                 universal &&
-                gm2Parameter !== undefined &&
+                gm2Parameter !== -1 &&
                 (msg.parameter !== "macro" || msg.value <= 0x05)
             ) {
                 return gm2GlobalParameter(0x02, gm2Parameter, msg.value);
@@ -2054,67 +2049,16 @@ function analyzeGM(
 
                     case 0x02: {
                         // Chorus
-
-                        const value = syx[10];
-                        // Parameter
-                        switch (syx[9]) {
-                            default: {
-                                return unrecognized(syx);
+                        // The macros match 8850 manual, page 231
+                        const parameter = GM2_CHORUS_PARAMETERS[syx[9]];
+                        if (parameter === undefined) return unrecognized(syx);
+                        return [
+                            {
+                                type: "GS Chorus Param",
+                                parameter,
+                                value: syx[10]
                             }
-
-                            case 0x00: {
-                                // Chorus type
-                                // Match 8850 manual, page 231
-                                // All match
-                                return [
-                                    {
-                                        type: "GS Chorus Param",
-                                        parameter: "macro",
-                                        value
-                                    }
-                                ];
-                            }
-                            case 0x01: {
-                                // Mod rate
-                                return [
-                                    {
-                                        type: "GS Chorus Param",
-                                        parameter: "rate",
-                                        value
-                                    }
-                                ];
-                            }
-                            case 0x02: {
-                                // Mod depth
-                                return [
-                                    {
-                                        type: "GS Chorus Param",
-                                        parameter: "depth",
-                                        value
-                                    }
-                                ];
-                            }
-                            case 0x03: {
-                                // Mod feedback
-                                return [
-                                    {
-                                        type: "GS Chorus Param",
-                                        parameter: "feedback",
-                                        value
-                                    }
-                                ];
-                            }
-                            case 0x04: {
-                                // Mod send to reverb
-                                return [
-                                    {
-                                        type: "GS Chorus Param",
-                                        parameter: "sendLevelToReverb",
-                                        value
-                                    }
-                                ];
-                            }
-                        }
+                        ];
                     }
                 }
             }
@@ -3408,140 +3352,19 @@ function handleSingleUserDrum(
     data: number
 ): AnalyzedMessage.SysEx | undefined {
     const drumSet = a2 >> 4;
+    const parameter = GS_USER_DRUM_PARAMETER_BY_ADDRESS.get(a2 & 0xf);
     // The SC-88 and up have two User Drum Sets
-    if (drumSet > 1) return undefined;
-    switch (a2 & 0xf) {
-        // Play Note
-        case 0x1: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "pitchCoarse",
-                value: data - 60
-            };
-        }
-
-        // Level
-        case 0x2: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "level",
-                value: data
-            };
-        }
-
-        // Assign group
-        case 0x3: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "assignGroup",
-                value: data
-            };
-        }
-
-        // Pan
-        case 0x4: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "pan",
-                value: data
-            };
-        }
-
-        // Reverb Send
-        case 0x5: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "reverbSend",
-                value: data
-            };
-        }
-
-        // Chorus Send
-        case 0x6: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "chorusSend",
-                value: data
-            };
-        }
-
-        // Rx. Note Off
-        case 0x7: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "rxNoteOff",
-                value: data === 1
-            };
-        }
-
-        // Rx. Note On
-        case 0x8: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "rxNoteOn",
-                value: data === 1
-            };
-        }
-
-        // Delay Send Level
-        case 0x9: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "variationSend",
-                value: data
-            };
-        }
-
-        // Source Drum Set Map
-        case 0xa: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "sourceDrumSet",
-                value: data
-            };
-        }
-
-        // Program Number
-        case 0xb: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "program",
-                value: data
-            };
-        }
-
-        // Source Note Number
-        case 0xc: {
-            return {
-                type: "User Drum Setup",
-                midiNote: a3,
-                drumSet,
-                parameter: "sourceNoteNumber",
-                value: data
-            };
-        }
-    }
-    return undefined;
+    if (drumSet > 1 || parameter === undefined) return undefined;
+    return {
+        type: "User Drum Setup",
+        midiNote: a3,
+        drumSet,
+        parameter,
+        value:
+            parameter === "pitchCoarse"
+                ? data - 60
+                : parameter === "rxNoteOff" || parameter === "rxNoteOn"
+                  ? data === 1
+                  : data
+    } as AnalyzedMessage.UserDrumSetup;
 }
