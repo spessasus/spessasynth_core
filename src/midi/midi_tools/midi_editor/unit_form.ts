@@ -1,6 +1,6 @@
-import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../../../soundbank/types";
-import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import type { MIDIPatch } from "../../midi_patch";
+import type { MIDISystem } from "../../types";
+import type { ChannelMIDIParameter } from "../../parameters/channel";
 import { MIDIControllers } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
 import * as MIDIUtils from "../midi_utils";

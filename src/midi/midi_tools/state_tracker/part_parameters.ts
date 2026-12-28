@@ -1,5 +1,5 @@
-import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../../synthesizer/audio_engine/channel/parameters/midi";
-import { CONTROLLER_TABLE_SIZE } from "../../../synthesizer/audio_engine/synth_constants";
+import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../parameters/channel";
+import { CONTROLLER_TABLE_SIZE } from "../../midi_constants";
 
 // The controllers come first, then the channel MIDI parameters
 const CHANNEL_PARAMETER_IDS = new Map(

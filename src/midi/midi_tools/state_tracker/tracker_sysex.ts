@@ -1,5 +1,5 @@
 import type { MIDIStateTracker } from "./midi_state_tracker";
-import type { SysExAcceptedArray } from "../../types";
+import type { SysExAcceptedArray } from "../../../utils/types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { analyzeSysEx } from "../midi_utils";
 import { sysExAction } from "./system_rules";

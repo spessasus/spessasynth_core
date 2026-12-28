@@ -1,7 +1,7 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import type { MIDIMessage } from "../../midi_message";
-import type { MIDISystem } from "../../../soundbank/types";
+import type { MIDISystem } from "../../types";
 import * as MIDIUtils from "../midi_utils";
 import type { EditContext } from "./types";
 import type { EditStep } from "./edit_steps";

@@ -1,8 +1,8 @@
 import type { BasicMIDI } from "../../basic_midi";
-import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../../../soundbank/types";
-import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
-import type { GlobalMIDIParameter } from "../../../synthesizer/audio_engine/parameters/midi";
+import type { MIDIPatch } from "../../midi_patch";
+import type { MIDISystem } from "../../types";
+import type { ChannelMIDIParameter } from "../../parameters/channel";
+import type { GlobalMIDIParameter } from "../../parameters/global";
 import type { MIDIController } from "../../enums";
 import type { PortTracker } from "../port_tracker";
 import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
@@ -18,11 +18,11 @@ import type {
     GSEqualizerParameter,
     GSInsertionBlockSnapshot,
     GSReverbParameter
-} from "../../../synthesizer/audio_engine/effects/gs/types";
-import type { XGSystemEffectBlockSnapshot } from "../../../synthesizer/audio_engine/effects/xg/interface/xg_system_effect_block";
-import type { XGChorusBlockSnapshot } from "../../../synthesizer/audio_engine/effects/xg/interface/xg_chorus_block";
-import type { XGVariationBlockSnapshot } from "../../../synthesizer/audio_engine/effects/xg/interface/xg_variation_block";
-import type { XGInsertionBlockSnapshot } from "../../../synthesizer/audio_engine/effects/xg/interface/xg_insertion_block";
+} from "../../parameters/gs_effects";
+import type { XGSystemEffectBlockSnapshot } from "../../parameters/xg_effects";
+import type { XGChorusBlockSnapshot } from "../../parameters/xg_effects";
+import type { XGVariationBlockSnapshot } from "../../parameters/xg_effects";
+import type { XGInsertionBlockSnapshot } from "../../parameters/xg_effects";
 
 /**
  * Represents a value that means "clear this parameter" instead of "replace this parameter with".

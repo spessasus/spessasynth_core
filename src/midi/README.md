@@ -10,6 +10,11 @@ All public symbols are exported through `exports.ts`.
 - `midi_message.ts` - `MIDIMessage`, a single MIDI event.
 - `enums.ts` - the message types, controllers and RPN/NRPN numbers.
 - `types.ts` - the shared interfaces and types.
+- `midi_constants.ts` - constants that the synthesizer uses too, like the drum channel and the default MIDI system.
+- `midi_patch.ts` - `MIDIPatch`, selects a preset with a program, the bank numbers and the GM/GS drum flag.
+- `midi_patch_tools.ts` - `MIDIPatchTools`, compares, sorts and finds patches.
+- `bank_select_hacks.ts` - the ways GS, XG and GM2 select patches.
+- `parameters/` - the channel, global and effect parameters that MIDI messages set, with their defaults.
 - `rmidi_info.ts` - the RMIDI INFO chunk of each info field, for reading and writing.
 - `drum_parameter_utils.ts` - `DrumParameterUtils`, the default per-note drum parameters.
 

@@ -1,4 +1,4 @@
-import { CONTROLLER_TABLE_SIZE } from "../synth_constants";
+import { CONTROLLER_TABLE_SIZE } from "../../../midi/midi_constants";
 import type { MIDIController } from "../../../midi/enums";
 import {
     channelResetAction,
@@ -18,18 +18,8 @@ import {
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../../midi/bank_select_hacks";
 import type { MIDIChannel } from "./midi_channel";
-
-/**
- * Default reverb level for each drum instrument.
- *
- * @group Synthesizer.Drum Sets
- */
-export const DEFAULT_DRUM_REVERB = new Int8Array(128).fill(127);
-// Kicks have no reverb
-DEFAULT_DRUM_REVERB[35] = 0;
-DEFAULT_DRUM_REVERB[36] = 0;
 
 /**
  * Reset all controllers for channel.

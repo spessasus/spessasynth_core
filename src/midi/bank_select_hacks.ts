@@ -1,8 +1,8 @@
 /**
  * Handling of the various ways of selecting patches (GS, XG, GM2).
  */
-import type { MIDISystem } from "../soundbank/types";
-import type { MIDIPatch } from "../soundbank/basic_soundbank/midi_patch";
+import type { MIDISystem } from "./types";
+import type { MIDIPatch } from "./midi_patch";
 
 const GM2_DEFAULT_BANK = 121;
 

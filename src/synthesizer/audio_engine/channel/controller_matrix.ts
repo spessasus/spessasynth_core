@@ -1,4 +1,4 @@
-import type { ChannelMIDIParameter } from "./parameters/midi";
+import type { ChannelMIDIParameter } from "../../../midi/parameters/channel";
 import {
     type MatrixDestination,
     MatrixDestinations,

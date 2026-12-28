@@ -1,9 +1,6 @@
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../../../soundbank/basic_soundbank/midi_patch";
-import { CONTROLLER_TABLE_SIZE } from "../../../synthesizer/audio_engine/synth_constants";
-import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi_patch";
+import { CONTROLLER_TABLE_SIZE } from "../../midi_constants";
+import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../parameters/channel";
 import {
     defaultRxChannel,
     defaultRxPort,

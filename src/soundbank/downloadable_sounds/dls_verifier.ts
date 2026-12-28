@@ -1,5 +1,5 @@
 import { type FourCC, RIFFChunk } from "../../utils/riff_chunk";
-import type { DLSChunkFourCC } from "../types";
+import type { DLSChunkFourCC } from "../../utils/types";
 import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
 
 export abstract class DLSVerifier {

@@ -2,10 +2,8 @@ import { DelayMemory } from "../../dsp/delay_memory";
 import { XG_EFFECT_TYPES } from "./dsp/effect_list";
 import { XGBlocks } from "./dsp/enums";
 import type { XGEffect } from "./dsp/xg_effect";
-import type {
-    XGEffectBlock,
-    XGEffectBlockSnapshot
-} from "../interface/xg_effect_block";
+import type { XGEffectBlock } from "../interface/xg_effect_block";
+import type { XGEffectBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 
 /**
  * The default implementation for {@link XGEffectBlock}.

@@ -1,28 +1,8 @@
-import type { XGEffectBlock, XGEffectBlockSnapshot } from "./xg_effect_block";
-
-/**
- * Parameters for the XG insertion effect.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGInsertionParameter {
-    /**
-     * The part routed through the insertion effect, as the message sent it: 0-63 count from the group of 4 ports
-     * the message came from, 64-127 mean no part.
-     *
-     * The synthesizer routes the part it resolved when the message arrived, so this value alone doesn't
-     * decide the routing (a custom block only stores it).
-     */
-    partNumber: number;
-}
-
-/**
- * A snapshot of a {@link XGInsertionBlock}.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGInsertionBlockSnapshot
-    extends XGInsertionParameter, XGEffectBlockSnapshot {}
+import type {
+    XGInsertionBlockSnapshot,
+    XGInsertionParameter
+} from "../../../../../midi/parameters/xg_effects";
+import type { XGEffectBlock } from "./xg_effect_block";
 
 /**
  * The Insertion effects provide additional effects for processing individual Parts.

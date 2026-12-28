@@ -1,6 +1,6 @@
 import type { MIDIChannel } from "./midi_channel";
-import type { MIDISystem } from "../../../soundbank/types";
-import { GS_USER_DRUM_SET_PROGRAMS } from "../synth_constants";
+import type { MIDISystem } from "../../../midi/types";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../../../midi/midi_constants";
 import { UserDrumSet } from "../user_drum_set";
 import { SpessaLog } from "../../../utils/loggin";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
@@ -50,7 +50,7 @@ export function programChange(this: MIDIChannel, program: number) {
  * @param system The MIDI system the patch belongs to.
  */
 export function selectPreset(this: MIDIChannel, system: MIDISystem) {
-    let preset = this.synthCore.soundBankManager.getPreset(
+    let preset = this.synthCore.soundBankManager.getPlayedPreset(
         this.lookupPatch,
         system,
         isDefaultDrumPart(this.channel)

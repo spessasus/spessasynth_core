@@ -153,6 +153,30 @@ export default defineConfig(
             ]
         }
     },
+    // The modules depend on each other in one direction only, types included
+    ...Object.entries({
+        utils: "midi|soundbank|tracker|synthesizer|sequencer",
+        midi: "soundbank|tracker|synthesizer|sequencer",
+        soundbank: "tracker|synthesizer|sequencer",
+        tracker: "synthesizer|sequencer",
+        synthesizer: "tracker|sequencer",
+        sequencer: "tracker"
+    }).map(([folder, forbidden]) => ({
+        files: [`src/${folder}/**/*.ts`],
+        rules: {
+            "no-restricted-imports": [
+                "error",
+                {
+                    patterns: [
+                        {
+                            regex: `^(\\.\\./)+(${forbidden})(/|$)`,
+                            message: `src/${folder} must not import from this module. See "Module order" in src/README.md.`
+                        }
+                    ]
+                }
+            ]
+        }
+    })),
     {
         files: ["examples/**/*.ts", "tests/**/*.ts"],
         languageOptions: {

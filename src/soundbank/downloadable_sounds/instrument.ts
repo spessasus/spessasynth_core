@@ -13,7 +13,7 @@ import {
 } from "../../utils/byte_functions/little_endian";
 import { ConsoleColors } from "../../utils/other";
 import { DLSVerifier } from "./dls_verifier";
-import type { DLSChunkFourCC } from "../types";
+import type { DLSChunkFourCC } from "../../utils/types";
 import type { DownloadableSoundsSample } from "./sample";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { BasicPreset } from "../basic_soundbank/basic_preset";
@@ -24,7 +24,7 @@ import {
     GeneratorLimits,
     GeneratorTypes
 } from "../basic_soundbank/generator_types";
-import type { MIDIPatch } from "../basic_soundbank/midi_patch";
+import type { MIDIPatch } from "../../midi/midi_patch";
 import { Modulator } from "../basic_soundbank/modulator";
 import {
     DEFAULT_DLS_CHORUS,

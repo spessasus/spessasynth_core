@@ -24,3 +24,15 @@ export { MIDITrack } from "./midi_track";
 export * as MIDIUtils from "./midi_tools/midi_utils";
 export * as DrumParameterUtils from "./drum_parameter_utils";
 export type * as AnalyzedMessage from "./midi_tools/analyzed_message";
+export * from "./midi_patch";
+export * as MIDIPatchTools from "./midi_patch_tools";
+export {
+    DEFAULT_DRUM_REVERB,
+    DEFAULT_SYNTH_MODE,
+    MIDI_DRUM_CHANNEL
+} from "./midi_constants";
+export * from "./parameters/channel";
+export * from "./parameters/global";
+export * from "./parameters/gs_effects";
+export * from "./parameters/xg_effects";
+export { DEFAULT_MIDI_CONTROLLERS } from "./midi_tools/state_tracker/controller_rules";

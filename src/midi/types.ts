@@ -1,9 +1,4 @@
-import type { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../soundbank/types";
+import type { MIDIPatch, MIDIPatchFull } from "./midi_patch";
 
 export type {
     ChannelDrumModification,
@@ -195,51 +190,12 @@ export interface RMIDIWriteOptions {
     correctBankOffset: boolean;
 
     /**
-     * The sound bank instance that `soundBankBinary` contains.
+     * The sound bank that `soundBankBinary` contains, a {@link BasicSoundBank} or anything else with its `getPreset` method.
      * Used for correcting bank and program changes when `correctBankOffset` is enabled.
      * If it is omitted, the correction is skipped and a warning is logged.
      */
-    soundBank?: BasicSoundBank;
+    soundBank?: CallableSoundBank<MIDIPatchFull>;
 }
-
-/**
- * RIFF Four Character Codes found in the RMIDI INFO chunk.
- *
- * @group Utilities.FourCC
- */
-export type RMIDInfoFourCC =
-    // Name
-    | "INAM"
-    // Album
-    | "IPRD"
-    // Album two
-    | "IALB"
-    // Artist
-    | "IART"
-    // Genre
-    | "IGNR"
-    // Picture
-    | "IPIC"
-    // Copyright
-    | "ICOP"
-    // Creation date
-    | "ICRD"
-    // Creation date (old spessasynth)
-    | "ICRT"
-    // Comment
-    | "ICMT"
-    // Engineer
-    | "IENG"
-    // Software
-    | "ISFT"
-    // Subject
-    | "ISBJ"
-    // Info encoding
-    | "IENC"
-    // MIDI encoding
-    | "MENC"
-    // Bank offset
-    | "DBNK";
 
 /**
  * A reference to an event in {@link BasicMIDI.timeline}, pointing at its track and its index in that track.
@@ -256,13 +212,6 @@ export interface TimelineEvent {
      */
     ev: number;
 }
-/**
- * An array-like type that can hold System Exclusive message data.
- *
- * @group MIDI.Protocol
- */
-export type SysExAcceptedArray =
-    number[] | Uint8Array | Int8Array | Uint8ClampedArray;
 
 /**
  * Options for encoding an analyzed message with {@link MIDIUtils.fromAnalyzedMessage}.
@@ -431,3 +380,27 @@ export interface UserDrumSetParameter extends DrumParameter {
      */
     sourceNoteNumber: number;
 }
+
+/**
+ * - Key - the preset.
+ * - Value - A Map:
+ *   - Key: The MIDI note number.
+ *   - Value: A set of all velocities this key was pressed with.
+ *
+ * @group Sound Banks
+ */
+export type PresetsWithKeyCombinations<T extends MIDIPatchFull> = Map<
+    T,
+    Map<number, Set<number>>
+>;
+/**
+ * One of the General MIDI systems.
+ *
+ * > **Tip**
+ * >
+ * > Consider reading the [MIDI Implementation](../../docs/extra/midi-implementation.md)
+ * to learn more about these systems.
+ *
+ * @group MIDI.Protocol
+ */
+export type MIDISystem = "gm" | "gm2" | "gs" | "xg";

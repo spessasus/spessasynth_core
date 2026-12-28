@@ -18,10 +18,10 @@ import { MOD_BYTE_SIZE, XMOD_BYTE_SIZE } from "../../basic_soundbank/modulator";
 import type { ModulatorCurve } from "../../basic_soundbank/modulator_curve";
 import type {
     ProgressFunction,
-    SF2InfoFourCC,
     SFeWriteOptions,
     SoundFont2WriteOptions
 } from "../../types";
+import type { SF2InfoFourCC } from "../../../utils/types";
 import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 import type { ExtendedSF2Chunks, SoundFontWriteFormat } from "./types";
 import { writeSF2Elements } from "./write_sf2_elements";

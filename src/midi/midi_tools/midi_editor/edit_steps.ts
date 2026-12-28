@@ -1,7 +1,7 @@
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../bank_select_hacks";
 import * as DrumParameterUtils from "../../drum_parameter_utils";
-import * as MIDIPatchTools from "../../../soundbank/basic_soundbank/midi_patch_tools";
-import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import * as MIDIPatchTools from "../../midi_patch_tools";
+import type { ChannelMIDIParameter } from "../../parameters/channel";
 import { MIDIControllers } from "../../enums";
 import type { DrumParameter, UserDrumSetParameter } from "../../types";
 import type {

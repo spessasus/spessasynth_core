@@ -1,7 +1,7 @@
 import type { SynthesizerSnapshot } from "./synthesizer_snapshot";
-import type { ChannelMIDIParameter } from "./channel/parameters/midi";
-import type { GlobalMIDIParameter } from "./parameters/midi";
-import type { MIDIPatch } from "../../soundbank/basic_soundbank/midi_patch";
+import type { ChannelMIDIParameter } from "../../midi/parameters/channel";
+import type { GlobalMIDIParameter } from "../../midi/parameters/global";
+import type { MIDIPatch } from "../../midi/midi_patch";
 import type { MIDIController } from "../../midi/enums";
 import type {
     ChannelModification,
@@ -12,9 +12,9 @@ import type {
 } from "../../midi/midi_tools/midi_editor/types";
 import { SpessaLog } from "../../utils/loggin";
 import { BLOCKED_CONTROLLERS } from "../../midi/midi_tools/midi_editor/blocked_controllers";
-import { CONTROLLER_TABLE_SIZE } from "./synth_constants";
+import { CONTROLLER_TABLE_SIZE } from "../../midi/midi_constants";
 import * as DrumParameterUtils from "../../midi/drum_parameter_utils";
-import * as BankSelectHacks from "../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 
 /**
  * Turns the locked and changed settings of a snapshot into a change for {@link BasicMIDI.modify},

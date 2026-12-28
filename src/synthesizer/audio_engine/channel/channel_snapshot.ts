@@ -1,15 +1,12 @@
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../../../soundbank/basic_soundbank/midi_patch";
+import type { MIDIPatch, MIDIPatchFull } from "../../../midi/midi_patch";
 import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import type { MIDIChannel } from "./midi_channel";
 import { selectPreset } from "./program_change";
 import type { ChannelGenerators } from "./awe32_nrpn";
 import type { ChannelSystemParameter } from "./parameters/system";
-import type { ChannelMIDIParameter } from "./parameters/midi";
-import type { MIDISystem } from "../../../soundbank/types";
-import { CONTROLLER_TABLE_SIZE } from "../synth_constants";
+import type { ChannelMIDIParameter } from "../../../midi/parameters/channel";
+import type { MIDISystem } from "../../../midi/types";
+import { CONTROLLER_TABLE_SIZE } from "../../../midi/midi_constants";
 import type { DrumParameter } from "../../../midi/types";
 import type { CustomChannelVibrato } from "./types";
 import type { ControllerMatrixSnapshot } from "./controller_matrix";

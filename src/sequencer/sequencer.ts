@@ -20,7 +20,7 @@ import {
 import type { SequencerEvent, SequencerEventCallback } from "./types";
 import { arrayToHexString, ConsoleColors } from "../utils/other";
 import { SpessaLog } from "../utils/loggin";
-import type { SysExAcceptedArray } from "../midi/types";
+import type { SysExAcceptedArray } from "../utils/types";
 import * as MIDIUtils from "../midi/midi_tools/midi_utils";
 
 /**

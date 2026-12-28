@@ -1,5 +1,6 @@
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
-import type { BasicSoundBank } from "../../../soundbank/basic_soundbank/basic_soundbank";
+import type { MIDIPatchFull } from "../../midi_patch";
+import type { CallableSoundBank } from "../../types";
+import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import { isNoteOn, MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
@@ -76,7 +77,7 @@ interface SplitDump {
 export function correctBankOffsetInternal(
     mid: BasicMIDI,
     bankOffset: number,
-    soundBank: BasicSoundBank
+    soundBank: CallableSoundBank<MIDIPatchFull>
 ) {
     if (mid.tracks.length === 0) return;
     const { endsInGM, hasGMOn, hasToneMapInGM, voiceBeforeReset, deviceIDs } =

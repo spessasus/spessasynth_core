@@ -1,6 +1,6 @@
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
-import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../../../soundbank/types";
+import * as BankSelectHacks from "../../bank_select_hacks";
+import type { MIDIPatch } from "../../midi_patch";
+import type { MIDISystem } from "../../types";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import { MELODIC_MAP } from "../sysex_data";
 import {

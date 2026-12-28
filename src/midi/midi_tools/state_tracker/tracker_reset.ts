@@ -1,12 +1,12 @@
 import type { MIDIStateTracker } from "./midi_state_tracker";
 import type { TrackedPart } from "./tracked_part";
-import type { MIDISystem } from "../../../soundbank/types";
+import type { MIDISystem } from "../../types";
 import type { MIDIController } from "../../enums";
-import { CONTROLLER_TABLE_SIZE } from "../../../synthesizer/audio_engine/synth_constants";
-import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../../synthesizer/audio_engine/channel/parameters/midi";
-import { DEFAULT_GLOBAL_MIDI_PARAMETERS } from "../../../synthesizer/audio_engine/parameters/midi";
+import { CONTROLLER_TABLE_SIZE } from "../../midi_constants";
+import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../parameters/channel";
+import { DEFAULT_GLOBAL_MIDI_PARAMETERS } from "../../parameters/global";
 import { MELODIC_MAP } from "../sysex_data";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../bank_select_hacks";
 import {
     channelResetAction,
     CONTROLLER_RESET_SKIP,

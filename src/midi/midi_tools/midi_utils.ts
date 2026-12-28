@@ -24,8 +24,9 @@ import {
     RegisteredParameterTypes
 } from "../enums";
 
-import type { MIDIEncodeOptions, SysExAcceptedArray } from "../types";
-import type { MIDISystem } from "../../soundbank/types";
+import type { MIDIEncodeOptions } from "../types";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type { MIDISystem } from "../types";
 import type * as AnalyzedMessage from "./analyzed_message";
 import {
     DEFAULT_GS_DRUM_MAP,

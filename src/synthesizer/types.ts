@@ -1,4 +1,4 @@
-import type { MIDIPatchFull } from "../soundbank/basic_soundbank/midi_patch";
+import type { MIDIPatchFull } from "../midi/midi_patch";
 
 import type { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import type { VoiceParameters } from "../soundbank/types";

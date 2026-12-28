@@ -1,25 +1,5 @@
+import type { XGEffectBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 import type { SynthesizerEffect } from "../../synthesizer_effect";
-
-/**
- * A snapshot of a {@link XGEffectBlock}.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGEffectBlockSnapshot {
-    /**
-     * The type of the processor.
-     * Per XG spec, BASIC EFFECT (LSB = 0) will be used if the exact match is missing.
-     * If both are missing, fallback will be used.
-     * The newly selected processor is reset to its type defaults,
-     * mirroring the GS insertion behavior.
-     */
-    type: number;
-
-    /**
-     * The 16 parameter values for this effect block (14-bit wide params, 7-bit single-byte params).
-     */
-    params: Int16Array;
-}
 
 /**
  * This is the base for all Yamaha XG effect interfaces.

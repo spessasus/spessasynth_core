@@ -1,13 +1,14 @@
 import { Modulator } from "./modulator";
-import * as BankSelectHacks from "../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 
 import { BasicPresetZone } from "./basic_preset_zone";
 import type { BasicSoundBank } from "./basic_soundbank";
 import { Generator } from "./generator";
-import type { GenericRange, VoiceParameters } from "../types";
+import type { GenericRange } from "../../utils/types";
+import type { VoiceParameters } from "../types";
 import { BasicInstrument } from "./basic_instrument";
-import type { MIDIPatch, MIDIPatchFull } from "./midi_patch";
-import * as MIDIPatchTools from "./midi_patch_tools";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi/midi_patch";
+import * as MIDIPatchTools from "../../midi/midi_patch_tools";
 import {
     ENUMERATED_GENERATORS,
     GeneratorLimits,

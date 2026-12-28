@@ -2,7 +2,7 @@ import {
     CONTROLLER_TABLE_SIZE,
     DEFAULT_NRPN,
     DEFAULT_RPN
-} from "../../../synthesizer/audio_engine/synth_constants";
+} from "../../midi_constants";
 import {
     type MIDIController,
     MIDIControllers,

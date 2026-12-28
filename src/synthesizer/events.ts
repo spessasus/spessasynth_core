@@ -1,17 +1,19 @@
 import type { MIDIController } from "../midi/enums";
 import type { UserDrumSetParameter } from "../midi/types";
-import type { MIDIPatchFull } from "../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../soundbank/types";
-import type { ChannelMIDIParameter } from "./audio_engine/channel/parameters/midi";
-import type { GlobalMIDIParameter } from "./audio_engine/parameters/midi";
+import type { MIDIPatchFull } from "../midi/midi_patch";
+import type { MIDISystem } from "../midi/types";
+import type { ChannelMIDIParameter } from "../midi/parameters/channel";
+import type { GlobalMIDIParameter } from "../midi/parameters/global";
 import type {
     GSChorusProcessor,
     GSDelayProcessor,
-    GSEqualizerParameter,
-    GSInsertionParameter,
     GSReverbProcessor
 } from "./audio_engine/effects/gs/types";
-import type { XGVariationConnection } from "./audio_engine/effects/xg/interface/xg_variation_block";
+import type {
+    GSEqualizerParameter,
+    GSInsertionParameter
+} from "../midi/parameters/gs_effects";
+import type { XGVariationConnection } from "../midi/parameters/xg_effects";
 
 /**
  * A shared interface for all channel events.

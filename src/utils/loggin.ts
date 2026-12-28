@@ -1,4 +1,4 @@
-import type { SysExAcceptedArray } from "../midi/types";
+import type { SysExAcceptedArray } from "./types";
 import { arrayToHexString, ConsoleColors } from "./other";
 
 /**

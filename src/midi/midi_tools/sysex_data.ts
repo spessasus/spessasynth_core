@@ -1,11 +1,8 @@
-import type {
-    DrumParameter,
-    SysExAcceptedArray,
-    UserDrumSetParameter
-} from "../types";
+import type { DrumParameter, UserDrumSetParameter } from "../types";
+import type { SysExAcceptedArray } from "../../utils/types";
 import type * as AnalyzedMessage from "./analyzed_message";
-import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
-import type { GSInsertionParameter } from "../../synthesizer/audio_engine/effects/gs/interface/gs_insertion_block";
+import type { ChannelMIDIParameter } from "../parameters/channel";
+import type { GSInsertionParameter } from "../parameters/gs_effects";
 import {
     type MatrixDestination,
     MatrixDestinations,

@@ -1,4 +1,5 @@
-import type { RMIDInfoData, RMIDInfoFourCC } from "./types";
+import type { RMIDInfoData } from "./types";
+import type { RMIDInfoFourCC } from "../utils/types";
 
 /**
  * The chunks of the RMIDI INFO list that hold each info field, in the order they are written.

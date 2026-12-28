@@ -1,5 +1,5 @@
-import type { SysExAcceptedArray } from "../../types";
-import type { MIDISystem } from "../../../soundbank/types";
+import type { SysExAcceptedArray } from "../../../utils/types";
+import type { MIDISystem } from "../../types";
 import { isWholeParameterMessage } from "../sysex_data";
 
 /**

@@ -6,7 +6,7 @@ import {
 import { Generator } from "./generator";
 import { Modulator } from "./modulator";
 
-import type { GenericRange } from "../types";
+import type { GenericRange } from "../../utils/types";
 import type { BasicSoundBank } from "./basic_soundbank";
 import type { CustomCurveUser } from "./custom_curve";
 

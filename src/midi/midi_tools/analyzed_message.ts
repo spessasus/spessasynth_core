@@ -11,22 +11,19 @@
  * @group MIDI.Protocol
  * @module
  */
-import type { GSInsertionParameter } from "../../synthesizer/audio_engine/effects/gs/interface/gs_insertion_block";
+import type { GSInsertionParameter } from "../parameters/gs_effects";
 import type {
     GSChorusParameter,
     GSDelayParameter,
     GSEqualizerParameter,
     GSReverbParameter
-} from "../../synthesizer/audio_engine/effects/gs/types";
-import type { GlobalMIDIParameter } from "../../synthesizer/audio_engine/parameters/midi";
+} from "../parameters/gs_effects";
+import type { GlobalMIDIParameter } from "../parameters/global";
 import type { MatrixDestination, MatrixSource, MIDIController } from "../enums";
-import type {
-    DrumParameter,
-    SysExAcceptedArray,
-    UserDrumSetParameter
-} from "../types";
-import type { ChannelMIDIParameter } from "../../synthesizer/audio_engine/channel/parameters/midi";
-import type { XGVariationConnection } from "../../synthesizer/audio_engine/effects/xg/interface/xg_variation_block";
+import type { DrumParameter, UserDrumSetParameter } from "../types";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type { ChannelMIDIParameter } from "../parameters/channel";
+import type { XGVariationConnection } from "../parameters/xg_effects";
 
 /**
  * The part a System Exclusive part message addresses.

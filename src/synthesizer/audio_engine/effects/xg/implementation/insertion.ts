@@ -1,7 +1,5 @@
-import type {
-    XGInsertionBlock,
-    XGInsertionBlockSnapshot
-} from "../interface/xg_insertion_block";
+import type { XGInsertionBlock } from "../interface/xg_insertion_block";
+import type { XGInsertionBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 import { DefaultXGEffect } from "./effect";
 
 /**

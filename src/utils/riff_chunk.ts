@@ -16,9 +16,9 @@ import type {
     DLSInfoFourCC,
     SF2ChunkFourCC,
     SF2InfoFourCC
-} from "../soundbank/types";
+} from "./types";
 
-import type { RMIDInfoFourCC } from "../midi/types";
+import type { RMIDInfoFourCC } from "./types";
 
 /**
  * General RIFF (and RIFF64) Four Character Codes defined in the RIFF spec.

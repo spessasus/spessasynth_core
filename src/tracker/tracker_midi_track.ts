@@ -4,7 +4,7 @@ import { IndexedByteArray } from "../utils/indexed_array";
 import { getStringBytes } from "../utils/byte_functions/string";
 import * as MIDIUtils from "../midi/midi_tools/midi_utils";
 import { MELODIC_MAP } from "../midi/midi_tools/sysex_data";
-import { MIDI_DRUM_CHANNEL } from "../synthesizer/audio_engine/synth_constants";
+import { MIDI_DRUM_CHANNEL } from "../midi/midi_constants";
 import {
     type MIDIController,
     MIDIControllers,

@@ -1,7 +1,5 @@
-import type {
-    XGVariationBlock,
-    XGVariationBlockSnapshot
-} from "../interface/xg_variation_block";
+import type { XGVariationBlock } from "../interface/xg_variation_block";
+import type { XGVariationBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 import { DefaultXGSystemEffect } from "./system_effect";
 
 /**

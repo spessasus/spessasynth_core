@@ -1,7 +1,5 @@
-import type {
-    GSInsertionBlock,
-    GSInsertionBlockSnapshot
-} from "../interface/gs_insertion_block";
+import type { GSInsertionBlock } from "../interface/gs_insertion_block";
+import type { GSInsertionBlockSnapshot } from "../../../../../midi/parameters/gs_effects";
 import type { DefaultGSInsertionProcessor } from "./dsp/insertion_processor";
 import { GSThru } from "./dsp/effects/thru";
 import { GS_EFFECT_LIST } from "./dsp/effect_list";

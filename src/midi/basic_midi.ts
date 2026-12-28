@@ -1,14 +1,7 @@
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../soundbank/types";
-import type { SoundBankManager } from "../synthesizer/audio_engine/sound_bank_manager";
+import type { MIDIPatchFull } from "./midi_patch";
 import { isNoteOn } from "./midi_message";
-import type {
-    GenericRange,
-    PresetsWithKeyCombinations
-} from "../soundbank/types";
+import type { GenericRange } from "../utils/types";
+import type { PresetsWithKeyCombinations } from "./types";
 import {
     getStringBytes,
     readBinaryString
@@ -548,23 +541,7 @@ export class BasicMIDI {
     public getUsedProgramsAndKeys<T extends MIDIPatchFull>(
         soundbank: CallableSoundBank<T>
     ): PresetsWithKeyCombinations<T> {
-        // A synthesizer's sound bank manager swaps in its GS user drum sets.
-        // The scan resolves those itself, so it gets the manager's own bank pick
-        const bank =
-            "getBankPreset" in soundbank
-                ? {
-                      getPreset: (
-                          patch: MIDIPatch,
-                          system: MIDISystem,
-                          channel10?: boolean
-                      ) =>
-                          (
-                              soundbank as unknown as SoundBankManager
-                          ).getBankPreset(patch, system, channel10) as
-                              T | undefined
-                  }
-                : soundbank;
-        return getUsedProgramsAndKeys(this, bank);
+        return getUsedProgramsAndKeys(this, soundbank);
     }
 
     /**

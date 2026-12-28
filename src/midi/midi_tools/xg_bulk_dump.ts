@@ -1,4 +1,4 @@
-import type { SysExAcceptedArray } from "../types";
+import type { SysExAcceptedArray } from "../../utils/types";
 import { sysExDataEnd } from "./sysex_data";
 
 /**

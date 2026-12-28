@@ -1,4 +1,4 @@
-import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import type { ChannelMIDIParameter } from "../../parameters/channel";
 import { type MIDIController, MIDIControllers } from "../../enums";
 import {
     channelParameterId,

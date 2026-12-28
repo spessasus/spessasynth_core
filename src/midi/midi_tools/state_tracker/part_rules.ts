@@ -1,8 +1,8 @@
-import type { MIDISystem } from "../../../soundbank/types";
-import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
-import { MIDI_DRUM_CHANNEL } from "../../../synthesizer/audio_engine/synth_constants";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
-import type { ChannelMIDIParameter } from "../../../synthesizer/audio_engine/channel/parameters/midi";
+import type { MIDISystem } from "../../types";
+import type { MIDIPatch } from "../../midi_patch";
+import { MIDI_DRUM_CHANNEL } from "../../midi_constants";
+import * as BankSelectHacks from "../../bank_select_hacks";
+import type { ChannelMIDIParameter } from "../../parameters/channel";
 import type * as AnalyzedMessage from "../analyzed_message";
 import {
     type MIDIController,

@@ -1,7 +1,7 @@
 import { MIDIMessage } from "../../midi_message";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
-import type { MIDISystem } from "../../../soundbank/types";
+import type { MIDISystem } from "../../types";
 import * as MIDIUtils from "../../midi_tools/midi_utils";
 import { rolandChecksum } from "../../midi_tools/sysex_data";
 import { splitXGBulkDump } from "../../midi_tools/xg_bulk_dump";

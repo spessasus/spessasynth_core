@@ -5,7 +5,7 @@
  * @module
  */
 import type { DrumParameter, UserDrumSetParameter } from "./types";
-import { DEFAULT_DRUM_REVERB } from "../synthesizer/audio_engine/channel/reset";
+import { DEFAULT_DRUM_REVERB } from "./midi_constants";
 
 /**
  * Default drum parameter data.

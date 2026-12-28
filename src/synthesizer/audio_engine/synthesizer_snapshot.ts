@@ -1,6 +1,6 @@
 import type { ChannelSnapshot } from "./channel/channel_snapshot";
 import type { SpessaSynthProcessor } from "../processor";
-import type { GlobalMIDIParameter } from "./parameters/midi";
+import type { GlobalMIDIParameter } from "../../midi/parameters/global";
 import type { GlobalSystemParameter } from "./parameters/system";
 
 import * as DrumParameterUtils from "../../midi/drum_parameter_utils";
@@ -11,11 +11,11 @@ import type {
     GSEqualizerParameter,
     GSInsertionBlockSnapshot,
     GSReverbParameter
-} from "./effects/gs/types";
-import type { XGSystemEffectBlockSnapshot } from "./effects/xg/interface/xg_system_effect_block";
-import type { XGChorusBlockSnapshot } from "./effects/xg/interface/xg_chorus_block";
-import type { XGVariationBlockSnapshot } from "./effects/xg/interface/xg_variation_block";
-import type { XGInsertionBlockSnapshot } from "./effects/xg/interface/xg_insertion_block";
+} from "../../midi/parameters/gs_effects";
+import type { XGSystemEffectBlockSnapshot } from "../../midi/parameters/xg_effects";
+import type { XGChorusBlockSnapshot } from "../../midi/parameters/xg_effects";
+import type { XGVariationBlockSnapshot } from "../../midi/parameters/xg_effects";
+import type { XGInsertionBlockSnapshot } from "../../midi/parameters/xg_effects";
 
 /**
  * This interface is a snapshot of a {@link SpessaSynthProcessor},

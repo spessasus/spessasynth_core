@@ -19,7 +19,7 @@ import {
     type UserDrumModification,
     snapshotToModification
 } from "../../../src";
-import type { MIDISystem } from "../../../src/soundbank/types";
+import type { MIDISystem } from "../../../src/midi/types";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { scanEdit } from "../../../src/midi/midi_tools/midi_editor/edit_scan";
 import { parseModifications } from "../../../src/midi/midi_tools/midi_editor/edit_steps";

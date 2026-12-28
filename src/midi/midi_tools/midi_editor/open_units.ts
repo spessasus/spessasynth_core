@@ -1,4 +1,4 @@
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../bank_select_hacks";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { drumSetupReaches } from "../state_tracker/part_rules";
 import {

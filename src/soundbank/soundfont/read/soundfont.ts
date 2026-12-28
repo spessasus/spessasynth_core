@@ -1,6 +1,7 @@
 import { IndexedByteArray } from "../../../utils/indexed_array";
 import { readSamples } from "./samples";
-import type { SF2InfoFourCC, SoundBankLoadOptions } from "../../types";
+import type { SF2InfoFourCC } from "../../../utils/types";
+import type { SoundBankLoadOptions } from "../../types";
 import { readLittleEndianIndexed } from "../../../utils/byte_functions/little_endian";
 import { readGenerators } from "./generators";
 import { applyPresetZones } from "./preset_zones";

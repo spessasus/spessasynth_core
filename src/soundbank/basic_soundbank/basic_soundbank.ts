@@ -15,11 +15,10 @@ import { getSF2LossesInternal } from "../soundfont/sf2_compatibility";
 import { BasicSample, EmptySample } from "./basic_sample";
 import { BasicInstrument } from "./basic_instrument";
 import { BasicPreset } from "./basic_preset";
-import * as BankSelectHacks from "../../utils/bank_select_hacks";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 
+import type { MIDISystem, PresetsWithKeyCombinations } from "../../midi/types";
 import type {
-    MIDISystem,
-    PresetsWithKeyCombinations,
     SF2VersionTag,
     SFeWriteOptions,
     SoundBankCloneOptions,
@@ -28,8 +27,8 @@ import type {
     SoundFont2WriteOptions
 } from "../types";
 import { GeneratorTypes } from "./generator_types";
-import type { MIDIPatch, MIDIPatchFull } from "./midi_patch";
-import * as MIDIPatchTools from "./midi_patch_tools";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi/midi_patch";
+import * as MIDIPatchTools from "../../midi/midi_patch_tools";
 import {
     DEFAULT_DLS_OPTIONS,
     DownloadableSounds

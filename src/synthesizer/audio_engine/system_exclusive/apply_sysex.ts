@@ -1,6 +1,6 @@
 import type { SpessaSynthProcessor } from "../../processor";
 import type * as AnalyzedMessage from "../../../midi/midi_tools/analyzed_message";
-import type { SysExAcceptedArray } from "../../../midi/types";
+import type { SysExAcceptedArray } from "../../../utils/types";
 import { MIDIControllers } from "../../../midi/enums";
 import {
     drumSetupReaches,

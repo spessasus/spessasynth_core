@@ -1,43 +1,5 @@
+import type { GSEqualizerParameter } from "../../../../../midi/parameters/gs_effects";
 import type { SynthesizerEffect } from "../../synthesizer_effect";
-
-/**
- * GS-compatible equalizer parameters.
- *
- * Also see {@link GSEqualizerProcessor} to see how to implement a custom GS-compatible equalizer processor.
- *
- * @group Synthesizer.GS Effects
- */
-export interface GSEqualizerParameter {
-    /**
-     * 0-1
-     * 200 Hz, 400 Hz
-     * This parameter sets the frequency of the low range shelf.
-     */
-    lowFrequency: number;
-
-    /**
-     * 52-76 (`0x34`-`0x4C`)
-     * -12 dB - 0 dB - +12 dB
-     * This parameter sets the amount of boost or cut for the low frequency range.
-     * 64 is 0 dB, each step is 1 dB.
-     */
-    lowGain: number;
-
-    /**
-     * 0-1
-     * 3 kHz, 6 kHz
-     * This parameter sets the frequency of the high range shelf.
-     */
-    highFrequency: number;
-
-    /**
-     * 52-76 (`0x34`-`0x4C`)
-     * -12 dB - 0 dB - +12 dB
-     * This parameter sets the amount of boost or cut for the high frequency range.
-     * 64 is 0 dB, each step is 1 dB.
-     */
-    highGain: number;
-}
 
 /**
  * The equalizer is a two-band (low and high) shelving equalizer which boosts or cuts specified frequency

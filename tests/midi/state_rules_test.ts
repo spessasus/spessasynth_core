@@ -72,8 +72,8 @@ import {
 import {
     getDefaultBank,
     requestsDrums
-} from "../../src/utils/bank_select_hacks";
-import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
+} from "../../src/midi/bank_select_hacks";
+import { CONTROLLER_TABLE_SIZE } from "../../src/midi/midi_constants";
 
 const GM_ON = [0x7e, 0x7f, 0x09, 0x01, 0xf7];
 const GM_OFF = [0x7e, 0x7f, 0x09, 0x02, 0xf7];

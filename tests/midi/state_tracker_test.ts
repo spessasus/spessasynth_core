@@ -19,7 +19,7 @@ import {
 } from "../../src/midi/midi_tools/state_tracker/midi_state_tracker";
 import { seekStopIndex } from "../../src/sequencer/seek";
 import { UserDrumSet } from "../../src/synthesizer/audio_engine/user_drum_set";
-import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
+import { CONTROLLER_TABLE_SIZE } from "../../src/midi/midi_constants";
 import {
     channelParameterId,
     PART_PARAMETER_COUNT,

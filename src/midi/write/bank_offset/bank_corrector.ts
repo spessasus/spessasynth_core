@@ -1,7 +1,7 @@
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
-import * as MIDIPatchTools from "../../../soundbank/basic_soundbank/midi_patch_tools";
+import * as BankSelectHacks from "../../bank_select_hacks";
+import * as MIDIPatchTools from "../../midi_patch_tools";
 import type { MIDIController } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";

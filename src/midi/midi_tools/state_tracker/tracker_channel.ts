@@ -36,8 +36,8 @@ import {
     PROGRAM_PARAMETER,
     RANDOM_PAN_PARAMETER
 } from "./part_parameters";
-import { GS_USER_DRUM_SET_PROGRAMS } from "../../../synthesizer/audio_engine/synth_constants";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../../midi_constants";
+import * as BankSelectHacks from "../../bank_select_hacks";
 
 /**
  * Routes a voice message to the parts that receive it, like the sequencer and the processor do.

@@ -6,8 +6,8 @@ import {
     MIDIMessageTypes
 } from "../midi/enums";
 import type { BasicPreset } from "../soundbank/basic_soundbank/basic_preset";
-import type { MIDIPatch } from "../soundbank/basic_soundbank/midi_patch";
-import * as MIDIPatchTools from "../soundbank/basic_soundbank/midi_patch_tools";
+import type { MIDIPatch } from "../midi/midi_patch";
+import * as MIDIPatchTools from "../midi/midi_patch_tools";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { SpessaLog } from "../utils/loggin";
 import { ConsoleColors, splitmix32 } from "../utils/other";
@@ -33,19 +33,16 @@ import {
 import { SoundBankManager } from "./audio_engine/sound_bank_manager";
 import {
     DEFAULT_SYNTH_METHOD_OPTIONS,
-    DEFAULT_SYNTH_MODE,
-    EMBEDDED_SOUND_BANK_ID,
-    MAX_MIDI_PORT
+    EMBEDDED_SOUND_BANK_ID
 } from "./audio_engine/synth_constants";
+import { DEFAULT_SYNTH_MODE, MAX_MIDI_PORT } from "../midi/midi_constants";
 import { Voice } from "./audio_engine/voice/voice";
 import { CachedVoice } from "./audio_engine/voice/voice_cache";
 
 import { MIDIMessage } from "../midi/midi_message";
-import type { SysExAcceptedArray, UserDrumSetParameter } from "../midi/types";
-import type {
-    MIDISystem,
-    PresetsWithKeyCombinations
-} from "../soundbank/types";
+import type { SysExAcceptedArray } from "../utils/types";
+import type { UserDrumSetParameter } from "../midi/types";
+import type { MIDISystem, PresetsWithKeyCombinations } from "../midi/types";
 import { DefaultGSChorus } from "./audio_engine/effects/gs/implementation/chorus";
 import { DefaultGSDelay } from "./audio_engine/effects/gs/implementation/delay";
 import { DefaultGSEqualizer } from "./audio_engine/effects/gs/implementation/equalizer";
@@ -53,7 +50,9 @@ import { DefaultGSInsertion } from "./audio_engine/effects/gs/implementation/ins
 import { DefaultGSReverb } from "./audio_engine/effects/gs/implementation/reverb";
 import {
     DEFAULT_GLOBAL_MIDI_PARAMETERS,
-    type GlobalMIDIParameter,
+    type GlobalMIDIParameter
+} from "../midi/parameters/global";
+import {
     lockMIDIParameterInternal,
     setMIDIParameterInternal
 } from "./audio_engine/parameters/midi";
@@ -71,8 +70,8 @@ import {
     getSynthesizerSnapshot,
     type SynthesizerSnapshot
 } from "./audio_engine/synthesizer_snapshot";
+import type { GSEqualizerParameter } from "../midi/parameters/gs_effects";
 import type {
-    GSEqualizerParameter,
     GSEqualizerProcessor,
     GSInsertionBlock,
     GSReverbProcessor
@@ -2121,7 +2120,7 @@ export class SpessaSynthProcessor {
             if (!resetSynth) {
                 // Only point the channel at the new preset object.
                 // No program change, so controllers, drum parameters and playing voices stay as they are
-                const preset = this.soundBankManager.getPreset(
+                const preset = this.soundBankManager.getPlayedPreset(
                     c.lookupPatch,
                     c.channelSystem,
                     isDefaultDrumPart(c.channel)
@@ -2149,7 +2148,7 @@ export class SpessaSynthProcessor {
 
     private getDefaultPresets() {
         // Override this to XG, to set the default preset to NOT be XG drums!
-        this.defaultPreset = this.soundBankManager.getPreset(
+        this.defaultPreset = this.soundBankManager.getPlayedPreset(
             {
                 bankLSB: 0,
                 bankMSB: 0,
@@ -2158,7 +2157,7 @@ export class SpessaSynthProcessor {
             },
             "xg"
         );
-        this.drumPreset = this.soundBankManager.getPreset(
+        this.drumPreset = this.soundBankManager.getPlayedPreset(
             {
                 bankLSB: 0,
                 bankMSB: 0,

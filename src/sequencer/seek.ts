@@ -1,5 +1,5 @@
 import { MIDIMessage } from "../midi/midi_message";
-import type { SysExAcceptedArray } from "../midi/types";
+import type { SysExAcceptedArray } from "../utils/types";
 import type * as AnalyzedMessage from "../midi/midi_tools/analyzed_message";
 import {
     MIDIStateTracker,

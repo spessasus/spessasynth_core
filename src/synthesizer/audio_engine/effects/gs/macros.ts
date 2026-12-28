@@ -4,7 +4,7 @@ import type {
     GSChorusParameter,
     GSDelayParameter,
     GSReverbParameter
-} from "./types";
+} from "../../../../midi/parameters/gs_effects";
 import { SpessaLog } from "../../../../utils/loggin";
 
 /**

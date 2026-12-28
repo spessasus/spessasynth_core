@@ -1,4 +1,4 @@
-import type { ModulatorSourceIndex, SF2Channel } from "../types";
+import type { ModulatorSourceIndex, SF2Channel, SF2Voice } from "../types";
 import {
     ModulatorControllerSources,
     type ModulatorCurveType,
@@ -10,7 +10,6 @@ import {
 } from "../../utils/byte_functions/bit_mask";
 import { ModulatorCurve } from "./modulator_curve";
 import { CustomCurve, type CustomCurveUser } from "./custom_curve";
-import type { Voice } from "../../synthesizer/audio_engine/voice/voice";
 import { type MIDIController, MIDIControllers } from "../../midi/enums";
 
 /**
@@ -222,7 +221,7 @@ export class ModulatorSource {
      * @param voice The voice to get the data for.
      * @internal
      */
-    public getValue(channel: SF2Channel, pitchWheel: number, voice: Voice) {
+    public getValue(channel: SF2Channel, pitchWheel: number, voice: SF2Voice) {
         // A 7-bit or a 14-bit value (SFe 4.0, section 7.2)
         let value;
         let is14Bit = false;

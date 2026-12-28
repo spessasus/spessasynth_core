@@ -1,17 +1,11 @@
 import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
-import { GS_USER_DRUM_SET_PROGRAMS } from "../../synthesizer/audio_engine/synth_constants";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../midi_constants";
 import type { BasicMIDI } from "../basic_midi";
 import { MIDIMessageTypes } from "../enums";
 import { isNoteOn } from "../midi_message";
-import type {
-    MIDISystem,
-    PresetsWithKeyCombinations
-} from "../../soundbank/types";
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../../soundbank/basic_soundbank/midi_patch";
+import type { MIDISystem, PresetsWithKeyCombinations } from "../types";
+import type { MIDIPatch, MIDIPatchFull } from "../midi_patch";
 import type { CallableSoundBank, UserDrumSetParameter } from "../types";
 import * as DrumParameterUtils from "../drum_parameter_utils";
 import { MIDIStateTracker } from "./state_tracker/midi_state_tracker";

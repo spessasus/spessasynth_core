@@ -2,8 +2,6 @@ import type { Modulator } from "./basic_soundbank/modulator";
 import type { BasicSample } from "./basic_soundbank/basic_sample";
 import type { MIDIController } from "../midi/enums";
 import type { ModulatorControllerSource } from "./enums";
-import type { WAVFourCC } from "../utils/riff_chunk";
-import type { MIDIPatchFull } from "./basic_soundbank/midi_patch";
 
 /**
  * Represents a channel in an SF2-compatible synthesizer.
@@ -49,6 +47,27 @@ export interface SF2Channel {
 }
 
 /**
+ * Represents a voice in an SF2-compatible synthesizer, with what the {@link Modulator}s read from it.
+ * @internal
+ */
+export interface SF2Voice {
+    /**
+     * The MIDI note that started the voice.
+     */
+    midiNote: number;
+
+    /**
+     * The note the voice plays, after the key shift.
+     */
+    targetKey: number;
+
+    /**
+     * The velocity the voice plays with.
+     */
+    velocity: number;
+}
+
+/**
  * Represents an SF2 version number.
  *
  * @group Sound Banks.Info
@@ -63,89 +82,6 @@ export interface SF2VersionTag {
      */
     minor: number;
 }
-
-/**
- * RIFF Four Character Codes found in all sound bank formats.
- *
- * @group Utilities.FourCC
- */
-export type GenericBankInfoFourCC =
-    "INAM" | "ICRD" | "IENG" | "IPRD" | "ICOP" | "ICMT" | "ISFT";
-
-/**
- * RIFF Four Character Codes found in SF2 INFO chunk.
- *
- * @group Utilities.FourCC
- */
-export type SF2InfoFourCC =
-    | GenericBankInfoFourCC
-    | "ifil"
-    | "isng"
-    | "irom"
-    | "iver"
-    | "DMOD"
-    | "LIST"
-    | "CURV"
-    | "XMOD";
-
-/**
- * RIFF Four Character Codes found in the SF2 structure.
- *
- * @group Utilities.FourCC
- */
-export type SF2ChunkFourCC =
-    | "pdta"
-    | "xdta"
-    | "sdta"
-    | "smpl"
-    | "sm24"
-    | "phdr"
-    | "pbag"
-    | "pmod"
-    | "pgen"
-    | "inst"
-    | "ibag"
-    | "imod"
-    | "igen"
-    | "shdr";
-
-/**
- * RIFF Four Character Codes found in the DLS INFO chunk.
- *
- * @group Utilities.FourCC
- */
-export type DLSInfoFourCC = GenericBankInfoFourCC | "ISBJ";
-
-/**
- * RIFF Four Character Codes found in the DLS structure.
- *
- * @group Utilities.FourCC
- */
-export type DLSChunkFourCC =
-    | WAVFourCC
-    | "DLS "
-    | "dlid"
-    | "cdl "
-    | "ptbl"
-    | "vers"
-    | "colh"
-    | "wvpl"
-    | "wsmp"
-    | "data"
-    | "lart"
-    | "lar2"
-    | "art2"
-    | "art1"
-    | "lrgn"
-    | "rgnh"
-    | "wlnk"
-    | "lins"
-    | "ins "
-    | "insh"
-    | "rgn "
-    | "rgn2"
-    // Proprietary MobileBAE instrument aliasing chunk
-    | "pgal";
 
 /**
  * Metadata object representing information associated with a {@link BasicSoundBank}.
@@ -366,47 +302,6 @@ export interface SFeWriteOptions extends SoundBankWriteOptions {
      */
     rf64: boolean;
 }
-
-/**
- * A simple range interface.
- *
- * @group Sound Banks.Zones
- */
-export interface GenericRange {
-    /**
-     * The minimum value.
-     */
-    min: number;
-    /**
-     * The maximum value.
-     */
-
-    max: number;
-}
-
-/**
- * - Key - the preset.
- * - Value - A Map:
- *   - Key: The MIDI note number.
- *   - Value: A set of all velocities this key was pressed with.
- *
- * @group Sound Banks
- */
-export type PresetsWithKeyCombinations<T extends MIDIPatchFull> = Map<
-    T,
-    Map<number, Set<number>>
->;
-/**
- * One of the General MIDI systems.
- *
- * > **Tip**
- * >
- * > Consider reading the [MIDI Implementation](../../docs/extra/midi-implementation.md)
- * to learn more about these systems.
- *
- * @group MIDI.Protocol
- */
-export type MIDISystem = "gm" | "gm2" | "gs" | "xg";
 
 /**
  * The data of a sample as a file stores it.

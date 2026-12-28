@@ -1,15 +1,12 @@
 import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIMessage } from "../../midi_message";
-import type { MIDISystem } from "../../../soundbank/types";
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../../../soundbank/basic_soundbank/midi_patch";
+import type { MIDISystem } from "../../types";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi_patch";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { MIDIMessageTypes } from "../../enums";
 import { PortTracker } from "../port_tracker";
 import { fillWithDefaults } from "../../../utils/fill_with_defaults";
-import { DEFAULT_SYNTH_MODE } from "../../../synthesizer/audio_engine/synth_constants";
+import { DEFAULT_SYNTH_MODE } from "../../midi_constants";
 import { buildReceiveTable } from "./receive_rules";
 import { drumSetupReaches } from "./part_rules";
 import type { SysExAction } from "./system_rules";

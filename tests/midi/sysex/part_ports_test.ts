@@ -4,7 +4,7 @@
 // An XG part number counts from port A of the group of 4 ports.
 import { describe, expect, test } from "vitest";
 import { MIDIControllers, MIDIUtils, SpessaLog } from "../../../src";
-import type { MIDISystem } from "../../../src/soundbank/types";
+import type { MIDISystem } from "../../../src/midi/types";
 import { describeMessage } from "../../utils/describe_message";
 
 SpessaLog.setLogLevel(false, false, false);

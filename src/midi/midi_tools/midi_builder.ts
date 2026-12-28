@@ -8,7 +8,8 @@ import {
     MIDIMessageTypes
 } from "../enums";
 import { MIDITrack } from "../midi_track";
-import type { MIDIFormat, SysExAcceptedArray } from "../types";
+import type { MIDIFormat } from "../types";
+import type { SysExAcceptedArray } from "../../utils/types";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 
 /**

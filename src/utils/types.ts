@@ -1,3 +1,5 @@
+import type { WAVFourCC } from "./riff_chunk";
+
 /**
  * The formats {@link AudioFiles.writeWAV} can write.
  * - `u8` - unsigned 8-bit integers
@@ -127,3 +129,144 @@ export interface WaveMetadata {
      */
     genre: string;
 }
+
+/**
+ * RIFF Four Character Codes found in all sound bank formats.
+ *
+ * @group Utilities.FourCC
+ */
+export type GenericBankInfoFourCC =
+    "INAM" | "ICRD" | "IENG" | "IPRD" | "ICOP" | "ICMT" | "ISFT";
+/**
+ * RIFF Four Character Codes found in SF2 INFO chunk.
+ *
+ * @group Utilities.FourCC
+ */
+export type SF2InfoFourCC =
+    | GenericBankInfoFourCC
+    | "ifil"
+    | "isng"
+    | "irom"
+    | "iver"
+    | "DMOD"
+    | "LIST"
+    | "CURV"
+    | "XMOD";
+/**
+ * RIFF Four Character Codes found in the SF2 structure.
+ *
+ * @group Utilities.FourCC
+ */
+export type SF2ChunkFourCC =
+    | "pdta"
+    | "xdta"
+    | "sdta"
+    | "smpl"
+    | "sm24"
+    | "phdr"
+    | "pbag"
+    | "pmod"
+    | "pgen"
+    | "inst"
+    | "ibag"
+    | "imod"
+    | "igen"
+    | "shdr";
+/**
+ * RIFF Four Character Codes found in the DLS INFO chunk.
+ *
+ * @group Utilities.FourCC
+ */
+export type DLSInfoFourCC = GenericBankInfoFourCC | "ISBJ";
+/**
+ * RIFF Four Character Codes found in the DLS structure.
+ *
+ * @group Utilities.FourCC
+ */
+export type DLSChunkFourCC =
+    | WAVFourCC
+    | "DLS "
+    | "dlid"
+    | "cdl "
+    | "ptbl"
+    | "vers"
+    | "colh"
+    | "wvpl"
+    | "wsmp"
+    | "data"
+    | "lart"
+    | "lar2"
+    | "art2"
+    | "art1"
+    | "lrgn"
+    | "rgnh"
+    | "wlnk"
+    | "lins"
+    | "ins "
+    | "insh"
+    | "rgn "
+    | "rgn2"
+    // Proprietary MobileBAE instrument aliasing chunk
+    | "pgal";
+/**
+ * A simple range interface.
+ *
+ * @group Sound Banks.Zones
+ */
+export interface GenericRange {
+    /**
+     * The minimum value.
+     */
+    min: number;
+    /**
+     * The maximum value.
+     */
+
+    max: number;
+}
+
+/**
+ * RIFF Four Character Codes found in the RMIDI INFO chunk.
+ *
+ * @group Utilities.FourCC
+ */
+export type RMIDInfoFourCC =
+    // Name
+    | "INAM"
+    // Album
+    | "IPRD"
+    // Album two
+    | "IALB"
+    // Artist
+    | "IART"
+    // Genre
+    | "IGNR"
+    // Picture
+    | "IPIC"
+    // Copyright
+    | "ICOP"
+    // Creation date
+    | "ICRD"
+    // Creation date (old spessasynth)
+    | "ICRT"
+    // Comment
+    | "ICMT"
+    // Engineer
+    | "IENG"
+    // Software
+    | "ISFT"
+    // Subject
+    | "ISBJ"
+    // Info encoding
+    | "IENC"
+    // MIDI encoding
+    | "MENC"
+    // Bank offset
+    | "DBNK";
+/**
+ * An array-like type that can hold System Exclusive message data.
+ *
+ * @group MIDI.Protocol
+ */
+export type SysExAcceptedArray =
+    number[] | Uint8Array | Int8Array | Uint8ClampedArray;

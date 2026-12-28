@@ -1,4 +1,4 @@
-import { MIDI_DRUM_CHANNEL } from "../../synthesizer/audio_engine/synth_constants";
+import { MIDI_DRUM_CHANNEL } from "../midi_constants";
 import type { BasicMIDI } from "../basic_midi";
 import { MIDIMessageTypes } from "../enums";
 import type { NoteTime } from "../types";

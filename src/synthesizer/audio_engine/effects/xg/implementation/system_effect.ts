@@ -1,8 +1,6 @@
 import { DefaultXGEffect } from "./effect";
-import type {
-    XGSystemEffectBlock,
-    XGSystemEffectBlockSnapshot
-} from "../interface/xg_system_effect_block";
+import type { XGSystemEffectBlock } from "../interface/xg_system_effect_block";
+import type { XGSystemEffectBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 
 const MIN_PAN = 1;
 const MAX_PAN = 127;

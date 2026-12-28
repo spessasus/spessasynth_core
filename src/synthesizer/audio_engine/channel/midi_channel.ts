@@ -1,13 +1,14 @@
 import { GSInsertionControlSources } from "../../enums";
-import { DEFAULT_DRUM_REVERB, resetChannelInternal, resetRP15 } from "./reset";
+import { DEFAULT_DRUM_REVERB } from "../../../midi/midi_constants";
+import { resetChannelInternal, resetRP15 } from "./reset";
 import { renderVoice, VoiceSendBuffer } from "./render_voice";
 import { controllerChange } from "./controller_change";
 import { dataEntry } from "./data_entry";
 import { noteOn } from "./note_on";
 import { noteOff } from "./note_off";
 import { programChange } from "./program_change";
+import { CONTROLLER_TABLE_SIZE } from "../../../midi/midi_constants";
 import {
-    CONTROLLER_TABLE_SIZE,
     GENERATOR_OVERRIDE_NO_CHANGE_VALUE,
     SPESSASYNTH_GAIN_FACTOR
 } from "../synth_constants";
@@ -42,8 +43,8 @@ import {
 } from "../../../soundbank/basic_soundbank/generator_types";
 import type { SpessaSynthProcessor } from "../../processor";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
-import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
-import * as BankSelectHacks from "../../../utils/bank_select_hacks";
+import type { MIDIPatch } from "../../../midi/midi_patch";
+import * as BankSelectHacks from "../../../midi/bank_select_hacks";
 import {
     applySnapshot,
     type ChannelSnapshot,
@@ -52,7 +53,9 @@ import {
 import type { ChannelGenerators } from "./awe32_nrpn";
 import {
     type ChannelMIDIParameter,
-    DEFAULT_CHANNEL_MIDI_PARAMETERS,
+    DEFAULT_CHANNEL_MIDI_PARAMETERS
+} from "../../../midi/parameters/channel";
+import {
     lockMIDIParameterInternal,
     setMIDIParameterInternal
 } from "./parameters/midi";
@@ -61,7 +64,7 @@ import {
     DEFAULT_CHANNEL_SYSTEM_PARAMETERS,
     setSystemParameterInternal
 } from "./parameters/system";
-import type { MIDISystem } from "../../../soundbank/types";
+import type { MIDISystem } from "../../../midi/types";
 import { type MIDIController, MIDIControllers } from "../../../midi/enums";
 
 import type { SynthesizerPatch } from "../../types";
