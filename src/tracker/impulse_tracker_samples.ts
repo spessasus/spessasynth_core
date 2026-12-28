@@ -314,16 +314,7 @@ export function readImpulseTrackerSample(
         }
         end = position;
     } else if (!is16Bit && conversion === CONVERSION_ADPCM) {
-        channels.push(
-            decodeADPCM(
-                binary,
-                dataOffset,
-                Math.max(
-                    0,
-                    Math.min(length, (binary.length - dataOffset - 16) * 2)
-                )
-            )
-        );
+        channels.push(decodeADPCM(binary, dataOffset, length));
         end = dataOffset + 16 + Math.ceil(length / 2);
     } else {
         // Stereo samples store the left channel first, then the right

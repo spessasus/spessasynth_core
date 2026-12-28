@@ -122,6 +122,24 @@ describe("the file", () => {
         const data = { flags: 6, bytes: [2, 0x80, 4, 0x80, 4, 0x80, 8, 0x80] };
         expect(pointsOf({ data, loop: [0, 0] }).points).toEqual([3, 6]);
     });
+
+    // OpenMPT: a table with 16 differences, then two numbers of its entries in each byte, the low one first
+    test("can have packed samples from ModPlug", () => {
+        const table = [0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1];
+        const data = {
+            flags: 0,
+            bytes: [...table.map((d) => d & 0xff), 0xf3, 0x02],
+            packed: true
+        };
+        expect(pointsOf({ data, length: 3 })).toEqual({
+            points: [3 * 256, 2 * 256, 4 * 256],
+            loop: [0, 3]
+        });
+        // Without the last byte and what fills it up to 16
+        const file = s3mFile([["C-4 01"]], { samples: [{ data, length: 3 }] });
+        const { samples } = playModule(file.slice(0, -15));
+        expect(samples.get("Sample 1")!.getAudioData()).toHaveLength(2);
+    });
 });
 
 describe("notes", () => {

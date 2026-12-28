@@ -141,16 +141,17 @@ function decodeDeltaPCM(
  * @param binary The file data.
  * @param offset The offset of the sample data.
  * @param length The number of sample points.
- * @returns The decoded sample data.
+ * @returns The decoded sample data, shorter if the file ends before.
  */
 export function decodeADPCM(
     binary: IndexedByteArray,
     offset: number,
     length: number
 ) {
-    const data = new Float32Array(length);
+    const available = (binary.length - offset - ADPCM_TABLE_SIZE) * 2;
+    const data = new Float32Array(Math.max(0, Math.min(length, available)));
     let value = 0;
-    for (let n = 0; n < length; n++) {
+    for (let n = 0; n < data.length; n++) {
         const byte = binary[offset + ADPCM_TABLE_SIZE + (n >> 1)];
         // The low nibble comes first
         const index = n & 1 ? byte >> 4 : byte & 0x0f;
@@ -410,17 +411,7 @@ export class FastTrackerModule extends ProTrackerModule {
                 );
                 let data;
                 if (header.isADPCM) {
-                    data = decodeADPCM(
-                        binary,
-                        offset,
-                        Math.max(
-                            0,
-                            Math.min(
-                                header.frames,
-                                (available - ADPCM_TABLE_SIZE) * 2
-                            )
-                        )
-                    );
+                    data = decodeADPCM(binary, offset, header.frames);
                 } else {
                     const bytesPerSample = header.is16Bit ? 2 : 1;
                     const length = Math.min(

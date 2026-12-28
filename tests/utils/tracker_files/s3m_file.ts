@@ -16,8 +16,9 @@ interface S3MSample {
     loop?: [number, number];
     /**
      * Sample data in another format, with its flags: 2 for stereo and 4 for 16 bits.
+     * The length is only needed for packed data.
      */
-    data?: { flags: number; bytes: number[] };
+    data?: { flags: number; bytes: number[]; packed?: boolean };
     /**
      * An instrument for the AdLib chip instead of a sample.
      */
@@ -154,9 +155,10 @@ export function s3mFile(
             )
         ]),
         ...samples.flatMap((sample, i) => {
-            const bytes = sample.data?.bytes.length ?? sample.length ?? 64;
+            const bytes = sample.data?.bytes.length ?? 64;
             const sampleFlags = sample.data?.flags ?? 0;
             const length =
+                sample.length ??
                 bytes / (sampleFlags & 2 ? 2 : 1) / (sampleFlags & 4 ? 2 : 1);
             const { loop = [0, length] } = sample;
             return [
@@ -169,7 +171,7 @@ export function s3mFile(
                 ...long(loop[1]),
                 sample.volume ?? 64,
                 0,
-                0,
+                sample.data?.packed ? 4 : 0,
                 sampleFlags | (loop[1] > 0 ? 1 : 0),
                 ...long(sample.c2Speed ?? 8363),
                 ...new Array<number>(12).fill(0),

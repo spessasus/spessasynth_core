@@ -11,6 +11,7 @@ import {
     TrackerModule
 } from "./tracker_module";
 import type { TrackerChannel } from "./tracker_channel";
+import { decodeADPCM } from "./fasttracker";
 import {
     NOTE_CUT,
     NOTE_MAX,
@@ -58,6 +59,11 @@ const ScreamTrackerExtendedEffects = {
     noteDelay: 0xd,
     patternDelay: 0xe
 } as const;
+
+/**
+ * The packing of samples that ModPlug compressed with its 4-bit ADPCM.
+ */
+const PACKING_ADPCM = 4;
 
 /**
  * The effects that share a single parameter memory in Scream Tracker 3.
@@ -201,10 +207,6 @@ export class ScreamTrackerModule extends TrackerModule {
                 }
                 continue;
             }
-            if (binary[offset + 30] !== 0) {
-                SpessaLog.warn(`Packed sample "${name}" is not supported.`);
-                continue;
-            }
             const dataOffset =
                 ((binary[offset + 13] << 16) |
                     readLittleEndian(binary, 2, offset + 14)) *
@@ -212,45 +214,55 @@ export class ScreamTrackerModule extends TrackerModule {
             const sampleFlags = binary[offset + 31];
             const is16Bit = (sampleFlags & 4) !== 0;
             const isStereo = (sampleFlags & 2) !== 0;
-            const bytesPerSample = is16Bit ? 2 : 1;
-            const length = Math.max(
-                0,
-                Math.min(
-                    readLittleEndian(binary, 4, offset + 16),
-                    Math.floor(
-                        (binary.length - dataOffset) /
-                            bytesPerSample /
-                            (isStereo ? 2 : 1)
+            const storedLength = readLittleEndian(binary, 4, offset + 16);
+            const packing = binary[offset + 30];
+            let data;
+            if (packing === PACKING_ADPCM && !is16Bit && !isStereo) {
+                data = decodeADPCM(binary, dataOffset, storedLength);
+            } else if (packing === 0) {
+                const bytesPerSample = is16Bit ? 2 : 1;
+                const length = Math.max(
+                    0,
+                    Math.min(
+                        storedLength,
+                        Math.floor(
+                            (binary.length - dataOffset) /
+                                bytesPerSample /
+                                (isStereo ? 2 : 1)
+                        )
                     )
-                )
-            );
-            const data = new Float32Array(length);
-            for (let s = 0; s < length; s++) {
-                // Stereo samples store the left channel first, then the right
-                const left = readSamplePoint(
-                    binary,
-                    dataOffset,
-                    s,
-                    is16Bit,
-                    signedSamples
                 );
-                data[s] = isStereo
-                    ? (left +
-                          readSamplePoint(
-                              binary,
-                              dataOffset,
-                              s + length,
-                              is16Bit,
-                              signedSamples
-                          )) /
-                      2
-                    : left;
+                data = new Float32Array(length);
+                for (let s = 0; s < length; s++) {
+                    // Stereo samples store the left channel first, then the right
+                    const left = readSamplePoint(
+                        binary,
+                        dataOffset,
+                        s,
+                        is16Bit,
+                        signedSamples
+                    );
+                    data[s] = isStereo
+                        ? (left +
+                              readSamplePoint(
+                                  binary,
+                                  dataOffset,
+                                  s + length,
+                                  is16Bit,
+                                  signedSamples
+                              )) /
+                          2
+                        : left;
+                }
+            } else {
+                SpessaLog.warn(`Packed sample "${name}" is not supported.`);
+                continue;
             }
             const sample = this.samples[i];
             sample.data = data;
             const loopStart = readLittleEndian(binary, 4, offset + 20);
             const loopEnd = Math.min(
-                length,
+                data.length,
                 readLittleEndian(binary, 4, offset + 24)
             );
             if (!(sampleFlags & 1 && loopStart < loopEnd)) {
