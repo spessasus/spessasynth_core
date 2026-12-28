@@ -2002,7 +2002,8 @@ function analyzeGM(
                     syx[4] !== 0x01 || // Slot Path Length
                     syx[5] !== 0x01 || // Parameter ID Width
                     syx[6] !== 0x01 || // Value Width
-                    syx[7] !== 0x01 // Slot Path MSB
+                    syx[7] !== 0x01 || // Slot Path MSB
+                    !(syx[10] <= 0x7f) // No value in a message that is cut off
                 ) {
                     return unrecognized(syx);
                 }

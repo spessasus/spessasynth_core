@@ -1,7 +1,7 @@
-// Assertion tests for GS and XG parameter messages that are cut off or end in a wrong way.
+// Assertion tests for GS, XG and GM2 parameter messages that are cut off or end in a wrong way.
 import { describe, expect, test } from "vitest";
 import { MIDIUtils } from "../../../src";
-import { GS_RESET, XG_ON } from "../../utils/midi_file";
+import { GM2_ON, GS_RESET, XG_ON } from "../../utils/midi_file";
 import { synthWith } from "../../utils/render_bank";
 
 const KEY = 36;
@@ -10,6 +10,8 @@ const XG = [0x43, 0x10, 0x4c];
 const GS_DRUM_LEVEL = [...GS, 0x41, 0x02];
 const GS_USER_DRUM_LEVEL = [...GS, 0x21, 0x02];
 const XG_DRUM = [...XG, 0x30];
+// Global Parameter Control, up to the first byte of the slot
+const GM2_EFFECT = [0x7f, 0x7f, 0x04, 0x05, 0x01, 0x01, 0x01, 0x01];
 const XG_MASTER_VOLUME = [0x00, 0x00, 0x04];
 
 // The missing bytes would be read as F7 or from another place, and the synthesizer only has 128 keys
@@ -25,6 +27,13 @@ describe("a message is ignored:", () => {
         ],
         ["GS user drum set, no key", GS_RESET, GS_USER_DRUM_LEVEL],
         ["GS user drum set, no value", GS_RESET, [...GS_USER_DRUM_LEVEL, KEY]],
+        ["GS reverb macro, no value", GS_RESET, [...GS, 0x40, 0x01, 0x30]],
+        ["GS chorus macro, no value", GS_RESET, [...GS, 0x40, 0x01, 0x38]],
+        ["GS delay macro, no value", GS_RESET, [...GS, 0x40, 0x01, 0x50]],
+        ["GM2 reverb type, no value", GM2_ON, [...GM2_EFFECT, 0x01, 0x00]],
+        ["GM2 reverb time, no value", GM2_ON, [...GM2_EFFECT, 0x01, 0x01]],
+        ["GM2 chorus type, no value", GM2_ON, [...GM2_EFFECT, 0x02, 0x00]],
+        ["GM2 chorus rate, no value", GM2_ON, [...GM2_EFFECT, 0x02, 0x01]],
         ["XG drum setup, key 128", XG_ON, [...XG_DRUM, 128, 0x02, 100]],
         ["XG drum setup, no value", XG_ON, [...XG_DRUM, KEY, 0x02]],
         ["XG master volume, no value", XG_ON, [...XG, ...XG_MASTER_VOLUME]],
