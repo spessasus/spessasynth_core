@@ -3,10 +3,11 @@ import { describe, expect, test } from "vitest";
 import {
     MIDIControllers,
     MIDIUtils,
-    type SpessaSynthProcessor
+    type SpessaSynthProcessor,
+    SpessaSynthSequencer
 } from "../../src";
 import { bankOfPatches } from "../utils/bank_of_patches";
-import { GM2_ON, GS_RESET, XG_ON } from "../utils/midi_file";
+import { addNote, GM2_ON, GS_RESET, midiFile, XG_ON } from "../utils/midi_file";
 import { synthWith } from "../utils/render_bank";
 
 const { bankSelect, bankSelectLSB, dataEntryMSB } = MIDIControllers;
@@ -134,5 +135,59 @@ describe.each(STATES)("a snapshot with %s", (_, steps) => {
         // It goes through postMessage in the browser
         synth.applySnapshot(structuredClone(snapshot));
         expect(synth.getSnapshot()).toEqual(snapshot);
+    });
+});
+
+// Rendering a song to a file applies the snapshot, changes some settings and then loads the song
+describe("a song with its own sound bank, loaded after a snapshot", () => {
+    const ownBank = bankOfPatches(
+        [
+            [0, 0, 0, false],
+            [0, 0, 5, false]
+        ],
+        "own "
+    );
+    const song = midiFile([0], (m) => {
+        addNote(m, 0, 480, 1, 0);
+    });
+    song.embeddedSoundBank = ownBank.writeSF2();
+
+    function loadSong(synth: SpessaSynthProcessor) {
+        new SpessaSynthSequencer(synth).loadNewSongList([song]);
+    }
+
+    test("keeps the settings changed since", () => {
+        const synth = synthWith(bank);
+        synth.applySnapshot(synthWith(bank).getSnapshot());
+        synth.setSystemParameter("autoAllocateVoices", true);
+        synth.setSystemParameter("gain", 0.5);
+        loadSong(synth);
+        expect(synth.systemParameters).toMatchObject({
+            autoAllocateVoices: true,
+            gain: 0.5
+        });
+    });
+
+    test("gives a locked channel its preset of that bank", () => {
+        const playing = synthWith(bank);
+        loadSong(playing);
+        playing.programChange(0, 5);
+        playing.midiChannels[0].setSystemParameter("presetLock", true);
+        const synth = synthWith(bank);
+        synth.applySnapshot(playing.getSnapshot());
+        expect(synth.midiChannels[0].preset?.name).toBe("0:0:0");
+        loadSong(synth);
+        expect(synth.midiChannels[0].preset?.name).toBe("own 0:0:5");
+    });
+
+    test("gives a locked channel its preset back after a song without that bank", () => {
+        const synth = synthWith(bank);
+        loadSong(synth);
+        synth.programChange(0, 5);
+        synth.midiChannels[0].setSystemParameter("presetLock", true);
+        synth.clearEmbeddedSoundBank();
+        expect(synth.midiChannels[0].preset?.name).toBe("0:0:0");
+        loadSong(synth);
+        expect(synth.midiChannels[0].preset?.name).toBe("own 0:0:5");
     });
 });

@@ -629,10 +629,6 @@ export class SpessaSynthProcessor {
      * The time of a single sample, in seconds.
      */
     private readonly sampleTime: number;
-    /**
-     * For applying the snapshot after an override sound bank too.
-     */
-    private savedSnapshot?: SynthesizerSnapshot;
 
     /**
      * Initializes a new MIDI Synthesizer engine.
@@ -1164,7 +1160,6 @@ export class SpessaSynthProcessor {
      * @param snapshot The snapshot to apply.
      */
     public applySnapshot(snapshot: SynthesizerSnapshot) {
-        this.savedSnapshot = snapshot;
         applySnapshot.call(this, snapshot);
         // Don't reset here, I don't know why I put a reset here previously.
     }
@@ -1199,11 +1194,6 @@ export class SpessaSynthProcessor {
         );
         order.unshift(EMBEDDED_SOUND_BANK_ID);
         this.soundBankManager.priorityOrder = order;
-
-        // Apply snapshot again if applicable
-        if (this.savedSnapshot !== undefined) {
-            this.applySnapshot(this.savedSnapshot);
-        }
         SpessaLog.info(
             `%cEmbedded sound bank set at offset %c${offset}`,
             ConsoleColors.recognized,
@@ -2666,13 +2656,15 @@ export class SpessaSynthProcessor {
         this.getDefaultPresets();
         for (const c of this.midiChannels) {
             const lock = c.systemParameters.presetLock;
-            // A locked channel keeps its preset and the system it was locked in.
+            // A locked channel keeps its patch and the system it was locked in.
             // A program change would look up the MIDI patch in the current system,
-            // Which can turn a locked drum kit melodic
+            // Which can turn a locked drum kit melodic.
+            // We look up the patch it asked for, because the preset it got may only be a replacement for a missing one
             if (lock && c.preset) {
                 const preset = this.soundBankManager.getPreset(
-                    c.preset,
-                    c.lockedSystem
+                    c.lookupPatch,
+                    c.lockedSystem,
+                    isDefaultDrumPart(c.channel)
                 );
                 if (preset) {
                     c.preset = preset;
