@@ -45,7 +45,7 @@ jobs:
             matrix:
                 include:
                     - name: midi
-                      folders: tests/midi
+                      folders: tests/midi tests/tracker
                     - name: soundbank
                       folders: tests/soundbank tests/utils
                     - name: synth

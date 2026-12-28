@@ -6,6 +6,7 @@
 - `sequencer` - playback, seeking, loops, ports and the song list.
 - `soundbank` - reading, writing and converting SFe, SoundFont and DLS files.
 - `synth` - what the synthesizer does with its messages. `sfe` has the rules of the SFe specification and `xg_effects` all XG effect types.
+- `tracker` - how MOD, S3M, XM and IT modules become a MIDI song with a sound bank. The expected values come from the documents of the formats, and from OpenMPT where they aren't clear.
 - `sound` - songs that play one feature each, see [Sound tests](#sound-tests).
 - `utils` - what several tests use, with tests of its own.
 - `needs_files` - scripts to run by hand with your own MIDI files and sound banks, see [its README](needs_files/README.md).
@@ -41,6 +42,7 @@ A new folder next to them has to be added in `vitest.config.js` and in `.github/
 - `read_back.ts` and `sf2_file.ts` - write a sound bank and read it again, or look at the bytes of the file.
 - `modulators.ts` - short ways to make modulators.
 - `encode_vorbis.ts` and `it_file_builder.ts` - Ogg Vorbis samples and Impulse Tracker files.
+- `tracker_files` - a builder for each module format, and `playModule`, which reads the sample, pitch, volume and pan of every tick back from the converted song.
 - `describe_message.ts` - MIDI messages as text, so a failed test can be read.
 - `warnings_of.ts` - the warnings that some code logs.
 - `computing_time.ts` - for checks with a time limit. It doesn't count the time in which other programs run.

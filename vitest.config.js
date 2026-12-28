@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
     test: {
         include: [
-            "tests/{midi,sequencer,soundbank,synth,utils,sound}/**/*_test.ts"
+            "tests/{midi,sequencer,soundbank,synth,tracker,utils,sound}/**/*_test.ts"
         ],
         setupFiles: ["tests/utils/matchers.ts"],
         // Rendering is heavy, this keeps a laptop usable
