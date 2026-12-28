@@ -190,8 +190,8 @@ function applyAnalyzed(
         case "GS Reverb Param": {
             if (system.gsReverbLock) return;
             if (message.parameter === "macro") {
-                // The event is fired in setReverbMacro
-                this.setReverbMacro(message.value);
+                // The macro sends its own events
+                this.setGSMacro("gsReverb", message.value);
                 return;
             }
             this.gsReverbProcessor[message.parameter] = message.value;
@@ -206,7 +206,7 @@ function applyAnalyzed(
         case "GS Chorus Param": {
             if (system.gsChorusLock) return;
             if (message.parameter === "macro") {
-                this.setChorusMacro(message.value);
+                this.setGSMacro("gsChorus", message.value);
                 return;
             }
             this.gsChorusProcessor[message.parameter] = message.value;
@@ -223,7 +223,7 @@ function applyAnalyzed(
         case "GS Delay Param": {
             if (system.gsDelayLock) return;
             if (message.parameter === "macro") {
-                this.setDelayMacro(message.value);
+                this.setGSMacro("gsDelay", message.value);
                 return;
             }
             this.gsDelayProcessor[message.parameter] = message.value;

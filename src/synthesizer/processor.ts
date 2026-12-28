@@ -54,7 +54,7 @@ import {
     lockMIDIParameterInternal,
     setMIDIParameterInternal
 } from "./audio_engine/parameters/midi";
-import type { UserDrumSetChangeEvent } from "./events";
+import type { UserDrumSetChangeEvent, EffectChangeEvent } from "./events";
 import { applySysExInternal } from "./audio_engine/system_exclusive/apply_sysex";
 import { analyzeSysEx } from "../midi/midi_tools/midi_utils";
 import { sysExAction } from "../midi/midi_tools/state_tracker/system_rules";
@@ -69,12 +69,9 @@ import {
     type SynthesizerSnapshot
 } from "./audio_engine/synthesizer_snapshot";
 import type {
-    GSChorusParameter,
-    GSDelayParameter,
     GSEqualizerParameter,
     GSEqualizerProcessor,
     GSInsertionBlock,
-    GSReverbParameter,
     GSReverbProcessor
 } from "./audio_engine/effects/gs/types";
 import type { XGVariationBlock } from "./audio_engine/effects/xg/interface/xg_variation_block";
@@ -87,6 +84,7 @@ import { DefaultXGVariation } from "./audio_engine/effects/xg/implementation/var
 import { DefaultXGInsertion } from "./audio_engine/effects/xg/implementation/insertion";
 import { DecodedSampleCache } from "./audio_engine/decoded_sample_cache";
 import { reportPreset } from "./audio_engine/channel/program_change";
+import { setGSMacroInternal } from "./audio_engine/effects/gs/macros";
 import { receiversOfInternal } from "./audio_engine/receivers";
 
 /**
@@ -104,32 +102,6 @@ type CachedVoiceList = CachedVoice[];
 const XG_INSERTION_COUNT = 4;
 
 /**
- * The GS reverb parameters set by the reverb macro.
- */
-const GS_REVERB_MACRO_PARAMETERS: (keyof GSReverbParameter)[] = [
-    "character",
-    "preLowpass",
-    "level",
-    "time",
-    "delayFeedback",
-    "preDelayTime"
-];
-
-/**
- * The GS chorus parameters set by the chorus macro.
- */
-const GS_CHORUS_MACRO_PARAMETERS: (keyof GSChorusParameter)[] = [
-    "preLowpass",
-    "level",
-    "feedback",
-    "delay",
-    "rate",
-    "depth",
-    "sendLevelToReverb",
-    "sendLevelToDelay"
-];
-
-/**
  * The default GS equalizer parameters (SC-8850 manual p.236).
  */
 const DEFAULT_GS_EQUALIZER: GSEqualizerParameter = {
@@ -138,26 +110,6 @@ const DEFAULT_GS_EQUALIZER: GSEqualizerParameter = {
     highFrequency: 0,
     highGain: 0x40
 };
-
-const GS_EQUALIZER_PARAMETERS = Object.keys(
-    DEFAULT_GS_EQUALIZER
-) as (keyof GSEqualizerParameter)[];
-
-/**
- * The GS delay parameters set by the delay macro.
- */
-const GS_DELAY_MACRO_PARAMETERS: (keyof GSDelayParameter)[] = [
-    "preLowpass",
-    "timeCenter",
-    "timeRatioLeft",
-    "timeRatioRight",
-    "levelCenter",
-    "levelLeft",
-    "levelRight",
-    "level",
-    "feedback",
-    "sendLevelToReverb"
-];
 
 /**
  * Moves the voice sends into an effect input buffer, clearing the sends for the next quantum.
@@ -588,6 +540,11 @@ export class SpessaSynthProcessor {
      */
     private readonly receiversOf: typeof receiversOfInternal;
     /**
+     * Applies a macro of the GS reverb, chorus or delay (see {@link setGSMacroInternal}).
+     * @internal
+     */
+    protected readonly setGSMacro: typeof setGSMacroInternal;
+    /**
      * Applies an analyzed System Exclusive (see {@link applySysExInternal}).
      * @internal
      */
@@ -647,6 +604,7 @@ export class SpessaSynthProcessor {
         this.setSystemParameter = setSystemParameterInternal.bind(this);
         this.setMIDIParameter = setMIDIParameterInternal.bind(this);
         this.receiversOf = receiversOfInternal.bind(this);
+        this.setGSMacro = setGSMacroInternal.bind(this);
         this.applySysEx = applySysExInternal.bind(this);
 
         this.setSystemParameter("effectsEnabled", options.effectsEnabled);
@@ -1233,16 +1191,16 @@ export class SpessaSynthProcessor {
         this.stopAll();
         // Reset MIDI parameters
         this.setMIDIParameter("system", system);
-        this.setMIDIParameter("volume", DEFAULT_GLOBAL_MIDI_PARAMETERS.volume);
-        this.setMIDIParameter("pan", DEFAULT_GLOBAL_MIDI_PARAMETERS.pan);
-        this.setMIDIParameter(
+        for (const parameter of [
+            "volume",
+            "pan",
             "keyShift",
-            DEFAULT_GLOBAL_MIDI_PARAMETERS.keyShift
-        );
-        this.setMIDIParameter(
-            "fineTune",
-            DEFAULT_GLOBAL_MIDI_PARAMETERS.fineTune
-        );
+            "fineTune"
+        ] as const)
+            this.setMIDIParameter(
+                parameter,
+                DEFAULT_GLOBAL_MIDI_PARAMETERS[parameter]
+            );
         // Reset private props
         // The F5 port select stays, it belongs to the live input, not to the synthesizer state
         this.tunings.fill(-1); // Set all to no change
@@ -1252,117 +1210,72 @@ export class SpessaSynthProcessor {
         if (!locks.gsChorusLock) this.gsChorusProcessor.reset();
         if (!locks.gsDelayLock) this.gsDelayProcessor.reset();
         // Hall2 default
-        this.setReverbMacro(4);
+        this.setGSMacro("gsReverb", 4);
         // Chorus3 default
-        this.setChorusMacro(2);
+        this.setGSMacro("gsChorus", 2);
         // Delay1 default
-        this.setDelayMacro(0);
-        if (!this.systemParameters.gsEqualizerLock) {
-            const eq = this.gsEqualizerProcessor;
-            eq.reset();
-            for (const parameter of GS_EQUALIZER_PARAMETERS) {
-                eq[parameter] = DEFAULT_GS_EQUALIZER[parameter];
+        this.setGSMacro("gsDelay", 0);
+        const report = <E extends EffectChangeEvent["effect"]>(
+            effect: E,
+            parameters: Partial<
+                Record<
+                    Extract<EffectChangeEvent, { effect: E }>["parameter"],
+                    number | string
+                >
+            >
+        ) => {
+            for (const [parameter, value] of Object.entries(parameters))
                 this.callEvent("effectChange", {
-                    effect: "gsEqualizer",
+                    effect,
                     parameter,
-                    value: eq[parameter]
-                });
-            }
+                    value
+                } as EffectChangeEvent);
+        };
+        if (!locks.gsEqualizerLock) {
+            this.gsEqualizerProcessor.reset();
+            Object.assign(this.gsEqualizerProcessor, DEFAULT_GS_EQUALIZER);
+            report("gsEqualizer", DEFAULT_GS_EQUALIZER);
         }
-        if (!this.systemParameters.gsInsertionLock) {
+        if (!locks.gsInsertionLock) {
             this.gsInsertionBlock.reset();
-            this.callEvent("effectChange", {
-                effect: "gsInsertion",
-                parameter: "type",
-                value: this.gsInsertionBlock.getType()
-            });
+            report("gsInsertion", { type: this.gsInsertionBlock.getType() });
         }
 
         // Reset XG params
-        if (!this.systemParameters.xgReverbLock) {
+        if (!locks.xgReverbLock) {
             const reverb = this.xgReverbBlock;
             reverb.reset();
-            this.callEvent("effectChange", {
-                effect: "xgReverb",
-                parameter: "type",
-                value: reverb.getType()
-            });
-            this.callEvent("effectChange", {
-                effect: "xgReverb",
-                parameter: "return",
-                value: reverb.return
-            });
-            this.callEvent("effectChange", {
-                effect: "xgReverb",
-                parameter: "pan",
-                value: reverb.pan
+            report("xgReverb", {
+                type: reverb.getType(),
+                return: reverb.return,
+                pan: reverb.pan
             });
         }
-        if (!this.systemParameters.xgChorusLock) {
+        if (!locks.xgChorusLock) {
             const chorus = this.xgChorusBlock;
             chorus.reset();
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "type",
-                value: chorus.getType()
-            });
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "return",
-                value: chorus.return
-            });
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "pan",
-                value: chorus.pan
-            });
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "sendToReverb",
-                value: chorus.sendToReverb
+            report("xgChorus", {
+                type: chorus.getType(),
+                return: chorus.return,
+                pan: chorus.pan,
+                sendToReverb: chorus.sendToReverb
             });
         }
-        if (!this.systemParameters.xgVariationLock) {
+        if (!locks.xgVariationLock) {
             const variation = this.xgVariationBlock;
             variation.reset();
             this.xgVariationPartChannel = -1;
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "type",
-                value: variation.getType()
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "return",
-                value: variation.return
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "pan",
-                value: variation.pan
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "sendToReverb",
-                value: variation.sendToReverb
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "sendToChorus",
-                value: variation.sendToChorus
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "connection",
-                value: variation.insertionMode ? "insertion" : "system"
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "partNumber",
-                value: variation.partNumber
+            report("xgVariation", {
+                type: variation.getType(),
+                return: variation.return,
+                pan: variation.pan,
+                sendToReverb: variation.sendToReverb,
+                sendToChorus: variation.sendToChorus,
+                connection: variation.insertionMode ? "insertion" : "system",
+                partNumber: variation.partNumber
             });
         }
-        if (!this.systemParameters.xgInsertionLock) {
+        if (!locks.xgInsertionLock) {
             for (
                 let insertionNumber = 0;
                 insertionNumber < this.xgInsertionBlocks.length;
@@ -1387,7 +1300,7 @@ export class SpessaSynthProcessor {
         }
 
         // Reset GS user drums
-        if (!this.systemParameters.userDrumLock)
+        if (!locks.userDrumLock)
             for (const userDrum of this.soundBankManager.userDrumSets)
                 userDrum.reset();
 
@@ -1993,429 +1906,6 @@ export class SpessaSynthProcessor {
             `User Drum Set ${drumSet} ${parameter}, key ${midiNote}`,
             value.toString()
         );
-    }
-
-    /**
-     * @internal
-     */
-    protected setReverbMacro(macro: number) {
-        if (this.systemParameters.gsReverbLock) return;
-        if (macro > 8) {
-            // Invalid macros are ignored
-            // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-            SpessaLog.warn(`Invalid reverb macro: ${macro}`);
-            return;
-        }
-        // SC-8850 manual page 81
-        const rev = this.gsReverbProcessor;
-        rev.level = 64;
-        rev.preDelayTime = 0;
-        switch (macro) {
-            /**
-             * REVERB MACRO is a macro parameter that allows global setting of reverb parameters.
-             * When you select the reverb type with REVERB MACRO, each reverb parameter will be set to their most
-             * suitable value.
-             *
-             * Room1, Room2, Room3
-             * These reverbs simulate the reverberation of a room. They provide a well-defined
-             * spacious reverberation.
-             *
-             * Hall1, Hall2
-             * These reverbs simulate the reverberation of a concert hall. They provide a deeper
-             * reverberation than the Room reverbs.
-             *
-             * Plate
-             * This simulates a plate reverb (a studio device using a metal plate).
-             *
-             * Delay
-             * This is a conventional delay that produces echo effects.
-             *
-             * Panning Delay
-             * This is a special delay in which the delayed sounds move left and right.
-             * It is effective when you are listening in stereo.
-             *
-             * Spessa 1
-             * Not a Roland macro. Hall2 with the pre v4.4.11 GS Reverb.
-             */
-            case 0: {
-                // Room1
-                rev.character = 0;
-                rev.preLowpass = 3;
-                rev.time = 80;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 1: {
-                // Room2
-                rev.character = 1;
-                rev.preLowpass = 4;
-                rev.time = 56;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 2: {
-                // Room3
-                rev.character = 2;
-                rev.preLowpass = 0;
-                rev.time = 72;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 3: {
-                // Hall1
-                rev.character = 3;
-                rev.preLowpass = 4;
-                rev.time = 72;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 4: {
-                // Hall2
-                rev.character = 4;
-                rev.preLowpass = 0;
-                rev.time = 64;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 5: {
-                // Plate
-                rev.character = 5;
-                rev.preLowpass = 0;
-                rev.time = 88;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 6: {
-                // Delay
-                rev.character = 6;
-                rev.preLowpass = 0;
-                rev.time = 32;
-                rev.delayFeedback = 40;
-                break;
-            }
-
-            case 7: {
-                // Panning delay
-                rev.character = 7;
-                rev.preLowpass = 0;
-                rev.time = 64;
-                rev.delayFeedback = 32;
-                break;
-            }
-
-            case 8: {
-                // Spessa 1
-                // Hall 2 but with the dattorro reverb
-                rev.character = 8;
-                rev.preLowpass = 0;
-                rev.time = 64;
-                rev.delayFeedback = 0;
-                break;
-            }
-        }
-        for (const parameter of GS_REVERB_MACRO_PARAMETERS) {
-            this.callEvent("effectChange", {
-                effect: "gsReverb",
-                parameter,
-                value: rev[parameter]
-            });
-        }
-        // The macro is reported last, after its parameters
-        this.callEvent("effectChange", {
-            effect: "gsReverb",
-            parameter: "macro",
-            value: macro
-        });
-    }
-    /**
-     * @internal
-     */
-    protected setChorusMacro(macro: number) {
-        if (this.systemParameters.gsChorusLock) return;
-        if (macro > 7) {
-            // Invalid macros are ignored
-            // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-            SpessaLog.warn(`Invalid chorus macro: ${macro}`);
-            return;
-        }
-        // SC-8850 manual page 83
-        const chr = this.gsChorusProcessor;
-        chr.level = 64;
-        chr.preLowpass = 0;
-        chr.delay = 127;
-        chr.sendLevelToDelay = 0;
-        chr.sendLevelToReverb = 0;
-        this.updateActiveGSEffects();
-        switch (macro) {
-            /**
-             * CHORUS MACRO is a macro parameter that allows global setting of chorus parameters.
-             * When you select the chorus type with CHORUS MACRO, each chorus parameter will be set to their
-             * most suitable value.
-             *
-             * Chorus1, Chorus2, Chorus3, Chorus4
-             * These are conventional chorus effects that add spaciousness and depth to the
-             * sound.
-             * Feedback Chorus
-             * This is a chorus with a flanger-like effect and a soft sound.
-             * Flanger
-             * This is an effect sounding somewhat like a jet airplane taking off and landing.
-             * Short Delay
-             * This is a delay with a short delay time.
-             * Short Delay (FB)
-             * This is a short delay with many repeats.
-             */
-            case 0: {
-                // Chorus1
-                chr.feedback = 0;
-                chr.delay = 112;
-                chr.rate = 3;
-                chr.depth = 5;
-                break;
-            }
-
-            case 1: {
-                // Chorus2
-                chr.feedback = 5;
-                chr.delay = 80;
-                chr.rate = 9;
-                chr.depth = 19;
-                break;
-            }
-
-            case 2: {
-                // Chorus3
-                chr.feedback = 8;
-                chr.delay = 80;
-                chr.rate = 3;
-                chr.depth = 19;
-                break;
-            }
-
-            case 3: {
-                // Chorus4
-                chr.feedback = 16;
-                chr.delay = 64;
-                chr.rate = 9;
-                chr.depth = 16;
-                break;
-            }
-
-            case 4: {
-                // FbChorus
-                chr.feedback = 64;
-                chr.delay = 127;
-                chr.rate = 2;
-                chr.depth = 24;
-                break;
-            }
-
-            case 5: {
-                // Flanger
-                chr.feedback = 112;
-                chr.delay = 127;
-                chr.rate = 1;
-                chr.depth = 5;
-                break;
-            }
-
-            case 6: {
-                // SDelay
-                chr.feedback = 0;
-                chr.delay = 127;
-                chr.rate = 0;
-                chr.depth = 127;
-                break;
-            }
-
-            case 7: {
-                // SDelayFb
-                chr.feedback = 80;
-                chr.delay = 127;
-                chr.rate = 0;
-                chr.depth = 127;
-                break;
-            }
-        }
-        for (const parameter of GS_CHORUS_MACRO_PARAMETERS) {
-            this.callEvent("effectChange", {
-                effect: "gsChorus",
-                parameter,
-                value: chr[parameter]
-            });
-        }
-        // The macro is reported last
-        this.callEvent("effectChange", {
-            effect: "gsChorus",
-            parameter: "macro",
-            value: macro
-        });
-    }
-    /**
-     * @internal
-     */
-    protected setDelayMacro(macro: number) {
-        if (this.systemParameters.gsDelayLock) return;
-        if (macro > 9) {
-            // Invalid macros are ignored
-            // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-            SpessaLog.warn(`Invalid delay macro: ${macro}`);
-            return;
-        }
-        // SC-8850 manual page 85
-        const dly = this.gsDelayProcessor;
-        dly.level = 64;
-        dly.preLowpass = 0;
-        dly.sendLevelToReverb = 0;
-        dly.levelRight = dly.levelLeft = 0;
-        dly.levelCenter = 127;
-        switch (macro) {
-            /**
-             * DELAY MACRO is a macro parameter that allows global setting of delay parameters. When you select the delay type with DELAY MACRO, each delay parameter will be set to their most
-             * suitable value.
-             *
-             * Delay1, Delay2, Delay3
-             * These are conventional delays. 1, 2 and 3 have progressively longer delay times.
-             * Delay4
-             * This is a delay with a rather short delay time.
-             * Pan Delay1. Pan Delay2. Pan Delay3
-             * The delay sound moves between left and right. This is effective when listening in
-             * stereo. 1, 2 and 3 have progressively longer delay times.
-             * Pan Delay4
-             * This is a rather short delay with the delayed sound moving between left and
-             * right.
-             * It is effective when listening in stereo.
-             * Dly To Rev
-             * Reverb is added to the delay sound, which moves between left and right.
-             * It is effective when listening in stereo.
-             * PanRepeat
-             * The delay sound moves between left and right,
-             * but the pan positioning is different from the effects listed above.
-             * It is effective when listening in stereo.
-             */
-            case 0: {
-                // Delay1
-                dly.timeCenter = 97;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 80;
-                break;
-            }
-
-            case 1: {
-                // Delay2
-                dly.timeCenter = 106;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 80;
-                break;
-            }
-
-            case 2: {
-                // Delay3
-                dly.timeCenter = 115;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 72;
-                break;
-            }
-
-            case 3: {
-                // Delay4
-                dly.timeCenter = 83;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 72;
-                break;
-            }
-
-            case 4: {
-                // PanDelay1
-                dly.timeCenter = 105;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 125;
-                dly.levelRight = 60;
-                dly.feedback = 74;
-                break;
-            }
-
-            case 5: {
-                // PanDelay2
-                dly.timeCenter = 109;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 125;
-                dly.levelRight = 60;
-                dly.feedback = 71;
-                break;
-            }
-
-            case 6: {
-                // PanDelay3
-                dly.timeCenter = 115;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 120;
-                dly.levelRight = 64;
-                dly.feedback = 73;
-                break;
-            }
-
-            case 7: {
-                // PanDelay4
-                dly.timeCenter = 93;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 120;
-                dly.levelRight = 64;
-                dly.feedback = 72;
-                break;
-            }
-
-            case 8: {
-                // DelayToReverb
-                dly.timeCenter = 109;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 114;
-                dly.levelRight = 60;
-                dly.feedback = 61;
-                dly.sendLevelToReverb = 36;
-                break;
-            }
-
-            case 9: {
-                // PanRepeat
-                dly.timeCenter = 110;
-                dly.timeRatioLeft = 21;
-                dly.timeRatioRight = 32;
-                dly.levelCenter = 97;
-                dly.levelLeft = 127;
-                dly.levelRight = 67;
-                dly.feedback = 40;
-                break;
-            }
-        }
-        for (const parameter of GS_DELAY_MACRO_PARAMETERS) {
-            this.callEvent("effectChange", {
-                effect: "gsDelay",
-                parameter,
-                value: dly[parameter]
-            });
-        }
-        // The macro is reported last, after its parameters
-        this.callEvent("effectChange", {
-            effect: "gsDelay",
-            parameter: "macro",
-            value: macro
-        });
     }
 
     /**
