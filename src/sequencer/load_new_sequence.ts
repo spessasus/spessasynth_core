@@ -56,7 +56,7 @@ export function loadNewSequenceInternal(
         this._midiData.firstNoteOn
     );
     SpessaLog.info(
-        `%cTotal song time: ${formatTime(Math.ceil(this._midiData.duration)).time}`,
+        `%cTotal song time: ${formatTime(Math.ceil(this._midiData.duration))}`,
         ConsoleColors.recognized
     );
     // Only this song doesn't loop, the loop count stays for the next songs
@@ -69,7 +69,7 @@ export function loadNewSequenceInternal(
         SpessaLog.warn("This MIDI file has a duration of exactly 0 seconds.");
     } else if (this.loopDisabled) {
         SpessaLog.warn(
-            `%cVery short song: (${formatTime(Math.round(this._midiData.duration)).time}). Disabling loop!`,
+            `%cVery short song: (${formatTime(Math.round(this._midiData.duration))}). Disabling loop!`,
             ConsoleColors.warn
         );
     }

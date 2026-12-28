@@ -110,7 +110,7 @@ export interface ChannelSnapshot {
     /**
      * The GS / XG controller matrix.
      */
-    controllerMatrix?: ControllerMatrixSnapshot;
+    controllerMatrix: ControllerMatrixSnapshot;
 
     /**
      * The GS TONE MAP-0 NUMBER in effect: the received {@link ChannelMIDIParameter.toneMap0} at the channel's last
@@ -261,11 +261,7 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     this.lockedSystem = snapshot.lockedSystem;
     this.updateInternalParams();
 
-    if (snapshot.controllerMatrix) {
-        this.matrix.applySnapshot(snapshot.controllerMatrix);
-    } else {
-        this.matrix.reset();
-    }
+    this.matrix.applySnapshot(snapshot.controllerMatrix);
 
     // The controllers were written directly, update the playing voices (and the matrix)
     this.computeModulatorsAll(-1, 0);

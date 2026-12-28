@@ -21,19 +21,11 @@ export function splitmix32(a: number) {
  * Formats the given seconds to nice readable time
  * @param totalSeconds time in seconds
  */
-export function formatTime(totalSeconds: number): {
-    seconds: number;
-    minutes: number;
-    time: string;
-} {
+export function formatTime(totalSeconds: number) {
     totalSeconds = Math.floor(totalSeconds);
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = Math.round(totalSeconds - minutes * 60);
-    return {
-        minutes: minutes,
-        seconds: seconds,
-        time: `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
-    };
+    return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 }
 
 /**

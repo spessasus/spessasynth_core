@@ -136,26 +136,7 @@ export function dispatchEventInternal(
      which we need since the sequencer handles multi-port stuff, not the synth!
     */
     switch (status) {
-        case MIDIMessageTypes.noteOn: {
-            // Sanity check
-            let playingNotes = this.playingNotes[channel];
-            if (!playingNotes) {
-                while (this.playingNotes.length <= channel)
-                    this.playingNotes.push(new Map<number, number>());
-                playingNotes = this.playingNotes[channel];
-            }
-
-            const velocity = event.data[1];
-            if (velocity > 0) {
-                this.synth.noteOn(channel, event.data[0], velocity);
-                playingNotes.set(event.data[0], velocity);
-            } else {
-                this.synth.noteOff(channel, event.data[0]);
-                playingNotes.delete(event.data[0]);
-            }
-            break;
-        }
-
+        case MIDIMessageTypes.noteOn:
         case MIDIMessageTypes.noteOff: {
             // Sanity check
             let playingNotes = this.playingNotes[channel];
@@ -165,8 +146,14 @@ export function dispatchEventInternal(
                 playingNotes = this.playingNotes[channel];
             }
 
-            this.synth.noteOff(channel, event.data[0]);
-            playingNotes.delete(event.data[0]);
+            const velocity = event.data[1];
+            if (status === MIDIMessageTypes.noteOn && velocity > 0) {
+                this.synth.noteOn(channel, event.data[0], velocity);
+                playingNotes.set(event.data[0], velocity);
+            } else {
+                this.synth.noteOff(channel, event.data[0]);
+                playingNotes.delete(event.data[0]);
+            }
             break;
         }
 
@@ -248,7 +235,7 @@ export function dispatchEventInternal(
             break;
         }
     }
-    if (status >= 0 && status < 0x80) {
+    if (status < 0x80) {
         this.callEvent("metaEvent", {
             event,
             trackIndex

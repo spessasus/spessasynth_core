@@ -18,7 +18,7 @@ import { HermiteOscillator } from "./wavetable_oscillator/hermite";
 import { SincOscillator } from "./wavetable_oscillator/sinc";
 import { type InterpolationType } from "../../enums";
 import { DEFAULT_GLOBAL_SYSTEM_PARAMETERS } from "../parameters/system";
-import type { VoiceModulator } from "./voice_modulator";
+import type { Modulator } from "../../../soundbank/basic_soundbank/modulator";
 
 const EXCLUSIVE_CUTOFF_TIME = -2320;
 
@@ -84,7 +84,7 @@ export class Voice {
     /**
      * The voice's modulators.
      */
-    public modulators = new Array<VoiceModulator>();
+    public modulators = new Array<Modulator>();
 
     /**
      * The current values for the respective modulators.
@@ -271,15 +271,11 @@ export class Voice {
     /**
      * Releases the voice as exclusiveClass, with a nearly instant release time.
      * @param currentTime the current time in seconds.
-     * @param minExclusiveLength minimum note length in seconds.
      */
-    public exclusiveRelease(
-        currentTime: number,
-        minExclusiveLength = MIN_EXCLUSIVE_LENGTH
-    ) {
+    public exclusiveRelease(currentTime: number) {
         this.overrideReleaseVolEnv = EXCLUSIVE_CUTOFF_TIME; // Make the release nearly instant
         this.isInRelease = false;
-        this.releaseVoice(currentTime, minExclusiveLength);
+        this.releaseVoice(currentTime, MIN_EXCLUSIVE_LENGTH);
     }
 
     /**

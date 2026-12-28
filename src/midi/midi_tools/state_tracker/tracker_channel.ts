@@ -17,7 +17,6 @@ import {
     acceptsBankMSB,
     acceptsNRPNDataEntry,
     applyProgramChange,
-    drumFlagAfterPreset,
     isDefaultDrumPart,
     isMonoPart,
     monoRestoreNote,
@@ -319,7 +318,7 @@ export function programChange(
         presetIsDrum = BankSelectHacks.requestsDrums(patch, system, channel10);
     }
     part.hasPreset = true;
-    part.setDrumFlag(drumFlagAfterPreset(part.drumFlag, presetIsDrum));
+    part.setDrumFlag(presetIsDrum);
 }
 
 /**

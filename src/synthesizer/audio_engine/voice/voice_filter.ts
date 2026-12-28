@@ -102,7 +102,7 @@ export class VoiceFilter {
      */
     public y2 = 0;
     /**
-     * For tracking the last cutoff frequency in the apply method, absolute cents.
+     * For tracking the last cutoff frequency in absolute cents.
      * Set to infinity to force recalculation.
      */
     public lastTargetCutoff = Infinity;
@@ -157,7 +157,6 @@ export class VoiceFilter {
             dummy.resonanceCb = 0;
             // 8000 is roughly 830 Hz and 13,500 is max
             for (let i = 8000; i < 13_500; i++) {
-                dummy.currentInitialFc = i;
                 dummy.calculateCoefficients(i);
             }
         }

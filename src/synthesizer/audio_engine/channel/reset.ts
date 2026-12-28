@@ -14,11 +14,11 @@ import {
     defaultPortamentoNote,
     defaultRxPort,
     isProtectedDrumPart,
-    PART_RESET_PARAMETERS,
-    resetBankMSB
+    PART_RESET_PARAMETERS
 } from "../../../midi/midi_tools/state_tracker/part_rules";
 import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
+import * as BankSelectHacks from "../../../utils/bank_select_hacks";
 import type { MIDIChannel } from "./midi_channel";
 
 /**
@@ -122,7 +122,7 @@ export function resetChannelInternal(
     const isDrum =
         this._midiParameters.drumMap !== MELODIC_MAP ||
         isProtectedDrumPart(this.channelSystem, this.channel);
-    this.setBankMSB(resetBankMSB(this.channelSystem));
+    this.setBankMSB(BankSelectHacks.getDefaultBank(this.channelSystem));
     this.setBankLSB(0);
     this.programChange(0);
     this.setDrums(isDrum);

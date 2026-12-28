@@ -24,12 +24,7 @@ import type { SeekTarget } from "./seek";
  * @internal
  */
 export function externalSeekTarget(this: SpessaSynthSequencer): SeekTarget {
-    const send = (message: number[], port: number) =>
-        this.callEvent("midiMessage", {
-            message,
-            time: this.synth.currentTime,
-            port
-        });
+    const send = this.sendMIDIMessage.bind(this);
     return {
         keepsOneShots: false,
         flushesBeforeEveryMessage: false,

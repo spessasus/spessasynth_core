@@ -29,7 +29,6 @@ import {
     PART_MODE_REFUSED,
     PART_MODE_SET_DRUMS_PROGRAM_0,
     PART_RESET_PARAMETERS,
-    resetBankMSB,
     SET_DRUMS_COMMIT,
     xgPartModeAction
 } from "./part_rules";
@@ -142,7 +141,7 @@ export function resetPart(this: MIDIStateTracker, part: TrackedPart) {
     // A reset keeps the TONE MAP-0 NUMBER in effect and drops a received one no program change used yet
     part.toneMap0 = part.activeToneMap;
     // The default bank goes in directly, without the bank select rules
-    part.patch.bankMSB = resetBankMSB(this.system);
+    part.patch.bankMSB = BankSelectHacks.getDefaultBank(this.system);
     part.patch.bankLSB = 0;
     this.programChange(part, 0);
     this.setDrums(part, isDefaultDrumPart(part.channel));

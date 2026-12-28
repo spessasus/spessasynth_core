@@ -444,10 +444,7 @@ export class VolumeEnvelope {
             // Fallthrough
             case 5: {
                 // Sustain phase: stay at sustain
-                if (
-                    this.canEndOnSilentSustain &&
-                    sustain2Cb >= PERCEIVED_CB_SILENCE
-                ) {
+                if (this.canEndOnSilentSustain) {
                     // Make sure to fill with silence
                     // https://github.com/spessasus/spessasynth_core/issues/57
                     this.attenuationCb = CB_SILENCE;

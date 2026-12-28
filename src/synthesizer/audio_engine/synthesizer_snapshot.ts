@@ -145,10 +145,7 @@ export function applySnapshot(
     this.gsReverbProcessor.applySnapshot(snapshot.gsReverbProcessor);
     this.gsChorusProcessor.applySnapshot(snapshot.gsChorusProcessor);
     this.gsDelayProcessor.applySnapshot(snapshot.gsDelayProcessor);
-    // Snapshots from versions without the equalizer keep the current one
-    // Safety check
-    if (snapshot.gsEqualizerProcessor)
-        this.gsEqualizerProcessor.applySnapshot(snapshot.gsEqualizerProcessor);
+    this.gsEqualizerProcessor.applySnapshot(snapshot.gsEqualizerProcessor);
     this.gsInsertionBlock.applySnapshot(snapshot.gsInsertionBlock);
 
     // Restore XG effects

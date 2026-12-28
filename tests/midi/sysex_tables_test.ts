@@ -106,8 +106,8 @@ describe("no two entries of a table share an address", () => {
         ).toBe(GS_PART_CONTROLLER_BY_ADDRESS.size);
     });
 
-    // Rx. channel, random pan and pitch offset fine have their own rules, the tone map is GS only
-    const plainParameters = tableSize(PartParamAddressMap) - 3;
+    // Rx. channel and random pan have their own rules, the tone map is GS only
+    const plainParameters = tableSize(PartParamAddressMap) - 2;
 
     test("XG part parameters", () => {
         expect(plainParameters - 1).toBe(XG_PART_PARAMETER_BY_ADDRESS.size);

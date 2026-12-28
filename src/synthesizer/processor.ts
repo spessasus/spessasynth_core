@@ -86,12 +86,8 @@ import { DefaultXGChorus } from "./audio_engine/effects/xg/implementation/chorus
 import { DefaultXGVariation } from "./audio_engine/effects/xg/implementation/variation";
 import { DefaultXGInsertion } from "./audio_engine/effects/xg/implementation/insertion";
 import { DecodedSampleCache } from "./audio_engine/decoded_sample_cache";
+import { reportPreset } from "./audio_engine/channel/program_change";
 import { receiversOfInternal } from "./audio_engine/receivers";
-
-/**
- * Gain smoothing for rapid volume changes. Must be run EVERY SAMPLE
- */
-const GAIN_SMOOTHING_FACTOR = 0.01;
 
 /**
  * Pan smoothing for rapid pan changes
@@ -444,11 +440,6 @@ export class SpessaSynthProcessor {
      */
     public drumPreset: SynthesizerPatch | undefined;
     /**
-     * Gain smoothing factor, adjusted to the sample rate.
-     * @internal
-     */
-    public readonly gainSmoothingFactor: number;
-    /**
      * Pan smoothing factor, adjusted to the sample rate.
      * @internal
      */
@@ -668,11 +659,7 @@ export class SpessaSynthProcessor {
 
         // For GS user drum set
         this.soundBankManager.systemGetter = () => this.midiParameters.system;
-        // These smoothing factors were tested on 44,100 Hz, adjust them to target sample rate here
-        // Volume  smoothing factor
-        this.gainSmoothingFactor =
-            GAIN_SMOOTHING_FACTOR * (44_100 / sampleRate);
-        // Pan smoothing factor
+        // The pan smoothing factor was tested on 44,100 Hz, adjust it to the target sample rate here
         this.panSmoothingFactor = PAN_SMOOTHING_FACTOR * (44_100 / sampleRate);
 
         const bufSize = this.maxBufferSize;
@@ -1848,48 +1835,29 @@ export class SpessaSynthProcessor {
         midiNote: number,
         velocity: number
     ): CachedVoiceList {
-        const cached = this.getCachedVoice(preset, midiNote, velocity);
-        // If cached, return it!
-        if (cached !== undefined) {
-            if (this.decodedSamples.enabled) {
-                const key = this.getCachedVoiceIndex(
-                    preset,
-                    midiNote,
-                    velocity
+        const key = this.getCachedVoiceIndex(preset, midiNote, velocity);
+        let voices = this.cachedVoices.get(key);
+        if (voices === undefined) {
+            // Not cached, create the voices
+            voices = new Array<CachedVoice>();
+            for (const voiceParams of preset.getVoiceParameters(
+                midiNote,
+                velocity
+            )) {
+                voices.push(
+                    new CachedVoice(
+                        voiceParams,
+                        midiNote,
+                        velocity,
+                        this.sampleRate
+                    )
                 );
-                for (const v of cached) {
-                    // A sample played as silence has no data to keep
-                    if (v.sampleData)
-                        this.decodedSamples.touch(
-                            v.sample,
-                            key,
-                            v.sampleData.byteLength
-                        );
-                }
             }
-            return cached;
+            this.cachedVoices.set(key, voices);
         }
-        // Not cached...
-        // Create the voices
-        const voices = new Array<CachedVoice>();
-        for (const voiceParams of preset.getVoiceParameters(
-            midiNote,
-            velocity
-        )) {
-            voices.push(
-                new CachedVoice(
-                    voiceParams,
-                    midiNote,
-                    velocity,
-                    this.sampleRate
-                )
-            );
-        }
-        // Cache the voice
-        this.setCachedVoice(preset, midiNote, velocity, voices);
         if (this.decodedSamples.enabled) {
-            const key = this.getCachedVoiceIndex(preset, midiNote, velocity);
             for (const v of voices) {
+                // A sample played as silence has no data to keep
                 if (v.sampleData)
                     this.decodedSamples.touch(
                         v.sample,
@@ -2075,7 +2043,6 @@ export class SpessaSynthProcessor {
                 rev.preLowpass = 3;
                 rev.time = 80;
                 rev.delayFeedback = 0;
-                rev.preDelayTime = 0;
                 break;
             }
 
@@ -2452,34 +2419,6 @@ export class SpessaSynthProcessor {
     }
 
     /**
-     * @internal
-     */
-    protected getCachedVoice(
-        patch: MIDIPatch,
-        midiNote: number,
-        velocity: number
-    ): CachedVoiceList | undefined {
-        return this.cachedVoices.get(
-            this.getCachedVoiceIndex(patch, midiNote, velocity)
-        );
-    }
-
-    /**
-     * @internal
-     */
-    protected setCachedVoice(
-        patch: MIDIPatch,
-        midiNote: number,
-        velocity: number,
-        voices: CachedVoiceList
-    ) {
-        this.cachedVoices.set(
-            this.getCachedVoiceIndex(patch, midiNote, velocity),
-            voices
-        );
-    }
-
-    /**
      * Allocates new voices.
      * @param count
      * @internal
@@ -2670,16 +2609,7 @@ export class SpessaSynthProcessor {
                     c.preset = preset;
                     // The other channels send it from their program change below.
                     // The new bank can give a locked channel another preset, so the host hears about it too
-                    if (resetSynth)
-                        this.callEvent("programChange", {
-                            channel: c.channel,
-                            bankLSB: preset.bankLSB,
-                            bankMSB: preset.bankMSB,
-                            program: preset.program,
-                            name: preset.name,
-                            isGMGSDrum: preset.isGMGSDrum,
-                            isDrum: preset.isDrum
-                        });
+                    if (resetSynth) reportPreset.call(c, preset);
                     continue;
                 }
                 // The lookup only fails when no bank has any preset, and then the code below finds none either

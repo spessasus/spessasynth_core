@@ -1,7 +1,7 @@
 import { SpessaLog } from "../../utils/loggin";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { ConsoleColors } from "../../utils/other";
-import { BasicMIDI } from "../basic_midi";
+import type { BasicMIDI } from "../basic_midi";
 import {
     readBinaryString,
     readBinaryStringIndexed

@@ -19,7 +19,6 @@ import {
     defaultPortamentoNote,
     defaultRxChannel,
     defaultRxPort,
-    drumFlagAfterPreset,
     drumFlagFollowsRequest,
     hasEquivalentChannelForm,
     isDefaultDrumPart,
@@ -31,7 +30,6 @@ import {
     PART_MODE_SET_DRUMS_PROGRAM_0,
     PART_RESET_PARAMETERS,
     partMIDIKeyShift,
-    resetBankMSB,
     rxChannelAfterRxPort,
     rxPortFromSender,
     selectsUserDrumSet,
@@ -71,7 +69,10 @@ import {
     type MIDISystem,
     MIDIUtils
 } from "../../src";
-import { requestsDrums } from "../../src/utils/bank_select_hacks";
+import {
+    getDefaultBank,
+    requestsDrums
+} from "../../src/utils/bank_select_hacks";
 import { CONTROLLER_TABLE_SIZE } from "../../src/synthesizer/audio_engine/synth_constants";
 
 const GM_ON = [0x7e, 0x7f, 0x09, 0x01, 0xf7];
@@ -471,10 +472,7 @@ describe("drums", () => {
         expect(requestsDrums(bank126, "gm2", true)).toBe(false);
     });
 
-    test("are decided by the preset, without one by the drum flag in GS and GM", () => {
-        expect(drumFlagAfterPreset(true, false)).toBe(false);
-        expect(drumFlagAfterPreset(false, true)).toBe(true);
-        expect(drumFlagAfterPreset(true, undefined)).toBe(true);
+    test("follow the request in GS and GM", () => {
         expect(drumFlagFollowsRequest("gs")).toBe(true);
         expect(drumFlagFollowsRequest("gm")).toBe(true);
         expect(drumFlagFollowsRequest("xg")).toBe(false);
@@ -502,9 +500,9 @@ describe("a part starts", () => {
     });
 
     test("with bank 121 in GM2 and 0 in the other systems", () => {
-        expect(resetBankMSB("gm2")).toBe(121);
-        expect(resetBankMSB("gs")).toBe(0);
-        expect(resetBankMSB("xg")).toBe(0);
+        expect(getDefaultBank("gm2")).toBe(121);
+        expect(getDefaultBank("gs")).toBe(0);
+        expect(getDefaultBank("xg")).toBe(0);
     });
 });
 

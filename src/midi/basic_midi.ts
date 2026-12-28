@@ -1102,8 +1102,7 @@ export class BasicMIDI {
          * Indexes for tracks
          */
         const eventIndexes = new Array<number>(this.tracks.length).fill(0);
-        let remainingTracks = this.tracks.length;
-        while (remainingTracks > 0) {
+        while (true) {
             let trackNum = 0;
             let ticks = Infinity;
             for (let i = 0; i < this.tracks.length; i++) {
@@ -1119,11 +1118,10 @@ export class BasicMIDI {
                 ticks = track[eventIndexes[i]].ticks;
             }
 
+            // Every track is at its end
+            if (ticks === Infinity) return;
+
             const track = this.tracks[trackNum].events;
-            if (eventIndexes[trackNum] >= track.length) {
-                remainingTracks--;
-                continue;
-            }
             const idx = eventIndexes[trackNum];
             callback(track[idx], trackNum, eventIndexes);
             eventIndexes[trackNum]++;
@@ -1387,17 +1385,10 @@ export class BasicMIDI {
                         // Note here: .kar files sometimes just use...
                         // Lyrics instead of text because why not (of course)
                         // Perform the same check for @KMIDI KARAOKE FILE
-                        if (
-                            eventText
-                                .trimStart()
-                                .startsWith("@KMIDI KARAOKE FILE")
-                        ) {
-                            this.isKaraokeFile = true;
-                            SpessaLog.info(
-                                "%cKaraoke MIDI detected!",
-                                ConsoleColors.recognized
-                            );
-                        }
+                        // The text case below reports it
+                        this.isKaraokeFile ||= eventText
+                            .trimStart()
+                            .startsWith("@KMIDI KARAOKE FILE");
 
                         if (this.isKaraokeFile) {
                             // Replace the type of the message with text
@@ -1513,35 +1504,21 @@ export class BasicMIDI {
         this.lastVoiceEventTick = Math.max(this.lastVoiceEventTick, loopEnd);
 
         // MIDI name
-        if (!nameDetected && this.tracks.length > 0) {
-            if (this.tracks.length > 1) {
-                // If more than 1 track and the first track has no notes,
-                // Just find the first trackName in the first track.
-                if (
-                    !this.tracks[0].events.some(
-                        (message) =>
-                            message.statusByte >= MIDIMessageTypes.noteOn &&
-                            message.statusByte < MIDIMessageTypes.polyPressure
-                    )
-                ) {
-                    const name = this.tracks[0].events.find(
-                        (message) =>
-                            message.statusByte === MIDIMessageTypes.trackName
-                    );
-                    if (name) {
-                        this.binaryName = name.data;
-                    }
-                }
-            } else {
-                // If only 1 track, find the first "track name" event
-                const name = this.tracks[0].events.find(
+        // The track name of the first track. With more than 1 track, only if the first one has no notes
+        if (
+            !nameDetected &&
+            this.tracks.length > 0 &&
+            (this.tracks.length === 1 ||
+                !this.tracks[0].events.some(
                     (message) =>
-                        message.statusByte === MIDIMessageTypes.trackName
-                );
-                if (name) {
-                    this.binaryName = name.data;
-                }
-            }
+                        message.statusByte >= MIDIMessageTypes.noteOn &&
+                        message.statusByte < MIDIMessageTypes.polyPressure
+                ))
+        ) {
+            const name = this.tracks[0].events.find(
+                (message) => message.statusByte === MIDIMessageTypes.trackName
+            );
+            if (name) this.binaryName = name.data;
         }
         // Remove empty strings
         this.extraMetadata = this.extraMetadata.filter(
@@ -1607,7 +1584,7 @@ export class BasicMIDI {
         }
 
         SpessaLog.info(
-            `%cMIDI file parsed. Total tick time: %c${this.lastVoiceEventTick}%c, total seconds time: %c${formatTime(Math.ceil(this.duration)).time}`,
+            `%cMIDI file parsed. Total tick time: %c${this.lastVoiceEventTick}%c, total seconds time: %c${formatTime(Math.ceil(this.duration))}`,
             ConsoleColors.info,
             ConsoleColors.recognized,
             ConsoleColors.info,

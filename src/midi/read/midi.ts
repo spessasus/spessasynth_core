@@ -9,7 +9,7 @@ import {
 import { readBigEndianIndexed } from "../../utils/byte_functions/big_endian";
 import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
 import { type MIDIMessageType, MIDIMessageTypes } from "../enums";
-import { BasicMIDI } from "../basic_midi";
+import type { BasicMIDI } from "../basic_midi";
 import type { MIDIFormat } from "../types";
 import { MIDITrack } from "../midi_track";
 

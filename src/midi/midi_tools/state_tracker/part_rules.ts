@@ -376,17 +376,6 @@ export function xgGroupBase(port: number) {
 }
 
 /**
- * The drum flag after a program change selected a preset: the preset decides, no preset keeps the flag
- * (the request decides later where the synthesizer allows it).
- * @param current The current drum flag.
- * @param presetIsDrum If the selected preset is a drum preset, undefined when there is none.
- * @internal
- */
-export function drumFlagAfterPreset(current: boolean, presetIsDrum = current) {
-    return presetIsDrum;
-}
-
-/**
  * Decides if a part entry of a System Exclusive does exactly what a channel message does on a channel
  * that reaches only its part, so the one can replace the other.
  * A controller change and a program change can: the synthesizer runs both through the same part handlers
@@ -498,15 +487,6 @@ export function acceptsNRPNDataEntry(
  */
 export function rxPortFromSender(senderPort: number, value: number) {
     return xgGroupBase(senderPort) / 16 + value;
-}
-
-/**
- * The bank MSB a part reset selects: the system's default bank.
- * @param system The MIDI system after the reset.
- * @internal
- */
-export function resetBankMSB(system: MIDISystem) {
-    return BankSelectHacks.getDefaultBank(system);
 }
 
 /**

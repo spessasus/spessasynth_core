@@ -34,7 +34,7 @@ export function setsEffects(options: GlobalOptions, system: "gs" | "xg") {
  */
 export function parseEditOptions(
     opts: ModifyMIDIOptions,
-    all: readonly ModifyMIDIOptions[] = [opts]
+    all: readonly ModifyMIDIOptions[]
 ) {
     const { channels, ...globalOptions } = opts;
     // The types already exclude GM, this catches JavaScript callers

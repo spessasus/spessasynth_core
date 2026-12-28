@@ -44,5 +44,5 @@ console.time("New song loaded in");
 seq.loadNewSongList([midi]);
 console.timeEnd("New song loaded in");
 console.info(
-    `Duration: ${midi.duration} seconds = ${formatTime(midi.duration).time}`
+    `Duration: ${midi.duration} seconds = ${formatTime(midi.duration)}`
 );

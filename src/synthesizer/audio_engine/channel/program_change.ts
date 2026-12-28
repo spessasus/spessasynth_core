@@ -1,4 +1,5 @@
 import type { MIDIChannel } from "./midi_channel";
+import type { SynthesizerPatch } from "../../types";
 import type { MIDISystem } from "../../../soundbank/types";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../synth_constants";
 import { UserDrumSet } from "../user_drum_set";
@@ -8,7 +9,6 @@ import { ConsoleColors } from "../../../utils/other";
 import { MIDIControllers } from "../../../midi/enums";
 import {
     applyProgramChange,
-    drumFlagAfterPreset,
     isDefaultDrumPart,
     takesToneMap,
     toneMapPatch
@@ -79,9 +79,8 @@ export function selectPreset(this: MIDIChannel, system: MIDISystem) {
 
     // Drums first
     // SC resets drum params on program change
-    const drumFlag = drumFlagAfterPreset(this._drumChannel, preset.isDrum);
-    if (drumFlag !== this._drumChannel) {
-        this.setDrumFlag(drumFlag);
+    if (preset.isDrum !== this._drumChannel) {
+        this.setDrumFlag(preset.isDrum);
     }
     this.resetDrumParams();
 
@@ -119,14 +118,22 @@ export function selectPreset(this: MIDIChannel, system: MIDISystem) {
         }
     }
 
+    reportPreset.call(this, preset);
+}
+
+/**
+ * Tells the host which preset the channel has now.
+ * @param preset The preset.
+ */
+export function reportPreset(this: MIDIChannel, preset: SynthesizerPatch) {
     // Do not spread the preset as we don't want to copy it entirely.
     this.synthCore.callEvent("programChange", {
         channel: this.channel,
-        bankLSB: this.preset.bankLSB,
-        bankMSB: this.preset.bankMSB,
-        program: this.preset.program,
-        name: this.preset.name,
-        isGMGSDrum: this.preset.isGMGSDrum,
-        isDrum: this.preset.isDrum
+        bankLSB: preset.bankLSB,
+        bankMSB: preset.bankMSB,
+        program: preset.program,
+        name: preset.name,
+        isGMGSDrum: preset.isGMGSDrum,
+        isDrum: preset.isDrum
     });
 }

@@ -112,11 +112,7 @@ export function partSysExByte(data: Uint8Array, key: keyof Selection) {
  * @returns The parameter changes, or undefined if the message is not a dump that can be split.
  */
 export function splitBulkDump(data: Uint8Array) {
-    if (data[0] === 0x43 && (data[1] & 0xf0) === 0x00 && data[2] === 0x4c)
-        return splitXGBulkDump(data);
-    if (data[0] !== 0x41 || data[2] !== 0x42 || data[3] !== 0x12)
-        return undefined;
-    return splitGSBulkDump(data);
+    return splitXGBulkDump(data) ?? splitGSBulkDump(data);
 }
 
 /**
