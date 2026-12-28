@@ -515,7 +515,8 @@ export class ImpulseTrackerModule extends TrackerModule {
         this.initialGlobalVolume = Math.min(128, binary[0x30]) / 2;
         const mixVolume = Math.min(128, binary[0x31]);
         this.initialSpeed = binary[0x32] || 6;
-        this.initialTempo = binary[0x33] >= 32 ? binary[0x33] : 125;
+        // OpenMPT: 31 is the slowest tempo in the header, the effects end at 32
+        this.initialTempo = Math.max(31, binary[0x33]);
         this.madeWith = this.detectTracker(
             binary,
             trackerVersion,
