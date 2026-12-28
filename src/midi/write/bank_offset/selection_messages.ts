@@ -1,8 +1,9 @@
+import { gsBlockFor } from "../../midi_tools/midi_utils/addresses";
 import { MIDIMessage } from "../../midi_message";
 import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import type { MIDISystem } from "../../types";
-import * as MIDIUtils from "../../midi_tools/midi_utils";
+import * as MIDIUtils from "../../midi_tools/midi_utils/midi_utils";
 import { rolandChecksum } from "../../midi_tools/sysex_data";
 import { splitXGBulkDump } from "../../midi_tools/xg_bulk_dump";
 import { splitGSBulkDump } from "../../midi_tools/roland_bulk_dump";
@@ -181,7 +182,7 @@ export function partSelectionSysEx(
         message(0x03, target.program);
         return events;
     }
-    const block = MIDIUtils.gsBlockFor(part, port);
+    const block = gsBlockFor(part, port);
     if (block === -1) return undefined;
     const gsPart = MIDIUtils.channelToGSPart(part);
     if (withLSB) {

@@ -1,7 +1,7 @@
 import type { MIDIStateTracker } from "./midi_state_tracker";
 import type { SysExAcceptedArray } from "../../../utils/types";
 import type * as AnalyzedMessage from "../analyzed_message";
-import { analyzeSysEx } from "../midi_utils";
+import { analyzeSysEx } from "../midi_utils/midi_utils";
 import { sysExAction } from "./system_rules";
 import { channelParameterId } from "./part_parameters";
 import { rxChannelAfterRxPort, rxChannelFromEntry } from "./part_rules";

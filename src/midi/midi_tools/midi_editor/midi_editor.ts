@@ -2,7 +2,7 @@ import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import type { BasicMIDI } from "../../basic_midi";
 import { MIDIMessageTypes } from "../../enums";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import { PortTracker, portEvent } from "../port_tracker";
 import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EditContext, MIDIModification } from "./types";

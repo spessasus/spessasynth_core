@@ -2,7 +2,7 @@ import { MIDITrack } from "../midi/midi_track";
 import { MIDIMessage } from "../midi/midi_message";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { getStringBytes } from "../utils/byte_functions/string";
-import * as MIDIUtils from "../midi/midi_tools/midi_utils";
+import * as MIDIUtils from "../midi/midi_tools/midi_utils/midi_utils";
 import { MELODIC_MAP } from "../midi/midi_tools/sysex_data";
 import { MIDI_DRUM_CHANNEL } from "../midi/midi_constants";
 import {

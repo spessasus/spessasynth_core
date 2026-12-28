@@ -4,7 +4,7 @@ import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import { isNoteOn, MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
-import * as MIDIUtils from "../../midi_tools/midi_utils";
+import * as MIDIUtils from "../../midi_tools/midi_utils/midi_utils";
 import {
     MIDIStateTracker,
     type MIDIStateTrackerOptions

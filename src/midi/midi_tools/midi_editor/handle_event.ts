@@ -4,7 +4,7 @@ import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import {
     decideChannelParam,
     decideEvent,

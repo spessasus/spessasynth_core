@@ -1,9 +1,10 @@
+import { gsBlockFor } from "../midi_utils/addresses";
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import * as MIDIPatchTools from "../../midi_patch_tools";
 import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers } from "../../enums";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import { takesToneMap, xgGroupBase } from "../state_tracker/part_rules";
 import {
     findPlaceForPart,
@@ -42,7 +43,7 @@ export function partSysExReaches(
     devicePort: number
 ) {
     return system === "gs"
-        ? MIDIUtils.gsBlockFor(part, devicePort) !== -1
+        ? gsBlockFor(part, devicePort) !== -1
         : part >= xgGroupBase(devicePort) &&
               part <= xgGroupBase(devicePort) + 0x3f;
 }

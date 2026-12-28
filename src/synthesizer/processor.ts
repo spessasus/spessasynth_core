@@ -58,7 +58,7 @@ import {
 } from "./audio_engine/parameters/midi";
 import type { UserDrumSetChangeEvent, EffectChangeEvent } from "./events";
 import { applySysExInternal } from "./audio_engine/system_exclusive/apply_sysex";
-import { analyzeSysEx } from "../midi/midi_tools/midi_utils";
+import { analyzeSysEx } from "../midi/midi_tools/midi_utils/midi_utils";
 import { sysExAction } from "../midi/midi_tools/state_tracker/system_rules";
 import { isDefaultDrumPart } from "../midi/midi_tools/state_tracker/part_rules";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";

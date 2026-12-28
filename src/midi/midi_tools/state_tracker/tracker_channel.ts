@@ -6,7 +6,7 @@ import {
     MIDIControllers,
     MIDIMessageTypes
 } from "../../enums";
-import { analyzeNRPN, analyzeRPN } from "../midi_utils";
+import { analyzeNRPN, analyzeRPN } from "../midi_utils/midi_utils";
 import {
     parameterSelectChange,
     selectedParameter,

@@ -48,12 +48,21 @@ The `midi_tools/` directory.
 
 - `midi_builder.ts` - `MIDIBuilder`, inherits from `BasicMIDI`. Used for building MIDI files from scratch.
 - `midi_editor/` - `MIDIEditor`, the event-level editor behind `BasicMIDI.modify`.
-- `midi_utils.ts` - `MIDIUtils`, analyzes and creates MIDI messages (RPN/NRPN, GS/XG/universal System Exclusives, resets).
-  `analyzeSysEx` is the only System Exclusive decoder, the synth applies its results.
+- `midi_utils/` - `MIDIUtils`, analyzes and creates MIDI messages.
+    - `midi_utils.ts` - the public functions. Code in `src/` imports the internal ones from the files below.
+    - `messages.ts` - creates GS, XG and universal System Exclusives and the resets.
+    - `addresses.ts` - converts between channels, part numbers and the GS and XG part addresses.
+    - `analyze.ts` - `analyzeSysEx`, the only System Exclusive decoder (the synth applies its results), RPN and NRPN,
+      the MIDI system and the tempo of a message.
+    - `analyze_gm.ts`, `analyze_gs.ts`, `analyze_xg.ts` - the decoder of each manufacturer, with `analyze_shared.ts` for
+      what they have in common.
+    - `encode.ts` - `fromAnalyzedMessage`, turns an analyzed message back into MIDI messages.
+    - `encode_channel_message.ts`, `encode_sysex.ts` - the two kinds of messages it writes.
+    - `xg_effect_layout.ts` - reads and writes an XG effect parameter by the layout of its block.
 - `analyzed_message.ts` - the types of the messages returned by the `MIDIUtils` analysis.
 - `sysex_data.ts` - the GS/XG System Exclusive address tables read by both the analyzer and the encoder (effect, drum
   and part parameter addresses, the XG effect block layouts, the XG and GS parameters the synth has no sound for) and constants. Addresses with their own value rules
-  stay code in `midi_utils.ts`.
+  stay code in `midi_utils/`.
 - `xg_bulk_dump.ts` - the blocks of the XG parameter change tables and `splitXGBulkDump`, which splits an XG bulk dump
   into the parameter changes it stands for, the way S-YXG50 receives it (no byte count or checksum check, any
   parameter of a block may start it, the data stops at the block end). `analyzeSysEx` decodes each of them and joins

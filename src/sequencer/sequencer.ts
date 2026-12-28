@@ -21,7 +21,7 @@ import type { SequencerEvent, SequencerEventCallback } from "./types";
 import { arrayToHexString, ConsoleColors } from "../utils/other";
 import { SpessaLog } from "../utils/loggin";
 import type { SysExAcceptedArray } from "../utils/types";
-import * as MIDIUtils from "../midi/midi_tools/midi_utils";
+import * as MIDIUtils from "../midi/midi_tools/midi_utils/midi_utils";
 
 /**
  * This module is responsible for playing back {@link BasicMIDI} sequences to {@link SpessaSynthProcessor}.

@@ -17,7 +17,7 @@ import { PortTracker } from "./midi_tools/port_tracker";
 import { MIDIStateTracker } from "./midi_tools/state_tracker/midi_state_tracker";
 import { collectRxTargets } from "./midi_tools/state_tracker/rx_targets";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
-import { getTempo } from "./midi_tools/midi_utils";
+import { getTempo } from "./midi_tools/midi_utils/midi_utils";
 import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
 import type { MIDIModification } from "./midi_tools/midi_editor/types";
 import { getUsedProgramsAndKeys } from "./midi_tools/used_programs_and_keys";

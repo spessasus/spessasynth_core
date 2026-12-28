@@ -6,7 +6,7 @@ import {
     drumSetupReaches,
     rxChannelFromEntry
 } from "../../../midi/midi_tools/state_tracker/part_rules";
-import { xgPartAddress } from "../../../midi/midi_tools/midi_utils";
+import { xgPartAddress } from "../../../midi/midi_tools/midi_utils/addresses";
 import { SpessaLog } from "../../../utils/loggin";
 import { arrayToHexString } from "../../../utils/other";
 

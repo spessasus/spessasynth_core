@@ -6,7 +6,7 @@ import {
     MIDIMessageTypes
 } from "../../enums";
 import type { MIDISystem } from "../../types";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { PortTracker } from "../port_tracker";
 import {

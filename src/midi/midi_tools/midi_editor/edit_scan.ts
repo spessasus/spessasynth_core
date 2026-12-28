@@ -1,7 +1,7 @@
 import type { BasicMIDI } from "../../basic_midi";
 import { isNoteOn, type MIDIMessage } from "../../midi_message";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import { PortTracker } from "../port_tracker";
 import type { EditOptions } from "./types";
 import type { EditStep } from "./edit_steps";

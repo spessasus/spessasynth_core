@@ -1,4 +1,5 @@
 // Assertion tests for changes in the middle of a song with BasicMIDI.modify.
+import { gsToneNumber } from "../../../src/midi/midi_tools/midi_utils/encode_sysex";
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
@@ -2210,7 +2211,7 @@ for (const [name, early, late, change] of [
     [
         "tone number",
         [],
-        [MIDIMessage.systemExclusive(9600, MIDIUtils.gsToneNumber(9, 0, 0, 8))],
+        [MIDIMessage.systemExclusive(9600, gsToneNumber(9, 0, 0, 8))],
         drumLevel
     ],
     ["drum map", [], partParam(9600, 9, "drumMap", 2), drumLevel],
@@ -2807,7 +2808,7 @@ for (const system of ["gs", "xg"] as const) {
 test("a locked bank wins over the bank of a GS tone number", () => {
     const midi = newFile([]);
     midi.tracks[1].pushEvents(
-        MIDIMessage.systemExclusive(5, MIDIUtils.gsToneNumber(0, 0, 3, 5))
+        MIDIMessage.systemExclusive(5, gsToneNumber(0, 0, 3, 5))
     );
     addNotes(midi, 0, [480]);
     midi.modify([at(0, bankLock(8, undefined))]);

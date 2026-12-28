@@ -1,6 +1,6 @@
 import type { BasicMIDI } from "../midi/basic_midi";
 import { MIDIMessageTypes } from "../midi/enums";
-import { getTempo } from "../midi/midi_tools/midi_utils";
+import { getTempo } from "../midi/midi_tools/midi_utils/midi_utils";
 
 /**
  * The event times and stop indexes of the loaded song.

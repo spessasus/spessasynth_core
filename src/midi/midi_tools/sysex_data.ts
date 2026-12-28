@@ -427,6 +427,18 @@ export const DEFAULT_XG_DRUM_MAP = 2;
  */
 export const MELODIC_MAP = 0;
 
+// The GS pitch offset fine byte: 0x80 is 0 Hz, 0x08 is -12 Hz and 0xF8 is +12 Hz
+export const PITCH_OFFSET_FINE_ZERO_BYTE = 0x80;
+export const PITCH_OFFSET_FINE_MIN_BYTE = 0x08;
+export const PITCH_OFFSET_FINE_MAX_BYTE = 0xf8;
+
+/**
+ * The GS chorus parameters by their GM2 Global Parameter Control number.
+ */
+export const GM2_CHORUS_PARAMETERS: readonly (
+    AnalyzedMessage.GSChorusParam["parameter"] | undefined
+)[] = ["macro", "rate", "depth", "feedback", "sendLevelToReverb"];
+
 /**
  * Turns a table of addresses around: the name by its address.
  * @param table The address of each name.

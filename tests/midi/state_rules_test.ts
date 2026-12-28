@@ -60,7 +60,7 @@ import {
     gsRxPortAddress,
     xgPartAddress,
     xgRxAddress
-} from "../../src/midi/midi_tools/midi_utils";
+} from "../../src/midi/midi_tools/midi_utils/addresses";
 import {
     type AnalyzedMessage,
     type MIDIController,

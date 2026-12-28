@@ -1,9 +1,10 @@
+import { gsToneNumber } from "../midi_utils/encode_sysex";
 import type { MIDIPatch } from "../../midi_patch";
 import type { MIDISystem } from "../../types";
 import type { ChannelMIDIParameter } from "../../parameters/channel";
 import { MIDIControllers } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { DrumParameter } from "../../types";
 import {
@@ -394,7 +395,7 @@ export function patchForm(
                           : []),
                       MIDIMessage.systemExclusive(
                           ticks,
-                          MIDIUtils.gsToneNumber(
+                          gsToneNumber(
                               part,
                               devicePort,
                               patch.bankMSB,

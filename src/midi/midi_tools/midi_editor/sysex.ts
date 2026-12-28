@@ -1,5 +1,7 @@
+import { gsToneNumber } from "../midi_utils/encode_sysex";
+import { encodeChannelMessage } from "../midi_utils/encode_channel_message";
 import { MIDIMessage } from "../../midi_message";
-import * as MIDIUtils from "../midi_utils";
+import * as MIDIUtils from "../midi_utils/midi_utils";
 import { findPlaceForPart, putForPart } from "../place_for_part";
 import type * as AnalyzedMessage from "../analyzed_message";
 import type { EditContext } from "./types";
@@ -163,7 +165,7 @@ export function handleSysEx(
         }
         const { part, ...entry } = keep;
         const onChannel = (midiChannel: number, ticks: number) =>
-            MIDIUtils.encodeChannelMessage(
+            encodeChannelMessage(
                 { ...entry, channel: midiChannel } as Extract<
                     AnalyzedMessage.Any,
                     AnalyzedMessage.ChannelAddress
@@ -176,7 +178,7 @@ export function handleSysEx(
             // GS sets the program only together with the bank MSB (the tone number).
             // It gets the part's bank MSB in the output, so the bank stays as it is
             if (keep.type === "Program Change" && system !== "xg") {
-                const data = MIDIUtils.gsToneNumber(
+                const data = gsToneNumber(
                     part,
                     port,
                     ctx.output.parts[part].patch.bankMSB,

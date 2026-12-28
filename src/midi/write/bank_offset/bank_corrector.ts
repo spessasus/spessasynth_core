@@ -6,7 +6,7 @@ import type { MIDIController } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
 import type * as AnalyzedMessage from "../../midi_tools/analyzed_message";
-import * as MIDIUtils from "../../midi_tools/midi_utils";
+import * as MIDIUtils from "../../midi_tools/midi_utils/midi_utils";
 import {
     MIDIStateTracker,
     type MIDIStateTrackerOptions,

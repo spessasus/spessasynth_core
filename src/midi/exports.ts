@@ -21,7 +21,7 @@ export type {
 } from "./midi_tools/midi_editor/types";
 export * from "./midi_tools/midi_builder";
 export { MIDITrack } from "./midi_track";
-export * as MIDIUtils from "./midi_tools/midi_utils";
+export * as MIDIUtils from "./midi_tools/midi_utils/midi_utils";
 export * as DrumParameterUtils from "./drum_parameter_utils";
 export type * as AnalyzedMessage from "./midi_tools/analyzed_message";
 export * from "./midi_patch";
