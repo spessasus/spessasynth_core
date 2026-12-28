@@ -258,6 +258,12 @@ export class ProTrackerModule extends TrackerModule {
         }
     }
 
+    protected createChannel(index: number, panning: number) {
+        const channel = super.createChannel(index, panning);
+        channel.reverseRamps = true;
+        return channel;
+    }
+
     protected noteToPeriod(note: number, channel: TrackerChannel) {
         return (
             MIDDLE_C_PERIOD *
@@ -291,6 +297,16 @@ export class ProTrackerModule extends TrackerModule {
         }
         if (channel.rowNote !== NOTE_NONE && !this.isNoteDelayed(channel)) {
             this.playRowNote(channel);
+        }
+        // Without a new note, the first tick retriggers the old one
+        if (
+            effect === ProTrackerEffects.extended &&
+            param >> 4 === ProTrackerExtendedEffects.retrigger &&
+            (param & 0x0f) > 0 &&
+            channel.rowNote === NOTE_NONE
+        ) {
+            channel.trigger = true;
+            channel.sampleOffset = 0;
         }
         this.processRowEffect(channel, effect, param);
     }
@@ -331,6 +347,8 @@ export class ProTrackerModule extends TrackerModule {
         }
         if (this.selectSample(channel, channel.rowNote)) {
             this.triggerNote(channel, channel.rowNote);
+        } else {
+            channel.stop = true;
         }
     }
 
@@ -379,6 +397,8 @@ export class ProTrackerModule extends TrackerModule {
 
             case ProTrackerEffects.positionJump: {
                 this.setPositionJump(param);
+                // A pattern break before it on this row loses its row
+                this.breakRow = -1;
                 break;
             }
 
@@ -477,7 +497,8 @@ export class ProTrackerModule extends TrackerModule {
             }
 
             case ProTrackerExtendedEffects.patternDelay: {
-                this.setPatternDelay(value);
+                // The last one of a row counts
+                this.patternDelay = value;
                 break;
             }
         }

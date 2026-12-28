@@ -641,7 +641,8 @@ export class ScreamTrackerModule extends TrackerModule {
             }
 
             case ScreamTrackerExtendedEffects.patternDelay: {
-                this.setPatternDelay(value);
+                // Only the first one of a row counts
+                this.patternDelay ||= value;
                 break;
             }
         }

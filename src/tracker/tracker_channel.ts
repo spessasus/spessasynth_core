@@ -240,6 +240,11 @@ export class TrackerChannel {
      */
     public outputLevel = 0;
 
+    /**
+     * If the ramp waveforms go the other way, like in ProTracker and Fast Tracker.
+     */
+    public reverseRamps = false;
+
     public constructor(index: number, panning: number) {
         this.index = index;
         this.panning = panning;
@@ -337,13 +342,14 @@ export class TrackerChannel {
      * @param advance If the position should advance.
      */
     public vibrato(divisor: number, advance: boolean) {
-        this.vibratoDelta =
-            (TrackerChannel.getWaveform(
-                this.vibratoWaveform,
-                this.vibratoPosition
-            ) *
-                this.vibratoDepth) /
-            divisor;
+        let value = TrackerChannel.getWaveform(
+            this.vibratoWaveform,
+            this.vibratoPosition
+        );
+        if (this.reverseRamps && (this.vibratoWaveform & 3) === 1) {
+            value = -value;
+        }
+        this.vibratoDelta = (value * this.vibratoDepth) / divisor;
         if (advance) {
             this.vibratoPosition += this.vibratoSpeed;
         }
@@ -389,13 +395,17 @@ export class TrackerChannel {
      * @param divisor The depth divisor.
      */
     public tremolo(divisor: number) {
-        this.volumeDelta =
-            (TrackerChannel.getWaveform(
-                this.tremoloWaveform,
-                this.tremoloPosition
-            ) *
-                this.tremoloDepth) /
-            divisor;
+        let value = TrackerChannel.getWaveform(
+            this.tremoloWaveform,
+            this.tremoloPosition
+        );
+        if (this.reverseRamps && (this.tremoloWaveform & 3) === 1) {
+            // Both halves start in the middle, the first one goes up and the second one down.
+            // With a vibrato on the channel it also depends on its position there, which is not emulated.
+            const position = this.tremoloPosition & 0x3f;
+            value = position < 32 ? position * 4 : 128 - position * 4;
+        }
+        this.volumeDelta = (value * this.tremoloDepth) / divisor;
         this.tremoloPosition += this.tremoloSpeed;
     }
 

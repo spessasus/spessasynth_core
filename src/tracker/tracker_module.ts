@@ -302,9 +302,9 @@ export abstract class TrackerModule {
      */
     private outputOwners = new Array<TrackerChannel | undefined>();
     private positionJump = -1;
-    private breakRow = -1;
+    protected breakRow = -1;
     private patternLoopRow = -1;
-    private patternDelay = 0;
+    protected patternDelay = 0;
     private rowDelaySet = false;
     private songEnded = false;
     /**
@@ -842,12 +842,6 @@ export abstract class TrackerModule {
             this.breakRow = row;
         } else if (!this.ignoreInvalidBreaks) {
             this.breakRow = 0;
-        }
-    }
-
-    protected setPatternDelay(rows: number) {
-        if (this.patternDelay === 0) {
-            this.patternDelay = rows;
         }
     }
 
