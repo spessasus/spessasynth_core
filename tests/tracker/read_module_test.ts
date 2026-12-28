@@ -203,4 +203,44 @@ describe("IT", () => {
         );
         expect(half - full).toBeNear(60, 1);
     });
+
+    // Its levels depend on the number of channels, one has 2 / 3 of the normal one
+    test("a file of ModPlug Tracker is quieter", () => {
+        const [normal, modPlug] = ([0x2_14, 0x2_17] as const).map((version) =>
+            attenuationOf(
+                playModule(
+                    itFile([["C-5 01"]], { versions: [version, 0x2_00] })
+                )
+            )
+        );
+        expect(modPlug - normal).toBeNear(35, 1);
+    });
+
+    test("OpenMPT has more values behind the patterns", () => {
+        // The names are written backwards, then there is the size of each value
+        const field = (name: string, values: number[]) => [
+            ...new TextEncoder().encode(name),
+            1,
+            0,
+            ...values
+        ];
+        const { midi, first } = playModule(
+            itFile([["C-5 01", "C-5 02"]], {
+                instruments: [{}, { keys: (key) => [key, 1] }],
+                extensions: [
+                    ...new TextEncoder().encode("XTPM"),
+                    // The volumes of both instruments
+                    ...field("..VG", [64, 32]),
+                    ...new TextEncoder().encode("STPM"),
+                    // The tempo is in beats per minute with 8 rows each
+                    ...field("..MT", [2]),
+                    ...field(".BPR", [8]),
+                    ...field("..TD", [150])
+                ]
+            })
+        );
+        expect(first[6]!.level / first[0]!.level).toBeNear(0.5, 0.02);
+        // Every row has 6 ticks
+        expect(midi.midiTicksToSeconds(6 * 8)).toBeNear(60 / 150, 0.001);
+    });
 });

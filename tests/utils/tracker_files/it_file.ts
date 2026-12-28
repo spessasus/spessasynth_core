@@ -124,6 +124,10 @@ interface ITOptions {
      * The versions of the tracker that made the file, and of the one that it is compatible with.
      */
     versions?: [number, number];
+    /**
+     * What OpenMPT adds behind everything else.
+     */
+    extensions?: number[];
 }
 
 /**
@@ -147,7 +151,8 @@ export function itFile(patterns: string[][], options: ITOptions = {}) {
         pans = [],
         channelVolumes = [],
         macros,
-        versions = [0x2_14, 0x2_00]
+        versions = [0x2_14, 0x2_00],
+        extensions = []
     } = options;
     const text = (string: string, length: number) => {
         const bytes = new Uint8Array(length);
@@ -193,7 +198,6 @@ export function itFile(patterns: string[][], options: ITOptions = {}) {
     // The macros are 9 general ones, then SF0 to SFF and Z80 to ZFF, with 32 letters each
     const macroBytes = macros
         ? [
-              ...word(0),
               ...text("", 9 * 32),
               ...text(macros[0], 16 * 32),
               ...text(macros[1], 128 * 32)
@@ -264,7 +268,8 @@ export function itFile(patterns: string[][], options: ITOptions = {}) {
             (offset) => long(offset)
         ),
         ...macroBytes,
-        ...parts.flat()
+        ...parts.flat(),
+        ...extensions
     ]);
 
     function instrumentBytes(instrument: ITInstrument, number: number) {

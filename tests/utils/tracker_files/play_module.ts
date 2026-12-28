@@ -170,6 +170,14 @@ export const volumesOf = (
 ) => channel.slice(from, to).map((voice) => voice?.volume ?? 0);
 
 /**
+ * The share that the right side has of a voice in IT files, from 0 to 1.
+ */
+export function rightOf(voice: PlayingVoice | undefined) {
+    const right = Math.tan((voice!.pan * Math.PI) / 2);
+    return right / (1 + right);
+}
+
+/**
  * The ticks where a note starts.
  */
 export const startsOf = (channel: (PlayingVoice | undefined)[]) =>

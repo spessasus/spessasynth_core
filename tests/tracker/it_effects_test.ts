@@ -5,6 +5,7 @@ import { itFile } from "../utils/tracker_files/it_file";
 import {
     playModule,
     type PlayingVoice,
+    rightOf,
     startsOf,
     volumesOf
 } from "../utils/tracker_files/play_module";
@@ -64,8 +65,8 @@ describe("linear slides", () => {
     });
 
     test("fx and ex in the volume column are four times as much", () => {
-        expectPitch(play(["C-5 01 f01"]), 0, [0, 16, 32]);
-        expectPitch(play(["C-5 01 e01"]), 0, [0, -16, -32]);
+        expectPitch(play(["C-5 01 f09"]), 0, [0, 144, 288]);
+        expectPitch(play(["C-5 01 e09"]), 0, [0, -144, -288]);
     });
 });
 
@@ -126,6 +127,9 @@ describe("tone portamento", () => {
         const rows = ["C-5 01 ... F02", "C-6 .. ... G00"];
         expectPitch(play(rows), 6, [40, 48, 56]);
         expectPitch(play(rows, { compatibleGxx: true }), 6, [40, 40, 40]);
+        const back = ["C-5 01", "C-6 .. ... G02", "... .. ... F00"];
+        expectPitch(play(back), 12, [40, 48, 56]);
+        expectPitch(play(back, { compatibleGxx: true }), 12, [40, 40, 40]);
     });
 
     test("S11 makes it go in semitones", () => {
@@ -212,10 +216,10 @@ describe("volume", () => {
         // These could also be fine slides, so they do both
         ["DF0 uses the first tick", "... .. ... DF0", [31, 46, 61, 64, 64, 64]],
         ["D0F uses the first tick", "... .. ... D0F", [1, 0, 0, 0, 0, 0]],
-        ["ax raises it once", "... .. a03", [19, 19, 19, 19, 19, 19]],
-        ["bx lowers it once", "... .. b03", [13, 13, 13, 13, 13, 13]],
-        ["cx slides it up", "... .. c03", [16, 19, 22, 25, 28, 31]],
-        ["dx slides it down", "... .. d03", [16, 13, 10, 7, 4, 1]]
+        ["ax raises it once", "... .. a09", [25, 25, 25, 25, 25, 25]],
+        ["bx lowers it once", "... .. b09", [7, 7, 7, 7, 7, 7]],
+        ["cx slides it up", "... .. c09", [16, 25, 34, 43, 52, 61]],
+        ["dx slides it down", "... .. d09", [16, 7, 0, 0, 0, 0]]
     ])("%s", (_, cell, volumes) => {
         expect(slide(cell)).toEqual(volumes);
     });
@@ -287,14 +291,6 @@ describe("volume", () => {
         }
     });
 });
-
-/**
- * The share of the right side, 0 to 1.
- */
-function rightOf(voice?: PlayingVoice) {
-    const right = Math.tan((voice!.pan * Math.PI) / 2);
-    return right / (1 + right);
-}
 
 describe("pan", () => {
     test.each([
@@ -369,6 +365,10 @@ describe("the ticks of a note", () => {
         expect(startsOf(channel)).toEqual([0, 4, 8]);
     });
 
+    test("Qxy keeps the pitch of a slide", () => {
+        expectPitch(play(["C-5 01 ... F04", "... .. ... Q02"]), 7, [80, 80]);
+    });
+
     test("Qxy changes the volume each time", () => {
         // 1 less and half of it
         for (const [effect, volumes] of [
@@ -426,6 +426,15 @@ describe("notes", () => {
     });
 });
 
+test("another sample number alone plays the last note again", () => {
+    const channel = play(["D-5 01", "... 02"], {
+        samples: [{}, { volume: 32 }]
+    });
+    expect(startsOf(channel)).toEqual([0, 6]);
+    expect(channel[6]).toMatchObject({ sample: "Sample 2", volume: 32 });
+    expectPitch(channel, 6, [128]);
+});
+
 describe("speed and tempo", () => {
     /**
      * When the rows start that have a note.
@@ -442,6 +451,14 @@ describe("speed and tempo", () => {
         expect(rowsOf(["C-5 01 ... S62 | ... .. ... S63", "C-5 01"])).toEqual([
             0, 11
         ]);
+    });
+
+    test("Bxx jumps to the pattern xx of the order list", () => {
+        const { first } = playModule(
+            itFile([["C-5 01 ... B02"], ["C-5 01"], ["C-6 01"]])
+        );
+        expect(startsOf(first)).toEqual([0, 6]);
+        expectPitch(first, 6, [768]);
     });
 
     test("Cxx has a hexadecimal row", () => {
