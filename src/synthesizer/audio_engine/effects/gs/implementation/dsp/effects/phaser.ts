@@ -1,7 +1,7 @@
 import { GSEffect } from "../gs_effect";
-import { levelGain, shelfGain, STAGE_GAIN } from "../glue";
+import { levelGain, STAGE_GAIN } from "../glue";
 import { Phaser } from "../blocks/phaser";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { modulationDepth, rate1 } from "../conversion";
 
 /**
@@ -64,10 +64,8 @@ export class GSPhaser extends GSEffect {
         this.phaser.setResonance(p[3]);
         // The chain runs at 1/8 of the 127/128 input and comes out x 8 the mix level
         this.wet = levelGain(p[4]) * (127 / 128);
-        this.shelvesL.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesL.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
-        this.shelvesR.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesR.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelvesL.set(p[16], p[17]);
+        this.shelvesR.set(p[16], p[17]);
         this.gain = levelGain(p[19]) * STAGE_GAIN;
     }
 }

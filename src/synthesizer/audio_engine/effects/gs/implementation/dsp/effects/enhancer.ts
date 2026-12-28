@@ -1,7 +1,7 @@
 import { GSEffect } from "../gs_effect";
-import { levelGain, shelfGain, STAGE_GAIN } from "../glue";
+import { levelGain, STAGE_GAIN } from "../glue";
 import { Enhancer } from "../blocks/enhancer";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 
 /**
  * Enhancer (`01 02`): a stereo high frequency enhancer, then the 2-band EQ.
@@ -64,10 +64,8 @@ export class GSEnhancer extends GSEffect {
         const mix = levelGain(this.controlled(1, 1));
         this.enhancerL.set(sensitivity, mix);
         this.enhancerR.set(sensitivity, mix);
-        this.shelvesL.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesL.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
-        this.shelvesR.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesR.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelvesL.set(p[16], p[17]);
+        this.shelvesR.set(p[16], p[17]);
         // The enhancer input has one more 127/128 than the output stage
         this.gain = (levelGain(p[19]) * STAGE_GAIN * 127) / 128;
     }

@@ -1,9 +1,9 @@
 import { GSEffect } from "../gs_effect";
-import { levelGain, MONO_INPUT, shelfGain, STAGE_OUTPUT } from "../glue";
+import { levelGain, MONO_INPUT, STAGE_OUTPUT } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Drive, type DrivePreset } from "../blocks/drive";
 import { AmpSimulator } from "../blocks/amp_simulator";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 
 /**
@@ -68,8 +68,7 @@ export abstract class GSDriveEffect extends GSEffect {
         this.drive.setDrive(this.controlled(0, 0));
         this.amp.setType(p[1]);
         this.ampOn = p[2] === 1;
-        this.shelves.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelves.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelves.set(p[16], p[17]);
         this.pan.set(this.controlled(1, 18), levelGain(p[19]) * STAGE_OUTPUT);
     }
 }

@@ -1,10 +1,10 @@
 import { GSEffect } from "../gs_effect";
-import { levelGain, MONO_INPUT, shelfGain, STAGE_OUTPUT } from "../glue";
+import { levelGain, MONO_INPUT, STAGE_OUTPUT } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Drive, HUMANIZER_DRIVE } from "../blocks/drive";
 import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { FormantFilter } from "../blocks/formant_filter";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 import { slewTime } from "../conversion";
 import { DC_BLOCKER_HZ } from "../hardware";
@@ -92,8 +92,7 @@ export class GSHumanizer extends GSEffect {
                 )
             )
         );
-        this.shelves.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelves.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelves.set(p[16], p[17]);
         // The drive switch has one more 127/128
         this.pan.set(
             p[18],

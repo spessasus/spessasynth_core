@@ -8,7 +8,6 @@ import {
     saturateAt,
     SATURATED_INPUT,
     SATURATED_OUTPUT,
-    shelfGain,
     STAGE_OUTPUT
 } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
@@ -17,7 +16,7 @@ import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { LoFiQuantizer } from "../blocks/lofi_quantizer";
 import { SVFSection } from "../../../../dsp/svf_section";
 import { DelayLine } from "../../../../dsp/delay_line";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
@@ -168,8 +167,7 @@ export class GSLoFi1 extends GSEffect {
         const balance = this.controlled(0, 15);
         this.dry = panLeft(balance);
         this.wet = panRight(balance);
-        this.shelves.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelves.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelves.set(p[16], p[17]);
         this.pan.set(this.controlled(1, 18), levelGain(p[19]) * STAGE_OUTPUT);
     }
 }
