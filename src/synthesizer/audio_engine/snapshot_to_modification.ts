@@ -234,7 +234,16 @@ export function snapshotToModification(
             xgInsertionPartChannels: snapshot.xgInsertionPartChannels,
             xgVariationPartChannel: snapshot.xgVariationPartChannel,
             userDrumParams,
-            midiParams
+            midiParams,
+            // The synthesizer plays a GM song in GS, also with a locked XG effect.
+            // Without this, the effect would turn the song into XG
+            fallbackReset:
+                snapshot.systemParameters.xgReverbLock ||
+                snapshot.systemParameters.xgChorusLock ||
+                snapshot.systemParameters.xgVariationLock ||
+                snapshot.systemParameters.xgInsertionLock
+                    ? "gs"
+                    : undefined
         }
     };
 }

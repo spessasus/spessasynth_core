@@ -10,10 +10,11 @@ import {
     InterpolationTypes,
     MIDIControllers,
     MIDIUtils,
+    snapshotToModification,
     type SpessaSynthProcessor
 } from "../../src";
 import { frequency, levelDb, maxDifference } from "../utils/measure_audio";
-import { GS_RESET, XG_ON } from "../utils/midi_file";
+import { addNote, GM_ON, GS_RESET, midiFile, XG_ON } from "../utils/midi_file";
 import {
     controllerValue,
     makeBank,
@@ -24,7 +25,7 @@ import {
     synthWith,
     voicesOf
 } from "../utils/render_bank";
-import { renderFor } from "../utils/run_sequencer";
+import { makeSequencer, playFor, renderFor } from "../utils/run_sequencer";
 
 const {
     brightness,
@@ -576,6 +577,33 @@ describe("the effects", () => {
         expect(stateAfter(true)).toEqual(start);
         expect(stateAfter(false)).not.toEqual(start);
     });
+});
+
+// The effect needs an XG reset to be heard, but the synthesizer plays the song in GS with it too
+describe("a locked XG effect alone leaves the exported song in GS", () => {
+    for (const [name, resets] of [
+        ["a GM song", [GM_ON]],
+        ["a song without a reset", []]
+    ] as const)
+        for (const lock of [
+            "xgReverbLock",
+            "xgChorusLock",
+            "xgVariationLock",
+            "xgInsertionLock"
+        ] as const)
+            test(`${name}, ${lock}`, () => {
+                const song = midiFile([0], (m) => {
+                    for (const syx of resets) m.systemExclusive(0, 1, syx);
+                    addNote(m, 480, 960, 1, 0);
+                });
+                const synth = synthWith(sine);
+                synthSetting(lock, true)(synth);
+                song.modify([snapshotToModification(synth.getSnapshot())]);
+                const seq = makeSequencer(song);
+                seq.play();
+                playFor(seq, 0.6);
+                expect(seq.synth.midiParameters.system).toBe("gs");
+            });
 });
 
 describe("the custom vibrato", () => {
