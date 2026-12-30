@@ -381,6 +381,14 @@ export function parseTracks(this: BasicMIDI) {
         end: loopEnd,
         type: loopType
     };
+    // Some songs set CC 2 back to 0 at their end, which isn't a loop start. The whole song loops then
+    // Testcase: BotB 84225 djtakataka - rain girl.mid
+    if (this.loop.start >= this.loop.end)
+        this.loop = {
+            start: this.firstNoteOn,
+            end: this.lastVoiceEventTick,
+            type: "hard"
+        };
     SpessaLog.info(
         `%cLoop points: start: %c${this.loop.start}%c end: %c${this.loop.end}`,
         ConsoleColors.info,
