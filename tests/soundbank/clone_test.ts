@@ -174,3 +174,19 @@ test("copyFrom also copies the presets with the same name", async () => {
         "nothing is missing or doubled in the written copy"
     ).toBe(bank.writeSF2().byteLength);
 });
+
+test("copyFrom also copies the samples and instruments that nothing uses", () => {
+    const bank = new BasicSoundBank();
+    const unusedInstrument = new BasicInstrument();
+    unusedInstrument.name = "Unused";
+    const own = makeSample("In the unused one");
+    unusedInstrument.createZone(own);
+    bank.addSamples([makeSample("Alone"), own]);
+    bank.addInstruments([unusedInstrument]);
+    const copy = BasicSoundBank.copyFrom(bank);
+    expect(copy.samples.map((s) => s.name)).toEqual([
+        "Alone",
+        "In the unused one"
+    ]);
+    expect(copy.instruments.map((i) => i.name)).toEqual(["Unused"]);
+});

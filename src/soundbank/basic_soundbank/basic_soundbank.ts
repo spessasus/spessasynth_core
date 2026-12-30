@@ -267,8 +267,10 @@ export class BasicSoundBank {
             reuseByName: false,
             reuseChildren: "none"
         });
-        // Curves first, so they keep their order (unused ones too)
+        // Everything keeps its order, and what nothing uses is copied too
         for (const c of bank.customCurves) cloner.cloneCustomCurve(c);
+        for (const s of bank.samples) cloner.cloneSample(s);
+        for (const i of bank.instruments) cloner.cloneInstrument(i);
         for (const p of bank.presets) cloner.clonePreset(p);
         copied.soundBankInfo = { ...bank.soundBankInfo };
         const defaults = bank.defaultModulators.map((m) =>
