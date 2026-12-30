@@ -114,9 +114,8 @@ export function voiceMessage(
             break;
         }
 
-        // Not tracked, only reported. A key above 127 (a damaged file) changes nothing in the synthesizer
+        // Not tracked, only reported
         case MIDIMessageTypes.polyPressure: {
-            if (data[0] > 127) break;
             for (const p of receivers)
                 this.wrote(this.parts[p], POLY_PRESSURE_PARAMETER);
             break;
@@ -139,8 +138,6 @@ export function controllerChange(
     value: number,
     fromSysEx = false
 ) {
-    // The synthesizer refuses a controller number above 127 (a damaged file), nothing changes
-    if (controller > 127) return;
     writeControllerTable(part.controllers, controller, value);
     this.wrote(part, controller);
     // The data entry LSB lands in the low bits of the MSB entry, a parameter selection clears the data entry

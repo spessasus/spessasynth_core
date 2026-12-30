@@ -65,8 +65,7 @@ export function externalSeekTarget(this: SpessaSynthSequencer): SeekTarget {
                     }
                     note = wanted;
                 }
-                // A damaged CC 84 (a value of 128 or more) can't be sent as one, the synthesizer keeps it as it is
-                if (note < 0 || note > 0x7f) continue;
+                if (note < 0) continue;
                 send(
                     [
                         MIDIMessageTypes.controllerChange | (channel & 0x0f),

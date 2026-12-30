@@ -56,23 +56,19 @@ const NOTE_STOP_CCS = new Set<MIDIController>([
  * has no sound for (like GS Rx. Volume or XG Rcv VOLUME, the device applies it),
  * a SysEx with global or effect values (not noted per part), a SysEx packet without the closing F7 (nothing may
  * go out between it and its continuation), data increment and decrement (a relative change of the selected
- * parameter), a voice message with a data byte of 128 or more (a damaged file, the tracker doesn't follow
- * what it writes) and every SysEx escape (the device reads its raw bytes).
+ * parameter) and every SysEx escape (the device reads its raw bytes).
  * @param event The message.
  * @param result The tracker's result for it.
  */
 function flushesAllKept(event: MIDIMessage, result: TrackerResult) {
     switch (result.kind) {
         case "voice": {
-            const data = event.data;
-            const controller = data[0];
+            const controller = event.data[0];
             return (
-                controller > 0x7f ||
-                data[1] > 0x7f ||
-                ((event.statusByte & 0xf0) ===
+                (event.statusByte & 0xf0) ===
                     MIDIMessageTypes.controllerChange &&
-                    (controller === MIDIControllers.dataIncrement ||
-                        controller === MIDIControllers.dataDecrement))
+                (controller === MIDIControllers.dataIncrement ||
+                    controller === MIDIControllers.dataDecrement)
             );
         }
 
@@ -394,10 +390,6 @@ export function seek(
                 // A voice message on a port without the song's channels reaches nothing, playback drops it too
                 // (only the synthesizer target gets here with one, external playback doesn't send it)
                 if (result.channel < 0) break;
-                // A message with a data byte of 128 or more (a damaged file) goes out as it is, like playback sends it.
-                // It is never kept, a controller or key number like that would land in another slot.
-                // What the seek doesn't send (notes, CC 84 and 88, the note stops) stays dropped
-                const damaged = data[0] > 0x7f || data[1] > 0x7f;
                 const channel = result.channel;
                 switch (status & 0xf0) {
                     // Notes aren't sent, the tracker keeps the portamento state they leave
@@ -421,7 +413,7 @@ export function seek(
                                 target.keepsOneShots &&
                                 controller !==
                                     MIDIControllers.portamentoControl);
-                        if (keep && !damaged)
+                        if (keep)
                             kept.writeChannel(
                                 channel,
                                 controller,
@@ -441,17 +433,6 @@ export function seek(
                     }
 
                     case MIDIMessageTypes.pitchWheel: {
-                        if (damaged) {
-                            sendInFileOrder(
-                                target,
-                                kept,
-                                event,
-                                trackIndex,
-                                result,
-                                sendPort
-                            );
-                            break;
-                        }
                         kept.writeChannel(
                             channel,
                             KEPT_PITCH_WHEEL,
@@ -462,17 +443,6 @@ export function seek(
                     }
 
                     case MIDIMessageTypes.channelPressure: {
-                        if (damaged) {
-                            sendInFileOrder(
-                                target,
-                                kept,
-                                event,
-                                trackIndex,
-                                result,
-                                sendPort
-                            );
-                            break;
-                        }
                         kept.writeChannel(
                             channel,
                             KEPT_CHANNEL_PRESSURE,
@@ -483,17 +453,6 @@ export function seek(
                     }
 
                     case MIDIMessageTypes.polyPressure: {
-                        if (damaged) {
-                            sendInFileOrder(
-                                target,
-                                kept,
-                                event,
-                                trackIndex,
-                                result,
-                                sendPort
-                            );
-                            break;
-                        }
                         kept.writeChannel(
                             channel,
                             KEPT_POLY_PRESSURE + data[0],

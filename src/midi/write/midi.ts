@@ -106,7 +106,7 @@ function writeTrackData(
                 runningByte = undefined;
         } else {
             // This is a midi message.
-            // A data byte of 0x80 or higher (a broken value kept from the file) needs the status byte written,
+            // A data byte of 0x80 or higher (a broken value) needs the status byte written,
             // Without it the reader would take that byte for the status
             if (
                 runningByte !== event.statusByte ||

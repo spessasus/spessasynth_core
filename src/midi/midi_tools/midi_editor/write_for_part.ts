@@ -112,8 +112,7 @@ export function writeUnit(
     }
     // Only a pan turns random pan off. At the first note that is the center.
     // Later it is the pan the part has in the file, since a locked random pan deletes the file's pans.
-    // A cleared pan has none, the part keeps what it has.
-    // A damaged file can hold a pan above 127, which no message takes
+    // A cleared pan has none, the part keeps what it has
     const pan = MIDIControllers.pan;
     const { controllers } = (
         change.controllers?.get(pan) === "clear" ? ctx.output : ctx.source
@@ -124,9 +123,7 @@ export function writeUnit(
         change.midiParams?.randomPan === false
             ? unitForm(
                   {
-                      controllers: new Map([
-                          [pan, Math.min(127, controllers[pan] >> 7)]
-                      ])
+                      controllers: new Map([[pan, controllers[pan] >> 7]])
                   },
                   part,
                   `controller${pan}`,

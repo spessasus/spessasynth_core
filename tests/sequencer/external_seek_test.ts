@@ -542,14 +542,6 @@ describe("CC 84", () => {
         expect(sentBySeek(midi, 400)).toEqual(["GS reset"]);
     });
 
-    // It would be damaged too, a CC has 7 bits
-    test("isn't sent when the one of the file is damaged", () => {
-        const midi = songWith((m) => {
-            m.addEvent(0, 1, MIDIMessageTypes.controllerChange, [0x54, 0x85]);
-        });
-        expect(sentBySeek(midi, 400)).toEqual([]);
-    });
-
     describe("goes to the channel that the part receives", () => {
         // Part 0 receives nothing, part 2 receives its channel
         test("when only another part receives channel 0", () => {
@@ -658,43 +650,6 @@ describe("CC 84", () => {
                 "gs 40 12 02 00"
             ]);
         });
-    });
-});
-
-// Playback sends these as they are, and they don't replace a value of another part or key
-describe("a damaged message", () => {
-    test("with a poly pressure key above 127 goes out as it is", () => {
-        const midi = songWith((m) => {
-            m.addEvent(0, 1, MIDIMessageTypes.polyPressure, [0x85, 0x40]);
-        });
-        expect(sentBySeek(midi)).toEqual(["a0 85 40"]);
-    });
-
-    test("with a poly pressure above 127 goes out after the one of another key", () => {
-        const midi = songWith((m) => {
-            m.polyPressure(0, 1, 0, 62, 64);
-            m.addEvent(10, 1, MIDIMessageTypes.polyPressure, [0x3c, 0x85]);
-        });
-        expect(sentBySeek(midi)).toEqual([
-            "poly pressure 62 ch0=64",
-            "a0 3c 85"
-        ]);
-    });
-
-    test("with a controller number above 127 goes out after the controller of another part", () => {
-        const midi = songWith((m) => {
-            m.controllerChange(0, 1, 1, MIDIControllers.undefinedCC3, 77);
-            m.addEvent(10, 1, MIDIMessageTypes.controllerChange, [0x96, 0x10]);
-        });
-        expect(sentBySeek(midi)).toEqual(["cc3 ch1=77", "b0 96 10"]);
-    });
-
-    test("with a velocity above 127 is a note, so it isn't sent", () => {
-        const midi = songWith((m) => {
-            m.addEvent(0, 1, MIDIMessageTypes.noteOn, [0x40, 0x85]);
-            m.addEvent(10, 1, MIDIMessageTypes.noteOff, [0x40, 0x00]);
-        });
-        expect(sentBySeek(midi)).toEqual([]);
     });
 });
 

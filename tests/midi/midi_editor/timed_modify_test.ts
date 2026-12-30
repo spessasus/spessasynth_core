@@ -2012,40 +2012,6 @@ test("a drum map message of the file puts the part back to the first kit, also w
     expect(kitAt(midi, 9, 1000)).toBe("map 1, program 0, LSB 0");
 });
 
-describe("a value above 127 in a damaged file doesn't stop the edit", () => {
-    for (const [name, isDamaged] of [
-        [
-            "every controller",
-            (e: MIDIMessage) =>
-                (e.statusByte & 0xf0) === MIDIMessageTypes.controllerChange
-        ],
-        ["a program change", isProgramChange],
-        ["a pan", (e: MIDIMessage) => isCC(e, MIDIControllers.pan)]
-    ] as const) {
-        test(name, () => {
-            const midi = newFile([]);
-            midi.controllerChange(0, 1, 9, MIDIControllers.bankSelect, 1);
-            midi.controllerChange(0, 1, 9, MIDIControllers.pan, 1);
-            midi.programChange(0, 1, 9, 8);
-            addNotes(midi, 9, [10, 960]);
-            const { events } = midi.tracks[1];
-            for (const e of events)
-                if (isDamaged(e)) e.data[e.data.length - 1] = 0xff;
-            expect(() => {
-                midi.modify([
-                    at(
-                        480,
-                        channel(
-                            { midiParams: { drumMap: 2, randomPan: false } },
-                            9
-                        )
-                    )
-                ]);
-            }).not.toThrow();
-        });
-    }
-});
-
 test("a lock that still waits for a place when a reset comes is reported", () => {
     const midi = newFile([]);
     midi.tracks[1].pushEvents(partParam(0, 10, "rxChannel", 9));

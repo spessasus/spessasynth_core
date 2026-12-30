@@ -136,11 +136,10 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
             toneMap: 0,
             nextToneMap: undefined
         };
-    // A locked bank select wins over the file's, and a cleared one leaves the bank of a part without bank selects.
-    // A damaged file can hold values above 127, which no message takes
+    // A locked bank select wins over the file's, and a cleared one leaves the bank of a part without bank selects
     const bankValue = (cc: MIDIController, file: number, cleared: number) => {
         const lock = change?.controllers?.get(cc);
-        return lock === "clear" ? cleared : (lock ?? file & 0x7f);
+        return lock === "clear" ? cleared : (lock ?? file);
     };
     const clearedMSB =
         isXG && isDrum
@@ -269,10 +268,9 @@ export function lockedBankKit(
     const msb = controllers?.get(MIDIControllers.bankSelect);
     const lsb = controllers?.get(MIDIControllers.bankSelectLSB);
     const has = ctx.output.parts[part];
-    // A damaged file can hold values above 127, which no message takes
     const bank = (bankMSB: number, bankLSB: number) => ({
-        bankMSB: typeof msb === "number" ? msb : bankMSB & 0x7f,
-        bankLSB: typeof lsb === "number" ? lsb : bankLSB & 0x7f
+        bankMSB: typeof msb === "number" ? msb : bankMSB,
+        bankLSB: typeof lsb === "number" ? lsb : bankLSB
     });
     // The TONE MAP-0 NUMBER would pick another map than the locked bank LSB
     const locksMap = typeof lsb === "number";
@@ -280,7 +278,7 @@ export function lockedBankKit(
         drumMap: undefined,
         patch: {
             ...bank(has.programBankMSB, has.programBankLSB),
-            program: has.patch.program & 0x7f,
+            program: has.patch.program,
             isGMGSDrum: has.patch.isGMGSDrum
         },
         isPatchLocked: false,

@@ -4,6 +4,7 @@ import {
     BasicMIDI,
     IndexedByteArray,
     MIDIMessage,
+    MIDIMessageTypes,
     type MIDITrack,
     SpessaLog
 } from "../../src";
@@ -120,16 +121,47 @@ describe("a damaged file", () => {
         expect(tracksOf(read(mthd(3), mtrk(NOTE), zeros))).toEqual([NOTE_READ]);
     });
 
+    // Some programs write a negative time as 32 bits
+    test("can go back in a track, the events are read in the order of their time", () => {
+        const midi = read(
+            mthd(1),
+            mtrk([
+                ...NOTE_ON,
+                ...NOTE_OFF,
+                // -32 ticks
+                0x8f,
+                0xff,
+                0xff,
+                0xff,
+                0x60,
+                0xb0,
+                0x07,
+                0x50
+            ])
+        );
+        expect(tracksOf(midi)).toEqual([
+            ["0: 90 3c 64", "64: b0 07 50", "96: 80 3c 40"]
+        ]);
+    });
+
+    test("can't go back before its start", () => {
+        const midi = read(
+            mthd(1),
+            mtrk([0x8f, 0xff, 0xff, 0xff, 0x60, 0xb0, 0x07, 0x50, ...NOTE])
+        );
+        expect(tracksOf(midi)).toEqual([["0: b0 07 50", ...NOTE_READ]]);
+    });
+
     test("can have a delta time longer than 4 bytes, the events after it stay intact", () => {
         const midi = read(
             mthd(1),
             mtrk([
                 ...NOTE_ON,
-                0x8f,
-                0xff,
-                0xff,
-                0xff,
-                0x7f,
+                0x81,
+                0x80,
+                0x80,
+                0x80,
+                0x00,
                 0xff,
                 0x51,
                 0x03,
@@ -151,6 +183,50 @@ describe("a damaged file", () => {
                 `${0x0f_ff_ff_ff + 16}: 2f`
             ]
         ]);
+    });
+
+    describe("with a data byte above 127", () => {
+        for (const [name, message, expected] of [
+            ["a controller", [0xb0, 0x07, 0x80], "b0 07 7f"],
+            ["a pitch wheel", [0xe0, 0x1e, 0x81], "e0 1e 7f"],
+            ["a channel pressure", [0xd0, 0xfd], "d0 7f"],
+            ["a poly pressure", [0xa0, 0x3c, 0xff], "a0 3c 7f"],
+            ["a velocity", [0x90, 0x3c, 0x80], "90 3c 7f"]
+        ] satisfies [string, number[], string][]) {
+            test(`plays ${name} at its maximum`, () => {
+                const midi = read(
+                    mthd(1),
+                    mtrk([0x00, ...message, ...NOTE_OFF, ...END])
+                );
+                expect(tracksOf(midi)).toEqual([
+                    [`0: ${expected}`, "96: 80 3c 40", "96: 2f"]
+                ]);
+            });
+        }
+
+        // The highest one would be another key, controller or preset
+        for (const [name, message] of [
+            ["key", [0x90, 0xb7, 0x64]],
+            ["controller", [0xb0, 0xf9, 0x0c]],
+            ["program", [0xc0, 0xff]],
+            ["bank", [0xb0, 0x00, 0x80]],
+            ["bank LSB", [0xb0, 0x20, 0xff]]
+        ] satisfies [string, number[]][]) {
+            test(`loses a message with that ${name}`, () => {
+                const midi = read(
+                    mthd(1),
+                    mtrk([...NOTE_ON, 0x20, ...message, 0x40, 0x80, 0x3c, 0x40])
+                );
+                expect(tracksOf(midi)).toEqual([NOTE_READ.slice(0, 2)]);
+            });
+        }
+    });
+
+    test("throws when the damage leaves it without a note", () => {
+        const name = [0x00, 0xff, 0x03, 0x01, 0x41];
+        expect(() => read(mthd(1), mtrk([...name, 0x00, 0x3c, 0x64]))).toThrow(
+            "no running byte"
+        );
     });
 
     test("loses the rest of a track after a data byte with no running status, the other tracks load", () => {
@@ -246,40 +322,17 @@ describe("a written file", () => {
         expect(BasicMIDI.fromArrayBuffer(written).writeMIDI()).toEqual(written);
     });
 
-    // It is a broken value in the file. Running status would leave out the status byte,
-    // And the reader would take the data byte for one
-    test("keeps a data byte of 0x80 or higher", () => {
-        const midi = read(
-            mthd(1),
-            mtrk([
-                0x00,
-                0x91,
-                0x37,
-                0x6e,
-                0x30,
-                0x91,
-                0xb7,
-                0x00,
-                0x00,
-                0x91,
-                0x37,
-                0x6e,
-                0x30,
-                0x81,
-                0x37,
-                0x40,
-                ...END
-            ])
-        );
-        expect(tracksOf(writeAndRead(midi))).toEqual([
-            [
-                "0: 91 37 6e",
-                "48: 91 b7 00",
-                "48: 91 37 6e",
-                "96: 81 37 40",
-                "96: 2f"
-            ]
+    // Running status would leave out the status byte, and the reader would take the data byte for one
+    test("stays readable after a data byte of 0x80 or higher", () => {
+        const midi = read(mthd(1), mtrk(NOTE));
+        midi.tracks[0].addEvents(1, [
+            new MIDIMessage(
+                48,
+                MIDIMessageTypes.noteOn,
+                new IndexedByteArray([0xb7, 0x00])
+            )
         ]);
+        expect(tracksOf(writeAndRead(midi))).toEqual([NOTE_READ]);
     });
 
     // They always get their status byte, running status doesn't cover them

@@ -1,6 +1,6 @@
-import { MIDIMessage } from "../midi_message";
+import { isNoteOn, MIDIMessage } from "../midi_message";
 import { IndexedByteArray } from "../../utils/indexed_array";
-import { ConsoleColors } from "../../utils/other";
+import { arrayToHexString, ConsoleColors } from "../../utils/other";
 import { SpessaLog } from "../../utils/loggin";
 import {
     MAX_VLQ,
@@ -8,7 +8,11 @@ import {
 } from "../../utils/byte_functions/variable_length_quantity";
 import { readBigEndianIndexed } from "../../utils/byte_functions/big_endian";
 import { readBinaryStringIndexed } from "../../utils/byte_functions/string";
-import { type MIDIMessageType, MIDIMessageTypes } from "../enums";
+import {
+    MIDIControllers,
+    type MIDIMessageType,
+    MIDIMessageTypes
+} from "../enums";
 import type { BasicMIDI } from "../basic_midi";
 import type { MIDIFormat } from "../types";
 import { MIDITrack } from "../midi_track";
@@ -28,6 +32,29 @@ const DataBytesAmount = {
     0xd: 1, // Channel after touch
     0xe: 2 // Pitch wheel
 } as const;
+
+/**
+ * Repairs the data bytes above 127 of a damaged voice message.
+ * A value becomes 127, as files with a volume or a pan of 128 mean the highest one.
+ * A key, controller, program or bank can't be limited, the highest one would be another sound.
+ * @param statusByte The status byte of the message.
+ * @param data The data bytes, changed in place.
+ * @returns False if the message has to be skipped.
+ */
+function repairVoiceData(statusByte: number, data: IndexedByteArray) {
+    const type = statusByte & 0xf0;
+    const startsWithNumber =
+        type !== MIDIMessageTypes.pitchWheel &&
+        type !== MIDIMessageTypes.channelPressure;
+    if (startsWithNumber && data[0] > 127) return false;
+    const isBank =
+        type === MIDIMessageTypes.controllerChange &&
+        (data[0] === MIDIControllers.bankSelect ||
+            data[0] === MIDIControllers.bankSelectLSB);
+    if (isBank && data[1] > 127) return false;
+    for (let i = 0; i < data.length; i++) data[i] = Math.min(127, data[i]);
+    return true;
+}
 
 /**
  * Loads a Standard MIDI File (SMF) from given binary data
@@ -97,6 +124,11 @@ export function parseSMFInternal(
     // Time division
     outputMIDI.timeDivision = readBigEndianIndexed(headerChunk.data, 2);
     let formatTwoStart = 0;
+    // A negative delta time puts events before the ones they follow
+    let goesBack = false;
+    // The reason why the rest of a track can't be read
+    let unreadable: SyntaxError | undefined;
+
     // Read all the tracks
     while (outputMIDI.tracks.length < trackCount) {
         const i = outputMIDI.tracks.length;
@@ -172,10 +204,13 @@ export function parseSMFInternal(
         // Events after an End of Track are still read (flush removes an End of Track that isn't last),
         // Unless only zero padding follows it
         while (trackData.currentIndex < trackEnd) {
-            // A delta time is at most 4 bytes, a longer one only comes from a damaged file
-            totalTicks += Math.min(
-                readVariableLengthQuantity(trackData),
-                MAX_VLQ
+            // A delta time is at most 4 bytes, a longer one only comes from a damaged file.
+            // Some programs write a negative one as 32 bits, which goes back in the track
+            const delta = readVariableLengthQuantity(trackData) | 0;
+            if (delta < 0) goesBack = true;
+            totalTicks = Math.max(
+                formatTwoStart,
+                totalTicks + Math.min(delta, MAX_VLQ)
             );
 
             // A track that ends after a delta time is truncated
@@ -195,8 +230,11 @@ export function parseSMFInternal(
                 if (statusByteCheck < 0x80) {
                     // A data byte without a running status: there is no way to tell what it belongs to,
                     // So the rest of this track can't be read. The other tracks still load
+                    unreadable = new SyntaxError(
+                        `Unexpected byte with no running byte (${statusByteCheck}) in track ${i + 1}`
+                    );
                     warnDamaged(
-                        `Unexpected byte with no running byte (${statusByteCheck}) in track ${i + 1}, dropping the rest of the track.`
+                        `${unreadable.message}, dropping the rest of the track.`
                     );
                     break;
                 }
@@ -221,7 +259,7 @@ export function parseSMFInternal(
             ) {
                 // Voice message
                 // Gets the midi message length.
-                // A data byte of 0x80 or higher is a broken value (a key with its top bit set, a volume of 128).
+                // A data byte above 127 is a broken value (a key with its top bit set, a volume of 128).
                 // The delta times around it show it is still data, so the message keeps its length
                 dataSize =
                     DataBytesAmount[
@@ -285,12 +323,24 @@ export function parseSMFInternal(
                     trackData.currentIndex + dataSize
                 )
             );
+            // Advance the track chunk
+            trackData.currentIndex += dataSize;
+
+            if (
+                statusByte >= MIDIMessageTypes.noteOff &&
+                statusByte < MIDIMessageTypes.systemExclusive &&
+                (eventData[0] > 127 || eventData[1] > 127)
+            ) {
+                const message = `Track ${i + 1} has the message ${arrayToHexString([statusByte, ...eventData])}`;
+                if (!repairVoiceData(statusByte, eventData)) {
+                    warnDamaged(`${message}, skipping it.`);
+                    continue;
+                }
+                warnDamaged(`${message}, limiting its value to 127.`);
+            }
             track.pushEvents([
                 new MIDIMessage(totalTicks, statusByte, eventData)
             ]);
-
-            // Advance the track chunk
-            trackData.currentIndex += dataSize;
 
             // Zero padding after End of Track (some writers pad chunks) would turn into running status events
             if (
@@ -319,6 +369,14 @@ export function parseSMFInternal(
         SpessaLog.groupEnd();
         throw new RangeError("The MIDI file ends before its first track.");
     }
+    // Without a single note there is nothing to play either
+    if (
+        unreadable &&
+        outputMIDI.tracks.every((t) => t.events.every((e) => !isNoteOn(e)))
+    ) {
+        SpessaLog.groupEnd();
+        throw unreadable;
+    }
 
     if (damaged) {
         SpessaLog.warn("The MIDI file is damaged, parsed what was readable.");
@@ -328,7 +386,7 @@ export function parseSMFInternal(
             ConsoleColors.recognized
         );
     }
-    // Parse the events (no need to sort as they are already sorted by the SMF specification)
-    outputMIDI.flush(false);
+    // Parse the events (they are already sorted by the SMF specification, unless a damaged track goes back)
+    outputMIDI.flush(goesBack);
     SpessaLog.groupEnd();
 }
