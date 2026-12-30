@@ -43,23 +43,6 @@ export class SpessaSynthSequencer {
      */
     public readonly synth: SpessaSynthProcessor;
     /**
-     * If the MIDI messages should be sent to an event instead of the synth.
-     * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
-     *
-     * If true, {@link SequencerEvent.midiMessage} will be emitted.
-     *
-     * > **Tip**
-     * >
-     * > A seek sends a GS reset, then the file's messages up to the new time without the notes.
-     * > Most controllers, pitch wheels, pressures and parameter System Exclusives are sent only with their last value,
-     * > in the form the file wrote them (a channel message or a part System Exclusive) and in the order they were
-     * > written. Bank select, data entry and parameter selection go out every time, like everything else
-     * > (program changes, resets, other System Exclusives), in file order. The controllers that stop notes are
-     * > left out, and CC 84 (portamento control) is sent once at the end.
-     */
-    public externalMIDIPlayback = false;
-
-    /**
      * If the notes that were playing when the sequencer was paused should be re-triggered.
      * This will re-trigger the notes at the same velocity when unpausing the sequencer.
      *
@@ -288,6 +271,48 @@ export class SpessaSynthSequencer {
      */
     public set shuffleMode(on: boolean) {
         this._shuffleMode = on;
+    }
+
+    /**
+     * @internal
+     */
+    protected _externalMIDIPlayback = false;
+
+    /**
+     * If the MIDI messages should be sent to an event instead of the synth.
+     * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
+     *
+     * If true, {@link SequencerEvent.midiMessage} will be emitted.
+     *
+     * This field can be set to trigger a change: the notes end where they played before.
+     *
+     * > **Tip**
+     * >
+     * > A seek sends a GS reset, then the file's messages up to the new time without the notes.
+     * > Most controllers, pitch wheels, pressures and parameter System Exclusives are sent only with their last value,
+     * > in the form the file wrote them (a channel message or a part System Exclusive) and in the order they were
+     * > written. Bank select, data entry and parameter selection go out every time, like everything else
+     * > (program changes, resets, other System Exclusives), in file order. The controllers that stop notes are
+     * > left out, and CC 84 (portamento control) is sent once at the end.
+     */
+    public get externalMIDIPlayback() {
+        return this._externalMIDIPlayback;
+    }
+
+    // noinspection JSUnusedGlobalSymbols
+    /**
+     * If the MIDI messages should be sent to an event instead of the synth.
+     * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
+     *
+     * If true, {@link SequencerEvent.midiMessage} will be emitted.
+     *
+     * This field can be set to trigger a change: the notes end where they played before.
+     */
+    public set externalMIDIPlayback(value: boolean) {
+        if (value === this._externalMIDIPlayback) return;
+        // The old target gets nothing from the song anymore, so its notes and pedals would stay down
+        this.sendMIDIAllOff();
+        this._externalMIDIPlayback = value;
     }
 
     /**
@@ -547,9 +572,9 @@ export class SpessaSynthSequencer {
         this._midiData = undefined;
         this.positionChanges++;
         this.isFinished = true;
-        // Release the notes of the old song, as nothing else will.
+        // Release the notes and pedals of the old song, as nothing else will. It may be paused already.
         // This comes before removing the bank, as a presetListChange listener may throw
-        this.pause();
+        this.sendMIDIAllOff();
         this.pausedTime = 0;
         this.synth.clearEmbeddedSoundBank();
     }
