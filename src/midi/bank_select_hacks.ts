@@ -87,9 +87,9 @@ export function addBankOffset(bankMSB: number, bankOffset: number) {
 
 /**
  * The reverse of {@link addBankOffset}.
+ * A bank that would become one of the XG drum kits stays too (121 is the default bank of GM2, not a drum kit).
  */
 export function subtractBankOffset(bankMSB: number, bankOffset: number) {
-    return selectsXGDrumKit(bankMSB)
-        ? bankMSB
-        : Math.max(0, bankMSB - bankOffset);
+    const bank = Math.max(0, bankMSB - bankOffset);
+    return selectsXGDrumKit(bankMSB) || selectsXGDrumKit(bank) ? bankMSB : bank;
 }

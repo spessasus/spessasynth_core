@@ -408,6 +408,17 @@ describe("format 2 tracks", () => {
         ]);
     });
 
+    test("start after the latest event of a track that goes back in time", () => {
+        // A controller 32 ticks before the end of the note
+        const back = [0x8f, 0xff, 0xff, 0xff, 0x60, 0xb0, 0x07, 0x40];
+        const midi = read(
+            mthd(2, 2),
+            mtrk([...NOTE.slice(0, 8), ...back]),
+            mtrk(NOTE)
+        );
+        expect(tracksOf(midi)[1][0]).toBe("96: 90 3c 64");
+    });
+
     describe("after an edit made the first one 50 ticks longer", () => {
         const edited = (...others: number[][]) => {
             const midi = read(

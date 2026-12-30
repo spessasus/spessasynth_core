@@ -22,6 +22,7 @@ import {
     addNote,
     addPort,
     dropPortEvents,
+    GM2_ON,
     GM_ON,
     GS_RESET,
     midiFile,
@@ -1625,5 +1626,20 @@ test("the presets that an RMIDI uses are found in its own bank", () => {
     );
     const embedded = SoundBankLoader.fromArrayBuffer(midi.embeddedSoundBank!);
     const used = [...midi.getUsedProgramsAndKeys(embedded).keys()];
+    expect(used.map((p) => p.name)).toEqual(["0:0:5"]);
+});
+
+// GM2 starts with bank 121, and one below it are its drums
+test("a GM2 song without a bank select uses no drums at a bank offset of 1", () => {
+    const midi = midiFile([0], (m) => {
+        m.systemExclusive(0, 1, GM2_ON);
+        m.programChange(5, 1, 0, 5);
+        addNote(m, 10, 100, 1, 0);
+    });
+    const own = bankOfPatches([
+        [0, 0, 5, false],
+        [120, 0, 0, false]
+    ]);
+    const used = [...midi.getUsedProgramsAndKeys(own, 1).keys()];
     expect(used.map((p) => p.name)).toEqual(["0:0:5"]);
 });

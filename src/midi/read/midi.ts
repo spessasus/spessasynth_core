@@ -37,6 +37,7 @@ const DataBytesAmount = {
  * Repairs the data bytes above 127 of a damaged voice message.
  * A value becomes 127, as files with a volume or a pan of 128 mean the highest one.
  * A key, controller, program or bank can't be limited, the highest one would be another sound.
+ * A parameter number (CC 100) can, as 127 selects no parameter.
  * @param statusByte The status byte of the message.
  * @param data The data bytes, changed in place.
  * @returns False if the message has to be skipped.
@@ -189,6 +190,7 @@ export function parseSMFInternal(
         // Format 2 plays sequentially, each track starts where the previous one ended
         // (an empty track ends where it started)
         let totalTicks = formatTwoStart;
+        let trackEndTicks = totalTicks;
         const trackData = trackChunk.data;
         const trackEnd = trackData.length;
 
@@ -341,6 +343,7 @@ export function parseSMFInternal(
             track.pushEvents([
                 new MIDIMessage(totalTicks, statusByte, eventData)
             ]);
+            trackEndTicks = Math.max(trackEndTicks, totalTicks);
 
             // Zero padding after End of Track (some writers pad chunks) would turn into running status events
             if (
@@ -352,8 +355,7 @@ export function parseSMFInternal(
             }
         }
         outputMIDI.tracks.push(track);
-        if (outputMIDI.format === 2)
-            formatTwoStart = track.events.at(-1)?.ticks ?? formatTwoStart;
+        if (outputMIDI.format === 2) formatTwoStart = trackEndTicks;
 
         SpessaLog.info(
             `%cParsed %c${outputMIDI.tracks.length}%c / %c${trackCount}`,
