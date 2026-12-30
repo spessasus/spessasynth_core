@@ -17,21 +17,6 @@ function isGSDataSet(syx: SysExAcceptedArray) {
 }
 
 /**
- * A Yamaha XG parameter change (1n) with its whole address and data byte.
- * A bulk dump (0n) is never a reset: it holds one block of the parameter change tables, and the resets are outside
- * every block. Requests (2n, 3n) set nothing.
- * @param syx The message without the F0 byte.
- */
-function isXGParameterChange(syx: SysExAcceptedArray) {
-    return (
-        syx[0] === 0x43 &&
-        syx[2] === 0x4c &&
-        (syx[1] & 0xf0) === 0x10 &&
-        isWholeParameterMessage(syx, 3)
-    );
-}
-
-/**
  * SYSTEM MODE SET (00 00 7F) with 00 (GS reset) or 01 (double module mode), for a GS data set.
  * @param syx The message without the F0 byte.
  */
@@ -46,14 +31,23 @@ function isGSModeSet(syx: SysExAcceptedArray) {
 }
 
 /**
- * XG system on (7E) or XG all parameter reset (7F), for an XG parameter change.
+ * XG system on (7E) or XG all parameter reset (7F), with its data byte.
+ * It is a parameter change (1n), but some songs send it with 00 or FF there. An XG device ignores that,
+ * and plays the song in XG anyway, because it starts in XG. We start in GS, so we need the reset.
+ * No bulk dump (0n) has this address. Requests (2n, 3n) set nothing.
  * @param syx The message without the F0 byte.
  */
 function isXGReset(syx: SysExAcceptedArray) {
+    const form = syx[1] & 0xf0;
     return (
+        syx[0] === 0x43 &&
+        form !== 0x20 &&
+        form !== 0x30 &&
+        syx[2] === 0x4c &&
         syx[3] === 0x00 &&
         syx[4] === 0x00 &&
-        (syx[5] === 0x7e || syx[5] === 0x7f)
+        (syx[5] === 0x7e || syx[5] === 0x7f) &&
+        isWholeParameterMessage(syx, 3)
     );
 }
 
@@ -94,9 +88,7 @@ export function sysExResetSystem(syx: SysExAcceptedArray) {
             ? "gs"
             : undefined;
     }
-    if (isXGParameterChange(syx)) {
-        return isXGReset(syx) ? "xg" : undefined;
-    }
+    if (isXGReset(syx)) return "xg";
     // Non-realtime General MIDI: GM system on, GM system off and GM2 system on
     if (syx[0] === 0x7e && syx[2] === 0x09) {
         switch (syx[3]) {

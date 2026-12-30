@@ -97,12 +97,30 @@ describe("a System Exclusive resets", () => {
         ["double module mode", MIDIUtils.gs(0x00, 0x00, 0x7f, [0x01]), "gs"],
         ["XG System On", XG_ON, "xg"],
         ["XG all parameter reset", MIDIUtils.xg(0, 0, 0x7f, [0x00]), "xg"],
+        // Real files have these. The device is in XG from the start, so it can ignore them
+        [
+            "XG System On in the form of a bulk dump",
+            [0x43, 0x00, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7],
+            "xg"
+        ],
+        [
+            "XG System On with the device byte FF",
+            [0x43, 0xff, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7],
+            "xg"
+        ],
         ["GM System On", GM_ON, "gm"],
         ["GM System Off", GM_OFF, "gs"],
         ["GM2 System On", [0x7e, 0x7f, 0x09, 0x03, 0xf7], "gm2"]
     ] satisfies [string, number[], MIDISystem][]) {
         test(`to ${system}: ${name}`, () => {
             expect(sysExResetSystem(syx)).toBe(system);
+            expect(MIDIUtils.analyzeSysEx(syx)).toEqual([
+                {
+                    type: "Global MIDI Param",
+                    parameter: "system",
+                    value: system
+                }
+            ]);
         });
     }
 });
@@ -122,7 +140,10 @@ describe("a System Exclusive is no reset", () => {
         ],
         ["a cut off XG System On", [0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0xf7]],
         ["two bytes", [0x41, 0x10]],
-        ["an XG bulk dump", [0x43, 0x00, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7]],
+        [
+            "a request for XG System On",
+            [0x43, 0x30, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7]
+        ],
         ["an unknown GM message", [0x7e, 0x7f, 0x09, 0x04, 0xf7]],
         ["GM System On as realtime", [0x7f, 0x7f, 0x09, 0x01, 0xf7]],
         ["a GS part volume", GS_PART_VOLUME],
