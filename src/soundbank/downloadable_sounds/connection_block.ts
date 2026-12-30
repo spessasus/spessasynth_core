@@ -515,13 +515,13 @@ export class ConnectionBlock {
                 };
             }
 
-            // Key to something
+            // Key to something, not bipolar according to table 2
             case GeneratorTypes.keyNumToVolEnvHold: {
                 return {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.volEnvHold,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
             case GeneratorTypes.keyNumToVolEnvDecay: {
@@ -529,7 +529,7 @@ export class ConnectionBlock {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.volEnvDecay,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
             case GeneratorTypes.keyNumToModEnvHold: {
@@ -537,7 +537,7 @@ export class ConnectionBlock {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.modEnvHold,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
             case GeneratorTypes.keyNumToModEnvDecay: {
@@ -545,7 +545,7 @@ export class ConnectionBlock {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.modEnvDecay,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
 

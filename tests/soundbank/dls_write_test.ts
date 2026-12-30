@@ -10,6 +10,8 @@ import {
     SPESSASYNTH_DEFAULT_MODULATORS,
     SpessaLog
 } from "../../src";
+import { DownloadableSounds } from "../../src/soundbank/downloadable_sounds/downloadable_sounds";
+import { DLSSources } from "../../src/soundbank/downloadable_sounds/enums";
 import { DownloadableSoundsRegion } from "../../src/soundbank/downloadable_sounds/region";
 import { pitchOf } from "../utils/measure_audio";
 import { makeBank, sineSample, synthWith } from "../utils/render_bank";
@@ -189,6 +191,17 @@ describe("a time that depends on the key", () => {
     ] as const;
     // DLS counts the keys from 0 and SF2 from 60, so the time of the zone has to move with the amount
     describe.each(times)("%s", (_, perKey, time) => {
+        // Other programs read the key as -1 to 1 with a bipolar source (DLS 2.2 table 2 has none here)
+        test("counts the keys from 0 to 1", () => {
+            const bank = makeBank(sineSample(), { [perKey]: 100 });
+            const [region] = DownloadableSounds.read(bank.writeDLS())
+                .instruments[0].regions;
+            const sources = region.articulation.connectionBlocks
+                .map((b) => b.source)
+                .filter((s) => s.source === DLSSources.keyNum);
+            expect(sources).toMatchObject([{ bipolar: false }]);
+        });
+
         test.each([
             [100, 100],
             [-50, -50],
