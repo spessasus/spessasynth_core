@@ -8,6 +8,7 @@ import { getFormatChunks, getWAVHeader } from "../../src/utils/audio_files/wav";
 import { buildWAV, inspectWAV, joinBytes } from "../soundbank/sfe_file_builder";
 import { computingTime } from "./computing_time";
 import { encodeSquareWave } from "./encode_vorbis";
+import { getOggPages, setOggPosition } from "./ogg_pages";
 
 await AudioFiles.ready;
 
@@ -51,36 +52,6 @@ const adpcmWAV = (
 const monoVorbis = await encodeSquareWave(1, 0.5);
 const stereoVorbis = await encodeSquareWave(2, 0.5);
 const secondMono = await encodeSquareWave(1, 0.5, 2);
-
-const OGG_CRC_TABLE = new Uint32Array(256).map((_, i) => {
-    let r = i << 24;
-    for (let k = 0; k < 8; k++)
-        r = r & 0x80_00_00_00 ? (r << 1) ^ 0x04_c1_1d_b7 : r << 1;
-    return r >>> 0;
-});
-/**
- * Sets the position of the last page of an Ogg stream, which tells where its audio ends, and fixes the page's checksum.
- */
-const setLastPosition = (file: Uint8Array, position: number) => {
-    const copy = file.slice();
-    let page = 0;
-    let last = 0;
-    while (page < copy.length) {
-        last = page;
-        page += 27 + copy[page + 26];
-        for (let i = 0; i < copy[last + 26]; i++) page += copy[last + 27 + i];
-    }
-    const view = new DataView(copy.buffer);
-    view.setUint32(last + 6, position, true);
-    view.setUint32(last + 10, 0, true);
-    view.setUint32(last + 22, 0, true);
-    let crc = 0;
-    for (let i = last; i < copy.length; i++)
-        crc =
-            ((crc << 8) ^ OGG_CRC_TABLE[((crc >>> 24) ^ copy[i]) & 0xff]) >>> 0;
-    view.setUint32(last + 22, crc, true);
-    return copy;
-};
 
 const s16Points = new Int16Array([0, 16_384, -32_768, 8192]);
 const wav16 = buildWAV(1, 16, bytesOf(s16Points));
@@ -377,7 +348,9 @@ describe("length", () => {
     // A part can end before its last packet does. It decodes longer than its length then.
     // The next part still starts where the length says
     test("a chained stream starts each part where its length says", () => {
-        const shortFirst = setLastPosition(monoVorbis, 40_000);
+        const shortFirst = monoVorbis.slice();
+        const pages = getOggPages(shortFirst);
+        setOggPosition(shortFirst, pages[pages.length - 1], 40_000);
         const chain = joinBytes(shortFirst, secondMono);
         const [decoded] = AudioFiles.decode(chain);
         const [second] = AudioFiles.decode(secondMono);

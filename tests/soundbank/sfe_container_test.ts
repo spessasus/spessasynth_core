@@ -20,6 +20,7 @@ import { RIFFChunk } from "../../src/utils/riff_chunk";
 import { loudest } from "../utils/measure_audio";
 import { note, render, renderLeft } from "../utils/render_bank";
 import { encodeSquareWave } from "../utils/encode_vorbis";
+import { getOggPages, setOggPosition } from "../utils/ogg_pages";
 import { warningsOf } from "../utils/warnings_of";
 import {
     buildTestFile,
@@ -1289,35 +1290,26 @@ describe("Ogg Vorbis", () => {
         expect(sf3Bank(monoVorbis).samples[0].sampleLength).toBe(44_100);
     });
 
-    // Where the audio pages have their positions. The header pages are at 0
-    const pages = new Array<number>();
-    const positions = new DataView(monoVorbis.buffer);
-    for (let page = 0; page < monoVorbis.length;) {
-        if (positions.getUint32(page + 6, true) > 0) pages.push(page + 6);
-        const segments = monoVorbis.subarray(
-            page + 27,
-            page + 27 + monoVorbis[page + 26]
-        );
-        page += 27 + segments.length;
-        for (const size of segments) page += size;
-    }
-    const ends = pages.map((page) => positions.getUint32(page, true));
+    // The header pages are at 0
+    const pages = getOggPages(monoVorbis).filter((p) => p.position > 0);
     // Adds an offset to the positions of all audio pages after the first ones
     const moved = (offset: number, skip = 0) => {
         const stream = monoVorbis.slice();
-        const view = new DataView(stream.buffer);
-        for (let i = skip; i < pages.length; i++)
-            view.setUint32(pages[i], ends[i] + offset, true);
+        for (const page of pages.slice(skip))
+            setOggPosition(stream, page, page.position + offset);
         return stream;
     };
     // The sample keeps the length that its packets add up to. What the decoder can't read is silent
     for (const [name, stream, end] of [
         ["starts late", moved(1e6), 44_100],
-        // The decoder stops at a gap
-        ["has a gap", moved(5000, 1), ends[0]],
+        ["has a gap", moved(5000, 1), 44_100],
         ["has a damaged position", moved(0x7f_00_00_00), 44_100],
         // The last page is lost
-        ["is cut off", monoVorbis.subarray(0, -20), ends[ends.length - 2]]
+        [
+            "is cut off",
+            monoVorbis.subarray(0, -20),
+            pages[pages.length - 2].position
+        ]
     ] as const) {
         test(`an SF3 stream that ${name} plays up to point ${end}`, () => {
             const [sample] = sf3Bank(stream).samples;
