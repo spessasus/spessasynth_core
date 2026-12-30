@@ -385,10 +385,9 @@ export function analyzeGS(
         case 1: {
             // Scale tuning C to B, one byte per note. A message with more data bytes sets the next notes too
             if (a3 >= 0x40 && a3 <= 0x4b) {
-                const count = Math.max(
-                    1,
-                    Math.min(0x4c - a3, gsDataByteCount(syx, 7))
-                );
+                const count = Math.min(0x4c - a3, gsDataByteCount(syx, 7));
+                // Without a data byte, the checksum would be the tuning
+                if (count < 1) return unrecognized(syx);
                 const analyzed = new Array<AnalyzedMessage.SysEx>();
                 for (let i = 0; i < count; i++) {
                     if (syx[7 + i] > 0x7f) return unrecognized(syx);

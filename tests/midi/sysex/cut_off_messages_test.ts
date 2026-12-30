@@ -66,6 +66,14 @@ describe("a message is ignored:", () => {
             });
 });
 
+// Testcase: CANADA[1].mid
+test("a GS scale tuning without a value doesn't take its checksum for one", () => {
+    const syx = [...GS, 0x40, 0x18, 0x44, 0x11, 0xf7];
+    expect(MIDIUtils.analyzeSysEx(syx)).toMatchObject([
+        { type: "Other With Data" }
+    ]);
+});
+
 // Real files have them
 describe("a message still sets its value with", () => {
     const volume = [...GS, 0x40, 0x00, 0x04, 100];
