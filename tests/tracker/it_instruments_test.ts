@@ -98,6 +98,21 @@ describe("the volume envelope", () => {
         expectLevels(channel, 0, [1, 0.875, 0.75, 0.625, 0.5, 0.75, 1, 1]);
     });
 
+    // OpenMPT: the first one counts
+    test("can have two points at the same tick", () => {
+        const channel = play(["C-5 01"], {
+            volumeEnvelope: {
+                points: [
+                    [0, 64],
+                    [0, 32],
+                    [2, 32],
+                    [2, 0]
+                ]
+            }
+        });
+        expectLevels(channel, 0, [1, 0.5, 0.5, 0]);
+    });
+
     test("repeats its loop, with both ends", () => {
         const channel = play(["C-5 01"], {
             volumeEnvelope: {

@@ -11,7 +11,7 @@ import {
     TrackerModule
 } from "./tracker_module";
 import type { TrackerChannel } from "./tracker_channel";
-import { decodeADPCM } from "./fasttracker";
+import { decodeADPCM } from "./adpcm";
 import {
     NOTE_CUT,
     NOTE_MAX,
@@ -351,13 +351,12 @@ export class ScreamTrackerModule extends TrackerModule {
         const effect = channel.rowEffect;
         channel.tremorMuted = false;
 
-        // Apply the shared effect memory and store the resolved parameter for the next ticks
-        if (SHARED_MEMORY_EFFECTS.has(effect)) {
-            if (channel.rowParam) {
-                this.sharedMemory[channel.index] = channel.rowParam;
-            } else {
-                channel.rowParam = this.sharedMemory[channel.index];
-            }
+        // Every effect fills the shared memory, but only some use it.
+        // The resolved parameter is stored for the next ticks
+        if (channel.rowParam) {
+            this.sharedMemory[channel.index] = channel.rowParam;
+        } else if (SHARED_MEMORY_EFFECTS.has(effect)) {
+            channel.rowParam = this.sharedMemory[channel.index];
         }
         const param = channel.rowParam;
 
@@ -487,6 +486,8 @@ export class ScreamTrackerModule extends TrackerModule {
     }
 
     protected processTick(channel: TrackerChannel) {
+        // The first tick of a row repeated by a pattern delay does nothing
+        if (this.tick === 0) return;
         const param = channel.rowParam;
         switch (channel.rowEffect) {
             default: {
@@ -709,7 +710,13 @@ export class ScreamTrackerModule extends TrackerModule {
             if (firstTick) {
                 channel.slideVolume(-down);
             }
-        } else if (!firstTick || this.fastVolumeSlides) {
+        } else if (
+            !firstTick ||
+            this.fastVolumeSlides ||
+            // D0F and DF0 slide on every tick
+            up === 0x0f ||
+            down === 0x0f
+        ) {
             channel.slideVolume(down ? -down : up);
         }
     }

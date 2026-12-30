@@ -130,6 +130,7 @@ export function emptyEnvelope() {
 
 /**
  * Gets the value of an envelope at a position, interpolating linearly between the points.
+ * The first one of two points at the same position counts.
  * @param envelope The envelope.
  * @param tick The position.
  * @returns The value (0-64).
@@ -139,8 +140,8 @@ export function getEnvelopeValue(envelope: TrackerEnvelope, tick: number) {
     for (let i = 0; i < points.length - 1; i++) {
         const a = points[i];
         const b = points[i + 1];
-        if (tick < b.tick) {
-            return tick <= a.tick || b.tick === a.tick
+        if (tick <= b.tick) {
+            return tick <= a.tick
                 ? a.value
                 : a.value +
                       ((b.value - a.value) * (tick - a.tick)) /
@@ -234,13 +235,13 @@ export abstract class TrackerModule {
      */
     protected ignoreInvalidBreaks = false;
     /**
-     * If {@link processTick} is also called for the first ticks of the rows repeated by a pattern delay.
+     * If a row repeated by a pattern delay decides the next row again.
      */
-    protected processRepeatedFirstTicks = false;
+    protected repeatsDecideNextRow = false;
     /**
-     * If ping-pong loops play their last point twice (Impulse Tracker).
+     * If ping-pong loops play their first point only once (Impulse Tracker).
      */
-    protected repeatPingPongEnd = false;
+    protected singlePingPongStart = false;
     /**
      * If the level of a channel follows the linear pan law of the tracker (quieter in the center),
      * instead of the constant power of the synthesizer.
@@ -349,7 +350,7 @@ export abstract class TrackerModule {
         this.globalVolume = this.initialGlobalVolume;
         this.sampleBank = new TrackerSampleBank(
             this.samples,
-            this.repeatPingPongEnd
+            this.singlePingPongStart
         );
         this.channels = [];
         this.backgroundVoices = [];
@@ -513,17 +514,13 @@ export abstract class TrackerModule {
                 this.tick = t % (this.speed + this.frameDelay);
                 this.currentTicks = absoluteTick;
                 if (t > 0) {
-                    if (this.tick === 0 && this.processRepeatedFirstTicks) {
-                        // The repeated first tick decides the next row again
+                    if (this.tick === 0 && this.repeatsDecideNextRow) {
                         this.positionJump = -1;
                         this.breakRow = -1;
                         this.patternLoopRow = -1;
                     }
                     for (const channel of this.channels) {
-                        // The first tick of a row repeated by a pattern delay usually does nothing
-                        if (this.tick > 0 || this.processRepeatedFirstTicks) {
-                            this.processTick(channel);
-                        }
+                        this.processTick(channel);
                     }
                 }
                 for (const channel of this.channels) {

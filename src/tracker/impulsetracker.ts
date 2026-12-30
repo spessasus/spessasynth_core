@@ -422,9 +422,9 @@ function matchFilter(
  */
 export class ImpulseTrackerModule extends TrackerModule {
     protected readonly formatName = "Impulse Tracker IT";
-    protected processRepeatedFirstTicks = true;
+    protected repeatsDecideNextRow = true;
     protected jumpOverridesLoop = true;
-    protected repeatPingPongEnd = true;
+    protected singlePingPongStart = true;
     protected linearPanLevel = true;
     private linearSlides = false;
     private oldEffects = false;
@@ -1332,7 +1332,9 @@ export class ImpulseTrackerModule extends TrackerModule {
             }
 
             case "P...": {
-                instrument.panning = Math.min(256, value);
+                // The header says if the instrument uses its panning, OpenMPT writes this value for all of them
+                if (instrument.panning >= 0)
+                    instrument.panning = Math.min(256, value);
                 break;
             }
 

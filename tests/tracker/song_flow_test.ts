@@ -124,12 +124,13 @@ describe("pattern delay", () => {
         expect(startsOf(first)).toEqual([0, 18]);
     });
 
-    test("goes on with slides, but not on the first tick of a repeat", () => {
+    // The source of ProTracker 2.1A: only the first tick of the first time is left out
+    test("goes on with slides, also on the first tick of a repeat", () => {
         const { first } = playModule(
             modFile([["C-2 01 C28", "--- -- A01 | --- -- EE1"]])
         );
         expect(volumesOf(first, 6, 18)).toEqual([
-            40, 39, 38, 37, 36, 35, 35, 34, 33, 32, 31, 30
+            40, 39, 38, 37, 36, 35, 34, 33, 32, 31, 30, 29
         ]);
     });
 

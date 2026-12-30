@@ -97,21 +97,21 @@ interface SampleLayout {
  * @param loopType The loop type.
  * @param loopStart The loop start.
  * @param loopEnd The loop end.
- * @param pingPongTail How far before the loop end the backward part starts, see {@link TrackerSampleBank}.
+ * @param pingPongSkip How far after the loop start the backward part ends, see {@link TrackerSampleBank}.
  */
 function layoutData(
     data: Float32Array,
     loopType: TrackerLoopType,
     loopStart: number,
     loopEnd: number,
-    pingPongTail: number
+    pingPongSkip: number
 ) {
     if (loopType !== TrackerLoopTypes.pingPong) {
         return data;
     }
     // Unroll the ping-pong loop into a forward loop
     const forward = data.subarray(0, loopEnd);
-    const backward = data.slice(loopStart + 1, loopEnd + 1 - pingPongTail);
+    const backward = data.slice(loopStart + pingPongSkip, loopEnd);
     backward.reverse();
     const out = new Float32Array(forward.length + backward.length);
     out.set(forward);
@@ -130,19 +130,19 @@ export class TrackerSampleBank {
     private readonly layouts = new Array<SampleLayout | undefined>();
     private readonly variantPresets = new Map<number, number>();
     /**
-     * The backward part of an unrolled ping-pong loop starts this many points before the loop end.
-     * 2 plays every point once per direction, 1 repeats the last point (Impulse Tracker).
+     * The backward part of an unrolled ping-pong loop ends this many points after the loop start.
+     * 0 plays both ends twice (Fast Tracker 2), 1 plays the first point only once (Impulse Tracker).
      */
-    private readonly pingPongTail: number;
+    private readonly pingPongSkip: number;
 
     /**
      * Creates the sound bank of the samples.
      * @param samples The module samples.
-     * @param repeatPingPongEnd If ping-pong loops play their last point twice, like Impulse Tracker.
+     * @param singlePingPongStart If ping-pong loops play their first point only once, like Impulse Tracker.
      */
-    public constructor(samples: TrackerSample[], repeatPingPongEnd = false) {
+    public constructor(samples: TrackerSample[], singlePingPongStart = false) {
         this.samples = samples;
-        this.pingPongTail = repeatPingPongEnd ? 1 : 2;
+        this.pingPongSkip = singlePingPongStart ? 1 : 0;
         for (const [index, sample] of samples.entries()) {
             this.layouts.push(
                 sample.data.length > 0
@@ -239,10 +239,7 @@ export class TrackerSampleBank {
             position >= layout.loopEnd
         ) {
             backwards = true;
-            position =
-                layout.loopEnd -
-                this.pingPongTail -
-                (position - layout.loopEnd);
+            position = layout.loopEnd - 1 - (position - layout.loopEnd);
         }
         if (layout.variant === TrackerSampleVariants.reverse) {
             position = layout.sourceLength - 1 - position;
@@ -270,12 +267,10 @@ export class TrackerSampleBank {
         if (
             backwards &&
             layout.loopType === TrackerLoopTypes.pingPong &&
-            position > layout.loopStart &&
-            position <= layout.loopEnd - this.pingPongTail
+            position >= layout.loopStart + this.pingPongSkip &&
+            position < layout.loopEnd
         ) {
-            position =
-                layout.loopEnd +
-                (layout.loopEnd - this.pingPongTail - position);
+            position = layout.loopEnd + (layout.loopEnd - 1 - position);
         }
         return this.advance(preset, Math.max(0, position), 0);
     }
@@ -386,7 +381,7 @@ export class TrackerSampleBank {
                             layout.loopType,
                             layout.loopStart,
                             layout.loopEnd,
-                            this.pingPongTail
+                            this.pingPongSkip
                         )
                     ],
                     "s16le"
@@ -462,7 +457,7 @@ export class TrackerSampleBank {
         let playLoopEnd = loopEnd;
         if (loopType === TrackerLoopTypes.pingPong) {
             playLength =
-                loopEnd + Math.max(0, loopEnd - loopStart - this.pingPongTail);
+                loopEnd + Math.max(0, loopEnd - loopStart - this.pingPongSkip);
             playLoopEnd = playLength;
         }
         return {

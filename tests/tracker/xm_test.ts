@@ -107,7 +107,8 @@ describe("the file", () => {
         ).toEqual([3 * 256, 6 * 256]);
     });
 
-    test("writes a ping-pong loop out, without its ends twice", () => {
+    // OpenMPT: BidiPrecision.xm
+    test("writes a ping-pong loop out, with both ends twice", () => {
         expect(
             pointsOf({
                 loop: [1, 4],
@@ -115,8 +116,8 @@ describe("the file", () => {
                 data: { type: 0, bytes: [1, 1, 1, 1, 1] }
             })
         ).toEqual({
-            points: [1, 2, 3, 4, 5, 4, 3].map((point) => point * 256),
-            loop: [1, 7]
+            points: [1, 2, 3, 4, 5, 5, 4, 3, 2].map((point) => point * 256),
+            loop: [1, 9]
         });
     });
 
@@ -300,11 +301,28 @@ describe("pitch", () => {
         expectPitch(channel, 0, [4, -8, -12, 16, 16, -16]);
     });
 
+    // OpenMPT: AutoVibratoSweepKeyOff.xm
+    test("a note off in the sweep goes back to its first step", () => {
+        const channel = playInstrument(["C-4 01 .. K03"], {
+            volumeEnvelope: { points: [[0, 64]] },
+            vibrato: [1, 4, 16, 64]
+        });
+        expectPitch(channel, 0, [4, -8, -12, 4, 4, -4]);
+    });
+
+    test("a note off after the sweep changes nothing", () => {
+        const channel = playInstrument(["C-4 01 .. K05"], {
+            volumeEnvelope: { points: [[0, 64]] },
+            vibrato: [1, 4, 16, 64]
+        });
+        expectPitch(channel, 4, [16, -16]);
+    });
+
     // OpenMPT: at a quarter, a half, three quarters and the end of the waveform. A longer period is a lower pitch
     test.each([
         ["a sine wave", 0, [16, 0, -16, 0]],
-        ["a ramp", 2, [8, 16, -8, 0]],
-        ["a ramp in the other direction", 3, [-8, 16, 8, 0]]
+        ["a ramp", 2, [-8, 16, 8, 0]],
+        ["a ramp in the other direction", 3, [8, 16, -8, 0]]
     ])("the vibrato of the instrument can be %s", (_, type, units) => {
         expectPitch(
             playInstrument(["C-4 01"], { vibrato: [type, 0, 16, 64] }),
@@ -392,6 +410,7 @@ describe("volume", () => {
         ]);
     });
 
+    // Fast Tracker 2 also counts the first tick, see TrackerChannel.multiRetrigger
     test("Rxy plays the note again every y ticks and changes the volume", () => {
         const channel = play(["C-4 01 .. R22"]);
         expect(startsOf(channel)).toEqual([0, 2, 4]);
@@ -492,6 +511,22 @@ describe("instruments", () => {
         const channel = playInstrument(["C-4 01", "=== .."], { fadeout: 1 });
         expect(volumesOf(channel, 5, 7)).toEqual([64, 0]);
     });
+
+    // Fast Tracker 2 sets the volume of the sample again
+    test.each([
+        ["with", { points: [[0, 64]] }],
+        ["without", undefined]
+    ] satisfies [string, Instrument["volumeEnvelope"]][])(
+        "next to an instrument number it fades out from the full volume %s an envelope",
+        (_, volumeEnvelope) => {
+            const channel = playInstrument(["C-4 01 30", "=== 01", "... .."], {
+                fadeout: 4096,
+                volumeEnvelope
+            });
+            expect(volumesOf(channel, 5, 8)).toEqual([32, 64, 64]);
+            expectLevels(channel, 5, [1, 0.875, 0.75]);
+        }
+    );
 
     test("Kxx is a note off at tick xx", () => {
         expect(volumesOf(play(["C-4 01 .. K02"]), 0, 3)).toEqual([64, 64, 0]);

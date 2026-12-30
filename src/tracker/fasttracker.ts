@@ -7,6 +7,7 @@ import {
     ProTrackerModule
 } from "./protracker";
 import type { TrackerChannel } from "./tracker_channel";
+import { ADPCM_TABLE_SIZE, decodeADPCM } from "./adpcm";
 import {
     emptyEnvelope,
     FINE_SINE_TABLE,
@@ -34,11 +35,6 @@ const XM_SIGNATURE = "Extended Module: ";
  * The reserved sample header byte that marks ModPlug ADPCM compressed samples.
  */
 const ADPCM_MARKER = 0xad;
-
-/**
- * The size of the delta table at the start of ADPCM sample data.
- */
-const ADPCM_TABLE_SIZE = 16;
 
 /**
  * The Fast Tracker effects beyond the ProTracker ones.
@@ -132,31 +128,6 @@ function decodeDeltaPCM(
             value = (value + binary[offset + n]) & 0xff;
             data[n] = ((value << 24) >> 24) / 128;
         }
-    }
-    return data;
-}
-
-/**
- * Decodes ModPlug 4-bit ADPCM sample data: a 16 entry delta table followed by two table indexes per byte.
- * @param binary The file data.
- * @param offset The offset of the sample data.
- * @param length The number of sample points.
- * @returns The decoded sample data, shorter if the file ends before.
- */
-export function decodeADPCM(
-    binary: IndexedByteArray,
-    offset: number,
-    length: number
-) {
-    const available = (binary.length - offset - ADPCM_TABLE_SIZE) * 2;
-    const data = new Float32Array(Math.max(0, Math.min(length, available)));
-    let value = 0;
-    for (let n = 0; n < data.length; n++) {
-        const byte = binary[offset + ADPCM_TABLE_SIZE + (n >> 1)];
-        // The low nibble comes first
-        const index = n & 1 ? byte >> 4 : byte & 0x0f;
-        value = (value + binary[offset + index]) & 0xff;
-        data[n] = ((value << 24) >> 24) / 128;
     }
     return data;
 }
@@ -719,12 +690,14 @@ export class FastTrackerModule extends ProTrackerModule {
             }
         }
 
-        // An instrument number resets the volume, panning and envelopes
-        if (instrumentNumber && channel.sample && note !== NOTE_OFF) {
+        // An instrument number resets the volume, panning and envelopes, next to a note off only the first two
+        if (instrumentNumber && channel.sample) {
             channel.volume = channel.sample.volume;
             if (channel.sample.panning >= 0) {
                 channel.panning = channel.sample.panning;
             }
+        }
+        if (instrumentNumber && channel.sample && note !== NOTE_OFF) {
             channel.keyOn = true;
             channel.volumeEnvelopeTick = 0;
             channel.panningEnvelopeTick = 0;
@@ -755,14 +728,14 @@ export class FastTrackerModule extends ProTrackerModule {
                 channel.volumeEnvelopeTick,
                 channel.keyOn
             );
-            if (!channel.keyOn) {
-                channel.fadeoutVolume = Math.max(
-                    0,
-                    channel.fadeoutVolume - instrument.fadeout / 65_536
-                );
-            }
         } else {
             channel.envelopeVolume = 1;
+        }
+        if (!channel.keyOn) {
+            channel.fadeoutVolume = Math.max(
+                0,
+                channel.fadeoutVolume - instrument.fadeout / 65_536
+            );
         }
 
         const panningEnvelope = instrument.panningEnvelope;
@@ -782,11 +755,15 @@ export class FastTrackerModule extends ProTrackerModule {
 
         if (sample.vibratoDepth > 0 && sample.vibratoRate > 0) {
             let depth = sample.vibratoDepth;
-            if (sample.vibratoSweep > 0 && channel.keyOn) {
-                depth *= Math.min(
-                    1,
-                    ++channel.autoVibratoTicks / sample.vibratoSweep
-                );
+            if (sample.vibratoSweep > 0) {
+                if (channel.keyOn) channel.autoVibratoTicks++;
+                // A note off before the end of the sweep goes back to its first step
+                const steps =
+                    channel.keyOn ||
+                    channel.autoVibratoTicks > sample.vibratoSweep
+                        ? channel.autoVibratoTicks
+                        : 1;
+                depth *= Math.min(1, steps / sample.vibratoSweep);
             }
             const position = (channel.autoVibratoPosition =
                 (channel.autoVibratoPosition + sample.vibratoRate) & 0xff);
@@ -803,12 +780,12 @@ export class FastTrackerModule extends ProTrackerModule {
                 }
 
                 case 2: {
-                    value = ((0x40 - (position >> 1)) & 0x7f) - 0x40;
+                    value = ((0x40 + (position >> 1)) & 0x7f) - 0x40;
                     break;
                 }
 
                 case 3: {
-                    value = ((0x40 + (position >> 1)) & 0x7f) - 0x40;
+                    value = ((0x40 - (position >> 1)) & 0x7f) - 0x40;
                     break;
                 }
             }

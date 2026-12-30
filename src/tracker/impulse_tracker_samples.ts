@@ -34,7 +34,7 @@ import type { IndexedByteArray } from "../utils/indexed_array";
 import { readBinaryString } from "../utils/byte_functions/string";
 import { readLittleEndian } from "../utils/byte_functions/little_endian";
 import { emptySample, MIDDLE_C_RATE } from "./tracker_module";
-import { decodeADPCM } from "./fasttracker";
+import { decodeADPCM } from "./adpcm";
 import {
     type ImpulseTrackerSample,
     type TrackerLoopType,

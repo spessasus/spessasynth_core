@@ -3,7 +3,11 @@ import { describe, expect, test } from "vitest";
 import { GeneratorTypes } from "../../src";
 import { itFile } from "../utils/tracker_files/it_file";
 import { modFile } from "../utils/tracker_files/mod_file";
-import { playModule, startsOf } from "../utils/tracker_files/play_module";
+import {
+    playModule,
+    rightOf,
+    startsOf
+} from "../utils/tracker_files/play_module";
 
 const attenuationOf = ({ bank }: ReturnType<typeof playModule>) =>
     bank.instruments[0].globalZone.getGenerator(
@@ -90,6 +94,33 @@ describe("MOD", () => {
         expect([second.loopStart, second.loopEnd]).toEqual([0, 0]);
         // Its number needs more than 4 bits
         expect(read.get("Sample 17")!.getAudioData()).toEqual(wave(64));
+    });
+
+    // OpenMPT: "ADPCM", a table with 16 differences, then two numbers of its entries in each byte, the low one first
+    test("can have packed samples from ModPlug", () => {
+        const file = modFile([["C-2 01 | C-2 02"]], {
+            samples: [{ length: 4, loop: [0, 0] }, {}]
+        });
+        const table = [0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1];
+        const dataStart = file.length - 64 - 4;
+        const { samples } = playModule(
+            Uint8Array.from([
+                ...file.slice(0, dataStart),
+                ...new TextEncoder().encode("ADPCM"),
+                ...table,
+                0xf3,
+                0x12,
+                ...file.slice(-64)
+            ])
+        );
+        expect(
+            Array.from(
+                samples.get("Sample 1")!.getAudioData(),
+                (point) => point * 128
+            )
+        ).toEqual([3, 2, 4, 5]);
+        // The next one starts right behind it
+        expect(samples.get("Sample 2")!.getAudioData()[0]).toBe(0.5);
     });
 
     test("a file that ends inside of a sample still plays", () => {
@@ -216,14 +247,31 @@ describe("IT", () => {
         expect(modPlug - normal).toBeNear(35, 1);
     });
 
+    // The names are written backwards, then there is the size of each value
+    const field = (name: string, values: number[]) => [
+        ...new TextEncoder().encode(name),
+        1,
+        0,
+        ...values
+    ];
+
+    // It writes the field for all of them, and the instrument has a bit that says if it uses its pan
+    test("the pan that OpenMPT writes needs an instrument with a pan", () => {
+        const { first } = playModule(
+            itFile([["C-5 01", "C-5 02"]], {
+                pans: [0],
+                instruments: [{}, { pan: 16, keys: (key) => [key, 1] }],
+                extensions: [
+                    ...new TextEncoder().encode("XTPM"),
+                    ...field("...P", [128, 192])
+                ]
+            })
+        );
+        expect(rightOf(first[0])).toBeNear(0, 0.01);
+        expect(rightOf(first[6])).toBeNear(0.75, 0.01);
+    });
+
     test("OpenMPT has more values behind the patterns", () => {
-        // The names are written backwards, then there is the size of each value
-        const field = (name: string, values: number[]) => [
-            ...new TextEncoder().encode(name),
-            1,
-            0,
-            ...values
-        ];
         const { midi, first } = playModule(
             itFile([["C-5 01", "C-5 02"]], {
                 instruments: [{}, { keys: (key) => [key, 1] }],

@@ -213,6 +213,7 @@ describe("pitch", () => {
             "C-4 .. .. J00",
             "C-5 .. .. G10",
             "... .. .. F00",
+            "... .. .. D02",
             "... .. .. G00"
         ]);
         // E08
@@ -220,9 +221,15 @@ describe("pitch", () => {
         // J08
         expectPeriods(channel, 12, [1712, 1712, 1712 / 2 ** (8 / 12)]);
         expectPeriods(channel, 23, [1712 - 320]);
-        // F08 and then G10 until it arrives
-        expectPeriods(channel, 29, [1392 - 160]);
-        expectPeriods(channel, 35, [1232 - 320]);
+        // F10, and G10 after the D02
+        expectPeriods(channel, 29, [1392 - 320]);
+        expectPeriods(channel, 36, [1072, 1072 - 64]);
+    });
+
+    // OpenMPT: ParamMemory.s3m
+    test("the effects without a memory fill it too", () => {
+        const channel = play(["C-4 01 .. T80", "... .. .. E00"]);
+        expectPeriods(channel, 11, [1712 + 5 * 0x80 * 4]);
     });
 
     test("Jxy has the note, x and then y", () => {
@@ -280,7 +287,9 @@ describe("volume", () => {
         ["D30 goes up", "D30", [16, 19, 22, 25, 28, 31]],
         ["DF3 goes down once", "DF3", [13, 13, 13, 13, 13, 13]],
         ["D3F goes up once", "D3F", [19, 19, 19, 19, 19, 19]],
-        ["DFF goes up once", "DFF", [31, 31, 31, 31, 31, 31]]
+        ["DFF goes up once", "DFF", [31, 31, 31, 31, 31, 31]],
+        ["D0F also goes down on the first tick", "D0F", [1, 0, 0, 0, 0, 0]],
+        ["DF0 also goes up on the first tick", "DF0", [31, 46, 61, 64, 64, 64]]
     ])("%s", (_, effect, volumes) => {
         expect(slide(effect)).toEqual(volumes);
     });

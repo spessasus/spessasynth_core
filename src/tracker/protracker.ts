@@ -8,8 +8,14 @@ import {
     TrackerModule
 } from "./tracker_module";
 import type { TrackerChannel } from "./tracker_channel";
+import { ADPCM_TABLE_SIZE, decodeADPCM } from "./adpcm";
 import { NOTE_NONE, TrackerPattern } from "./tracker_pattern";
 import { TrackerLoopTypes } from "./types";
+
+/**
+ * The text in front of a sample that ModPlug compressed with its 4-bit ADPCM.
+ */
+const ADPCM_MARKER = "ADPCM";
 
 /**
  * The Amiga PAL clock, multiplied by four as the periods are stored with four times the Amiga precision.
@@ -233,16 +239,25 @@ export class ProTrackerModule extends TrackerModule {
 
         // Signed 8-bit sample data
         for (const [i, header] of sampleHeaders.entries()) {
-            const length = Math.min(header.length, binary.length - offset);
-            if (length <= 2) {
-                offset += header.length;
-                continue;
+            let data;
+            let storedSize = header.length;
+            if (
+                header.length > 2 &&
+                readBinaryString(binary, ADPCM_MARKER.length, offset) ===
+                    ADPCM_MARKER
+            ) {
+                offset += ADPCM_MARKER.length;
+                storedSize = ADPCM_TABLE_SIZE + Math.ceil(header.length / 2);
+                data = decodeADPCM(binary, offset, header.length);
+            } else {
+                data = Float32Array.from(
+                    binary.subarray(offset, offset + header.length),
+                    (byte) => ((byte << 24) >> 24) / 128
+                );
             }
-            const data = new Float32Array(length);
-            for (let s = 0; s < length; s++) {
-                data[s] = ((binary[offset + s] << 24) >> 24) / 128;
-            }
-            offset += header.length;
+            offset += storedSize;
+            const length = data.length;
+            if (length <= 2) continue;
             const sample = this.samples[i];
             sample.data = data;
             if (!(header.loopLength > 2 && header.loopStart < length)) {

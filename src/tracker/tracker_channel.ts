@@ -425,6 +425,8 @@ export class TrackerChannel {
 
     /**
      * Processes a multi retrigger effect (Fast Tracker Rxy, Scream Tracker Qxy).
+     * We don't count the first tick of a row and the trackers do, with special rules for the notes and volumes on it.
+     * That stays out because none of the songs we checked starts a note at another time because of it.
      * @param param The volume change (high nibble) and the interval (low nibble).
      */
     public multiRetrigger(param: number) {
