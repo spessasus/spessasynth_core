@@ -32,7 +32,8 @@ export function loadNewSequenceInternal(
             if (this.preload) {
                 this.synth.preload(
                     parsedMIDI.getUsedProgramsAndKeys(
-                        this.synth.soundBankManager
+                        this.synth.soundBankManager,
+                        0
                     )
                 );
             }

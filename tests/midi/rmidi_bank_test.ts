@@ -7,6 +7,7 @@ import {
     MIDIControllers,
     MIDIMessageTypes,
     MIDIUtils,
+    SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
@@ -1605,4 +1606,24 @@ describe("a TONE MAP-0 NUMBER in a GM section before another reset", () => {
             expect(playedPresets(written, main)).toEqual(presets);
         });
     }
+});
+
+// The song selects the bank with the offset, and the bank itself doesn't have it
+test("the presets that an RMIDI uses are found in its own bank", () => {
+    const own = bankOfPatches([
+        [0, 0, 0, false],
+        [0, 0, 5, false],
+        [1, 0, 5, false]
+    ]);
+    const midi = writeAndRead(
+        midiFile([0], (m) => {
+            m.programChange(0, 1, 0, 5);
+            addNote(m, 10, 100, 1, 0);
+        }),
+        1,
+        own
+    );
+    const embedded = SoundBankLoader.fromArrayBuffer(midi.embeddedSoundBank!);
+    const used = [...midi.getUsedProgramsAndKeys(embedded).keys()];
+    expect(used.map((p) => p.name)).toEqual(["0:0:5"]);
 });

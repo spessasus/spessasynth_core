@@ -1746,7 +1746,7 @@ export class SpessaSynthProcessor {
      * @example
      *
      * ```ts
-     * synth.preload(midi.getUsedProgramsAndKeys(synth.soundBankManager));
+     * synth.preload(midi.getUsedProgramsAndKeys(synth.soundBankManager, 0));
      * ```
      */
     public preload(used: PresetsWithKeyCombinations<SynthesizerPatch>) {

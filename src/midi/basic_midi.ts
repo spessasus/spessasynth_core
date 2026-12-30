@@ -513,16 +513,19 @@ export class BasicMIDI {
      * @param soundbank An instance of the parsed sound bank to "play" the MIDI with.
      *   Anything that implements the {@link BasicSoundBank.getPreset} method.
      *   This can be used to provide custom selectors and sound bank lists.
-     *   A synthesizer's sound bank manager works too.
+     *   A synthesizer's sound bank manager works too, with a bank offset of 0.
+     * @param bankOffset The offset that the song adds to the banks of this sound bank, {@link bankOffset} by default.
+     *   A sound bank manager has it in its banks already.
      * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`.
      *   A GS user drum set is resolved to the presets and keys it plays, it never appears in the result itself.
      *
      * A note counts for every part that receives it (Rx and RX PORT are followed), like the synthesizer plays it.
      */
     public getUsedProgramsAndKeys<T extends MIDIPatchFull>(
-        soundbank: CallableSoundBank<T>
+        soundbank: CallableSoundBank<T>,
+        bankOffset = this.bankOffset
     ): PresetsWithKeyCombinations<T> {
-        return getUsedProgramsAndKeys(this, soundbank);
+        return getUsedProgramsAndKeys(this, soundbank, bankOffset);
     }
 
     /**

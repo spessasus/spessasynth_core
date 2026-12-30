@@ -1,5 +1,6 @@
 import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
+import * as BankSelectHacks from "../bank_select_hacks";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../midi_constants";
 import type { BasicMIDI } from "../basic_midi";
 import { MIDIMessageTypes } from "../enums";
@@ -30,18 +31,20 @@ interface UserDrumSetState {
  * The search runs in a log group, which closes even if the search fails.
  * @param mid The MIDI file to analyze.
  * @param soundBank the sound bank/sound bank manager. Anything that implements the `getPreset` method of `BasicSoundBank`.
+ * @param bankOffset the offset that the song adds to the banks of the sound bank.
  * @returns  Map<patch, Map<midiNote, Set<velocity>>>
  */
 export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
     mid: BasicMIDI,
-    soundBank: CallableSoundBank<T>
+    soundBank: CallableSoundBank<T>,
+    bankOffset: number
 ): PresetsWithKeyCombinations<T> {
     SpessaLog.groupCollapsed(
         "%cSearching for all used programs and keys...",
         ConsoleColors.info
     );
     try {
-        return findUsedProgramsAndKeys(mid, soundBank);
+        return findUsedProgramsAndKeys(mid, soundBank, bankOffset);
     } finally {
         SpessaLog.groupEnd();
     }
@@ -49,7 +52,8 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
 
 function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
     mid: BasicMIDI,
-    soundBank: CallableSoundBank<T>
+    soundBank: CallableSoundBank<T>,
+    bankOffset: number
 ) {
     const userDrumSets: UserDrumSetState[] = [
         {
@@ -67,7 +71,15 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
     // The tracker asks for the preset in every program change, so the commit happens here
     const tracker = new MIDIStateTracker(mid, {
         getPreset: (patch, system, channel10) => {
-            const preset = soundBank.getPreset(patch, system, channel10);
+            const bankMSB = BankSelectHacks.subtractBankOffset(
+                patch.bankMSB,
+                bankOffset
+            );
+            const preset = soundBank.getPreset(
+                { ...patch, bankMSB },
+                system,
+                channel10
+            );
             if (!preset) return undefined;
             const program =
                 GS_USER_DRUM_SET_PROGRAMS.includes(patch.program) &&

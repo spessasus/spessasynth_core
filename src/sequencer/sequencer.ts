@@ -517,7 +517,8 @@ export class SpessaSynthSequencer {
                     if (song.embeddedSoundBank === undefined) {
                         this.synth.preload(
                             song.getUsedProgramsAndKeys(
-                                this.synth.soundBankManager
+                                this.synth.soundBankManager,
+                                0
                             )
                         );
                     }
