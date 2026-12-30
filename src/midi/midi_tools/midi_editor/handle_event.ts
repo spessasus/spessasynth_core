@@ -1,5 +1,6 @@
 import { isNoteOn, MIDIMessage } from "../../midi_message";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
+import { MELODIC_MAP } from "../sysex_data";
 import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
@@ -56,9 +57,18 @@ export function handleEvent(
             for (const entry of result.analyzed)
                 if (entry.type === "Program Change" && "part" in entry)
                     writeBankLocks(ctx, entry.part);
-        // A kit can put a part on the drum map first, so every part with a locked one counts
-        if (result.analyzed.some((entry) => entry.type === "Map Drum Setup"))
-            writeDrumKits(ctx, ctx.parts.keys());
+        // The parts on a drum map get their locked kit before the edit, like in the synthesizer.
+        // A kit alone doesn't put a part that is melodic in the file on a map
+        if (result.analyzed.some((entry) => entry.type === "Map Drum Setup")) {
+            const partsOnMap = new Array<number>();
+            for (const [part, { drumMap }] of ctx.source.parts.entries()) {
+                const lock =
+                    ctx.options.channelChanges.get(part)?.midiParams?.drumMap;
+                if ((typeof lock === "number" ? lock : drumMap) !== MELODIC_MAP)
+                    partsOnMap.push(part);
+            }
+            writeDrumKits(ctx, partsOnMap);
+        }
         handleSysEx(ctx, e, ctx.ports.devicePort(track), result.analyzed);
         return;
     }

@@ -2578,13 +2578,21 @@ describe("a locked drum kit keeps the file's own drum edits before the first not
         expect(programsOf(midi).map((e) => e.ticks)).toEqual([10, 120]);
     });
 
-    test("a melodic channel that gets a drum kit hears the edits of its drum map", () => {
-        const midi = newFile([]);
-        midi.tracks[1].pushEvents(drumEdit(20, "gs", { drumMap: 1 }));
-        addNotes(midi, 3, [200]);
-        midi.modify([at(0, channel({ patch: drumPatch(24) }, 3))]);
-        expect(levelAt(midi, 3)).toBe(40);
-    });
+    // The synthesizer gives a melodic part its own edits with a locked kit, and the ones of a drum map only with a locked map
+    for (const [name, address, midiParams, wanted] of [
+        ["hears its own edits", { channel: 3 }, undefined, 40],
+        ["doesn't hear a drum map", { drumMap: 1 }, undefined, 120],
+        ["hears its locked drum map", { drumMap: 2 }, { drumMap: 2 }, 40]
+    ] as const)
+        test(`a melodic channel that gets a drum kit ${name}`, () => {
+            const midi = newFile([]);
+            midi.tracks[1].pushEvents(drumEdit(20, "gs", address));
+            addNotes(midi, 3, [200]);
+            midi.modify([
+                at(0, channel({ patch: drumPatch(24), midiParams }, 3))
+            ]);
+            expect(levelAt(midi, 3)).toBe(wanted);
+        });
 
     test("the file changes the drum map between two edits", () => {
         const midi = newFile([]);
