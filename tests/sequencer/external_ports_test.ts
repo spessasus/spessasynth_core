@@ -250,3 +250,15 @@ test("a port that gets notes in an edit of the loaded song keeps its messages", 
     expect(sent).toContain("port 1: gs 40 00 04 64");
     expect(sent).not.toContain("gs 40 00 04 64");
 });
+
+// Port A can have another device
+test("the sequencer's own reset goes to the port that the song plays on", () => {
+    const { seq, sent } = makeExternalSequencer(
+        midiFile([1], (m) => {
+            addNote(m, 480, 960, 1, 0);
+        })
+    );
+    sent.length = 0;
+    seq.currentTime = 0;
+    expect(withoutStops(sent)).toEqual(["port 1: GS reset"]);
+});

@@ -1,8 +1,9 @@
-// Assertion tests for the notes that are held when a song is paused.
-import { expect, test } from "vitest";
+// Assertion tests for the notes and the hold pedal when a song is paused, and for a playback rate that would stop it.
+import { describe, expect, test } from "vitest";
+import { MIDIControllers } from "../../src";
 import { bankOfPatches } from "../utils/bank_of_patches";
 import { addNote, midiFile } from "../utils/midi_file";
-import { makeSequencer, playFor } from "../utils/run_sequencer";
+import { controllerOf, makeSequencer, playFor } from "../utils/run_sequencer";
 
 // Pauses a song after 0.2 seconds and returns the notes that start when it goes on
 function notesAfterPause(retriggerPausedNotes: boolean) {
@@ -38,3 +39,41 @@ test("they play again with their velocity when the song goes on", () => {
 test("they don't with retriggerPausedNotes off", () => {
     expect(notesAfterPause(false)).toEqual([]);
 });
+
+describe("the hold pedal", () => {
+    const song = midiFile([0], (m) => {
+        m.controllerChange(0, 1, 0, MIDIControllers.sustainPedal, 127);
+        addNote(m, 0, 480, 1, 0);
+    });
+
+    test("is still down when the song goes on", () => {
+        const seq = makeSequencer(song);
+        seq.play();
+        playFor(seq, 0.2);
+        seq.pause();
+        seq.play();
+        expect(controllerOf(seq, 0, MIDIControllers.sustainPedal)).toBe(127);
+    });
+
+    test("goes up when the song ends", () => {
+        const seq = makeSequencer(song);
+        seq.play();
+        playFor(seq, song.duration + 1);
+        expect(seq.isFinished).toBe(true);
+        expect(controllerOf(seq, 0, MIDIControllers.sustainPedal)).toBe(0);
+    });
+});
+
+test.each([0, -1, NaN, Infinity])(
+    "a playback rate of %d is refused, the song keeps its rate",
+    (rate) => {
+        const seq = makeSequencer(
+            midiFile([0], (m) => addNote(m, 0, 960, 1, 0))
+        );
+        seq.play();
+        expect(() => {
+            seq.playbackRate = rate;
+        }).toThrow("above 0");
+        expect(seq.playbackRate).toBe(1);
+    }
+);

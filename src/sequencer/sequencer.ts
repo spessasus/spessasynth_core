@@ -314,8 +314,13 @@ export class SpessaSynthSequencer {
      *
      * This field can be set to trigger a change.
      * @param value the playback rate to set.
+     * @throws RangeError if the rate isn't a finite number above 0. Use {@link pause} to stop the song.
      */
     public set playbackRate(value: number) {
+        if (!(value > 0 && value < Infinity))
+            throw new RangeError(
+                `The playback rate must be a finite number above 0, got ${value}.`
+            );
         const t = this.currentTime;
         this._playbackRate = value;
         this.recalculateStartTime(t);
@@ -595,7 +600,8 @@ export class SpessaSynthSequencer {
      */
     protected stop() {
         this.pausedTime = this.currentTime;
-        this.sendMIDIAllOff();
+        // A paused song still needs the pedal when it goes on
+        this.sendMIDIAllOff(!this.isFinished);
     }
 
     /**
@@ -627,14 +633,18 @@ export class SpessaSynthSequencer {
     }
 
     /**
+     * Ends every note.
+     * @param keepsPedal If the synthesizer's hold pedals stay as they are, it ends the held notes without them.
+     * An external device may not, so there they always go up.
      * @internal
      */
-    protected sendMIDIAllOff() {
-        // Disable sustain on every port
+    protected sendMIDIAllOff(keepsPedal = false) {
         const channelCount = this.synth.midiChannels.length;
-        for (let i = 0; i < channelCount; i++) {
-            this.sendMIDICC(i, MIDIControllers.sustainPedal, 0);
-        }
+        // Disable sustain on every port
+        if (!keepsPedal || this.externalMIDIPlayback)
+            for (let i = 0; i < channelCount; i++) {
+                this.sendMIDICC(i, MIDIControllers.sustainPedal, 0);
+            }
         if (!this.externalMIDIPlayback) {
             this.synth.stopAll();
             return;
@@ -839,6 +849,10 @@ export class SpessaSynthSequencer {
             this.synth.systemExclusive(syx);
             return;
         }
-        this.sendMIDIMessage([MIDIMessageTypes.systemExclusive, ...syx], 0);
+        // A song can leave port A out, its device is on the first port it plays on
+        this.sendMIDIMessage(
+            [MIDIMessageTypes.systemExclusive, ...syx],
+            this._midiData?.playedDevicePorts[0] ?? 0
+        );
     }
 }
