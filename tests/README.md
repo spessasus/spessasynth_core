@@ -41,7 +41,7 @@ A new folder next to them has to be added in `vitest.config.js` and in `.github/
 - `bank_of_patches.ts` - a sound bank with a preset for each patch you name, to see which one plays.
 - `read_back.ts` and `sf2_file.ts` - write a sound bank and read it again, or look at the bytes of the file.
 - `modulators.ts` - short ways to make modulators.
-- `encode_vorbis.ts` and `it_file_builder.ts` - Ogg Vorbis samples and Impulse Tracker files.
+- `encode_vorbis.ts` and `ogg_pages.ts` - Ogg Vorbis samples and the pages of an Ogg stream.
 - `tracker_files` - a builder for each module format, and `playModule`, which reads the sample, pitch, volume and pan of every tick back from the converted song.
 - `describe_message.ts` - MIDI messages as text, so a failed test can be read.
 - `warnings_of.ts` - the warnings that some code logs.

@@ -12,7 +12,7 @@ import { arrayToHexString } from "../../../utils/other";
 
 /**
  * Applies an analyzed System Exclusive to the synthesizer, after the resets and the device ID were decided
- * (see {@link SpessaSynthProcessor.systemExclusive}). The seek passes the results it already has.
+ * (see {@link SpessaSynthProcessor.systemExclusive}).
  * @param syx The message, for the log.
  * @param analyzed The results of {@link MIDIUtils.analyzeSysEx} for the message and port.
  * @param port The port the message arrived on.

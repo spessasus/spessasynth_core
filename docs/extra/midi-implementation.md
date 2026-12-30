@@ -282,8 +282,8 @@ Everything else works like GS.
 > **Note**
 >
 > The MIDI editor turns a GM file into a GS one, where bank selects and NRPN that GM ignored are received,
-> so such a file can sound different after it was edited. The RMIDI writer also turns GM into GS,
-> but it corrects the bank selects and removes the NRPN data entries GM ignored, so the file sounds the same.
+> so such a file can sound different after it was edited. The RMIDI writer also turns GM into GS.
+> It corrects the bank selects, but the NRPN that GM ignored are received there too.
 
 ### GS
 

@@ -19,6 +19,7 @@ Downloadable Sounds (DLS), or MIDI-related formats (RMI, MIDI), these examples w
 >     AudioFiles,
 >     BasicMIDI,
 >     BasicSoundBank,
+>     SongLoader,
 >     SoundBankLoader
 > } from "spessasynth_core";
 > ```

@@ -370,6 +370,11 @@ export const MatrixSources = {
     cc1: 4,
     cc2: 5
 } as const;
+/**
+ * One of the {@link MatrixSources}.
+ *
+ * @group MIDI.Protocol
+ */
 export type MatrixSource = (typeof MatrixSources)[keyof typeof MatrixSources];
 
 /**
@@ -390,5 +395,10 @@ export const MatrixDestinations = {
     lfo2Filter: 9,
     lfo2Amplitude: 10
 } as const;
+/**
+ * One of the {@link MatrixDestinations}.
+ *
+ * @group MIDI.Protocol
+ */
 export type MatrixDestination =
     (typeof MatrixDestinations)[keyof typeof MatrixDestinations];
