@@ -1,6 +1,6 @@
-import type { SysExAcceptedArray } from "../../../utils/types";
-import type { MIDISystem } from "../../types";
-import { isWholeParameterMessage } from "../sysex_data";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type { MIDISystem } from "../types";
+import { isWholeParameterMessage } from "./sysex_data";
 
 /**
  * A Roland GS data set (DT1) with its whole address and data byte.

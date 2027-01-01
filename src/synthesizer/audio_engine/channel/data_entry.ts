@@ -7,14 +7,11 @@ import {
     NonRegisteredParameterTypesMSB,
     RegisteredParameterTypes
 } from "../../../midi/enums";
-import {
-    analyzeNRPN,
-    analyzeRPN
-} from "../../../midi/midi_tools/midi_utils/midi_utils";
+import { analyzeNRPN, analyzeRPN } from "../../../midi/messages/midi_utils";
 import { SpessaLog } from "../../../utils/loggin";
 import { handleAWE32NRPN } from "./awe32_nrpn";
-import { selectedParameter } from "../../../midi/midi_tools/state_tracker/controller_rules";
-import { acceptsNRPNDataEntry } from "../../../midi/midi_tools/state_tracker/part_rules";
+import { selectedParameter } from "../../../midi/rules/controller_rules";
+import { acceptsNRPNDataEntry } from "../../../midi/rules/part_rules";
 
 /**
  * Executes a data entry change for the current channel.

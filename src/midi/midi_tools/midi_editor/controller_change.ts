@@ -2,12 +2,12 @@ import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import { MIDIMessage } from "../../midi_message";
 import { type MIDIController, MIDIControllers } from "../../enums";
-import * as MIDIUtils from "../midi_utils/midi_utils";
+import * as MIDIUtils from "../../messages/midi_utils";
 import {
     selectedParameter,
     selectionControllers
-} from "../state_tracker/controller_rules";
-import { lsbAppliesNRPN } from "../state_tracker/part_rules";
+} from "../../rules/controller_rules";
+import { lsbAppliesNRPN } from "../../rules/part_rules";
 import type { TrackedPart } from "../state_tracker/tracked_part";
 import type { EditContext } from "./types";
 import { type EventDecision, outputSystem, playingParts } from "./edit_rules";

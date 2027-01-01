@@ -1,6 +1,6 @@
-import type { SysExAcceptedArray } from "../../../utils/types";
-import type * as AnalyzedMessage from "../analyzed_message";
-import { hasDataBytes, GM2_CHORUS_PARAMETERS } from "../sysex_data";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type * as AnalyzedMessage from "./analyzed_message";
+import { hasDataBytes, GM2_CHORUS_PARAMETERS } from "./sysex_data";
 import { unrecognized } from "./analyze_shared";
 
 export function analyzeGM(

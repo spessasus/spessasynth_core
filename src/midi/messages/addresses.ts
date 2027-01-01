@@ -1,4 +1,4 @@
-import { xgGroupBase } from "../state_tracker/part_rules";
+import { xgGroupBase } from "../rules/part_rules";
 
 /**
  * Converts GS part number to MIDI channel number.

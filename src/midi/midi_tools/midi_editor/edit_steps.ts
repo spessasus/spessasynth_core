@@ -25,7 +25,7 @@ import {
     unitsOf,
     type UnitWrite
 } from "./lock_units";
-import { GSUserDrumParamMap } from "../sysex_data";
+import { GSUserDrumParamMap } from "../../messages/sysex_data";
 
 /**
  * The options that apply from a tick on, until the next step.

@@ -6,15 +6,15 @@ import {
     MIDIMessageTypes
 } from "../../enums";
 import type { MIDISystem } from "../../types";
-import * as MIDIUtils from "../midi_utils/midi_utils";
-import type * as AnalyzedMessage from "../analyzed_message";
+import * as MIDIUtils from "../../messages/midi_utils";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
 import type { PortTracker } from "../port_tracker";
 import {
     MIDIStateTracker,
     type TrackerResult
 } from "../state_tracker/midi_state_tracker";
 import type { TrackedPart } from "../state_tracker/tracked_part";
-import { selectedParameter } from "../state_tracker/controller_rules";
+import { selectedParameter } from "../../rules/controller_rules";
 import type {
     ChannelModification,
     EditContext,
@@ -27,7 +27,7 @@ import {
     drumOption,
     lockedPatch
 } from "./lock_units";
-import { drumSetupReaches } from "../state_tracker/part_rules";
+import { drumSetupReaches } from "../../rules/part_rules";
 
 /**
  * What one voice message of the file becomes in the edited file, decided from the file and the options.

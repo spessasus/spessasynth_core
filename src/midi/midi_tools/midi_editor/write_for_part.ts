@@ -1,11 +1,11 @@
-import { gsBlockFor } from "../midi_utils/addresses";
+import { gsBlockFor } from "../../messages/addresses";
 import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import * as MIDIPatchTools from "../../midi_patch_tools";
 import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers } from "../../enums";
-import * as MIDIUtils from "../midi_utils/midi_utils";
-import { takesToneMap, xgGroupBase } from "../state_tracker/part_rules";
+import * as MIDIUtils from "../../messages/midi_utils";
+import { takesToneMap, xgGroupBase } from "../../rules/part_rules";
 import {
     findPlaceForPart,
     type PartPlacement,

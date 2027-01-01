@@ -28,7 +28,7 @@ import {
     SET_DRUMS_REFUSED,
     SET_DRUMS_UNCHANGED,
     xgPartModeAction
-} from "../../../midi/midi_tools/state_tracker/part_rules";
+} from "../../../midi/rules/part_rules";
 import { ControllerMatrix } from "./controller_matrix";
 import type { MatrixDestination, MatrixSource } from "../../../midi/enums";
 import {
@@ -73,7 +73,7 @@ import type { DrumParameter } from "../../../midi/types";
 import type { CustomChannelVibrato } from "./types";
 import type { Voice } from "../voice/voice";
 import { SpessaLog } from "../../../utils/loggin";
-import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
+import { MELODIC_MAP } from "../../../midi/messages/sysex_data";
 
 /**
  * This class represents a single MIDI channel within a {@link SpessaSynthProcessor}.

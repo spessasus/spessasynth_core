@@ -4,7 +4,7 @@ import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors, formatTime } from "../../utils/other";
 import { MIDIControllers, MIDIMessageTypes } from "../enums";
 import { MIDIMessage } from "../midi_message";
-import { getTempo } from "./midi_utils/midi_utils";
+import { getTempo } from "../messages/midi_utils";
 import type { TempoChange, TimelineEvent } from "../types";
 import type { BasicMIDI } from "../basic_midi";
 import type { MIDITrack } from "../midi_track";

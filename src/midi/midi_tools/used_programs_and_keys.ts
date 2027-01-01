@@ -14,8 +14,8 @@ import {
     partMIDIKeyShift,
     partVelocity,
     selectsUserDrumSet
-} from "./state_tracker/part_rules";
-import { isSystemReset } from "./state_tracker/system_rules";
+} from "../rules/part_rules";
+import { isSystemReset } from "../messages/system_rules";
 
 interface UserDrumSetState {
     // The bindings the notes play, committed by a program change

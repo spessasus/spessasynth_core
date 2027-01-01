@@ -2,7 +2,7 @@ import { MIDI_DRUM_CHANNEL } from "../midi_constants";
 import type { BasicMIDI } from "../basic_midi";
 import { MIDIMessageTypes } from "../enums";
 import type { NoteTime } from "../types";
-import { getTempo } from "./midi_utils/midi_utils";
+import { getTempo } from "../messages/midi_utils";
 
 /**
  * Calculates all note times in seconds.

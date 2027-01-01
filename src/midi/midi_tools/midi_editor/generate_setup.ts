@@ -4,9 +4,9 @@ import { SpessaLog } from "../../../utils/loggin";
 import { portEvent } from "../port_tracker";
 import type { MIDISystem } from "../../types";
 import type { GlobalMIDIParameter } from "../../parameters/global";
-import * as MIDIUtils from "../midi_utils/midi_utils";
+import * as MIDIUtils from "../../messages/midi_utils";
 import type { UserDrumSetParameter } from "../../types";
-import type * as AnalyzedMessage from "../analyzed_message";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
 import {
     GSUserDrumParamMap,
     GSChorusAddressMap,
@@ -14,7 +14,7 @@ import {
     GSEqualizerAddressMap,
     GSInsertionAddressMap,
     GSReverbAddressMap
-} from "../sysex_data";
+} from "../../messages/sysex_data";
 import type { ClearableParameter, EditContext, GlobalOptions } from "./types";
 
 /**

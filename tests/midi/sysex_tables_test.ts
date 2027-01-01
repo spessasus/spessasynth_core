@@ -29,7 +29,7 @@ import {
     XG_VARIATION_LAYOUT,
     XGDrumParamMap,
     type XGEffectLayout
-} from "../../src/midi/midi_tools/sysex_data";
+} from "../../src/midi/messages/sysex_data";
 
 SpessaLog.setLogLevel(false, false, false);
 

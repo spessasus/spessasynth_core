@@ -5,7 +5,7 @@ import type { MIDIController } from "../../enums";
 import { CONTROLLER_TABLE_SIZE } from "../../midi_constants";
 import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../parameters/channel";
 import { DEFAULT_GLOBAL_MIDI_PARAMETERS } from "../../parameters/global";
-import { MELODIC_MAP } from "../sysex_data";
+import { MELODIC_MAP } from "../../messages/sysex_data";
 import * as BankSelectHacks from "../../bank_select_hacks";
 import {
     channelResetAction,
@@ -16,7 +16,7 @@ import {
     RP_15_PITCH_WHEEL,
     RP_15_PRESSURE,
     RP_15_RESET_CC_NUMS
-} from "./controller_rules";
+} from "../../rules/controller_rules";
 import {
     applyGSPartMode,
     applySetDrums,
@@ -31,7 +31,7 @@ import {
     PART_RESET_PARAMETERS,
     SET_DRUMS_COMMIT,
     xgPartModeAction
-} from "./part_rules";
+} from "../../rules/part_rules";
 import {
     PART_PARAMETER_COUNT,
     PITCH_WHEEL_PARAMETER,

@@ -6,12 +6,12 @@ import {
     MIDIControllers,
     MIDIMessageTypes
 } from "../../enums";
-import { analyzeNRPN, analyzeRPN } from "../midi_utils/midi_utils";
+import { analyzeNRPN, analyzeRPN } from "../../messages/midi_utils";
 import {
     parameterSelectChange,
     selectedParameter,
     writeControllerTable
-} from "./controller_rules";
+} from "../../rules/controller_rules";
 import {
     acceptsBankLSB,
     acceptsBankMSB,
@@ -25,7 +25,7 @@ import {
     selectsUserDrumSet,
     takesToneMap,
     toneMapPatch
-} from "./part_rules";
+} from "../../rules/part_rules";
 import {
     channelParameterId,
     DRUM_MAP_PARAMETER,

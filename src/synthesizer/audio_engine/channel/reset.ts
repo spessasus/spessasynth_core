@@ -9,14 +9,14 @@ import {
     RP_15_PITCH_WHEEL,
     RP_15_PRESSURE,
     RP_15_RESET_CC_NUMS
-} from "../../../midi/midi_tools/state_tracker/controller_rules";
+} from "../../../midi/rules/controller_rules";
 import {
     defaultPortamentoNote,
     defaultRxPort,
     isProtectedDrumPart,
     PART_RESET_PARAMETERS
-} from "../../../midi/midi_tools/state_tracker/part_rules";
-import { MELODIC_MAP } from "../../../midi/midi_tools/sysex_data";
+} from "../../../midi/rules/part_rules";
+import { MELODIC_MAP } from "../../../midi/messages/sysex_data";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
 import * as BankSelectHacks from "../../../midi/bank_select_hacks";
 import type { MIDIChannel } from "./midi_channel";

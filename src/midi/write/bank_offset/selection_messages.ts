@@ -1,15 +1,15 @@
-import { gsBlockFor } from "../../midi_tools/midi_utils/addresses";
+import { gsBlockFor } from "../../messages/addresses";
 import { MIDIMessage } from "../../midi_message";
 import * as BankSelectHacks from "../../bank_select_hacks";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
 import type { MIDISystem } from "../../types";
-import * as MIDIUtils from "../../midi_tools/midi_utils/midi_utils";
-import { rolandChecksum } from "../../midi_tools/sysex_data";
-import { splitXGBulkDump } from "../../midi_tools/xg_bulk_dump";
-import { splitGSBulkDump } from "../../midi_tools/roland_bulk_dump";
+import * as MIDIUtils from "../../messages/midi_utils";
+import { rolandChecksum } from "../../messages/sysex_data";
+import { splitXGBulkDump } from "../../messages/xg_bulk_dump";
+import { splitGSBulkDump } from "../../messages/roland_bulk_dump";
 import type { TrackerResult } from "../../midi_tools/state_tracker/midi_state_tracker";
-import * as PartRules from "../../midi_tools/state_tracker/part_rules";
-import { isSystemReset } from "../../midi_tools/state_tracker/system_rules";
+import * as PartRules from "../../rules/part_rules";
+import { isSystemReset } from "../../messages/system_rules";
 
 /**
  * What a part selects its preset with.

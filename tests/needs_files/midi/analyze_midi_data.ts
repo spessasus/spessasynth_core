@@ -7,7 +7,7 @@ import {
 } from "../../../src";
 import fs from "node:fs/promises";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
-import { selectedParameter } from "../../../src/midi/midi_tools/state_tracker/controller_rules";
+import { selectedParameter } from "../../../src/midi/rules/controller_rules";
 import { arrayToHexString } from "../../../src/utils/other";
 
 // A test for analyzing MIDI file NRPN and system exclusive data

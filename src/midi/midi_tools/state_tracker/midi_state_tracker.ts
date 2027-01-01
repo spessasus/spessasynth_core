@@ -2,14 +2,14 @@ import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIMessage } from "../../midi_message";
 import type { MIDISystem } from "../../types";
 import type { MIDIPatch, MIDIPatchFull } from "../../midi_patch";
-import type * as AnalyzedMessage from "../analyzed_message";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
 import { MIDIMessageTypes } from "../../enums";
 import { PortTracker } from "../port_tracker";
 import { fillWithDefaults } from "../../../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_MODE } from "../../midi_constants";
-import { buildReceiveTable } from "./receive_rules";
-import { drumSetupReaches } from "./part_rules";
-import type { SysExAction } from "./system_rules";
+import { buildReceiveTable } from "../../rules/receive_rules";
+import { drumSetupReaches } from "../../rules/part_rules";
+import type { SysExAction } from "../../messages/system_rules";
 import { TrackedPart } from "./tracked_part";
 import { PART_PARAMETER_COUNT } from "./part_parameters";
 import {

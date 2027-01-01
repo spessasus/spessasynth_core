@@ -1,7 +1,7 @@
 import type { BasicMIDI } from "../../basic_midi";
 import { MIDIMessageTypes } from "../../enums";
 import { PortTracker } from "../port_tracker";
-import { analyzeSysEx } from "../midi_utils/midi_utils";
+import { analyzeSysEx } from "../../messages/midi_utils";
 
 interface PartRx {
     /**

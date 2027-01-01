@@ -1,7 +1,7 @@
-import { MIDIMessage } from "../../midi_message";
-import type { MIDIEncodeOptions } from "../../types";
-import type * as AnalyzedMessage from "../analyzed_message";
-import { fillWithDefaults } from "../../../utils/fill_with_defaults";
+import { MIDIMessage } from "../midi_message";
+import type { MIDIEncodeOptions } from "../types";
+import type * as AnalyzedMessage from "./analyzed_message";
+import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import { encodeChannelMessage } from "./encode_channel_message";
 import { encodeSysEx } from "./encode_sysex";
 

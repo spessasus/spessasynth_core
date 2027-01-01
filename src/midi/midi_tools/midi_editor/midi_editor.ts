@@ -2,7 +2,7 @@ import { SpessaLog } from "../../../utils/loggin";
 import { ConsoleColors } from "../../../utils/other";
 import type { BasicMIDI } from "../../basic_midi";
 import { MIDIMessageTypes } from "../../enums";
-import * as MIDIUtils from "../midi_utils/midi_utils";
+import * as MIDIUtils from "../../messages/midi_utils";
 import { PortTracker, portEvent } from "../port_tracker";
 import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EditContext, MIDIModification } from "./types";
@@ -16,7 +16,7 @@ import {
     PART_PARAMETER_COUNT,
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
-import { isSystemReset } from "../state_tracker/system_rules";
+import { isSystemReset } from "../../messages/system_rules";
 import { createSourceTracker } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";

@@ -7,7 +7,7 @@ import * as BankSelectHacks from "../../midi/bank_select_hacks";
 import type { SoundBankManagerListEntry, SynthesizerPatch } from "../types";
 import { UserDrumSet } from "./user_drum_set";
 import { GS_USER_DRUM_SET_PROGRAMS } from "../../midi/midi_constants";
-import { selectsUserDrumSet } from "../../midi/midi_tools/state_tracker/part_rules";
+import { selectsUserDrumSet } from "../../midi/rules/part_rules";
 
 /**
  * A modified version of basic preset that seamlessly integrates bank offset.

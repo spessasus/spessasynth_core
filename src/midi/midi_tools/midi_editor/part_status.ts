@@ -2,13 +2,13 @@ import * as BankSelectHacks from "../../bank_select_hacks";
 import type { MIDIPatch } from "../../midi_patch";
 import type { MIDISystem } from "../../types";
 import { type MIDIController, MIDIControllers } from "../../enums";
-import { MELODIC_MAP } from "../sysex_data";
+import { MELODIC_MAP } from "../../messages/sysex_data";
 import {
     acceptsBankLSB,
     acceptsBankMSB,
     isProtectedDrumPart,
     takesToneMap
-} from "../state_tracker/part_rules";
+} from "../../rules/part_rules";
 import type { ChannelModification, EditContext, PartStatus } from "./types";
 import {
     decideChannelParam,

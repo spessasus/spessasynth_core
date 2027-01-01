@@ -5,7 +5,7 @@ import {
     defaultRxChannel,
     defaultRxPort,
     isDefaultDrumPart
-} from "./part_rules";
+} from "../../rules/part_rules";
 
 /**
  * The state the MIDI state tracker keeps for one part, named after the fields of the synthesizer's MIDIChannel.

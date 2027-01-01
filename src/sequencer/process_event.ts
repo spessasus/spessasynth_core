@@ -1,9 +1,9 @@
 import { MIDIMessage } from "../midi/midi_message";
 import { ConsoleColors } from "../utils/other";
 import { SpessaLog } from "../utils/loggin";
-import * as MIDIUtils from "../midi/midi_tools/midi_utils/midi_utils";
+import * as MIDIUtils from "../midi/messages/midi_utils";
 import type { SpessaSynthSequencer } from "./sequencer";
-import type * as AnalyzedMessage from "../midi/midi_tools/analyzed_message";
+import type * as AnalyzedMessage from "../midi/messages/analyzed_message";
 import {
     type MIDIController,
     type MIDIMessageType,

@@ -1,5 +1,5 @@
 import type { MIDIController } from "../enums";
-import { MELODIC_MAP } from "../midi_tools/sysex_data";
+import { MELODIC_MAP } from "../messages/sysex_data";
 
 /**
  * Channel MIDI Parameters are MIDI-only parameters

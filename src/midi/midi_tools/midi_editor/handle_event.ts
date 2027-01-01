@@ -1,11 +1,11 @@
 import { isNoteOn, MIDIMessage } from "../../midi_message";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
-import { MELODIC_MAP } from "../sysex_data";
+import { MELODIC_MAP } from "../../messages/sysex_data";
 import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";
 import type { TrackerResult } from "../state_tracker/midi_state_tracker";
-import * as MIDIUtils from "../midi_utils/midi_utils";
+import * as MIDIUtils from "../../messages/midi_utils";
 import {
     decideChannelParam,
     decideEvent,

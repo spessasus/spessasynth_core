@@ -1,7 +1,7 @@
 import * as BankSelectHacks from "../../bank_select_hacks";
-import type * as AnalyzedMessage from "../analyzed_message";
-import { MELODIC_MAP } from "../sysex_data";
-import { drumSetupReaches } from "../state_tracker/part_rules";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
+import { MELODIC_MAP } from "../../messages/sysex_data";
+import { drumSetupReaches } from "../../rules/part_rules";
 import {
     channelParameterId,
     DRUM_MAP_PARAMETER,

@@ -18,7 +18,7 @@ import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/mid
 import {
     splitXGBulkDump,
     XG_BULK_BLOCKS
-} from "../../../src/midi/midi_tools/xg_bulk_dump";
+} from "../../../src/midi/messages/xg_bulk_dump";
 
 SpessaLog.setLogLevel(false, false, false);
 

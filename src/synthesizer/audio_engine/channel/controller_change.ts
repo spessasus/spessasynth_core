@@ -7,11 +7,8 @@ import {
 import {
     parameterSelectChange,
     writeControllerTable
-} from "../../../midi/midi_tools/state_tracker/controller_rules";
-import {
-    acceptsBankLSB,
-    acceptsBankMSB
-} from "../../../midi/midi_tools/state_tracker/part_rules";
+} from "../../../midi/rules/controller_rules";
+import { acceptsBankLSB, acceptsBankMSB } from "../../../midi/rules/part_rules";
 import { GeneratorTypes } from "../../../soundbank/basic_soundbank/generator_types";
 
 /**

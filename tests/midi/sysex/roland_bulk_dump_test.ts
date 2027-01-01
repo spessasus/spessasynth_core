@@ -13,7 +13,7 @@ import {
     SpessaSynthProcessor
 } from "../../../src";
 import { MIDIStateTracker } from "../../../src/midi/midi_tools/state_tracker/midi_state_tracker";
-import { splitGSBulkDump } from "../../../src/midi/midi_tools/roland_bulk_dump";
+import { splitGSBulkDump } from "../../../src/midi/messages/roland_bulk_dump";
 
 SpessaLog.setLogLevel(false, false, false);
 

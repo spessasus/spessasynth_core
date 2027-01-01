@@ -14,7 +14,7 @@ import {
     isMonoPart,
     partVelocity,
     portamentoGlides
-} from "../../../midi/midi_tools/state_tracker/part_rules";
+} from "../../../midi/rules/part_rules";
 
 // Every clamp here has a lower bound of zero
 const clamp = (num: number, max: number) => Math.max(0, Math.min(max, num));

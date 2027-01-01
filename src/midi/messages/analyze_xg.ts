@@ -1,6 +1,6 @@
-import { type MatrixSource, MIDIControllers } from "../../enums";
-import type { SysExAcceptedArray } from "../../../utils/types";
-import type * as AnalyzedMessage from "../analyzed_message";
+import { type MatrixSource, MIDIControllers } from "../enums";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type * as AnalyzedMessage from "./analyzed_message";
 import {
     DEFAULT_XG_DRUM_MAP,
     hasDataBytes,
@@ -16,8 +16,8 @@ import {
     XG_PART_PARAMETER_BY_ADDRESS,
     XG_UNSUPPORTED_PARAMETERS,
     findXGUnsupportedParameter
-} from "../sysex_data";
-import { splitXGBulkDump } from "../xg_bulk_dump";
+} from "./sysex_data";
+import { splitXGBulkDump } from "./xg_bulk_dump";
 import { xgPartAddress, xgRxAddress } from "./addresses";
 import { unrecognized, readPartTables } from "./analyze_shared";
 import { readXGEffect } from "./xg_effect_layout";

@@ -1,12 +1,12 @@
-import { gsIgnoredFromPort } from "../state_tracker/system_rules";
-import { acceptsRxPort, rxPortFromSender } from "../state_tracker/part_rules";
+import { gsIgnoredFromPort } from "./system_rules";
+import { acceptsRxPort, rxPortFromSender } from "../rules/part_rules";
 import {
     type MatrixDestination,
     type MatrixSource,
     MIDIControllers
-} from "../../enums";
-import type { SysExAcceptedArray } from "../../../utils/types";
-import type * as AnalyzedMessage from "../analyzed_message";
+} from "../enums";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type * as AnalyzedMessage from "./analyzed_message";
 import {
     DEFAULT_GS_DRUM_MAP,
     GS_USER_DRUM_PARAMETER_BY_ADDRESS,
@@ -24,8 +24,8 @@ import {
     PITCH_OFFSET_FINE_ZERO_BYTE,
     PITCH_OFFSET_FINE_MIN_BYTE,
     PITCH_OFFSET_FINE_MAX_BYTE
-} from "../sysex_data";
-import { gsPacketDataEnd, splitGSBulkDump } from "../roland_bulk_dump";
+} from "./sysex_data";
+import { gsPacketDataEnd, splitGSBulkDump } from "./roland_bulk_dump";
 import { gsPartAddress, gsRxPortAddress, gsRxAddress } from "./addresses";
 import { unrecognized, readPartTables } from "./analyze_shared";
 import { readDrumValue } from "./drum_values";

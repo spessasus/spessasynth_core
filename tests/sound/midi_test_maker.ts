@@ -11,7 +11,7 @@ import {
 } from "../../src";
 import { fillWithDefaults } from "../../src/utils/fill_with_defaults";
 import { arrayToHexString } from "../../src/utils/other";
-import { CHANNEL_MESSAGE_PARAMETERS } from "../../src/midi/midi_tools/sysex_data";
+import { CHANNEL_MESSAGE_PARAMETERS } from "../../src/midi/messages/sysex_data";
 
 class EFXTest {
     private readonly builder;

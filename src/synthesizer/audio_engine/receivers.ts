@@ -1,6 +1,6 @@
 import type { SpessaSynthProcessor } from "../processor";
 import type { MIDIChannel } from "./channel/midi_channel";
-import { buildReceiveTable } from "../../midi/midi_tools/state_tracker/receive_rules";
+import { buildReceiveTable } from "../../midi/rules/receive_rules";
 
 /**
  * The receive list of a channel number no channel listens to.

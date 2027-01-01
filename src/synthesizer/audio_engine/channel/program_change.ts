@@ -11,7 +11,7 @@ import {
     isDefaultDrumPart,
     takesToneMap,
     toneMapPatch
-} from "../../../midi/midi_tools/state_tracker/part_rules";
+} from "../../../midi/rules/part_rules";
 
 /**
  * Changes the program (preset) of the channel.

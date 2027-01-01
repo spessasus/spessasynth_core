@@ -1,16 +1,16 @@
-import { gsToneNumber } from "../midi_utils/encode_sysex";
+import { gsToneNumber } from "../../messages/encode_sysex";
 import type { MIDIPatch } from "../../midi_patch";
 import type { MIDISystem } from "../../types";
 import type { ChannelMIDIParameter } from "../../parameters/channel";
 import { MIDIControllers } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
-import * as MIDIUtils from "../midi_utils/midi_utils";
-import type * as AnalyzedMessage from "../analyzed_message";
+import * as MIDIUtils from "../../messages/midi_utils";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
 import type { DrumParameter } from "../../types";
 import {
     CHANNEL_MESSAGE_PARAMETERS,
     PartControllerAddressMap
-} from "../sysex_data";
+} from "../../messages/sysex_data";
 import type {
     ChannelModification,
     ClearableParameter,

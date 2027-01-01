@@ -6,7 +6,7 @@ import {
     type SysExAction,
     sysExAction,
     sysExResetSystem
-} from "../../src/midi/midi_tools/state_tracker/system_rules";
+} from "../../src/midi/messages/system_rules";
 import {
     acceptsBankLSB,
     acceptsBankMSB,
@@ -37,7 +37,7 @@ import {
     SET_DRUMS_REFUSED,
     SET_DRUMS_UNCHANGED,
     xgPartModeAction
-} from "../../src/midi/midi_tools/state_tracker/part_rules";
+} from "../../src/midi/rules/part_rules";
 import {
     CONTROLLER_RESET_REPLAY,
     CONTROLLER_RESET_SKIP,
@@ -51,9 +51,9 @@ import {
     resetParameterSelection,
     selectedParameter,
     writeControllerTable
-} from "../../src/midi/midi_tools/state_tracker/controller_rules";
+} from "../../src/midi/rules/controller_rules";
 import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../src";
-import { buildReceiveTable } from "../../src/midi/midi_tools/state_tracker/receive_rules";
+import { buildReceiveTable } from "../../src/midi/rules/receive_rules";
 import {
     gsBlockFor,
     gsPartAddress,
@@ -61,7 +61,7 @@ import {
     gsRxPortAddress,
     xgPartAddress,
     xgRxAddress
-} from "../../src/midi/midi_tools/midi_utils/addresses";
+} from "../../src/midi/messages/addresses";
 import {
     type AnalyzedMessage,
     type MIDIController,

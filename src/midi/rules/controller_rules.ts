@@ -2,12 +2,12 @@ import {
     CONTROLLER_TABLE_SIZE,
     DEFAULT_NRPN,
     DEFAULT_RPN
-} from "../../midi_constants";
+} from "../midi_constants";
 import {
     type MIDIController,
     MIDIControllers,
     NonRegisteredParameterTypesMSB
-} from "../../enums";
+} from "../enums";
 
 /**
  * An RPN or NRPN selection controller (CC 98 to 101).

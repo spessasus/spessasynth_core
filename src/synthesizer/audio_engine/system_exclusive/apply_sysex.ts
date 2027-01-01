@@ -1,12 +1,12 @@
 import type { SpessaSynthProcessor } from "../../processor";
-import type * as AnalyzedMessage from "../../../midi/midi_tools/analyzed_message";
+import type * as AnalyzedMessage from "../../../midi/messages/analyzed_message";
 import type { SysExAcceptedArray } from "../../../utils/types";
 import { MIDIControllers } from "../../../midi/enums";
 import {
     drumSetupReaches,
     rxChannelFromEntry
-} from "../../../midi/midi_tools/state_tracker/part_rules";
-import { xgPartAddress } from "../../../midi/midi_tools/midi_utils/addresses";
+} from "../../../midi/rules/part_rules";
+import { xgPartAddress } from "../../../midi/messages/addresses";
 import { SpessaLog } from "../../../utils/loggin";
 import { arrayToHexString } from "../../../utils/other";
 

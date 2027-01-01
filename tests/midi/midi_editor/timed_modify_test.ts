@@ -1,5 +1,5 @@
 // Assertion tests for changes in the middle of a song with BasicMIDI.modify.
-import { gsToneNumber } from "../../../src/midi/midi_tools/midi_utils/encode_sysex";
+import { gsToneNumber } from "../../../src/midi/messages/encode_sysex";
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,

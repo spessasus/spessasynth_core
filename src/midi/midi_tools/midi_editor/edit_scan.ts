@@ -1,7 +1,7 @@
 import type { BasicMIDI } from "../../basic_midi";
 import { isNoteOn, type MIDIMessage } from "../../midi_message";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
-import * as MIDIUtils from "../midi_utils/midi_utils";
+import * as MIDIUtils from "../../messages/midi_utils";
 import { PortTracker } from "../port_tracker";
 import type { EditOptions } from "./types";
 import type { EditStep } from "./edit_steps";
@@ -16,8 +16,8 @@ import { lockedPatch } from "./lock_units";
 import {
     type ParameterCC,
     selectionControllers
-} from "../state_tracker/controller_rules";
-import { GSUserDrumParamMap } from "../sysex_data";
+} from "../../rules/controller_rules";
+import { GSUserDrumParamMap } from "../../messages/sysex_data";
 
 /**
  * The facts about the edit that need the future, found before the walk.

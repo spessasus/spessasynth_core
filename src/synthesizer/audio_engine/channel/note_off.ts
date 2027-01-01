@@ -1,10 +1,7 @@
 import type { MIDIChannel } from "./midi_channel";
 import { MIDIControllers } from "../../../midi/enums";
 import { GeneratorTypes } from "../../../soundbank/basic_soundbank/generator_types";
-import {
-    isMonoPart,
-    monoRestoreNote
-} from "../../../midi/midi_tools/state_tracker/part_rules";
+import { isMonoPart, monoRestoreNote } from "../../../midi/rules/part_rules";
 
 /**
  * Releases a note by its MIDI note number.

@@ -2,9 +2,9 @@ import type { BasicMIDI } from "../basic_midi";
 import { isNoteOn, MIDIMessage } from "../midi_message";
 import type { MIDITrack } from "../midi_track";
 import { MIDIMessageTypes } from "../enums";
-import type * as AnalyzedMessage from "./analyzed_message";
+import type * as AnalyzedMessage from "../messages/analyzed_message";
 import type { SysExAcceptedArray } from "../../utils/types";
-import { analyzeSysEx } from "./midi_utils/midi_utils";
+import { analyzeSysEx } from "../messages/midi_utils";
 import { MAX_MIDI_PORT } from "../midi_constants";
 
 /**

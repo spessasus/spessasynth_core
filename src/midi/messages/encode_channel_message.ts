@@ -1,11 +1,11 @@
-import { MIDIMessage } from "../../midi_message";
+import { MIDIMessage } from "../midi_message";
 import {
     type MIDIController,
     MIDIControllers,
     RegisteredParameterTypes
-} from "../../enums";
-import type * as AnalyzedMessage from "../analyzed_message";
-import { type NRPNDrumParameter, NRPNDrumParamMap } from "../sysex_data";
+} from "../enums";
+import type * as AnalyzedMessage from "./analyzed_message";
+import { type NRPNDrumParameter, NRPNDrumParamMap } from "./sysex_data";
 import { writeDrumValue } from "./drum_values";
 
 /**

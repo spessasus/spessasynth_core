@@ -5,14 +5,14 @@ import * as MIDIPatchTools from "../../midi_patch_tools";
 import type { MIDIController } from "../../enums";
 import { MIDIMessage } from "../../midi_message";
 import type { BasicMIDI } from "../../basic_midi";
-import type * as AnalyzedMessage from "../../midi_tools/analyzed_message";
-import * as MIDIUtils from "../../midi_tools/midi_utils/midi_utils";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
+import * as MIDIUtils from "../../messages/midi_utils";
 import {
     MIDIStateTracker,
     type MIDIStateTrackerOptions,
     type TrackerResult
 } from "../../midi_tools/state_tracker/midi_state_tracker";
-import * as PartRules from "../../midi_tools/state_tracker/part_rules";
+import * as PartRules from "../../rules/part_rules";
 import {
     BANK_CONTROLLERS,
     type BankKey,

@@ -1,7 +1,7 @@
-import { xgGroupBase } from "../state_tracker/part_rules";
-import { MIDIControllers } from "../../enums";
-import type { MIDISystem } from "../../types";
-import type * as AnalyzedMessage from "../analyzed_message";
+import { xgGroupBase } from "../rules/part_rules";
+import { MIDIControllers } from "../enums";
+import type { MIDISystem } from "../types";
+import type * as AnalyzedMessage from "./analyzed_message";
 import {
     DEFAULT_GS_DRUM_MAP,
     DEFAULT_XG_DRUM_MAP,
@@ -28,7 +28,7 @@ import {
     PITCH_OFFSET_FINE_MIN_BYTE,
     PITCH_OFFSET_FINE_MAX_BYTE,
     GM2_CHORUS_PARAMETERS
-} from "../sysex_data";
+} from "./sysex_data";
 import { gs, xg, deviceControl, resetData } from "./messages";
 import { channelToGSPart, gsBlockFor } from "./addresses";
 import { check7Bit, fitRound } from "./encode_channel_message";

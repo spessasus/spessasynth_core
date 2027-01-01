@@ -1,18 +1,15 @@
-import { MIDIMessage } from "../../midi_message";
+import { MIDIMessage } from "../midi_message";
 import {
     MIDIMessageTypes,
     NonRegisteredParameterTypesMSB,
     RegisteredParameterTypes
-} from "../../enums";
-import type { SysExAcceptedArray } from "../../../utils/types";
-import type { MIDISystem } from "../../types";
-import type * as AnalyzedMessage from "../analyzed_message";
-import { NRPNDrumParamByMSB, NRPNPartParamControllerMap } from "../sysex_data";
-import { readBigEndian } from "../../../utils/byte_functions/big_endian";
-import {
-    gsIgnoredFromPort,
-    sysExResetSystem
-} from "../state_tracker/system_rules";
+} from "../enums";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type { MIDISystem } from "../types";
+import type * as AnalyzedMessage from "./analyzed_message";
+import { NRPNDrumParamByMSB, NRPNPartParamControllerMap } from "./sysex_data";
+import { readBigEndian } from "../../utils/byte_functions/big_endian";
+import { gsIgnoredFromPort, sysExResetSystem } from "./system_rules";
 import { analyzeGM } from "./analyze_gm";
 import { analyzeGS } from "./analyze_gs";
 import { analyzeXG } from "./analyze_xg";

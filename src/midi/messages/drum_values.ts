@@ -1,4 +1,4 @@
-import type { UserDrumSetParameter } from "../../types";
+import type { UserDrumSetParameter } from "../types";
 
 /**
  * Reads the value of a drum parameter from its data byte, {@link writeDrumValue} is the opposite.

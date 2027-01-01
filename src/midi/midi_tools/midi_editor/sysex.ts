@@ -1,9 +1,9 @@
-import { gsToneNumber } from "../midi_utils/encode_sysex";
-import { encodeChannelMessage } from "../midi_utils/encode_channel_message";
+import { gsToneNumber } from "../../messages/encode_sysex";
+import { encodeChannelMessage } from "../../messages/encode_channel_message";
 import { MIDIMessage } from "../../midi_message";
-import * as MIDIUtils from "../midi_utils/midi_utils";
+import * as MIDIUtils from "../../messages/midi_utils";
 import { findPlaceForPart, putForPart } from "../place_for_part";
-import type * as AnalyzedMessage from "../analyzed_message";
+import type * as AnalyzedMessage from "../../messages/analyzed_message";
 import type { EditContext } from "./types";
 import { retunedFineTune } from "./controller_change";
 import { handleReset } from "./reset";
@@ -14,7 +14,7 @@ import {
     outputSystem
 } from "./edit_rules";
 import { warnOnce } from "./part_status";
-import { drumSetupReaches } from "../state_tracker/part_rules";
+import { drumSetupReaches } from "../../rules/part_rules";
 import { MIDIControllers } from "../../enums";
 import { partSysExReaches } from "./write_for_part";
 import { mapDrumWriteBacks } from "./open_units";

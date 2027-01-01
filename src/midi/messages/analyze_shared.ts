@@ -1,7 +1,7 @@
-import type { MIDIController } from "../../enums";
-import type { SysExAcceptedArray } from "../../../utils/types";
-import type * as AnalyzedMessage from "../analyzed_message";
-import type { PlainPartParameter } from "../sysex_data";
+import type { MIDIController } from "../enums";
+import type { SysExAcceptedArray } from "../../utils/types";
+import type * as AnalyzedMessage from "./analyzed_message";
+import type { PlainPartParameter } from "./sysex_data";
 
 // The analysis result of a message the analyzer does not recognize
 export const unrecognized = (

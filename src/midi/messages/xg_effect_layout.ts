@@ -1,5 +1,5 @@
-import type { SysExAcceptedArray } from "../../../utils/types";
-import { hasDataBytes, type XGEffectLayout } from "../sysex_data";
+import type { SysExAcceptedArray } from "../../utils/types";
+import { hasDataBytes, type XGEffectLayout } from "./sysex_data";
 import { xg } from "./messages";
 
 /**

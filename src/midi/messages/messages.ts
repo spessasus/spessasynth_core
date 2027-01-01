@@ -1,6 +1,6 @@
-import { MIDIMessage } from "../../midi_message";
-import type { MIDISystem } from "../../types";
-import { rolandChecksum } from "../sysex_data";
+import { MIDIMessage } from "../midi_message";
+import type { MIDISystem } from "../types";
+import { rolandChecksum } from "./sysex_data";
 
 /**
  * Gets raw GS Data set 1 (DT1) System Exclusive message bytes.

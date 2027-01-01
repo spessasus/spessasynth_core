@@ -1,6 +1,6 @@
 import { MIDIMessage } from "../midi/midi_message";
 import type { SysExAcceptedArray } from "../utils/types";
-import type * as AnalyzedMessage from "../midi/midi_tools/analyzed_message";
+import type * as AnalyzedMessage from "../midi/messages/analyzed_message";
 import {
     MIDIStateTracker,
     type TrackerResult
@@ -10,9 +10,9 @@ import {
     MIDIControllers,
     MIDIMessageTypes
 } from "../midi/enums";
-import { isSystemReset } from "../midi/midi_tools/state_tracker/system_rules";
+import { isSystemReset } from "../midi/messages/system_rules";
 import type { SpessaSynthSequencer } from "./sequencer";
-import { analyzeSysEx } from "../midi/midi_tools/midi_utils/midi_utils";
+import { analyzeSysEx } from "../midi/messages/midi_utils";
 import { synthSeekTarget } from "./seek_target_synth";
 import { externalSeekTarget } from "./seek_target_external";
 import {

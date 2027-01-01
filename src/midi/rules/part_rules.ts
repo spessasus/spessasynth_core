@@ -1,19 +1,19 @@
-import type { MIDISystem } from "../../types";
-import type { MIDIPatch } from "../../midi_patch";
-import { MIDI_DRUM_CHANNEL } from "../../midi_constants";
-import * as BankSelectHacks from "../../bank_select_hacks";
-import type { ChannelMIDIParameter } from "../../parameters/channel";
-import type * as AnalyzedMessage from "../analyzed_message";
+import type { MIDISystem } from "../types";
+import type { MIDIPatch } from "../midi_patch";
+import { MIDI_DRUM_CHANNEL } from "../midi_constants";
+import * as BankSelectHacks from "../bank_select_hacks";
+import type { ChannelMIDIParameter } from "../parameters/channel";
+import type * as AnalyzedMessage from "../messages/analyzed_message";
 import {
     type MIDIController,
     MIDIControllers,
     NonRegisteredParameterTypesMSB
-} from "../../enums";
+} from "../enums";
 import {
     DEFAULT_GS_DRUM_MAP,
     DEFAULT_XG_DRUM_MAP,
     MELODIC_MAP
-} from "../sysex_data";
+} from "../messages/sysex_data";
 
 /**
  * {@link applySetDrums}: the part refuses (a protected XG drum part).
