@@ -98,14 +98,10 @@ export function finishSteps(ctx: EditContext) {
  * @param step The step.
  */
 function writeStep(ctx: EditContext, step: EditStep) {
-    const { cursor, scan } = ctx;
-    const hasSetup =
-        scan.clearedSystemSetup === undefined
-            ? ctx.setupWritten
-            : step.ticks > scan.clearedSystemSetup.ticks;
+    const { cursor, scan, setupWritten } = ctx;
     const ticks =
         ctx.pendingSysExTrack > cursor.track ? step.ticks + 1 : step.ticks;
-    if (step.setup && hasSetup) {
+    if (step.setup && setupWritten) {
         // The current event isn't handled yet, so the tracker still has the port before it
         const port = ctx.ports.port(cursor.track);
         cursor.insertInGroup(
@@ -124,7 +120,7 @@ function writeStep(ctx: EditContext, step: EditStep) {
     const units = [...step.units];
     // The synthesizer reads a User Drum Set at a program change, and the file has none left for a locked patch.
     // Without one the change waits for the file's next program change, or for a patch that gets locked before it
-    if (step.setup?.userDrumParams && hasSetup)
+    if (step.setup?.userDrumParams && setupWritten)
         for (const [part, status] of ctx.parts.entries()) {
             if (
                 !step.setup.userDrumParams.has(

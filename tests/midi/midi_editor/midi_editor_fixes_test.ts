@@ -94,35 +94,6 @@ const gsPartMessage = (
         preferredSystem: "gs"
     })[0];
 
-const u32 = (n: number) => [
-    n >>> 24,
-    (n >> 16) & 0xff,
-    (n >> 8) & 0xff,
-    n & 0xff
-];
-
-/**
- * A format 2 file from raw track bodies, 96 ticks per quarter note.
- */
-function formatTwo(tracks: number[][]) {
-    const bytes = [
-        0x4d,
-        0x54,
-        0x68,
-        0x64,
-        ...u32(6),
-        0,
-        2,
-        0,
-        tracks.length,
-        0,
-        96
-    ];
-    for (const t of tracks)
-        bytes.push(0x4d, 0x54, 0x72, 0x6b, ...u32(t.length), ...t);
-    return SongLoader.fromArrayBuffer(new Uint8Array(bytes).buffer);
-}
-
 function newFile() {
     const midi = new MIDIBuilder({ name: "fixes", format: 1 });
     midi.addTrack("track 1");
@@ -678,6 +649,13 @@ test("GM can't be requested as the system", () => {
     }).toThrow("GM can't be requested");
 });
 
+test("the system can't be cleared", () => {
+    const midi = newFile();
+    expect(() => {
+        modify(midi, { midiParams: { system: "clear" as "gs" } });
+    }).toThrow("The system can't be cleared");
+});
+
 test("clearing the patch only removes program changes, not the drum mode", () => {
     const midi = newFile();
     midi.tracks[1].pushEvents(
@@ -916,44 +894,6 @@ test("a reset is added and the key shift follows it", () => {
     );
     expect(reset).not.toBe(-1);
     expect(keyShift).toBeGreaterThan(reset);
-});
-
-// Without a reset the synth stays in GS, so a cleared system writes everything for GS.
-// A locked drum patch uses the GS drum part message, not the XG drum bank, even with only XG effects.
-test("a cleared system writes a locked drum patch for GS, no XG setup", () => {
-    const midi = newFile();
-    midi.noteOn(0, 1, 3, 38, 100);
-    midi.noteOff(240, 1, 3, 38);
-    midi.flush();
-    modify(midi, {
-        midiParams: { system: "clear" },
-        xgReverbParams: new SpessaSynthProcessor(44_100).getSnapshot()
-            .xgReverbBlock,
-        channels: new Map([
-            [
-                3,
-                {
-                    patch: {
-                        program: 0,
-                        bankMSB: 0,
-                        bankLSB: 0,
-                        isGMGSDrum: true
-                    }
-                }
-            ]
-        ])
-    });
-    const results = sysExResults(midi).flatMap((r) => r.results);
-    const gsDrumPart = results.some(
-        (x) => x.type === "Channel MIDI Param" && x.parameter === "drumMap"
-    );
-    const xgDrumBank = midi.tracks[1].events.some(
-        (e) => isCC(e, MIDIControllers.bankSelect) && e.data[1] === 127
-    );
-    const xgReverb = results.some((x) => x.type === "XG Reverb Param");
-    expect(gsDrumPart).toBe(true);
-    expect(xgDrumBank).toBe(false);
-    expect(xgReverb).toBe(false);
 });
 
 // Verified on hardware
@@ -1485,49 +1425,6 @@ test("an event between two wraps keeps them apart", () => {
     );
 });
 
-// Format 2: with the system cleared, the setup goes on the track of the first note, not after the first track's end.
-// The tracks play one after another.
-// So a setup on track 0 at the first note's tick would make track 0 longer and move every later track on write
-test("a format 2 setup goes on the first note's track and the timing survives a write", () => {
-    const conductor = [
-        0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, 0x60, 0xff, 0x2f, 0x00
-    ];
-    const notes = [
-        0x10, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, 0x00, 0xff, 0x2f, 0x00
-    ];
-    const midi = formatTwo([conductor, notes]);
-    const noteTicks = (m: BasicMIDI) =>
-        m.tracks
-            .flatMap((t) =>
-                t.events.filter((e) => isNoteOn(e)).map((e) => e.ticks)
-            )
-            .join(",");
-    const before = noteTicks(midi);
-    modify(midi, { midiParams: { system: "clear", volume: 100 } });
-    const conductorEnd = midi.tracks[0].events.at(-1)?.ticks;
-    const back = SongLoader.fromArrayBuffer(midi.writeMIDI());
-    expect(conductorEnd).toBe(96);
-    expect(noteTicks(back)).toBe(before);
-    expect(before).toBe("112");
-});
-
-// Format 2 with the system cleared: a velocity 0 note on doesn't count as the first note.
-// The setup still goes on the track of the first sounding note
-test("a velocity 0 note on doesn't decide where a format 2 setup goes", () => {
-    // Track 0 has a velocity 0 note on at tick 0 and ends at 96
-    const conductor = [0x00, 0x90, 0x3c, 0x00, 0x60, 0xff, 0x2f, 0x00];
-    const notes = [
-        0x10, 0x90, 0x3c, 0x64, 0x60, 0x80, 0x3c, 0x40, 0x00, 0xff, 0x2f, 0x00
-    ];
-    const midi = formatTwo([conductor, notes]);
-    modify(midi, { midiParams: { system: "clear", volume: 100 } });
-    const setupTrack = midi.tracks.findIndex((t) =>
-        t.events.some((e) => e.statusByte === MIDIMessageTypes.systemExclusive)
-    );
-    expect(setupTrack).toBe(1);
-    expect(midi.tracks[0].events.at(-1)?.ticks).toBe(96);
-});
-
 // A GS 50 reset from port C reaches nothing (the device ignores 5x from positions 2 and 3).
 // So a missing reset is still added
 test("a GS 50 reset from port C doesn't count, a reset is added to track 0", () => {
@@ -1826,37 +1723,10 @@ test("GS exit is replaced with a GS reset when GS is requested", () => {
     expect(modeSets).toEqual([0x00, 0x00]);
 });
 
-// A cleared system puts the setup before the first note on of the file, Rx OFF parts included.
-// The editor doesn't follow Rx, so notes on a part with Rx OFF still play before the setup otherwise
-test("the setup goes before the first note on, also a note on a part with Rx OFF", () => {
-    const midi = newFile();
-    // Part 1 (channel 0) receives nothing
-    midi.systemExclusive(0, 1, MIDIUtils.gs(0x40, 0x11, 0x02, [0x10]));
-    midi.noteOn(30, 1, 0, 60, 100);
-    midi.noteOff(60, 1, 0, 60);
-    midi.noteOn(100, 1, 1, 62, 100);
-    midi.noteOff(150, 1, 1, 62);
-    midi.flush();
-    modify(midi, {
-        midiParams: { system: "clear", volume: 100 },
-        channels: new Map([[0, { midiParams: { rxChannel: 0 } }]])
-    });
-    const setupTicks = sysExResults(midi)
-        .filter(({ results }) =>
-            results.some(
-                (r) =>
-                    r.type === "Global MIDI Param" && r.parameter === "volume"
-            )
-        )
-        .map(({ e }) => e.ticks);
-    expect(setupTicks.length).toBeGreaterThan(0);
-    expect(Math.max(...setupTicks)).toBeLessThanOrEqual(30);
-});
-
 // That is a reset followed by a note of a part that is not cleared, before the next reset.
 // It is also the last reset of a file without such notes.
 // The walk writes the setup (here the master volume) right after each one, a meaningful GM reset is replaced first.
-// The scan also says where a cleared system's setup goes. A missing reset is added before the scan's last pass.
+// A missing reset is added before the scan's last pass.
 // So the scan sees the file without it here and the walk checks the added one
 describe("the scan finds ahead of the walk the resets that get the setup", () => {
     const isReset = (e: MIDIMessage) =>
@@ -1903,7 +1773,6 @@ describe("the scan finds ahead of the walk the resets that get the setup", () =>
         // The systems of the file's resets after the edit
         systems: MIDISystem[];
         added?: MIDISystem;
-        clearedSetup?: { track: number; ticks: number };
     }[] = [
         {
             name: "a reset followed only by notes of cleared parts",
@@ -1990,28 +1859,9 @@ describe("the scan finds ahead of the walk the resets that get the setup", () =>
             meaningful: [],
             systems: ["gs"],
             added: "gs"
-        },
-        {
-            name: "a cleared system",
-            build: (midi) => {
-                reset(midi, 0, "gs");
-                note(midi, 10, 0);
-            },
-            options: { midiParams: { system: "clear", ...volume } },
-            meaningful: [],
-            systems: [],
-            clearedSetup: { track: 0, ticks: 10 }
         }
     ];
-    for (const {
-        name,
-        build,
-        options,
-        meaningful,
-        systems,
-        added,
-        clearedSetup
-    } of cases) {
+    for (const { name, build, options, meaningful, systems, added } of cases) {
         test(name, () => {
             const midi = new MIDIBuilder({ name: "scan", format: 1 });
             midi.addTrack("track 1");
@@ -2026,7 +1876,6 @@ describe("the scan finds ahead of the walk the resets that get the setup", () =>
                 scan.meaningfulResets.has(e) ? i : []
             );
             expect(scanned).toEqual(meaningful);
-            expect(scan.clearedSystemSetup).toEqual(clearedSetup);
 
             modify(midi, options);
             const out = resetsOf(midi);
@@ -2038,13 +1887,6 @@ describe("the scan finds ahead of the walk the resets that get the setup", () =>
             const walked = out.flatMap((r, i) => (isVolume(r.next) ? i : []));
             expect(walked).toEqual(meaningful);
             expect(out.map((r) => systemOf(r.e))).toEqual(systems);
-            if (!clearedSetup) return;
-            const volumes = midi.tracks.flatMap((t, track) =>
-                t.events
-                    .filter((e) => isVolume(e))
-                    .map((e) => ({ track, ticks: e.ticks }))
-            );
-            expect(volumes).toEqual([clearedSetup]);
         });
     }
 });
@@ -2116,35 +1958,6 @@ describe("N/RPN locks are looked up for the parts that receive the data entry's 
             );
         });
     }
-});
-
-// A cleared system's setup on a track the walk emptied (its only event was the deleted reset) goes in through the walk.
-// So the walk doesn't handle the setup as the file's own events
-test("the locked reverb is written on a track the walk emptied", () => {
-    const midi = newFile();
-    // Track 0 only has the reset, no meta events and no End of Track
-    for (let i = midi.tracks[0].events.length - 2; i >= 0; i--)
-        midi.tracks[0].deleteEvent(i);
-    midi.noteOn(10, 1, 0, 60, 100);
-    midi.noteOff(20, 1, 0, 60);
-    midi.flush();
-    modify(midi, {
-        midiParams: { system: "clear" },
-        gsReverbParams: {
-            level: 100,
-            character: 1,
-            delayFeedback: 45,
-            preDelayTime: 76,
-            preLowpass: 2,
-            time: 64
-        }
-    });
-    const reverbs = sysExResults(midi).flatMap(({ results }) =>
-        results.filter(
-            (r) => r.type === "GS Reverb Param" && r.parameter === "level"
-        )
-    );
-    expect(reverbs).toMatchObject([{ value: 100 }]);
 });
 
 // After the edit its part state equals a new tracker walked over the written file.
@@ -2230,7 +2043,6 @@ describe("the editor's state tracker follows the output", () => {
         ["no system", {}],
         ["gs requested", { midiParams: { system: "gs" } }],
         ["xg requested", { midiParams: { system: "xg" } }],
-        ["system cleared", { midiParams: { system: "clear" } }],
         ["xg fallback", { fallbackReset: "xg" }]
     ] as const) {
         test(name, () => {

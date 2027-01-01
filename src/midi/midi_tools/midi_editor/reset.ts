@@ -27,8 +27,7 @@ export function lateXGWarning(steps: readonly EditStep[], system: MIDISystem) {
 }
 
 /**
- * Handles a system reset in the file: deletes it when the system is cleared,
- * replaces it in place when another system is requested, then tracks it.
+ * Handles a system reset in the file: replaces it in place when another system is requested, then tracks it.
  * A meaningful reset gets the setup right after it, a meaningful GM reset is replaced first.
  * @param ctx The edit context.
  * @param e The reset event.
@@ -41,18 +40,8 @@ export function handleReset(
     system: MIDISystem,
     decision: ReturnType<typeof decideReset>
 ) {
-    if (decision === "delete") {
-        // Delete every reset. The locked setup is inserted
-        // Before the first note on without any reset.
-        SpessaLog.info("%cSystem reset cleared, removing!", ConsoleColors.info);
-        ctx.cursor.deleteCurrent();
-        // Do not track
-        return;
-    }
-    const requested = ctx.options.midiParams?.system;
     // Track with the requested system, the file's reset is replaced with it (or already was it)
-    const tracked =
-        requested === undefined || requested === "clear" ? system : requested;
+    const tracked = ctx.options.midiParams?.system ?? system;
     if (decision === "replace") {
         SpessaLog.info(
             `%cReplacing ${system.toUpperCase()} reset with ${tracked.toUpperCase()}!`,

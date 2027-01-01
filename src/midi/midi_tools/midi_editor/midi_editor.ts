@@ -8,7 +8,6 @@ import { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EditContext, MIDIModification } from "./types";
 import { EventCursor } from "./event_cursor";
 import { handleEvent } from "./handle_event";
-import { generateSetup, setupPlacement } from "./generate_setup";
 import { type EditStep, parseModifications } from "./edit_steps";
 import { lateXGWarning } from "./reset";
 import { finishSteps, lastStepTick, startSteps } from "./start_steps";
@@ -18,7 +17,7 @@ import {
     PROGRAM_PARAMETER
 } from "../state_tracker/part_parameters";
 import { isSystemReset } from "../state_tracker/system_rules";
-import { createSourceTracker, outputSystem, processSource } from "./edit_rules";
+import { createSourceTracker } from "./edit_rules";
 import { hasSystemReset, needsReset, scanEdit } from "./edit_scan";
 import { createLockState, type UnitWrite } from "./lock_units";
 import { writeProgramAgain } from "./write_for_part";
@@ -129,7 +128,6 @@ export class MIDIEditor {
      * - A reset is added at the start first if the setup needs one and the file has no meaningful one.
      * - The setup goes in right after every meaningful reset when the walk reaches it,
      *   a meaningful GM reset is replaced first.
-     * - A cleared system has no resets left, so the setup goes in once right before the first note.
      */
     public apply() {
         const { midi, steps } = this;
@@ -257,46 +255,12 @@ export class MIDIEditor {
         // The parts start on their own channels, the receive channel locks go in before anything reaches them
         openRxUnits(ctx);
 
-        let clearedSetup = scan.clearedSystemSetup;
-        // An empty track has nothing for the walk to visit, the setup goes in before it.
-        // The walk skips the track, the setup is not the file's.
-        // A track the walk empties itself is different, the setup goes in through the cursor there
-        let skippedTrack = -1;
-        if (
-            clearedSetup !== undefined &&
-            midi.tracks[clearedSetup.track].events.length === 0
-        ) {
-            skippedTrack = clearedSetup.track;
-            const setup = clearedSystemSetup(
-                ctx,
-                clearedSetup,
-                ports.port(skippedTrack)
-            );
-            midi.tracks[skippedTrack].addEvents(0, setup);
-            for (const e of setup) output.process(e, skippedTrack);
-            clearedSetup = undefined;
-        }
-
         midi.iterate((e, track, eventIndexes) => {
-            if (track === skippedTrack) return;
             cursor.begin(track, eventIndexes);
-            // The port before the event, for a cleared system's setup
-            const portBefore = ports.port(track);
-            // The setup goes in first, before anything the step writes before the event
-            if (
-                clearedSetup?.track === track &&
-                placeClearedSetup(ctx, clearedSetup, e, portBefore)
-            )
-                clearedSetup = undefined;
             startSteps(ctx, e);
             // The source tracker gets the event before the editor changes anything
-            const result = processSource(ctx.options, source, ports, e, track);
+            const result = source.process(e, track);
             handleEvent(ctx, e, track, result);
-            if (
-                clearedSetup?.track === track &&
-                placeClearedSetupAtEnd(ctx, clearedSetup, portBefore)
-            )
-                clearedSetup = undefined;
             // The locks that the writes before the event overwrote go in before it, so it plays with them.
             // Then the output tracker gets the event, and the locks it wrote go right after it
             writeOpenedUnits(ctx, "before");
@@ -341,13 +305,10 @@ export class MIDIEditor {
             if (scan.meaningfulResets.size > 0) return scan;
         }
         // A requested system, or the GM replacement (the fallback, XG for XG-only effects, otherwise GS).
-        // A cleared system never needs a reset. Both are the same in every step
+        // Both are the same in every step
         const { options } = steps[0];
         const requested = options.midiParams?.system;
-        const system =
-            requested === undefined || requested === "clear"
-                ? options.gmReplacement
-                : requested;
+        const system = requested ?? options.gmReplacement;
         // It goes after the meta events at the start, before the first voice message or SysEx
         const warning =
             requested === undefined ? lateXGWarning(steps, system) : undefined;
@@ -366,101 +327,4 @@ export class MIDIEditor {
         // The added reset changes the system and the part state for the whole file, so the scan runs again with it
         return scanEdit(midi, steps);
     }
-}
-
-/**
- * Inserts the setup of a cleared system once the walk reached its place, right before the current event of its track
- * and before anything the step writes, so the output tracker gets it in output order.
- * It goes after everything before its tick and the meta events at it,
- * so it comes before the first voice message or SysEx at that tick and the track stays sorted.
- * @param ctx The edit context.
- * @param setup Where the setup goes (see `EditScan.clearedSystemSetup`).
- * @param e The current event.
- * @param port The track's port before the current event.
- * @returns True if it went in, false if its place is further in the track.
- */
-function placeClearedSetup(
-    ctx: EditContext,
-    setup: { track: number; ticks: number },
-    e: MIDIMessage,
-    port: number
-) {
-    if (
-        e.ticks < setup.ticks ||
-        (e.ticks === setup.ticks && e.statusByte < MIDIMessageTypes.noteOff)
-    )
-        return false;
-    const { cursor } = ctx;
-    cursor.insertInGroup(
-        cursor.groupStart,
-        port,
-        ...clearedSystemSetup(ctx, setup, port)
-    );
-    // Its MIDI Port events can let a part's message wrap on the track
-    ctx.locks.routing++;
-    return true;
-}
-
-/**
- * Inserts the setup of a cleared system after the last event of its track, after handling it,
- * when no event of the track reached its place (see {@link placeClearedSetup}).
- * It also goes in there when the walk deleted every event of the track.
- * @param ctx The edit context.
- * @param setup Where the setup goes.
- * @param portBefore The track's port before the current event.
- * @returns True if it went in, false if the current event isn't the last one of the track.
- */
-function placeClearedSetupAtEnd(
-    ctx: EditContext,
-    setup: { track: number; ticks: number },
-    portBefore: number
-) {
-    const { cursor } = ctx;
-    const events = ctx.midi.tracks[setup.track].events;
-    if (cursor.index + 1 < events.length) return false;
-    // The track ends on the port the events written for the current event leave it on
-    let port = portBefore;
-    for (let i = cursor.groupStart; i <= cursor.index; i++)
-        port = PortTracker.portOf(events[i]) ?? port;
-    cursor.insertInGroup(
-        events.length,
-        port,
-        ...clearedSystemSetup(ctx, setup, port)
-    );
-    ctx.locks.routing++;
-    return true;
-}
-
-/**
- * The setup of a cleared system.
- * @param ctx The edit context.
- * @param setup Where the setup goes.
- * @param trackPort The track's port where it goes.
- */
-function clearedSystemSetup(
-    ctx: EditContext,
-    setup: { track: number; ticks: number },
-    trackPort: number
-) {
-    const { track, ticks } = setup;
-    // The options up to its tick, the walk can reach the track after a later step started
-    let { options } = ctx.steps[0];
-    for (const step of ctx.steps)
-        if (step.ticks <= ticks) options = step.options;
-    const output = generateSetup(
-        options,
-        ticks,
-        outputSystem(ctx),
-        setupPlacement(ctx, track, trackPort)
-    );
-    if (output.length > 0)
-        SpessaLog.info(
-            `%cInserting setup without a reset on track %c${track}%c at tick %c${ticks}%c!`,
-            ConsoleColors.recognized,
-            ConsoleColors.value,
-            ConsoleColors.recognized,
-            ConsoleColors.value,
-            ConsoleColors.recognized
-        );
-    return output;
 }

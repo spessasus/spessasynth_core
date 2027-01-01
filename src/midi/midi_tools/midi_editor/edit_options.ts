@@ -29,7 +29,7 @@ export function setsEffects(options: GlobalOptions, system: "gs" | "xg") {
  * @param all The options of every step. The facts about the whole edit come from them (the requested effects,
  * the GM replacement and the tuning units), so they are the same in every step.
  * @returns The parsed options.
- * @throws Error for GM as the system, a blocked controller, a key shift that isn't a whole number of semitones,
+ * @throws Error for GM or `"clear"` as the system, a blocked controller, a key shift that isn't a whole number of semitones,
  * a locked TONE MAP-0 NUMBER, or a locked value that doesn't fit its message.
  */
 export function parseEditOptions(
@@ -37,7 +37,7 @@ export function parseEditOptions(
     all: readonly ModifyMIDIOptions[]
 ) {
     const { channels, ...globalOptions } = opts;
-    // The types already exclude GM, this catches JavaScript callers
+    // The types already exclude GM and "clear", this catches JavaScript callers
     if (
         (opts.midiParams?.system as string | undefined) === "gm" ||
         (opts.fallbackReset as string | undefined) === "gm"
@@ -46,6 +46,11 @@ export function parseEditOptions(
             "GM can't be requested as the system, it ignores the bank selects and NRPN the editor writes."
         );
     }
+
+    if ((opts.midiParams?.system as string | undefined) === "clear")
+        throw new Error(
+            "The system can't be cleared, the values the editor writes need its resets."
+        );
 
     if (channels) checkBlockedControllers(channels);
 

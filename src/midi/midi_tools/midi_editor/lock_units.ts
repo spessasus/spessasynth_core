@@ -230,7 +230,7 @@ export interface LockState {
     hasWriteBacks: boolean;
     /**
      * Counts the output's changes that can decide where a part's messages go: a System Exclusive that changes the
-     * routing (Rx, RX PORT, a part mode), a MIDI Port event, a reset, a cleared system's setup,
+     * routing (Rx, RX PORT, a part mode), a MIDI Port event, a reset
      * and a track without MIDI Port events losing its last note on (it can take port wraps then).
      */
     routing: number;

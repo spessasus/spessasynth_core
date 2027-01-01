@@ -9,10 +9,8 @@ import {
     createSourceTracker,
     decideEntry,
     decideEvent,
-    decideReset,
     isSystemEntry,
-    playingParts,
-    processSource
+    playingParts
 } from "./edit_rules";
 import { lockedPatch } from "./lock_units";
 import {
@@ -45,12 +43,6 @@ export interface EditScan {
      * As this approach is simpler and GS acts like GM with no special messages.
      */
     readonly meaningfulResets: ReadonlySet<MIDIMessage>;
-    /**
-     * Where the setup goes when the system is cleared. Every reset is deleted, so there is nothing to add it to.
-     * It goes in once instead, right before the first note on (on the first track, or for format 2 on the track
-     * of the first note that the edit keeps).
-     */
-    readonly clearedSystemSetup: { track: number; ticks: number } | undefined;
     /**
      * The N/RPN selection events that the walk deletes when it reaches them:
      * a selection goes with the first data entry that reads it, when that data entry is deleted.
@@ -99,37 +91,35 @@ export interface EditScan {
 export function needsReset(options: EditOptions) {
     const requestedSystem = options.midiParams?.system;
     return (
-        // A cleared system never gets a replacement reset.
-        requestedSystem !== "clear" &&
         // An explicitly requested system always needs its reset.
-        (requestedSystem !== undefined ||
-            options.fallbackReset !== undefined ||
-            // Locked global parameters are written in the setup after a reset
-            Object.entries(options.midiParams ?? {}).some(
-                ([param, v]) =>
-                    param !== "system" && v !== undefined && v !== "clear"
-            ) ||
-            // Effects need reset too
-            options.hasGSEffects ||
-            options.hasXGEffects ||
-            // User drum as well, only if something is set (removing needs no reset)
-            [...(options.userDrumParams?.values() ?? [])].some(
-                (set) =>
-                    set !== "clear" &&
-                    [...set.values()].some(
-                        (note) =>
-                            note !== "clear" &&
-                            // PitchFine is not a thing in GS, it's never written
-                            Object.entries(note).some(
-                                ([param, v]) =>
-                                    param !== "pitchFine" &&
-                                    v !== undefined &&
-                                    v !== "clear"
-                            )
-                    )
-            ) ||
-            // Add only when we have changes, removing them does not warrant the need for a gs reset.
-            [...options.channelChanges.values()].some((c) => lockedPatch(c)))
+        requestedSystem !== undefined ||
+        options.fallbackReset !== undefined ||
+        // Locked global parameters are written in the setup after a reset
+        Object.entries(options.midiParams ?? {}).some(
+            ([param, v]) =>
+                param !== "system" && v !== undefined && v !== "clear"
+        ) ||
+        // Effects need reset too
+        options.hasGSEffects ||
+        options.hasXGEffects ||
+        // User drum as well, only if something is set (removing needs no reset)
+        [...(options.userDrumParams?.values() ?? [])].some(
+            (set) =>
+                set !== "clear" &&
+                [...set.values()].some(
+                    (note) =>
+                        note !== "clear" &&
+                        // PitchFine is not a thing in GS, it's never written
+                        Object.entries(note).some(
+                            ([param, v]) =>
+                                param !== "pitchFine" &&
+                                v !== undefined &&
+                                v !== "clear"
+                        )
+                )
+        ) ||
+        // Add only when we have changes, removing them does not warrant the need for a gs reset.
+        [...options.channelChanges.values()].some((c) => lockedPatch(c))
     );
 }
 
@@ -235,15 +225,6 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
         nullSelection()
     );
     const firstHalf = new Array<MIDIMessage | undefined>(channelCount);
-    // For the setup of a cleared system: the first note on of the file before the edit, without Rx.
-    // The earliest note on with a velocity above 0, or the earliest note on of any velocity when there is none.
-    // We don't use BasicMIDI.firstNoteOn here, it follows the file's Rx and leaves out the notes of a part with Rx OFF.
-    // The edit keeps the notes no part receives and can change the Rx with its locks.
-    // So those notes could play before the setup
-    let firstNoteTicks = Infinity;
-    let firstAnyNoteTicks = Infinity;
-    // For format 2: the first note on that the edit keeps, the notes of cleared channels don't count
-    let firstKeptNote: { track: number; ticks: number } | undefined;
     let lastEvent: MIDIMessage | undefined;
     let lastVoiceTick = 0;
 
@@ -254,7 +235,7 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
             steps[stepIndex + 1].ticks <= e.ticks
         )
             options = steps[++stepIndex].options;
-        const result = processSource(options, source, ports, e, track);
+        const result = source.process(e, track);
         if (result.kind === "port") {
             if (PortTracker.portOf(e) !== undefined) portEventTracks.add(track);
             return;
@@ -262,9 +243,6 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
         if (result.kind === "sysex") {
             for (const syx of result.analyzed) {
                 if (isSystemEntry(syx)) {
-                    // A deleted reset is not tracked, like in the walk
-                    if (decideReset(options, e, syx.value) === "delete")
-                        continue;
                     // A new reset makes the previous one meaningless
                     pendingReset = e;
                     sawReset = true;
@@ -290,16 +268,7 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
         lastVoiceTick = e.ticks;
         const channel = result.channel;
         const decision = decideEvent(options, source, e, result);
-        if ((e.statusByte & 0xf0) === MIDIMessageTypes.noteOn) {
-            firstAnyNoteTicks = Math.min(firstAnyNoteTicks, e.ticks);
-            if (isNoteOn(e)) {
-                firstNoteTicks = Math.min(firstNoteTicks, e.ticks);
-                if (decision.kind === "keep") {
-                    firstKeptNote ??= { track, ticks: e.ticks };
-                    keptNoteTracks.add(track);
-                }
-            }
-        }
+        if (isNoteOn(e) && decision.kind === "keep") keptNoteTracks.add(track);
         // The walk leaves the messages above the file's channels alone.
         // A deleted or replaced message reads and selects nothing
         if (
@@ -383,24 +352,11 @@ export function scanEdit(midi: BasicMIDI, steps: readonly EditStep[]) {
     if (!sawNote && pendingReset !== undefined)
         meaningfulResets.add(pendingReset);
 
-    let clearedSystemSetup: EditScan["clearedSystemSetup"];
-    if (options.midiParams?.system === "clear") {
-        if (firstNoteTicks === Infinity) firstNoteTicks = firstAnyNoteTicks;
-        if (firstNoteTicks === Infinity) firstNoteTicks = 0;
-        // Format 2 tracks play one after another, so the first track may end before the first note.
-        // The setup goes on the track of the first note there (it only holds global parameters, no channels)
-        clearedSystemSetup =
-            midi.format === 2 && firstKeptNote !== undefined
-                ? firstKeptNote
-                : { track: 0, ticks: Math.max(0, firstNoteTicks) };
-    }
-
     // The tracks with kept notes and no port event
     for (const track of portEventTracks) keptNoteTracks.delete(track);
 
     return {
         meaningfulResets,
-        clearedSystemSetup,
         deletedSelections,
         completedHalves,
         secondHalves,

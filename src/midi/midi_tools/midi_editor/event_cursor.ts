@@ -12,7 +12,7 @@ type InsertPlace = "before" | "after" | "end";
 /**
  * The editor's position in `BasicMIDI.iterate`, with the inserts and deletes around the current event.
  * The walk never edits behind itself: it deletes or replaces only the current event,
- * and inserts only among the events written for it (see {@link groupStart}), never before one it passed on.
+ * and inserts only among the events written for it, never before one it passed on.
  *
  * `iterate` owns the event index array. The current track's index points at the current event
  * and moves forward after the callback, the other tracks' indexes point at their next event.
@@ -33,8 +33,6 @@ export class EventCursor {
     /**
      * The port and the closing MIDI Port event of the last port wrap, so the next one can join it.
      * The cursor only inserts around the current event, never inside an earlier wrap.
-     * The setup for a cleared system goes in after the meta events at its tick,
-     * so it can land inside a wrap there. That's fine too because it only has global parameters.
      */
     public lastWrap?: PortWrap;
     private readonly midi;
@@ -150,15 +148,6 @@ export class EventCursor {
      */
     public get index() {
         return this.eventIndexes[this.currentTrack];
-    }
-
-    /**
-     * The index where the events written for the current event start in its track:
-     * the ones inserted before it, then the event itself (unless deleted), then the ones inserted after it,
-     * up to {@link index}. Empty when the event was deleted and nothing was written in its place.
-     */
-    public get groupStart() {
-        return this.currentGroupStart;
     }
 
     /**
@@ -314,7 +303,7 @@ export class EventCursor {
 
     /**
      * Adds events among the ones written for the current event IN ORDER they are in the array,
-     * from {@link groupStart} to right after the last one, but not before an event already passed to `onOutput`.
+     * from before the first one to right after the last one, but not before an event already passed to `onOutput`.
      * The events may hold MIDI Port events of their own (a setup with a wrap for another port).
      * Like the MIDI Port events of a port wrap, those are not passed to `onOutput`,
      * and the messages are passed with the port they are on.

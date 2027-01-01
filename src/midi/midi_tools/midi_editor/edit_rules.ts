@@ -115,58 +115,13 @@ export function createSourceTracker(
         ports,
         replaceSystem: (system) => {
             if (!replacing) return system;
-            // A cleared system has no resets left, the tracker never sees them (see processSource)
-            if (requestedSystem !== undefined && requestedSystem !== "clear")
-                return requestedSystem;
+            if (requestedSystem !== undefined) return requestedSystem;
             // Like the editor's system, a GM reset counts as its replacement
             return system === "gm" ? options.gmReplacement : system;
         }
     });
     replacing = true;
     return source;
-}
-
-/**
- * Gives the next event of the file to the source tracker.
- * It also moves the track's port on a port event (tracks without notes too, MuseScore puts the channel setups there).
- * @param options The edit options.
- * @param source The source tracker.
- * @param ports The source tracker's port tracker.
- * @param e The event.
- * @param track The index of its track.
- * @returns What the event did. The object is reused for the next event.
- */
-export function processSource(
-    options: EditOptions,
-    source: MIDIStateTracker,
-    ports: PortTracker,
-    e: MIDIMessage,
-    track: number
-) {
-    // Analyzed once from the track's device port, for the source tracker and the decision
-    const syxs =
-        e.statusByte === MIDIMessageTypes.systemExclusive
-            ? MIDIUtils.analyzeSysEx(e.data, ports.devicePort(track))
-            : undefined;
-    // A cleared system deletes every reset, so the synth never resets and the tracker skips them too
-    if (
-        options.midiParams?.system === "clear" &&
-        syxs?.some((syx) => isSystemEntry(syx))
-    ) {
-        const result: TrackerResult = {
-            kind: "sysex",
-            channel: -1,
-            receivers: [],
-            parts: [],
-            partModeParts: [],
-            sysExAction: undefined,
-            analyzed: syxs,
-            written: [],
-            routingChanged: false
-        };
-        return result;
-    }
-    return source.process(e, track, syxs);
 }
 
 /**
@@ -431,12 +386,12 @@ function clearedController(
 }
 
 /**
- * Decides what a system reset of the file becomes: deleted when the system is cleared,
- * replaced in place with the requested system's reset when another system is requested.
+ * Decides what a system reset of the file becomes: replaced in place with the requested system's reset
+ * when another system is requested, kept otherwise.
  * @param options The edit options.
  * @param e The reset event.
  * @param system The system it resets to.
- * @returns "keep", "delete" or "replace".
+ * @returns "keep" or "replace".
  */
 export function decideReset(
     options: EditOptions,
@@ -444,7 +399,6 @@ export function decideReset(
     system: MIDISystem
 ) {
     const requested = options.midiParams?.system;
-    if (requested === "clear") return "delete";
     if (requested === undefined) return "keep";
     // A GS exit (40 00 7F 7F, also 50) counts as a GS reset, so it becomes a real one too.
     // The SC-55, SC-55mkII, SC-8850 and SC-VA ignore it (verified on hardware)

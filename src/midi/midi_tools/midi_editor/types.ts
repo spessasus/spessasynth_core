@@ -253,8 +253,6 @@ export interface ModifyMIDIOptions {
      * >
      * > Like on a Sound Canvas, the changes are heard from the next program change that selects the set.
      * > They are written after every system reset, so a song that selects the set after its reset hears them.
-     * > With the `system` MIDI parameter set to `"clear"`, they are written before the first note on,
-     * > which can come after the song's program change, so the set then plays without them.
      */
     userDrumParams?: Map<number, ClearableParameter<UserDrumModification>>;
     /**
@@ -266,12 +264,8 @@ export interface ModifyMIDIOptions {
      *      re-applying it after every system reset,
      *      effectively locking it to the set value.
      *
-     * For the `system` parameter specifically:
-     * - `"clear"` - deletes every system reset. Setup is inserted
-     *   before the first note on without any reset.
-     *   Without a reset, the synth stays in GS, so the setup and the locked patches are written for GS.
-     *   XG setups are not written.
-     * - `specific value` - replaces every system reset with the desired one. GM can't be requested.
+     * The `system` parameter can't be cleared. A value replaces every system reset with the desired one.
+     * GM can't be requested.
      *
      * > **Note**
      * >
@@ -285,7 +279,7 @@ export interface ModifyMIDIOptions {
             P in Exclude<keyof GlobalMIDIParameter, "system">
         ]?: ClearableParameter<GlobalMIDIParameter[P]>;
     } & {
-        system?: ClearableParameter<Exclude<MIDISystem, "gm">>;
+        system?: Exclude<MIDISystem, "gm">;
     };
     /**
      * The desired GS reverb parameters.
@@ -369,7 +363,6 @@ export interface ModifyMIDIOptions {
      * (a file without notes keeps its last reset instead).
      * Unlike `midiParams.system`, existing resets are left untouched.
      * Ignored when `midiParams.system` is set (it takes precedence).
-     * When `midiParams.system` is `"clear"`, no reset is added and this is ignored.
      * When unset, the added reset defaults to `"xg"`
      * if only XG setups are requested, otherwise to `"gs"`.
      *
@@ -574,7 +567,6 @@ export interface EditContext {
      * Follows the file before the edit, event by event, like the synth plays it.
      * It gets every event of the file before the editor handles it, the events the editor inserts are not in it.
      * A requested system replaces the file's resets and a GM reset counts as its replacement, like {@link system}.
-     * A cleared system deletes every reset, so the tracker does not see them.
      * The N/RPN selections and data entries the editor reads come from it.
      */
     readonly source: MIDIStateTracker;

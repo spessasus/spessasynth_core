@@ -415,13 +415,9 @@ export function patchForm(
  * @internal
  */
 export function checkLockedValues(options: EditOptions) {
-    const requested = options.midiParams?.system;
+    const system = options.midiParams?.system ?? "gs";
     for (const [part, change] of options.channelChanges)
         for (const unit of unitsOf(options, part)) {
-            const system =
-                requested === undefined || requested === "clear"
-                    ? "gs"
-                    : requested;
             const rx = change.midiParams?.rxChannel;
             // A receive channel outside the part's group is not written, it only warns
             if (

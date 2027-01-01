@@ -181,18 +181,6 @@ const lockOpts: ModifyMIDIOptions = {
     });
 }
 
-// 14. System cleared: every reset is deleted,
-// Locked setup is inserted before the first note on without any reset.
-{
-    const midi = new MIDITestMaker("System cleared");
-    midi.note(60, 100).reset("xg").note(62, 100).flush();
-    runMIDIEditorTest(midi, {
-        channels: lockOpts.channels,
-        gsReverbParams: lockOpts.gsReverbParams,
-        midiParams: { system: "clear" }
-    });
-}
-
 // 15. System locked to a value: every reset is replaced with it in place.
 // Expect: XG -> XG, programs re-applied after every reset. The GS reverb isn't written for XG.
 {

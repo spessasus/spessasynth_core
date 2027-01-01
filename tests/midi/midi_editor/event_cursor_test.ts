@@ -137,18 +137,17 @@ test("after deleting the current event, the cursor points at the event before it
 
 // Events inserted among them go in there and are not visited.
 // An event inserted before the current one is passed on at once, nothing can go in before it after that
-test("the events written for the current event start at groupStart and end at the index", () => {
+test("events can go in around the current event until it was passed on", () => {
     const midi = newFile([0, 1, 2, 3]);
     const { visited, output } = run(midi, (cursor, v) => {
         if (v !== 1) return;
-        const start = cursor.groupStart;
-        cursor.insertInGroup(cursor.groupStart, 0, marker(20, 102));
+        const start = cursor.beforeIndex;
+        cursor.insertInGroup(start, 0, marker(20, 102));
         cursor.insertBefore(marker(20, 100));
         cursor.insertAfter(marker(20, 101));
-        expect(cursor.groupStart).toBe(start);
         expect(cursor.index).toBe(start + 3);
         expect(() => {
-            cursor.insertInGroup(cursor.groupStart, 0, marker(20, 104));
+            cursor.insertInGroup(start, 0, marker(20, 104));
         }).toThrow("before an event that was already passed on");
         // An insert at the end of the group moves the index to it
         cursor.insertInGroup(cursor.index + 1, 0, marker(20, 103));
@@ -165,11 +164,10 @@ test("nothing goes in before the current event's events", () => {
     const { visited } = run(midi, (cursor, v) => {
         if (v !== 2) return;
         expect(() => {
-            cursor.insertInGroup(cursor.groupStart - 1, 0, marker(30, 100));
+            cursor.insertInGroup(cursor.beforeIndex - 1, 0, marker(30, 100));
         }).toThrow("only be inserted among the current event's events");
         cursor.deleteCurrent();
-        expect(cursor.groupStart).toBe(cursor.index + 1);
-        cursor.insertInGroup(cursor.groupStart, 0, marker(30, 101));
+        cursor.insertInGroup(cursor.beforeIndex, 0, marker(30, 101));
     });
     expect(visited).toEqual([0, 1, 2, 3]);
     expect(values(midi)).toEqual([0, 1, 101, 3]);

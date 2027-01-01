@@ -860,23 +860,6 @@ test("an effect only in a later entry still gets a reset in a file without one",
     expect(delays.filter((entry) => !entry.startsWith("480:"))).toHaveLength(0);
 });
 
-// A cleared system. The walk reaches the setup's track after the change started
-test("a cleared system has the first value in its setup and the change at its tick", () => {
-    const midi = newFile([]);
-    midi.noteOn(240, 1, 0, 60, 100);
-    midi.noteOff(960, 1, 0, 60);
-    midi.tracks[0].pushEvents([MIDIUtils.reset(1920, "gs")]);
-    midi.flush();
-    midi.modify([
-        at(0, { midiParams: { system: "clear", volume: 1 } }),
-        at(480, masterVolume(0.5))
-    ]);
-    const entries = setupOf(midi)
-        .map((entry) => entry.replace("Global MIDI Param ", ""))
-        .join(",");
-    expect(entries).toBe("240:volume:1:track 0,480:volume:0.5:track 1");
-});
-
 test("a change before the first meaningful reset goes in at its tick, and in the reset's setup", () => {
     const midi = newFile([0, 480, 960]);
     deleteReset(midi);
@@ -2627,40 +2610,27 @@ describe("a locked drum kit keeps the file's own drum edits before the first not
     });
 
     // Only a program change reads a User Drum Set
-    for (const system of ["the file's", "the options'"])
-        test(`${system} User Drum Set edits after a drum edit are heard`, () => {
-            const isFile = system === "the file's";
-            const midi = newFile([]);
-            midi.tracks[1].pushEvents(drumEdit(20, "gs", { channel: 9 }));
-            if (isFile)
-                midi.tracks[1].pushEvents(
-                    MIDIUtils.fromAnalyzedMessage(
-                        {
-                            type: "User Drum Setup",
-                            drumSet: 0,
-                            midiNote: 40,
-                            parameter: "level",
-                            value: 20
-                        },
-                        { ticks: 30, port: 0, preferredSystem: "gs" }
-                    )
-                );
-            addNotes(midi, 9, [200]);
-            midi.modify([
-                at(0, {
-                    ...channel({ patch: drumPatch(64) }, 9),
-                    ...(!isFile && {
-                        midiParams: { system: "clear" },
-                        userDrumParams: new Map([
-                            [0, new Map([[40, { level: 20 }]])]
-                        ])
-                    })
-                })
-            ]);
-            expect(
-                playTo(midi, 300, drumBank).midiChannels[9].drumParams[40].level
-            ).toBe(20);
-        });
+    test("the file's User Drum Set edits after a drum edit are heard", () => {
+        const midi = newFile([]);
+        midi.tracks[1].pushEvents(drumEdit(20, "gs", { channel: 9 }));
+        midi.tracks[1].pushEvents(
+            MIDIUtils.fromAnalyzedMessage(
+                {
+                    type: "User Drum Setup",
+                    drumSet: 0,
+                    midiNote: 40,
+                    parameter: "level",
+                    value: 20
+                },
+                { ticks: 30, port: 0, preferredSystem: "gs" }
+            )
+        );
+        addNotes(midi, 9, [200]);
+        midi.modify([at(0, channel({ patch: drumPatch(64) }, 9))]);
+        expect(
+            playTo(midi, 300, drumBank).midiChannels[9].drumParams[40].level
+        ).toBe(20);
+    });
 
     test("a locked melodic patch still waits for the first note", () => {
         const midi = newFile([]);
