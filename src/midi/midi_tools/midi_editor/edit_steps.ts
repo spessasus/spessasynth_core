@@ -25,6 +25,7 @@ import {
     unitsOf,
     type UnitWrite
 } from "./lock_units";
+import { GSUserDrumParamMap } from "../sysex_data";
 
 /**
  * The options that apply from a tick on, until the next step.
@@ -458,7 +459,9 @@ function changedSetup(before: EditOptions, after: EditOptions) {
                 old,
                 key,
                 values
-            ).filter((parameter) => parameter !== "pitchFine");
+            ).filter((parameter) =>
+                Object.hasOwn(GSUserDrumParamMap, parameter)
+            );
             if (values === "clear" || changed.length === 0) continue;
             keys.set(
                 key,

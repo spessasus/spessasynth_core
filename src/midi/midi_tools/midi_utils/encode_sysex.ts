@@ -33,6 +33,7 @@ import { gs, xg, deviceControl, resetData } from "./messages";
 import { channelToGSPart, gsBlockFor } from "./addresses";
 import { check7Bit, fitRound } from "./encode_channel_message";
 import { writeXGEffect } from "./xg_effect_layout";
+import { writeDrumValue } from "./drum_values";
 
 /**
  * Picks the System Exclusive form of a message for the system.
@@ -626,20 +627,6 @@ export function encodeSysEx(
             // Written in its own system: the GS map numbers and the XG setup numbers overlap
             return pickForm(msg.system, name, {
                 gs: () => {
-                    if (parameter === "pitchFine") {
-                        throw new Error(
-                            `${name} has no GS System Exclusive message.`
-                        );
-                    }
-                    // PLAY NOTE is relative to 60, a step counts as a semitone like in the analysis
-                    const v =
-                        parameter === "pitchCoarse"
-                            ? 60 + Math.round(value)
-                            : typeof value === "boolean"
-                              ? value
-                                  ? 1
-                                  : 0
-                              : value;
                     const mapIndex = drumMap - DEFAULT_GS_DRUM_MAP;
                     if (
                         !Number.isSafeInteger(mapIndex) ||
@@ -648,28 +635,23 @@ export function encodeSysEx(
                     ) {
                         throw new Error(`Invalid GS drum map: ${drumMap}`);
                     }
-                    // The parameter is ORed into the address, so an unknown one would not reach the byte check
+                    // The parameter is ORed into the address, so one without an address would not reach the byte check
                     if (!Object.hasOwn(GSDrumParamMap, parameter)) {
                         throw new Error(
-                            `Invalid GS drum parameter: ${parameter}`
+                            `${name} has no GS System Exclusive message.`
                         );
                     }
                     return gs(
                         0x41,
-                        (mapIndex << 4) | GSDrumParamMap[parameter],
+                        (mapIndex << 4) |
+                            GSDrumParamMap[
+                                parameter as keyof typeof GSDrumParamMap
+                            ],
                         key,
-                        [v]
+                        [writeDrumValue(parameter, value, 60)]
                     );
                 },
                 xg: () => {
-                    const v =
-                        parameter === "pitchCoarse" || parameter === "pitchFine"
-                            ? Math.round(value) + 64
-                            : typeof value === "boolean"
-                              ? value
-                                  ? 1
-                                  : 0
-                              : value;
                     const setup = drumMap - DEFAULT_XG_DRUM_MAP;
                     if (
                         !Number.isSafeInteger(setup) ||
@@ -679,7 +661,7 @@ export function encodeSysEx(
                         throw new Error(`Invalid XG drum setup: ${drumMap}`);
                     }
                     return xg(0x30 + setup, key, XGDrumParamMap[parameter], [
-                        v
+                        writeDrumValue(parameter, value, 64)
                     ]);
                 }
             });
@@ -687,34 +669,23 @@ export function encodeSysEx(
 
         case "User Drum Setup": {
             const { drumSet, key, parameter, value } = msg;
-            if (parameter === "pitchFine") {
-                throw new Error(
-                    "User Drum Setup pitchFine has no System Exclusive message."
-                );
-            }
             if (drumSet !== 0 && drumSet !== 1) {
                 throw new Error(`Invalid User Drum Set: ${drumSet}`);
             }
-            // The parameter is ORed into the address, so an unknown one would not reach the byte check
+            // The parameter is ORed into the address, so one without an address would not reach the byte check
             if (!Object.hasOwn(GSUserDrumParamMap, parameter)) {
                 throw new Error(
-                    `Invalid User Drum Set parameter: ${parameter}`
+                    `User Drum Setup ${parameter} has no System Exclusive message.`
                 );
             }
-            // PLAY NOTE is relative to 60
-            const v =
-                parameter === "pitchCoarse"
-                    ? 60 + Math.round(value)
-                    : typeof value === "boolean"
-                      ? value
-                          ? 1
-                          : 0
-                      : value;
             return gs(
                 0x21,
-                (drumSet << 4) | GSUserDrumParamMap[parameter],
+                (drumSet << 4) |
+                    GSUserDrumParamMap[
+                        parameter as keyof typeof GSUserDrumParamMap
+                    ],
                 key,
-                [v]
+                [writeDrumValue(parameter, value, 60)]
             );
         }
 

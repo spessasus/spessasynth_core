@@ -58,6 +58,7 @@ The `midi_tools/` directory.
       what they have in common.
     - `encode.ts` - `fromAnalyzedMessage`, turns an analyzed message back into MIDI messages.
     - `encode_channel_message.ts`, `encode_sysex.ts` - the two kinds of messages it writes.
+    - `drum_values.ts` - turns the data byte of a drum parameter into its value and back.
     - `xg_effect_layout.ts` - reads and writes an XG effect parameter by the layout of its block.
 - `parse_tracks.ts` - reads the events of a `BasicMIDI` and updates its loop points, lyrics, duration and so on (`flush`).
 - `detect_ports.ts` - finds the ports of the tracks, the used parts and the number of channels.

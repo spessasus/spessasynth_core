@@ -6,6 +6,7 @@ import {
 } from "../../enums";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { type NRPNDrumParameter, NRPNDrumParamMap } from "../sysex_data";
+import { writeDrumValue } from "./drum_values";
 
 /**
  * Checks the channel of a channel message.
@@ -104,12 +105,6 @@ export function encodeChannelMessage(
                     `Channel Drum Setup ${parameter} has no NRPN, use Map Drum Setup instead.`
                 );
             }
-            const coarse =
-                parameter === "pitchCoarse"
-                    ? Math.round(value / drumPitchStep) + 64
-                    : parameter === "pitchFine"
-                      ? Math.round(value) + 64
-                      : value;
             return MIDIMessage.nonRegisteredParameter(
                 ticks,
                 checkChannel(msg.channel),
@@ -119,7 +114,7 @@ export function encodeChannelMessage(
                 // The data entry MSB is the value, like analyzeNRPN reads it
                 check7Bit(
                     `Channel Drum Setup ${parameter}`,
-                    coarse as number
+                    writeDrumValue(parameter, value, 64, drumPitchStep)
                 ) << 7
             );
         }

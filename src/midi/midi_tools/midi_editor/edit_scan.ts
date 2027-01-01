@@ -17,6 +17,7 @@ import {
     type ParameterCC,
     selectionControllers
 } from "../state_tracker/controller_rules";
+import { GSUserDrumParamMap } from "../sysex_data";
 
 /**
  * The facts about the edit that need the future, found before the walk.
@@ -109,10 +110,10 @@ export function needsReset(options: EditOptions) {
                 [...set.values()].some(
                     (note) =>
                         note !== "clear" &&
-                        // PitchFine is not a thing in GS, it's never written
+                        // Values without a GS message (the fine pitch) are never written
                         Object.entries(note).some(
                             ([param, v]) =>
-                                param !== "pitchFine" &&
+                                Object.hasOwn(GSUserDrumParamMap, param) &&
                                 v !== undefined &&
                                 v !== "clear"
                         )

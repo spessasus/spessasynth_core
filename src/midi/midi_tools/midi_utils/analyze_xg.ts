@@ -18,10 +18,10 @@ import {
     findXGUnsupportedParameter
 } from "../sysex_data";
 import { splitXGBulkDump } from "../xg_bulk_dump";
-import { sysExResetSystem } from "../state_tracker/system_rules";
 import { xgPartAddress, xgRxAddress } from "./addresses";
 import { unrecognized, readPartTables } from "./analyze_shared";
 import { readXGEffect } from "./xg_effect_layout";
+import { readDrumValue } from "./drum_values";
 
 /**
  * Reads an XG parameter that the synthesizer has no sound for (see {@link XG_UNSUPPORTED_PARAMETERS}).
@@ -87,11 +87,6 @@ export function analyzeXG(
     syx: SysExAcceptedArray,
     port: number
 ): AnalyzedMessage.SysEx[] {
-    const system = sysExResetSystem(syx);
-    if (system !== undefined)
-        return [
-            { type: "Global MIDI Param", parameter: "system", value: system }
-        ];
     if (syx[2] === 0x4c && (syx[1] & 0xf0) === 0x00) {
         // A bulk dump (0n) holds a block or a part of one, it gives the results of the parameter changes it stands for
         const messages = splitXGBulkDump(syx);
@@ -459,12 +454,7 @@ export function analyzeXG(
                 drumMap: (a1 & 0xf) + DEFAULT_XG_DRUM_MAP,
                 key: a2,
                 parameter,
-                value:
-                    parameter === "pitchCoarse" || parameter === "pitchFine"
-                        ? value - 64
-                        : parameter === "rxNoteOff" || parameter === "rxNoteOn"
-                          ? value === 1
-                          : value
+                value: readDrumValue(parameter, value, 64)
             } as AnalyzedMessage.MapDrumSetup
         ];
     }

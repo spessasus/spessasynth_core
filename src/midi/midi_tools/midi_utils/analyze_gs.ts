@@ -1,7 +1,4 @@
-import {
-    gsIgnoredFromPort,
-    sysExResetSystem
-} from "../state_tracker/system_rules";
+import { gsIgnoredFromPort } from "../state_tracker/system_rules";
 import { acceptsRxPort, rxPortFromSender } from "../state_tracker/part_rules";
 import {
     type MatrixDestination,
@@ -31,6 +28,7 @@ import {
 import { gsPacketDataEnd, splitGSBulkDump } from "../roland_bulk_dump";
 import { gsPartAddress, gsRxPortAddress, gsRxAddress } from "./addresses";
 import { unrecognized, readPartTables } from "./analyze_shared";
+import { readDrumValue } from "./drum_values";
 
 /**
  * Reads a GS parameter that the synthesizer has no sound for (see {@link GS_UNSUPPORTED_PARAMETERS}).
@@ -132,22 +130,13 @@ export function analyzeGS(
     // This has been separated from 40 00 because 00 00 05 was erroneously
     // Decoded as "master key shift" even though it means "SC-88 output assign"
     // Testcase: FADED88.mid
-    // 00 00 7F, 40 00 7F and 50 00 7F, decided by sysExAction (block B from ports C and D is dropped above)
+    // 00 00 7F, 40 00 7F and 50 00 7F with a mode that isn't a reset, analyzeSysEx found the resets already
     if (
         (a1 === 0x00 || a1 === 0x40 || a1 === 0x50) &&
         a2 === 0x00 &&
         a3 === 0x7f
     ) {
-        const system = sysExResetSystem(syx);
-        return system === undefined
-            ? unrecognized(syx)
-            : [
-                  {
-                      type: "Global MIDI Param",
-                      parameter: "system",
-                      value: system
-                  }
-              ];
+        return unrecognized(syx);
     }
 
     // Data = syx[7]
@@ -235,12 +224,8 @@ export function analyzeGS(
                 key: a3,
                 parameter,
                 value:
-                    parameter === "pitchCoarse"
-                        ? // A step counts as a semitone, the message doesn't tell the drum map of the parts
-                          value - 60
-                        : parameter === "rxNoteOff" || parameter === "rxNoteOn"
-                          ? value === 1
-                          : value
+                    // A pitch step counts as a semitone, the message doesn't tell the drum map of the parts
+                    readDrumValue(parameter, value, 60)
             } as AnalyzedMessage.MapDrumSetup
         ];
     }
@@ -653,11 +638,6 @@ function handleSingleUserDrum(
         key: a3,
         drumSet,
         parameter,
-        value:
-            parameter === "pitchCoarse"
-                ? data - 60
-                : parameter === "rxNoteOff" || parameter === "rxNoteOn"
-                  ? data === 1
-                  : data
+        value: readDrumValue(parameter, data, 60)
     } as AnalyzedMessage.UserDrumSetup;
 }

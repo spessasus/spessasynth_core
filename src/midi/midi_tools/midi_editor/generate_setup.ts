@@ -8,6 +8,7 @@ import * as MIDIUtils from "../midi_utils/midi_utils";
 import type { UserDrumSetParameter } from "../../types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import {
+    GSUserDrumParamMap,
     GSChorusAddressMap,
     GSDelayAddressMap,
     GSEqualizerAddressMap,
@@ -395,7 +396,7 @@ export function generateSetup(
                         if (
                             value === "clear" ||
                             value === undefined ||
-                            parameter === "pitchFine"
+                            !Object.hasOwn(GSUserDrumParamMap, parameter)
                         )
                             continue;
                         add({

@@ -146,44 +146,7 @@ export function analyzeGM(
         }
     }
 
-    // General MIDI (non-realtime)
-    if (isRealtime || syx[2] !== 0x09) return unrecognized(syx);
-    switch (syx[3]) {
-        default: {
-            return unrecognized(syx);
-        }
-
-        case 0x01: {
-            return [
-                {
-                    type: "Global MIDI Param",
-                    parameter: "system",
-                    value: "gm"
-                }
-            ];
-        }
-
-        case 0x02: {
-            // GM System Off
-            return [
-                {
-                    type: "Global MIDI Param",
-                    parameter: "system",
-                    value: "gs"
-                }
-            ];
-        }
-
-        case 0x03: {
-            return [
-                {
-                    type: "Global MIDI Param",
-                    parameter: "system",
-                    value: "gm2"
-                }
-            ];
-        }
-    }
+    return unrecognized(syx);
 }
 
 /**

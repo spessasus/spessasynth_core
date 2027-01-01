@@ -9,10 +9,15 @@ import type { MIDISystem } from "../../types";
 import type * as AnalyzedMessage from "../analyzed_message";
 import { NRPNDrumParamByMSB, NRPNPartParamControllerMap } from "../sysex_data";
 import { readBigEndian } from "../../../utils/byte_functions/big_endian";
+import {
+    gsIgnoredFromPort,
+    sysExResetSystem
+} from "../state_tracker/system_rules";
 import { analyzeGM } from "./analyze_gm";
 import { analyzeGS } from "./analyze_gs";
 import { analyzeXG } from "./analyze_xg";
 import { unrecognized } from "./analyze_shared";
+import { readDrumValue } from "./drum_values";
 
 const OTHER = Object.freeze({ type: "Other" as const }) as {
     type: "Other";
@@ -84,6 +89,13 @@ export function analyzeSysEx(
 ): AnalyzedMessage.SysEx[] {
     // At least Manufacturer ID, Device ID and XG/GS model ID
     if (syx.length < 3) return unrecognized(syx);
+    const system = gsIgnoredFromPort(syx, port)
+        ? undefined
+        : sysExResetSystem(syx);
+    if (system !== undefined)
+        return [
+            { type: "Global MIDI Param", parameter: "system", value: system }
+        ];
     switch (syx[0]) {
         default: {
             return unrecognized(syx);
@@ -196,17 +208,11 @@ export function analyzeNRPN(
     const parameter = NRPNDrumParamByMSB.get(msb);
     if (parameter === undefined) return OTHER;
     // Drum data entries are analyzed as 7-bit coarse values
-    const coarse = value >> 7;
     return {
         type: "Channel Drum Setup",
         channel,
         key: lsb,
         parameter,
-        value:
-            parameter === "pitchCoarse"
-                ? (coarse - 64) * drumPitchStep
-                : parameter === "pitchFine"
-                  ? coarse - 64
-                  : coarse
-    };
+        value: readDrumValue(parameter, value >> 7, 64, drumPitchStep)
+    } as AnalyzedMessage.ChannelDrumSetup;
 }

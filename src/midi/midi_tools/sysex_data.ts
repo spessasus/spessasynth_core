@@ -192,10 +192,11 @@ export const XG_INSERTION_LAYOUT = {
     XGNamed<AnalyzedMessage.XGInsertionParam["parameter"]>
 >;
 
-export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
+/**
+ * The addresses of the GS User Drum Set parameters. GS has no fine pitch.
+ */
+export const GSUserDrumParamMap = {
     pitchCoarse: 1,
-    // Should never be used
-    pitchFine: 127,
     level: 2,
     assignGroup: 3,
     pan: 4,
@@ -207,8 +208,11 @@ export const GSUserDrumParamMap: Record<keyof UserDrumSetParameter, number> = {
     sourceDrumSet: 0xa,
     program: 0xb,
     sourceNoteNumber: 0xc
-};
-export const GSDrumParamMap: Record<keyof DrumParameter, number> = {
+} as const satisfies Partial<Record<keyof UserDrumSetParameter, number>>;
+/**
+ * The addresses of the GS drum map parameters. GS has no fine pitch.
+ */
+export const GSDrumParamMap = {
     pitchCoarse: 1,
     level: 2,
     assignGroup: 3,
@@ -217,11 +221,8 @@ export const GSDrumParamMap: Record<keyof DrumParameter, number> = {
     chorusSend: 6,
     rxNoteOff: 7,
     rxNoteOn: 8,
-    variationSend: 9,
-
-    // Not a thing in GS
-    pitchFine: 127
-};
+    variationSend: 9
+} as const satisfies Partial<Record<keyof DrumParameter, number>>;
 
 export const XGDrumParamMap: Record<keyof DrumParameter, number> = {
     pitchCoarse: 0,
