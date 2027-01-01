@@ -11,6 +11,9 @@ const STREAMINFO_END = 42;
 // Most samples are shorter than this. Longer ones only take more memory once that many points were decoded
 const MAX_TRUSTED_LENGTH = 1 << 20;
 
+// Real audio has about one point for each byte. With more than this the header may be damaged, or it's mostly silence
+const MAX_POINTS_PER_BYTE = 16;
+
 // A fixed predictor is a linear predictor with one of these, and without a shift
 const FIXED_COEFFICIENTS = [[], [1], [2, -1], [3, -3, 1], [4, -6, 4, -1]];
 
@@ -39,11 +42,13 @@ export function readFLACHeader(file: Uint8Array) {
 
 /**
  * Gets the length of a native FLAC stream in sample points.
- * It's decoded only if the header doesn't have the length, since the frames don't say where the next one starts.
+ * It's decoded only if the header doesn't have a likely length, since the frames don't say where the next one starts.
  */
 export function getFLACLength(file: Uint8Array) {
     const length = readFLACHeader(file)?.length ?? 0;
-    return length > 0 ? length : (decodeFLAC(file)?.[0].length ?? 0);
+    return length > 0 && length <= file.length * MAX_POINTS_PER_BYTE
+        ? length
+        : (decodeFLAC(file)?.[0].length ?? 0);
 }
 
 /**

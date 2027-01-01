@@ -102,9 +102,9 @@ describe("the length in the header", () => {
         expect(decodeFLAC(file)).toEqual([points16]);
     });
 
-    test("a length that is far too large gives only the points that exist", () => {
+    test("a length that is far too large isn't trusted, so the points are counted", () => {
         const file = withLength(2 ** 36 - 1);
-        expect(getFLACLength(file)).toBe(2 ** 36 - 1);
+        expect(getFLACLength(file)).toBe(LENGTH);
         expect(decodeFLAC(file)).toEqual([points16]);
     });
 });
