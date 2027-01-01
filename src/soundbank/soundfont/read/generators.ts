@@ -10,6 +10,17 @@ import {
 import { fromSF2Attenuation } from "../sf2_compatibility";
 
 /**
+ * Bit 15 of a generator number in SFe files. A zone with an unknown generator that has it is ignored
+ * (SFe 4.0, section 7.1).
+ */
+const REQUIRED_FLAG = 0x80_00;
+
+// The unused and the terminal generators of SoundFont 2 count as unknown
+const KNOWN_GENERATORS = new Set<number>(Object.values(GeneratorTypes));
+KNOWN_GENERATORS.delete(GeneratorTypes.invalid);
+KNOWN_GENERATORS.delete(GeneratorTypes.endOper);
+
+/**
  * The full index of a zone's instrument or sample: the MSB generator holds the top 16 bits (SFe 4.0, section 7.1.1).
  * Both are read unsigned.
  * @param generators The generators of the zone as the file stores them, unknown ones included.
@@ -33,6 +44,23 @@ export function readZoneIndex(
  */
 export function knownGenerators(generators: readonly Generator[]) {
     return generators.filter((g) => g.type <= MAX_GENERATOR);
+}
+
+/**
+ * If a zone has an unknown generator with the required flag, so the whole zone is ignored.
+ * The flag is only left on unknown generators, and everything after the index is ignored (SFe 4.0, section 7.1).
+ * @param generators The generators of the zone as the file stores them.
+ * @param index The type of the generator that ends the zone, instrument or sampleID.
+ */
+export function hasUnknownRequired(
+    generators: readonly Generator[],
+    index: GeneratorType
+) {
+    for (const { type } of generators) {
+        if (type === index) return false;
+        if (type >= REQUIRED_FLAG) return true;
+    }
+    return false;
 }
 
 export class ReadGenerator extends Generator {
@@ -70,6 +98,10 @@ export function readGenerators(
         // They are kept in the list as invalid since the zones index into it
         if (!allowSFeGenerators && gen.type > GeneratorTypes.endOper)
             gen.type = GeneratorTypes.invalid;
+        // The required flag does nothing on a known generator. SF2 has no such flag
+        const withoutFlag = gen.type & ~REQUIRED_FLAG;
+        if (allowSFeGenerators && KNOWN_GENERATORS.has(withoutFlag))
+            gen.type = withoutFlag as GeneratorType;
         // The bank holds true centibels, an SF2 file stores the EMU8000 attenuation
         if (
             !allowSFeGenerators &&

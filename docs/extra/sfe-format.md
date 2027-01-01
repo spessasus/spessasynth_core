@@ -52,6 +52,8 @@ This section is informative and not part of the format.
   such as ADPCM, MP3 or stereo 8 and 16-bit PCM, and get silence for the rest. Such a sample from a SoundFont 3 or DLS file
   has a length of 0 if core can't read the length either, since only SFe stores it. Only data outside of the file is
   lost.
+- A zone that is ignored because of the required flag of an unknown generator (section 7.1) isn't loaded, so saving the
+  bank drops it. Its instrument or preset stays, even without zones.
 - Banks of the SFE Team's format (the form type `sfen`) are read as SoundFont 2. Files made for the first drafts of SFe
   4.0 used that form type too, and they are rejected.
 - The generators are listed in [Generator Types](generator-types.md), {@link GeneratorTypes} and
