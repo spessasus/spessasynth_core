@@ -11,6 +11,7 @@ import { MIDITrack } from "../midi_track";
 import type { MIDIFormat } from "../types";
 import type { SysExAcceptedArray } from "../../utils/types";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
+import type { Writable } from "../../utils/writable";
 
 /**
  * Options for initializing the MIDI Builder.
@@ -127,7 +128,7 @@ export class MIDIBuilder extends BasicMIDI {
                 "Can't add more tracks to MIDI format 0. Consider using format 1."
             );
         }
-        const track = new MIDITrack();
+        const track: Writable<MIDITrack> = new MIDITrack();
         track.name = name;
         track.port = port;
         this.tracks.push(track);

@@ -47,7 +47,7 @@ export function loadNewSequenceInternal(
     this._midiData = parsedMIDI;
     this.timing.load(parsedMIDI);
     this.index = 0;
-    this.isFinished = false;
+    this._isFinished = false;
 
     // Copy over the port data
     this.ports = new PortTracker(this._midiData);

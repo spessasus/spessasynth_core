@@ -1,5 +1,6 @@
 import { MIDIMessage } from "./midi_message";
 import { IndexedByteArray } from "../utils/indexed_array";
+import type { Writable } from "../utils/writable";
 
 /**
  * This class represents a single MIDI track in a {@link BasicMIDI} sequence.
@@ -11,18 +12,18 @@ export class MIDITrack {
      * The name of this track.
      * Empty if the track has no name.
      */
-    public name = "";
+    public readonly name: string = "";
     /**
      * The MIDI port number the track starts on: the last MIDI Port event at the tick of its first one.
      * MIDI Port events later in the track switch it during playback.
      * A track without any MIDI Port event takes the port its name gives (A01 or PartA is port 0, when every such track
      * with notes has one), or the lowest port that plays notes (0 if there is none).
      */
-    public port = 0;
+    public readonly port: number = 0;
     /**
      * A set that contains the MIDI channel numbers (0-15) that have note on events in this track.
      */
-    public channels = new Set<number>();
+    public readonly channels: ReadonlySet<number> = new Set();
     /**
      * All the MIDI messages of this track, ordered by their tick time.
      */
@@ -46,7 +47,7 @@ export class MIDITrack {
      * Copies a `MIDITrack` into this track.
      * @param track The track to copy.
      */
-    public copyFrom(track: MIDITrack) {
+    public copyFrom(this: Writable<MIDITrack>, track: MIDITrack) {
         this.name = track.name;
         this.port = track.port;
         this.channels = new Set(track.channels);

@@ -5,15 +5,17 @@ import { ConsoleColors, formatTime } from "../../utils/other";
 import { MIDIControllers, MIDIMessageTypes } from "../enums";
 import { MIDIMessage } from "../midi_message";
 import { getTempo } from "./midi_utils/midi_utils";
-import type { TimelineEvent } from "../types";
+import type { TempoChange, TimelineEvent } from "../types";
 import type { BasicMIDI } from "../basic_midi";
+import type { MIDITrack } from "../midi_track";
+import type { Writable } from "../../utils/writable";
 import { determinePorts } from "./detect_ports";
 
 /**
  * Reads the events of all tracks and updates everything about the song that comes from them:
  * the tempo changes, lyrics, loop points, name, key range, duration, timeline and the ports.
  */
-export function parseTracks(this: BasicMIDI) {
+export function parseTracks(this: Writable<BasicMIDI>) {
     SpessaLog.group("%cInterpreting MIDI events...", ConsoleColors.info);
     /**
      * For karaoke files, text events starting with @T are considered titles,
@@ -23,11 +25,11 @@ export function parseTracks(this: BasicMIDI) {
 
     // Reset values
     // https://github.com/spessasus/spessasynth_core/issues/20
-    this.tempoChanges = [{ ticks: 0, tempo: 120 }];
-    this.extraMetadata = [];
-    this.lyrics = [];
+    const tempoChanges: TempoChange[] = [{ ticks: 0, tempo: 120 }];
+    const extraMetadata = new Array<MIDIMessage>();
+    const lyrics = new Array<MIDIMessage>();
+    const keyRange = { max: 0, min: 127 };
     this.firstNoteOn = 0;
-    this.keyRange = { max: 0, min: 127 };
     this.lastVoiceEventTick = 0;
     this.portChannelOffsetMap = [0];
     this.namedPorts = new Set([0]);
@@ -66,7 +68,7 @@ export function parseTracks(this: BasicMIDI) {
         data[1] === 0 && !regularControllers.has((statusByte << 8) | data[0]);
 
     for (let trackIndex = 0; trackIndex < this.tracks.length; trackIndex++) {
-        const track = this.tracks[trackIndex];
+        const track: Writable<MIDITrack> = this.tracks[trackIndex];
         const usedChannels = new Set<number>();
         let trackHasVoiceMessages = false;
 
@@ -140,8 +142,8 @@ export function parseTracks(this: BasicMIDI) {
                     case MIDIMessageTypes.noteOn: {
                         usedChannels.add(e.statusByte & 0x0f);
                         const note = e.data[0];
-                        this.keyRange.min = Math.min(this.keyRange.min, note);
-                        this.keyRange.max = Math.max(this.keyRange.max, note);
+                        keyRange.min = Math.min(keyRange.min, note);
+                        keyRange.max = Math.max(keyRange.max, note);
                         break;
                     }
                 }
@@ -160,7 +162,7 @@ export function parseTracks(this: BasicMIDI) {
 
                 case MIDIMessageTypes.setTempo: {
                     // Add the tempo change
-                    this.tempoChanges.push({
+                    tempoChanges.push({
                         ticks: e.ticks,
                         tempo: getTempo(e)
                     });
@@ -191,7 +193,7 @@ export function parseTracks(this: BasicMIDI) {
                 }
 
                 case MIDIMessageTypes.copyright: {
-                    this.extraMetadata.push(e);
+                    extraMetadata.push(e);
                     break;
                 }
 
@@ -209,7 +211,7 @@ export function parseTracks(this: BasicMIDI) {
                         e.statusByte = MIDIMessageTypes.text;
                     } else {
                         // Add lyrics like a regular midi file
-                        this.lyrics.push(e);
+                        lyrics.push(e);
                     }
                 }
 
@@ -237,7 +239,7 @@ export function parseTracks(this: BasicMIDI) {
                         ) {
                             if (karaokeHasTitle) {
                                 // Append to metadata
-                                this.extraMetadata.push(e);
+                                extraMetadata.push(e);
                             } else {
                                 this.binaryName = e.data.slice(2);
                                 karaokeHasTitle = true;
@@ -248,7 +250,7 @@ export function parseTracks(this: BasicMIDI) {
                             e.data.length > 0
                         ) {
                             // Non @: the lyrics. An empty text event (the writer splits long gaps with them) isn't one
-                            this.lyrics.push(e);
+                            lyrics.push(e);
                         }
                     }
                     break;
@@ -277,15 +279,16 @@ export function parseTracks(this: BasicMIDI) {
             !trackHasVoiceMessages &&
             !track.name.toLowerCase().includes("setup")
         ) {
-            this.extraMetadata.push(trackName);
+            extraMetadata.push(trackName);
         }
     }
 
     // Reverse the tempo changes, then sort them descending by ticks
     // Tracks are parsed one after another, so the changes may not be in order
     // See https://github.com/spessasus/spessasynth_core/issues/142
-    this.tempoChanges.reverse();
-    this.tempoChanges.sort((a, b) => b.ticks - a.ticks);
+    tempoChanges.reverse();
+    tempoChanges.sort((a, b) => b.ticks - a.ticks);
+    this.tempoChanges = tempoChanges;
 
     SpessaLog.info(
         `%cCorrecting loops, ports and detecting notes...`,
@@ -303,9 +306,11 @@ export function parseTracks(this: BasicMIDI) {
     }
     if (rawFirstNoteOn === Infinity) rawFirstNoteOn = 0;
     // No note-ons: the key range is not inverted
-    if (this.keyRange.min > this.keyRange.max) {
-        this.keyRange = { min: 0, max: 127 };
+    if (keyRange.min > keyRange.max) {
+        keyRange.min = 0;
+        keyRange.max = 127;
     }
+    this.keyRange = keyRange;
 
     // Loop detection, the start falls back to the first note on once the timeline gives it
     if (loopEnd === null || loopEnd === 0) {
@@ -335,10 +340,11 @@ export function parseTracks(this: BasicMIDI) {
         if (name) this.binaryName = name.data;
     }
     // Remove empty strings
-    this.extraMetadata = this.extraMetadata.filter((c) => c.data.length > 0);
+    this.extraMetadata = extraMetadata.filter((c) => c.data.length > 0);
 
     // Sort lyrics (https://github.com/spessasus/spessasynth_core/issues/10)
-    this.lyrics.sort((a, b) => a.ticks - b.ticks);
+    lyrics.sort((a, b) => a.ticks - b.ticks);
+    this.lyrics = lyrics;
 
     // If the first event is not at 0 ticks, add a track name
     // https://github.com/spessasus/SpessaSynth/issues/145

@@ -11,6 +11,7 @@ import {
     type MIDIMessageType,
     MIDIMessageTypes
 } from "../midi/enums";
+import type { Writable } from "../utils/writable";
 
 /**
  * The controller that sets the sample offset in units of 32,768 sample points (high 7 bits).
@@ -216,7 +217,7 @@ export class TrackerMIDITrack {
             this.pitchEvents[i].data[1] = value >> 7;
         }
 
-        const track = new MIDITrack();
+        const track: Writable<MIDITrack> = new MIDITrack();
         track.name = name;
         track.port = this.port;
         const cc = (MIDIMessageTypes.controllerChange |
@@ -262,7 +263,7 @@ export class TrackerMIDITrack {
         }
         // Long tracks have too many events to pass as arguments
         track.events = setup.concat(this.events);
-        track.channels.add(this.channel);
+        track.channels = new Set([this.channel]);
         return track;
     }
 

@@ -30,10 +30,6 @@ import * as MIDIUtils from "../midi/midi_tools/midi_utils/midi_utils";
  */
 export class SpessaSynthSequencer {
     /**
-     * Sequencer's current song list.
-     */
-    public songs: BasicMIDI[] = [];
-    /**
      * The shuffled song indexes.
      * These will be played in order when the shuffle mode is enabled.
      */
@@ -72,11 +68,6 @@ export class SpessaSynthSequencer {
      * Defaults to true.
      */
     public autoNextSong = true;
-
-    /**
-     * Indicates if the sequencer has finished playing the song list.
-     */
-    public isFinished = false;
 
     /**
      * A boolean indicating if the smart preloading should be enabled. It is highly recommended.
@@ -200,6 +191,30 @@ export class SpessaSynthSequencer {
     /**
      * @internal
      */
+    protected _songs: readonly BasicMIDI[] = [];
+
+    /**
+     * Sequencer's current song list. Use {@link loadNewSongList} to change it.
+     */
+    public get songs() {
+        return this._songs;
+    }
+
+    /**
+     * @internal
+     */
+    protected _isFinished = false;
+
+    /**
+     * Indicates if the sequencer has finished playing the song list.
+     */
+    public get isFinished() {
+        return this._isFinished;
+    }
+
+    /**
+     * @internal
+     */
     protected _midiData?: BasicMIDI;
 
     // noinspection JSUnusedGlobalSymbols
@@ -243,8 +258,8 @@ export class SpessaSynthSequencer {
      */
     public set songIndex(value: number) {
         // No songs to select
-        if (this.songs.length === 0) return;
-        this._songIndex = Math.max(0, value % this.songs.length);
+        if (this._songs.length === 0) return;
+        this._songIndex = Math.max(0, value % this._songs.length);
         this.loadCurrentSong();
     }
 
@@ -508,7 +523,7 @@ export class SpessaSynthSequencer {
             }
         }
         this.pausedTime = undefined;
-        this.isFinished = false;
+        this._isFinished = false;
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -527,8 +542,8 @@ export class SpessaSynthSequencer {
         /**
          * Parse the MIDIs (only the array buffers, MIDI is unchanged)
          */
-        this.songs = midiBuffers;
-        if (this.songs.length === 0) {
+        this._songs = midiBuffers;
+        if (this._songs.length === 0) {
             // The old song isn't in the list anymore, so it can't go on to a next song
             this.unloadSong();
             this.callEvent("songListChange", { newSongList: [] });
@@ -536,14 +551,14 @@ export class SpessaSynthSequencer {
         }
         this._songIndex = 0;
         this.shuffleSongIndexes();
-        this.callEvent("songListChange", { newSongList: [...this.songs] });
+        this.callEvent("songListChange", { newSongList: [...this._songs] });
         // Preload all songs (without embedded sound banks)
         if (this.preload) {
             // The new songs don't play with the old song's bank
             this.synth.clearEmbeddedSoundBank();
             SpessaLog.group("%cPreloading all songs...", ConsoleColors.info);
             try {
-                for (const song of this.songs) {
+                for (const song of this._songs) {
                     if (song.embeddedSoundBank === undefined) {
                         this.synth.preload(
                             song.getUsedProgramsAndKeys(
@@ -571,7 +586,7 @@ export class SpessaSynthSequencer {
     protected unloadSong() {
         this._midiData = undefined;
         this.positionChanges++;
-        this.isFinished = true;
+        this._isFinished = true;
         // Release the notes and pedals of the old song, as nothing else will. It may be paused already.
         // This comes before removing the bank, as a presetListChange listener may throw
         this.sendMIDIAllOff();
@@ -609,13 +624,13 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected songIsFinished() {
-        this.isFinished = true;
-        if (this.songs.length === 1 || !this.autoNextSong) {
+        this._isFinished = true;
+        if (this._songs.length === 1 || !this.autoNextSong) {
             this.pauseInternal(true);
             return;
         }
         this._songIndex++;
-        this._songIndex %= this.songs.length;
+        this._songIndex %= this._songs.length;
         this.loadCurrentSong();
     }
 
@@ -626,7 +641,7 @@ export class SpessaSynthSequencer {
     protected stop() {
         this.pausedTime = this.currentTime;
         // A paused song still needs the pedal when it goes on
-        this.sendMIDIAllOff(!this.isFinished);
+        this.sendMIDIAllOff(!this._isFinished);
     }
 
     /**
@@ -715,11 +730,11 @@ export class SpessaSynthSequencer {
         if (this._shuffleMode) {
             index = this.shuffledSongIndexes[this._songIndex];
         }
-        this.loadNewSequence(this.songs[index]);
+        this.loadNewSequence(this._songs[index]);
         // A song with a duration of 0 plays like any other and the list goes on after it.
         // Only a list of nothing but such songs pauses at 0, since it would change songs forever
         if (this.hasPlayableSong) return;
-        this.isFinished = true;
+        this._isFinished = true;
         if (this.paused) this.pausedTime = 0;
         else this.recalculateStartTime(0);
         this.pauseInternal(true);
@@ -730,14 +745,14 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected get hasPlayableSong() {
-        return this.songs.some((song) => song.duration > 0);
+        return this._songs.some((song) => song.duration > 0);
     }
 
     /**
      * @internal
      */
     protected shuffleSongIndexes() {
-        const indexes = this.songs.map((_, i) => i);
+        const indexes = this._songs.map((_, i) => i);
         this.shuffledSongIndexes.length = 0;
         while (indexes.length > 0) {
             const index = indexes[Math.floor(Math.random() * indexes.length)];

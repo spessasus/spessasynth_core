@@ -32,6 +32,7 @@ import {
     TrackerLoopTypes,
     type TrackerSample
 } from "./types";
+import type { Writable } from "../utils/writable";
 
 // The volume controllers have a squared response
 const toVolumeController = (volume: number) =>
@@ -367,7 +368,7 @@ export abstract class TrackerModule {
             this.outputOwners[i] = channel;
         }
 
-        const conductor = new MIDITrack();
+        const conductor: Writable<MIDITrack> = new MIDITrack();
         conductor.name = this.title;
         const conductorEvent = (
             ticks: number,

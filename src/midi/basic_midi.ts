@@ -9,6 +9,7 @@ import { parseDateString, toISODateString } from "../utils/date";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { SpessaLog } from "../utils/loggin";
+import type { Writable } from "../utils/writable";
 import { MIDIMessage } from "./midi_message";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
 import { parseTracks } from "./midi_tools/parse_tracks";
@@ -84,7 +85,7 @@ export class BasicMIDI {
      * > add a controller change (preferably an unused CC, like CC#50) at the time you want the file to end,
      * > then run {@link BasicMIDI.flush}
      */
-    public duration = 0;
+    public readonly duration: number = 0;
 
     /**
      * The tempo changes in the sequence, ordered from the last change to the first.
@@ -111,32 +112,34 @@ export class BasicMIDI {
      * ];
      * ```
      */
-    public tempoChanges: TempoChange[] = [{ ticks: 0, tempo: 120 }];
+    public readonly tempoChanges: readonly Readonly<TempoChange>[] = [
+        { ticks: 0, tempo: 120 }
+    ];
 
     /**
      * Any extra metadata found in the file.
      * These messages were deemed "interesting" by the parsing algorithm
      * and can be displayed by the MIDI player as some form of metadata.
      */
-    public extraMetadata: MIDIMessage[] = [];
+    public readonly extraMetadata: readonly MIDIMessage[] = [];
 
     /**
      * An array containing the lyrics of the sequence.
      */
-    public lyrics: MIDIMessage[] = [];
+    public readonly lyrics: readonly MIDIMessage[] = [];
 
     /**
      * The MIDI tick time of the first note-on event in the MIDI sequence with a velocity above 0.
      * If there is none, it is the tick of the first note-on event of any velocity.
      * Only a note on that a part receives counts (Rx and RX PORT are followed), so a note on a part with Rx OFF doesn't.
      */
-    public firstNoteOn = 0;
+    public readonly firstNoteOn: number = 0;
 
     /**
      * The MIDI key range used in the sequence,
      * represented by a minimum and maximum MIDI note numbers.
      */
-    public keyRange: GenericRange = { min: 0, max: 127 };
+    public readonly keyRange: Readonly<GenericRange> = { min: 0, max: 127 };
 
     /**
      * The MIDI tick time of the last voice event (such as note-on, note-off, or control change) in the sequence.
@@ -148,7 +151,7 @@ export class BasicMIDI {
      * > like CC#50) at the time you want the file to end,
      * > then run {@link BasicMIDI.flush}
      */
-    public lastVoiceEventTick = 0;
+    public readonly lastVoiceEventTick: number = 0;
 
     /**
      * An array of channel offsets for each MIDI port, using the [SpessaSynth method](../../docs/extra/about-multi-port.md#spessasynth-implementation).
@@ -161,9 +164,9 @@ export class BasicMIDI {
      *
      * > **Note**
      * >
-     * > This is computed when the file is parsed or flushed. Editing it does not add or remove ports!
+     * > This is computed when the file is parsed or flushed.
      */
-    public portChannelOffsetMap: number[] = [0];
+    public readonly portChannelOffsetMap: readonly number[] = [0];
 
     /**
      * The number of MIDI channels the file needs: 16 per device port, up to the highest device port where a part can
@@ -174,7 +177,7 @@ export class BasicMIDI {
      * >
      * > This is computed when the file is parsed or flushed.
      */
-    public midiChannelCount = 16;
+    public readonly midiChannelCount: number = 16;
 
     /**
      * The loop points (in ticks) of the sequence, including both start and end points.
@@ -182,6 +185,11 @@ export class BasicMIDI {
      * If there's nothing detected, the loop will start from the first note on event and end will be the last voice message.
      * Current looping detection is: CC 2/4 (Touhou), CC 111 (RPG Maker), CC 116/117 and 118/119 (EMIDI/XMI)
      * and the "start", "loopStart" and "loopEnd" markers.
+     *
+     * > **Note**
+     * >
+     * > This can be changed to loop another part of the song.
+     * > {@link BasicMIDI.flush} and {@link BasicMIDI.modify} detect the loop again, so change it after them.
      */
     public loop: MIDILoop = { start: 0, end: 0, type: "hard" };
 
@@ -246,7 +254,7 @@ export class BasicMIDI {
      * If the MIDI file is a Soft Karaoke file (.kar), this is set to true.
      * [More information about this format here.](https://www.mixagesoftware.com/en/midikit/help/HTML/karaoke_formats.html)
      */
-    public isKaraokeFile = false;
+    public readonly isKaraokeFile: boolean = false;
 
     /**
      * Indicates if this file is a Multi-Port MIDI file (notes on more than one port).
@@ -256,7 +264,7 @@ export class BasicMIDI {
      * > A file that plays on one port can still use channels above 15:
      * > ports keep their position on the device, so a file on port 2 (counted from 1, port B) plays on channels 16-31.
      */
-    public isMultiPort = false;
+    public readonly isMultiPort: boolean = false;
 
     /**
      * If the MIDI file is a DLS RMIDI file.
@@ -288,14 +296,14 @@ export class BasicMIDI {
      * Computed when the file is parsed or flushed (and copied with the metadata),
      * so call {@link BasicMIDI.flush} after editing the tracks.
      */
-    public usedParts = new Set<number>();
+    public readonly usedParts: ReadonlySet<number> = new Set();
     /**
      * The device ports where the file sends a note on (velocity above 0), routed like the sequencer, sorted.
      * Rx and RX PORT don't change it, a port counts only when a note is sent on it.
      * Use it to know which outputs need notes.
      * Computed when the file is parsed or flushed (and copied with the metadata).
      */
-    public playedDevicePorts = new Array<number>();
+    public readonly playedDevicePorts: readonly number[] = [];
     /**
      * The MIDI ports the file names (with a port event, a track name or as the port of a track without one).
      * @internal
@@ -980,7 +988,7 @@ export class BasicMIDI {
     /**
      * INTERNAL USE ONLY!
      */
-    protected copyMetadataFrom(mid: BasicMIDI) {
+    protected copyMetadataFrom(this: Writable<BasicMIDI>, mid: BasicMIDI) {
         // Properties can be assigned
         this.fileName = mid.fileName;
         this.timeDivision = mid.timeDivision;
