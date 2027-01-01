@@ -1,9 +1,9 @@
+import type { LockableController } from "./blocked_controllers";
 import type { BasicMIDI } from "../../basic_midi";
 import type { MIDIPatch } from "../../midi_patch";
 import type { MIDISystem } from "../../types";
 import type { ChannelMIDIParameter } from "../../parameters/channel";
 import type { GlobalMIDIParameter } from "../../parameters/global";
-import type { MIDIController } from "../../enums";
 import type { PortTracker } from "../port_tracker";
 import type { MIDIStateTracker } from "../state_tracker/midi_state_tracker";
 import type { EventCursor } from "./event_cursor";
@@ -69,7 +69,7 @@ export interface ChannelModification {
      * 111 with a value of 0, 116 to 119 with any value, and 2 or 4 with a value of 0 when the channel has no other
      * value for it.
      */
-    controllers?: Map<MIDIController, ClearableParameter<number>>;
+    controllers?: Map<LockableController, ClearableParameter<number>>;
 
     /**
      * The new program of this channel.
@@ -97,12 +97,14 @@ export interface ChannelModification {
      *   - `specific value` - clear + sets the new parameter
      *     before the channel's first note-on, re-applying it after every system reset,
      *     effectively locking it to the set value.
+     *
+     * `toneMap0` can only be cleared, lock the patch to choose the bank.
      */
     midiParams?: {
-        [P in keyof ChannelMIDIParameter]?: ClearableParameter<
-            ChannelMIDIParameter[P]
-        >;
-    };
+        [
+            P in Exclude<keyof ChannelMIDIParameter, "toneMap0">
+        ]?: ClearableParameter<ChannelMIDIParameter[P]>;
+    } & { toneMap0?: "clear" };
 
     /**
      * The channel key shift in semitones.

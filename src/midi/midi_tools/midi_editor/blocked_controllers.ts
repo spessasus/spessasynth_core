@@ -5,6 +5,38 @@ const PARAMETER =
     "set the parameter it writes through midiParams, fineTune, keyShift or the other options of the channel";
 const MODE = "it is a channel mode message and not a controller";
 
+const BLOCKED = {
+    dataEntryMSB: { name: "data entry MSB", advice: PARAMETER },
+    dataEntryLSB: { name: "data entry LSB", advice: PARAMETER },
+    dataIncrement: { name: "data increment", advice: PARAMETER },
+    dataDecrement: { name: "data decrement", advice: PARAMETER },
+    nonRegisteredParameterLSB: { name: "NRPN LSB", advice: PARAMETER },
+    nonRegisteredParameterMSB: { name: "NRPN MSB", advice: PARAMETER },
+    registeredParameterLSB: { name: "RPN LSB", advice: PARAMETER },
+    registeredParameterMSB: { name: "RPN MSB", advice: PARAMETER },
+    allSoundOff: { name: "all sound off", advice: MODE },
+    resetAllControllers: { name: "reset all controllers", advice: MODE },
+    localControlOnOff: { name: "local control", advice: MODE },
+    allNotesOff: { name: "all notes off", advice: MODE },
+    omniModeOff: { name: "omni mode off", advice: MODE },
+    omniModeOn: { name: "omni mode on", advice: MODE },
+    monoModeOn: { name: "mono on", advice: "use midiParams.polyMode" },
+    polyModeOn: { name: "poly on", advice: "use midiParams.polyMode" }
+} satisfies Partial<
+    Record<keyof typeof MIDIControllers, { name: string; advice: string }>
+>;
+
+/**
+ * A controller that {@link BasicMIDI.modify} can lock or clear: every one except those that write parameters
+ * (data entry, data increment and decrement, NRPN and RPN select) and the channel mode messages.
+ *
+ * @group MIDI.Editing
+ */
+export type LockableController = Exclude<
+    MIDIController,
+    (typeof MIDIControllers)[keyof typeof BLOCKED]
+>;
+
 /**
  * The controllers the editor can't lock or clear, with their name and what to use instead.
  * They write parameters or are channel mode messages, so the editor's own writes would clash with them.
@@ -12,60 +44,12 @@ const MODE = "it is a channel mode message and not a controller";
 export const BLOCKED_CONTROLLERS = new Map<
     MIDIController,
     { name: string; advice: string }
->([
-    [
-        MIDIControllers.dataEntryMSB,
-        { name: "data entry MSB", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.dataEntryLSB,
-        { name: "data entry LSB", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.dataIncrement,
-        { name: "data increment", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.dataDecrement,
-        { name: "data decrement", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.nonRegisteredParameterLSB,
-        { name: "NRPN LSB", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.nonRegisteredParameterMSB,
-        { name: "NRPN MSB", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.registeredParameterLSB,
-        { name: "RPN LSB", advice: PARAMETER }
-    ],
-    [
-        MIDIControllers.registeredParameterMSB,
-        { name: "RPN MSB", advice: PARAMETER }
-    ],
-    [MIDIControllers.allSoundOff, { name: "all sound off", advice: MODE }],
-    [
-        MIDIControllers.resetAllControllers,
-        { name: "reset all controllers", advice: MODE }
-    ],
-    [
-        MIDIControllers.localControlOnOff,
-        { name: "local control", advice: MODE }
-    ],
-    [MIDIControllers.allNotesOff, { name: "all notes off", advice: MODE }],
-    [MIDIControllers.omniModeOff, { name: "omni mode off", advice: MODE }],
-    [MIDIControllers.omniModeOn, { name: "omni mode on", advice: MODE }],
-    [
-        MIDIControllers.monoModeOn,
-        { name: "mono on", advice: "use midiParams.polyMode" }
-    ],
-    [
-        MIDIControllers.polyModeOn,
-        { name: "poly on", advice: "use midiParams.polyMode" }
-    ]
-]);
+>(
+    Object.entries(BLOCKED).map(([name, blocked]) => [
+        MIDIControllers[name as keyof typeof BLOCKED],
+        blocked
+    ])
+);
 
 /**
  * Throws if a channel's controllers option locks or clears a blocked controller.

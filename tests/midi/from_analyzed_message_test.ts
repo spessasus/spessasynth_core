@@ -835,7 +835,7 @@ throws("User Drum Set 2", () =>
     MIDIUtils.fromAnalyzedMessage({
         type: "User Drum Setup",
         drumSet: 2,
-        midiNote: 36,
+        key: 36,
         parameter: "level",
         value: 100
     })

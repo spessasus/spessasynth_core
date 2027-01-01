@@ -17,7 +17,12 @@ import {
     parameterMeaning
 } from "./edit_rules";
 import { SpessaLog } from "../../../utils/loggin";
-import { lockedPatch, locksBank, splitTune } from "./lock_units";
+import {
+    controllerOption,
+    lockedPatch,
+    locksBank,
+    splitTune
+} from "./lock_units";
 
 /**
  * Creates the edit state of a part at the start of the file.
@@ -138,7 +143,7 @@ export function wantedKit(ctx: EditContext, part: number): PartKit | undefined {
         };
     // A locked bank select wins over the file's, and a cleared one leaves the bank of a part without bank selects
     const bankValue = (cc: MIDIController, file: number, cleared: number) => {
-        const lock = change?.controllers?.get(cc);
+        const lock = controllerOption(change, cc);
         return lock === "clear" ? cleared : (lock ?? file);
     };
     const clearedMSB =

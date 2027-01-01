@@ -181,7 +181,7 @@ describe("a group A packet (48)", () => {
         test(name, () => {
             expect(results).toContainEqual(
                 expect.objectContaining({
-                    type: "Ignored Param",
+                    type: "Unsupported Param",
                     parameter,
                     data: [on]
                 })
@@ -326,7 +326,7 @@ describe("malformed packets", () => {
     });
 });
 
-// Among them the SC-55 reverb send to chorus as an Ignored Param of the sender's port
+// Among them the SC-55 reverb send to chorus as an Unsupported Param of the sender's port
 test("every byte of a real common packet decodes (48 00 00, sent by an SC-88Pro, verified on 88emu)", () => {
     const common = [
         0x41, 0x10, 0x42, 0x12, 0x48, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x07,
@@ -346,7 +346,7 @@ test("every byte of a real common packet decodes (48 00 00, sent by an SC-88Pro,
     expect(results.length).toBeGreaterThan(20);
     expect(results).toContainEqual(
         expect.objectContaining({
-            type: "Ignored Param",
+            type: "Unsupported Param",
             parameter: "reverbSendToChorus",
             devicePort: 0,
             data: [0]

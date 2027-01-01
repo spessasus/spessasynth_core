@@ -777,12 +777,12 @@ The dump is received like S-YXG50 receives it (verified on S-YXG50):
 
 A dump that holds a value the parameter change would ignore is ignored as a whole too.
 The parameters of a dump that are decoded and not played (see [Decoded, not played](#decoded-not-played)) come out
-as {@link AnalyzedMessage.IgnoredParam `Ignored Param`} results, like their single messages do.
+as {@link AnalyzedMessage.UnsupportedParam `Unsupported Param`} results, like their single messages do.
 
 ### Decoded, not played
 
 {@link MIDIUtils.analyzeSysEx} decodes these parameters of the GS and XG specifications to an
-{@link AnalyzedMessage.IgnoredParam `Ignored Param`} result, but the synthesizer has no sound for them and passes them by.
+{@link AnalyzedMessage.UnsupportedParam `Unsupported Param`} result, but the synthesizer has no sound for them and passes them by.
 They are decoded so a file keeps them: the MIDI editor and the state tracker treat them like any other part or system
 entry, and the encoder writes them back as they came. A part parameter reaches its part like the played ones.
 The receive switches (Rx. PROGRAM CHANGE, Rx. CONTROL CHANGE, Rx. PANPOT and the rest), KEYBOARD RANGE and NOTE LIMIT

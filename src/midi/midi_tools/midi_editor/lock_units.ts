@@ -91,6 +91,24 @@ export function drumOption<T, K extends keyof T>(
 }
 
 /**
+ * What the options of a channel set for a controller. Any controller can be asked for,
+ * the ones the options can't have give undefined.
+ * @param change The part's options.
+ * @param cc The controller number.
+ * @returns The locked value, `"clear"` if it is cleared, undefined if the options leave it alone.
+ * @internal
+ */
+export function controllerOption(
+    change: ChannelModification | undefined,
+    cc: MIDIController
+) {
+    const controllers:
+        ReadonlyMap<MIDIController, ClearableParameter<number>> | undefined =
+        change?.controllers;
+    return controllers?.get(cc);
+}
+
+/**
  * The lock unit that messages were written for, with its part (see `EventCursor.markFor`).
  * @internal
  */
@@ -360,7 +378,7 @@ export function setLockOptions(
                         )
                             break;
                         // A cleared or missing value is not a lock
-                        if (change?.controllers?.get(cc) !== undefined)
+                        if (controllerOption(change, cc) !== undefined)
                             set(cc, unit);
                         break;
                     }

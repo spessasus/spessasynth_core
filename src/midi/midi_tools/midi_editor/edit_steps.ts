@@ -17,6 +17,7 @@ import { EFFECT_OPTIONS } from "./edit_rules";
 import {
     controllerOfUnit,
     drumKeyUnit,
+    controllerOption,
     drumOption,
     lockedPatch,
     type LockUnit,
@@ -332,7 +333,7 @@ function isUnitChanged(
     const cc = controllerOfUnit(unit);
     if (cc !== undefined)
         return (
-            after.controllers?.get(cc) !== before?.controllers?.get(cc) ||
+            controllerOption(after, cc) !== controllerOption(before, cc) ||
             // Only a pan turns random pan off, and unitsOf leaves out the random pan when the pan is locked
             (cc === MIDIControllers.pan &&
                 after.midiParams?.randomPan === false &&

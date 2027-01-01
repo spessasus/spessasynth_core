@@ -15,9 +15,14 @@ export {
 
 export { MIDIMessage } from "./midi_message";
 export { BasicMIDI } from "./basic_midi";
+export type { LockableController } from "./midi_tools/midi_editor/blocked_controllers";
 export type {
+    ChannelDrumModification,
+    ChannelModification,
+    ClearableParameter,
     MIDIModification,
-    ModifyMIDIOptions
+    ModifyMIDIOptions,
+    UserDrumModification
 } from "./midi_tools/midi_editor/types";
 export * from "./midi_tools/midi_builder";
 export { MIDITrack } from "./midi_track";

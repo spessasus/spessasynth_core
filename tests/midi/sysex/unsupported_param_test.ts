@@ -1,4 +1,4 @@
-// Assertion tests for the GS and XG parameters the synthesizer has no sound for (the Ignored Param result).
+// Assertion tests for the GS and XG parameters the synthesizer has no sound for (the Unsupported Param result).
 // The analyzer decodes them and the encoder writes them back byte for byte.
 // The synthesizer and the state tracker pass them by.
 // XG SCALE TUNING is not one of them, it decodes to Scale Tuning (section 6).
@@ -25,7 +25,7 @@ const gsMsg = (a1: number, a2: number, a3: number, ...data: number[]) =>
 const RESERVE = [10, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0];
 
 /**
- * Analyzes a message, checks that it gives one Ignored Param with the expected fields
+ * Analyzes a message, checks that it gives one Unsupported Param with the expected fields
  * and that encoding it again from the same port gives the same bytes.
  */
 function checkIgnored(
@@ -34,9 +34,9 @@ function checkIgnored(
     port = 0
 ) {
     const results = MIDIUtils.analyzeSysEx(syx, port);
-    expect(results).toMatchObject([{ type: "Ignored Param", ...expected }]);
+    expect(results).toMatchObject([{ type: "Unsupported Param", ...expected }]);
     const [result] = results;
-    if (result.type !== "Ignored Param") return;
+    if (result.type !== "Unsupported Param") return;
     // Only the fields of its address
     for (const field of [
         "part",
@@ -194,12 +194,12 @@ describe("what stays Other With Data", () => {
 
 test("a part number above 63 reaches no part, like the other part parameters", () => {
     expect(MIDIUtils.analyzeSysEx(xg(0x08, 0x41, 0x72, 0x40))[0]).toMatchObject(
-        { type: "Ignored Param", part: -1 }
+        { type: "Unsupported Param", part: -1 }
     );
 });
 
 describe("the encoder refuses", () => {
-    const type = "Ignored Param";
+    const type = "Unsupported Param";
     for (const [name, message] of [
         [
             "a wrong data length",
@@ -291,14 +291,15 @@ test("the synthesizer passes them by, without a log about it or a change in the 
         synth.systemExclusive(syx);
     SpessaLog.setLogLevel(false, false, false);
     SpessaLog.logFunctions.info = info;
-    expect(logs.filter((l) => /Unsupported|Other With Data/.test(l))).toEqual(
+    // The log of every message names its result, the warning starts with the color of its text
+    expect(logs.filter((l) => /%cUnsupported|Other With Data/.test(l))).toEqual(
         []
     );
     expect(JSON.stringify(synth.getSnapshot())).toBe(before);
 });
 
 test("the state tracker applies them and no part changes", () => {
-    const midi = new MIDIBuilder({ name: "ignored", format: 1 });
+    const midi = new MIDIBuilder({ name: "unsupported", format: 1 });
     midi.addTrack("track 1");
     midi.tracks[0].pushEvents([MIDIUtils.reset(0, "xg")]);
     midi.systemExclusive(0, 1, xg(0x08, 0x01, 0x72, 0x40));
@@ -322,7 +323,7 @@ test("the state tracker applies them and no part changes", () => {
         checked = true;
         expect(result).toMatchObject({
             sysExAction: "apply",
-            analyzed: [{ type: "Ignored Param" }],
+            analyzed: [{ type: "Unsupported Param" }],
             parts: []
         });
         expect(state()).toBe(before);

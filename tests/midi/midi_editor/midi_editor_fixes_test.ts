@@ -16,6 +16,7 @@ import {
     SpessaSynthProcessor,
     SpessaSynthSequencer,
     type ChannelModification,
+    type LockableController,
     type ModifyMIDIOptions,
     type UserDrumModification,
     snapshotToModification
@@ -281,7 +282,7 @@ test("a User Drum Set bulk dump with one locked note is split, the others keep t
             .flatMap((x) =>
                 x.type === "User Drum Setup" &&
                 x.drumSet === 0 &&
-                x.midiNote === note &&
+                x.key === note &&
                 x.parameter === "level"
                     ? x.value
                     : []
@@ -798,7 +799,7 @@ describe("a bulk dump with a locked entry is split", () => {
             const lockedLeft = fromDump.filter(
                 (x) =>
                     x.type === "User Drum Setup" &&
-                    x.midiNote === 38 &&
+                    x.key === 38 &&
                     x.parameter !== "rxNoteOn"
             );
             expect(all.filter((r) => r.results.length !== 1)).toHaveLength(0);
@@ -903,10 +904,10 @@ describe("User Drum Set bulk dump decoding", () => {
 
     test("a dump that starts at key 16 is for the keys from 16 on", () => {
         expect(MIDIUtils.analyzeSysEx(dump.data)).toMatchObject(
-            [16, 17, 18, 19].map((midiNote, i) => ({
+            [16, 17, 18, 19].map((key, i) => ({
                 type: "User Drum Setup",
                 parameter: "level",
-                midiNote,
+                key,
                 value: 90 + i
             }))
         );
@@ -2178,6 +2179,7 @@ test("clearing a selection controller throws, the editor never writes it back or
     expect(() => {
         modify(midi, {
             channels: new Map<number, ChannelModification>([
+                // @ts-expect-error The type leaves them out, JavaScript users get the error
                 [0, { controllers: new Map([[nrpn, "clear"]]) }]
             ])
         });
@@ -3338,7 +3340,15 @@ describe("controllers that select banks, write parameters or are channel mode me
         const midi = noteFile();
         modify(midi, {
             channels: new Map([
-                [0, { controllers: new Map([[controller, value]]) }]
+                // The type leaves out the refused ones, JavaScript users get the error
+                [
+                    0,
+                    {
+                        controllers: new Map([
+                            [controller as LockableController, value]
+                        ])
+                    }
+                ]
             ])
         });
         return midi;

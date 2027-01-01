@@ -20,6 +20,7 @@ import {
     canWriteRxLock,
     controllerOfUnit,
     drumKeyOfUnit,
+    controllerOption,
     drumOption,
     lockedPatch,
     type LockUnit,
@@ -253,7 +254,7 @@ export function unitForm(
     }
     const cc = controllerOfUnit(unit);
     if (cc !== undefined) {
-        const value = change.controllers?.get(cc);
+        const value = controllerOption(change, cc);
         if (value === undefined || value === "clear") return undefined;
         const address = PartControllerAddressMap[cc];
         return {

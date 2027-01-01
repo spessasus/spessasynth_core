@@ -541,6 +541,7 @@ describe("the editor", () => {
                 {
                     ticks: 0,
                     change: {
+                        // @ts-expect-error The type allows only "clear", JavaScript users get the error
                         channels: new Map([
                             [0, { midiParams: { toneMap0: 2 } }]
                         ])

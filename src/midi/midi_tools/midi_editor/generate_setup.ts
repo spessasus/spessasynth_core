@@ -379,7 +379,7 @@ export function generateSetup(
     if (options.userDrumParams)
         for (const [drumSet, params] of options.userDrumParams) {
             if (params !== "clear") {
-                for (const [midiNote, noteParams] of params) {
+                for (const [key, noteParams] of params) {
                     // Note cleared
                     if (noteParams === "clear") continue;
 
@@ -401,7 +401,7 @@ export function generateSetup(
                         add({
                             type: "User Drum Setup",
                             drumSet,
-                            midiNote,
+                            key,
                             parameter,
                             value
                         } as AnalyzedMessage.UserDrumSetup);

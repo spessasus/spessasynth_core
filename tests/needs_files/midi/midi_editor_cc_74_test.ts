@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import {
-    type MIDIController,
+    type ChannelModification,
+    type LockableController,
     MIDIControllers,
     SongLoader,
     SpessaLog
@@ -23,9 +24,9 @@ SpessaLog.setLogLevel(true, true, true);
 // - NRPN
 // Excellent NRPN test: MIDI_Jam & Spoon_Right In The Night.mid
 
-const p = new Map<number, { controllers: Map<MIDIController, number> }>();
+const p = new Map<number, ChannelModification>();
 for (let i = 0; i < 16; i++) {
-    const ccs = new Map<MIDIController, number>([
+    const ccs = new Map<LockableController, number>([
         [MIDIControllers.brightness, 65 + i]
     ]);
     p.set(i, {

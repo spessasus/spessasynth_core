@@ -79,7 +79,7 @@ test("a User Drum Set bulk dump with one locked key becomes its other keys, in t
     const entries = userDrumEntries(midi);
     const levelsOf = (key: number) =>
         entries
-            .filter((x) => x.midiNote === key && x.parameter === "level")
+            .filter((x) => x.key === key && x.parameter === "level")
             .map((x) => x.value);
     expect(levelsOf(0)).toEqual([50]);
     expect(levelsOf(36)).toEqual([86]);
@@ -103,7 +103,7 @@ test("a User Drum Set bulk dump with one locked key becomes its other keys, in t
     );
     expect(reset).not.toBe(-1);
     expect(reset).toBeLessThan(firstUserDrum);
-    const keptKeys = entries.map((x) => x.midiNote).filter((key) => key !== 38);
+    const keptKeys = entries.map((x) => x.key).filter((key) => key !== 38);
     expect(keptKeys).toEqual(
         Array.from({ length: 40 }, (_, key) => key).filter((key) => key !== 38)
     );
@@ -117,7 +117,7 @@ test("a song exported with the User Drum lock gets the locked keys and loses its
             {
                 type: "User Drum Setup",
                 drumSet: 0,
-                midiNote: 36,
+                key: 36,
                 parameter: "sourceNoteNumber",
                 value: 38
             },
@@ -127,7 +127,7 @@ test("a song exported with the User Drum lock gets the locked keys and loses its
             {
                 type: "User Drum Setup",
                 drumSet: 0,
-                midiNote: 40,
+                key: 40,
                 parameter: "level",
                 value: 20
             },
@@ -145,9 +145,9 @@ test("a song exported with the User Drum lock gets the locked keys and loses its
     synth.setSystemParameter("userDrumLock", true);
     midi.modify([snapshotToModification(synth.getSnapshot())]);
     const entries = userDrumEntries(midi);
-    expect(entries.map((x) => x.midiNote)).not.toContain(36);
+    expect(entries.map((x) => x.key)).not.toContain(36);
     const levels = entries.filter(
-        (x) => x.midiNote === 40 && x.parameter === "level"
+        (x) => x.key === 40 && x.parameter === "level"
     );
     expect(levels.map((x) => x.value)).toEqual([70]);
 });
@@ -253,7 +253,7 @@ test("a User Drum change after the program change doesn't change the used keys",
                 {
                     type: "User Drum Setup",
                     drumSet: 0,
-                    midiNote: 36,
+                    key: 36,
                     parameter: "sourceNoteNumber",
                     value: key
                 },

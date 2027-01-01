@@ -1,12 +1,5 @@
 import type { MIDIPatch, MIDIPatchFull } from "./midi_patch";
 
-export type {
-    ChannelDrumModification,
-    ChannelModification,
-    ClearableParameter,
-    UserDrumModification
-} from "./midi_tools/midi_editor/types";
-
 /**
  * RMIDInfoData type represents metadata for an RMIDI file.
  *

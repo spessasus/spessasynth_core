@@ -94,10 +94,10 @@ describe("a MULTI PART dump", () => {
         );
     });
 
-    test("has the detune as one Ignored Param with both bytes", () => {
+    test("has the detune as one Unsupported Param with both bytes", () => {
         expect(results).toContainEqual(
             expect.objectContaining({
-                type: "Ignored Param",
+                type: "Unsupported Param",
                 parameter: "detune",
                 data: [8, 0]
             })
@@ -314,7 +314,7 @@ describe("a byte the analyzer can't read spoils the whole dump", () => {
         ).toMatchObject(OTHER_WITH_DATA);
         const last = MIDIUtils.analyzeSysEx(dump(0, [0x10, 0x3f, 0x00], data));
         expect(last).toMatchObject(
-            last.map(() => ({ type: "Ignored Param", adPart: 0x3f }))
+            last.map(() => ({ type: "Unsupported Param", adPart: 0x3f }))
         );
     });
 });

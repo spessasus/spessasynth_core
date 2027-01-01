@@ -158,12 +158,12 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
             for (const syx of result.analyzed) {
                 if (syx.type !== "User Drum Setup") continue;
                 const set = userDrumSets[syx.drumSet];
-                let param = set.memoryParams.get(syx.midiNote);
+                let param = set.memoryParams.get(syx.key);
                 if (!param) {
                     param = {
-                        ...DrumParameterUtils.DEFAULT_USER_DATA[syx.midiNote]
+                        ...DrumParameterUtils.DEFAULT_USER_DATA[syx.key]
                     };
-                    set.memoryParams.set(syx.midiNote, param);
+                    set.memoryParams.set(syx.key, param);
                 }
                 param[syx.parameter] = syx.value as never;
             }

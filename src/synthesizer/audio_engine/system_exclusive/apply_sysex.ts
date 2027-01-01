@@ -53,7 +53,7 @@ function applyAnalyzed(
         }
 
         // A parameter without sound, nothing to do
-        case "Ignored Param": {
+        case "Unsupported Param": {
             return;
         }
 
@@ -390,7 +390,7 @@ function applyAnalyzed(
                 return;
             this.setUserDrumSetParam(
                 message.drumSet,
-                message.midiNote,
+                message.key,
                 message.parameter,
                 message.value
             );

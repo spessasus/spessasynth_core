@@ -676,7 +676,7 @@ export interface OtherWithData {
  * and the PLUGIN BOARD table of the MU128 and MU2000 manuals. A name the specification uses in more than one block
  * starts with the block.
  */
-export type XGIgnoredParameter =
+export type XGUnsupportedParameter =
     | "mwVariationControlDepth"
     | "bendVariationControlDepth"
     | "catVariationControlDepth"
@@ -832,7 +832,7 @@ export type XGIgnoredParameter =
  * (SC-55, SC-88Pro and SC-8850).
  * The receive switches and the keyboard range are decoded only.
  */
-export type GSIgnoredParameter =
+export type GSUnsupportedParameter =
     | "partialReserve"
     | "reverbSendToChorus"
     | "rxPitchBend"
@@ -858,9 +858,10 @@ export type GSIgnoredParameter =
     | "outputAssign";
 
 /**
- * The parameters an {@link IgnoredParam} can have.
+ * The parameters an {@link UnsupportedParam} can have.
  */
-export type IgnoredParameter = XGIgnoredParameter | GSIgnoredParameter;
+export type UnsupportedParameter =
+    XGUnsupportedParameter | GSUnsupportedParameter;
 
 /**
  * Represents a GS or XG parameter that the specification defines and the synthesizer has no sound for,
@@ -872,11 +873,11 @@ export type IgnoredParameter = XGIgnoredParameter | GSIgnoredParameter;
  * and a `key`, an XG insertion parameter an `insertionNumber`, an XG A/D part parameter an `adPart` and an XG plugin
  * board parameter a `board` and a `serial`. A system parameter has none of them.
  */
-export type IgnoredParam = {
+export type UnsupportedParam = {
     /**
      * The message type identifier.
      */
-    type: "Ignored Param";
+    type: "Unsupported Param";
     /**
      * The system the message came from.
      */
@@ -884,7 +885,7 @@ export type IgnoredParam = {
     /**
      * The parameter, named like in the specification.
      */
-    parameter: IgnoredParameter;
+    parameter: UnsupportedParameter;
     /**
      * The data bytes as they were sent, so the message encodes back byte for byte.
      */
@@ -980,7 +981,7 @@ export type Any =
     | ScaleTuning
     | OctaveTuning
     | KeyTuning
-    | IgnoredParam;
+    | UnsupportedParam;
 
 /**
  * The messages {@link MIDIUtils.fromAnalyzedMessage} accepts: everything but the `Other` of an unknown RPN or NRPN.
@@ -1003,7 +1004,7 @@ export type UserDrumSetup = {
         /**
          * The MIDI note number within the user drum set.
          */
-        midiNote: number;
+        key: number;
         /**
          * The user drum set parameter name.
          */

@@ -88,7 +88,7 @@ describe("a message for", () => {
         expect(first).not.toBe(80);
         expect(levelsOf(synth)).toEqual([first, 80]);
         expect(analyzeSysEx(setLevel(1, 80))).toMatchObject([
-            { type: "User Drum Setup", drumSet: 1, midiNote: KEY, value: 80 }
+            { type: "User Drum Setup", drumSet: 1, key: KEY, value: 80 }
         ]);
     });
 

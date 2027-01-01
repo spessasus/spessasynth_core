@@ -14,8 +14,8 @@ import {
     XG_DRUM_PARAMETER_BY_ADDRESS,
     XG_PART_CONTROLLER_BY_ADDRESS,
     XG_PART_PARAMETER_BY_ADDRESS,
-    XG_IGNORED_PARAMETERS,
-    findXGIgnoredParameter
+    XG_UNSUPPORTED_PARAMETERS,
+    findXGUnsupportedParameter
 } from "../sysex_data";
 import { splitXGBulkDump } from "../xg_bulk_dump";
 import { sysExResetSystem } from "../state_tracker/system_rules";
@@ -24,7 +24,7 @@ import { unrecognized, readPartTables } from "./analyze_shared";
 import { readXGEffect } from "./xg_effect_layout";
 
 /**
- * Reads an XG parameter that the synthesizer has no sound for (see {@link XG_IGNORED_PARAMETERS}).
+ * Reads an XG parameter that the synthesizer has no sound for (see {@link XG_UNSUPPORTED_PARAMETERS}).
  * Returns undefined if the address isn't one, or the message is cut off before the last data byte.
  * @param syx The message, without F0.
  * @param port The port the message arrived on, part numbers count from its group.
@@ -36,14 +36,14 @@ function readXGIgnored(
     const a1 = syx[3];
     const a2 = syx[4];
     const a3 = syx[5];
-    const parameter = findXGIgnoredParameter(a1, a2, a3);
+    const parameter = findXGUnsupportedParameter(a1, a2, a3);
     if (parameter === undefined) return undefined;
-    const { kind, size } = XG_IGNORED_PARAMETERS[parameter];
+    const { kind, size } = XG_UNSUPPORTED_PARAMETERS[parameter];
     if (!hasDataBytes(syx, 6, size, false)) return undefined;
     const data = new Array<number>();
     for (let i = 6; i < 6 + size; i++) data.push(syx[i]);
     const base = {
-        type: "Ignored Param",
+        type: "Unsupported Param",
         system: "xg",
         parameter,
         data

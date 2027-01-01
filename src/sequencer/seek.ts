@@ -83,7 +83,7 @@ function flushesAllKept(event: MIDIMessage, result: TrackerResult) {
             for (const entry of result.analyzed)
                 if (
                     entry.type === "Other With Data" ||
-                    entry.type === "Ignored Param" ||
+                    entry.type === "Unsupported Param" ||
                     (isValueEntry(entry) && !("part" in entry))
                 )
                     return true;

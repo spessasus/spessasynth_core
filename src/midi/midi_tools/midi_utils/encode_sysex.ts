@@ -21,9 +21,9 @@ import {
     XG_REVERB_LAYOUT,
     XG_VARIATION_LAYOUT,
     XGDrumParamMap,
-    type IgnoredParameterAddress,
-    XG_IGNORED_PARAMETERS,
-    GS_IGNORED_PARAMETERS,
+    type UnsupportedParameterAddress,
+    XG_UNSUPPORTED_PARAMETERS,
+    GS_UNSUPPORTED_PARAMETERS,
     PITCH_OFFSET_FINE_ZERO_BYTE,
     PITCH_OFFSET_FINE_MIN_BYTE,
     PITCH_OFFSET_FINE_MAX_BYTE,
@@ -686,7 +686,7 @@ export function encodeSysEx(
         }
 
         case "User Drum Setup": {
-            const { drumSet, midiNote, parameter, value } = msg;
+            const { drumSet, key, parameter, value } = msg;
             if (parameter === "pitchFine") {
                 throw new Error(
                     "User Drum Setup pitchFine has no System Exclusive message."
@@ -713,7 +713,7 @@ export function encodeSysEx(
             return gs(
                 0x21,
                 (drumSet << 4) | GSUserDrumParamMap[parameter],
-                midiNote,
+                key,
                 [v]
             );
         }
@@ -764,12 +764,12 @@ export function encodeSysEx(
             );
         }
 
-        case "Ignored Param": {
-            const name = `Ignored Param ${msg.parameter}`;
-            const table: Record<string, IgnoredParameterAddress> =
+        case "Unsupported Param": {
+            const name = `Unsupported Param ${msg.parameter}`;
+            const table: Record<string, UnsupportedParameterAddress> =
                 msg.system === "gs"
-                    ? GS_IGNORED_PARAMETERS
-                    : XG_IGNORED_PARAMETERS;
+                    ? GS_UNSUPPORTED_PARAMETERS
+                    : XG_UNSUPPORTED_PARAMETERS;
             const entry = Object.hasOwn(table, msg.parameter)
                 ? table[msg.parameter]
                 : undefined;

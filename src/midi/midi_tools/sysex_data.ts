@@ -594,7 +594,7 @@ for (const parameter of PLAIN_PART_PARAMETERS) {
 }
 
 /**
- * Where a parameter that the synthesizer has no sound for sits, see {@link AnalyzedMessage.IgnoredParam}.
+ * Where a parameter that the synthesizer has no sound for sits, see {@link AnalyzedMessage.UnsupportedParam}.
  * The bytes the kind fills in are 0 in the address:
  * - `global`: none, the address is the whole address.
  * - `part`: the part number goes in the second byte.
@@ -607,7 +607,7 @@ for (const parameter of PLAIN_PART_PARAMETERS) {
  * - `gsPort`: GS only, it reaches the 16 parts of one device port. Block A (`40`) is the sender's port, block B (`50`)
  *   the other port of its pair, the second and third byte are the address.
  */
-export interface IgnoredParameterAddress {
+export interface UnsupportedParameterAddress {
     /**
      * Which address bytes the message fills in.
      */
@@ -630,13 +630,13 @@ export interface IgnoredParameterAddress {
     size: number;
 }
 
-const ignored = <K extends IgnoredParameterAddress["kind"]>(
+const unsupported = <K extends UnsupportedParameterAddress["kind"]>(
     kind: K,
     a1: number,
     a2: number,
     a3: number,
     size = 1
-): IgnoredParameterAddress & { kind: K } => ({
+): UnsupportedParameterAddress & { kind: K } => ({
     kind,
     address: [a1, a2, a3],
     size
@@ -648,188 +648,188 @@ const ignored = <K extends IgnoredParameterAddress["kind"]>(
  * with the block. The analyzer decodes them so a file keeps them, the synthesizer passes them by.
  * Bytes the spec marks as not used without a name aren't here.
  */
-export const XG_IGNORED_PARAMETERS = {
+export const XG_UNSUPPORTED_PARAMETERS = {
     // EFFECT 1, variation (02 01 xx)
-    mwVariationControlDepth: ignored("global", 0x02, 0x01, 0x5c),
-    bendVariationControlDepth: ignored("global", 0x02, 0x01, 0x5d),
-    catVariationControlDepth: ignored("global", 0x02, 0x01, 0x5e),
-    ac1VariationControlDepth: ignored("global", 0x02, 0x01, 0x5f),
-    ac2VariationControlDepth: ignored("global", 0x02, 0x01, 0x60),
+    mwVariationControlDepth: unsupported("global", 0x02, 0x01, 0x5c),
+    bendVariationControlDepth: unsupported("global", 0x02, 0x01, 0x5d),
+    catVariationControlDepth: unsupported("global", 0x02, 0x01, 0x5e),
+    ac1VariationControlDepth: unsupported("global", 0x02, 0x01, 0x5f),
+    ac2VariationControlDepth: unsupported("global", 0x02, 0x01, 0x60),
 
     // MULTI EQ (02 40 xx)
-    multiEQType: ignored("global", 0x02, 0x40, 0x00),
-    multiEQGain1: ignored("global", 0x02, 0x40, 0x01),
-    multiEQFrequency1: ignored("global", 0x02, 0x40, 0x02),
-    multiEQQ1: ignored("global", 0x02, 0x40, 0x03),
-    multiEQShape1: ignored("global", 0x02, 0x40, 0x04),
-    multiEQGain2: ignored("global", 0x02, 0x40, 0x05),
-    multiEQFrequency2: ignored("global", 0x02, 0x40, 0x06),
-    multiEQQ2: ignored("global", 0x02, 0x40, 0x07),
-    multiEQGain3: ignored("global", 0x02, 0x40, 0x09),
-    multiEQFrequency3: ignored("global", 0x02, 0x40, 0x0a),
-    multiEQQ3: ignored("global", 0x02, 0x40, 0x0b),
-    multiEQGain4: ignored("global", 0x02, 0x40, 0x0d),
-    multiEQFrequency4: ignored("global", 0x02, 0x40, 0x0e),
-    multiEQQ4: ignored("global", 0x02, 0x40, 0x0f),
-    multiEQGain5: ignored("global", 0x02, 0x40, 0x11),
-    multiEQFrequency5: ignored("global", 0x02, 0x40, 0x12),
-    multiEQQ5: ignored("global", 0x02, 0x40, 0x13),
-    multiEQShape5: ignored("global", 0x02, 0x40, 0x14),
+    multiEQType: unsupported("global", 0x02, 0x40, 0x00),
+    multiEQGain1: unsupported("global", 0x02, 0x40, 0x01),
+    multiEQFrequency1: unsupported("global", 0x02, 0x40, 0x02),
+    multiEQQ1: unsupported("global", 0x02, 0x40, 0x03),
+    multiEQShape1: unsupported("global", 0x02, 0x40, 0x04),
+    multiEQGain2: unsupported("global", 0x02, 0x40, 0x05),
+    multiEQFrequency2: unsupported("global", 0x02, 0x40, 0x06),
+    multiEQQ2: unsupported("global", 0x02, 0x40, 0x07),
+    multiEQGain3: unsupported("global", 0x02, 0x40, 0x09),
+    multiEQFrequency3: unsupported("global", 0x02, 0x40, 0x0a),
+    multiEQQ3: unsupported("global", 0x02, 0x40, 0x0b),
+    multiEQGain4: unsupported("global", 0x02, 0x40, 0x0d),
+    multiEQFrequency4: unsupported("global", 0x02, 0x40, 0x0e),
+    multiEQQ4: unsupported("global", 0x02, 0x40, 0x0f),
+    multiEQGain5: unsupported("global", 0x02, 0x40, 0x11),
+    multiEQFrequency5: unsupported("global", 0x02, 0x40, 0x12),
+    multiEQQ5: unsupported("global", 0x02, 0x40, 0x13),
+    multiEQShape5: unsupported("global", 0x02, 0x40, 0x14),
 
     // EFFECT 2, insertion n (03 nn xx)
-    mwInsertionControlDepth: ignored("insertion", 0x03, 0, 0x0d),
-    bendInsertionControlDepth: ignored("insertion", 0x03, 0, 0x0e),
-    catInsertionControlDepth: ignored("insertion", 0x03, 0, 0x0f),
-    ac1InsertionControlDepth: ignored("insertion", 0x03, 0, 0x10),
-    ac2InsertionControlDepth: ignored("insertion", 0x03, 0, 0x11),
+    mwInsertionControlDepth: unsupported("insertion", 0x03, 0, 0x0d),
+    bendInsertionControlDepth: unsupported("insertion", 0x03, 0, 0x0e),
+    catInsertionControlDepth: unsupported("insertion", 0x03, 0, 0x0f),
+    ac1InsertionControlDepth: unsupported("insertion", 0x03, 0, 0x10),
+    ac2InsertionControlDepth: unsupported("insertion", 0x03, 0, 0x11),
 
     // MULTI PART (08 nn xx)
-    elementReserve: ignored("part", 0x08, 0, 0x00),
+    elementReserve: unsupported("part", 0x08, 0, 0x00),
     // Two nibbles
-    detune: ignored("part", 0x08, 0, 0x09, 2),
-    noteLimitLow: ignored("part", 0x08, 0, 0x0f),
-    noteLimitHigh: ignored("part", 0x08, 0, 0x10),
-    rcvPitchBend: ignored("part", 0x08, 0, 0x30),
-    rcvChannelAfterTouch: ignored("part", 0x08, 0, 0x31),
-    rcvProgramChange: ignored("part", 0x08, 0, 0x32),
-    rcvControlChange: ignored("part", 0x08, 0, 0x33),
-    rcvPolyAfterTouch: ignored("part", 0x08, 0, 0x34),
-    rcvNoteMessage: ignored("part", 0x08, 0, 0x35),
-    rcvRPN: ignored("part", 0x08, 0, 0x36),
-    rcvNRPN: ignored("part", 0x08, 0, 0x37),
-    rcvModulation: ignored("part", 0x08, 0, 0x38),
-    rcvVolume: ignored("part", 0x08, 0, 0x39),
-    rcvPan: ignored("part", 0x08, 0, 0x3a),
-    rcvExpression: ignored("part", 0x08, 0, 0x3b),
-    rcvHold1: ignored("part", 0x08, 0, 0x3c),
-    rcvPortamento: ignored("part", 0x08, 0, 0x3d),
-    rcvSostenuto: ignored("part", 0x08, 0, 0x3e),
-    rcvSoftPedal: ignored("part", 0x08, 0, 0x3f),
-    rcvBankSelect: ignored("part", 0x08, 0, 0x40),
-    pitchEGInitialLevel: ignored("part", 0x08, 0, 0x69),
-    pitchEGAttackTime: ignored("part", 0x08, 0, 0x6a),
-    pitchEGReleaseLevel: ignored("part", 0x08, 0, 0x6b),
-    pitchEGReleaseTime: ignored("part", 0x08, 0, 0x6c),
-    velocityLimitLow: ignored("part", 0x08, 0, 0x6d),
-    velocityLimitHigh: ignored("part", 0x08, 0, 0x6e),
-    bendPitchLowControl: ignored("part", 0x08, 0, 0x70),
-    filterEGDepth: ignored("part", 0x08, 0, 0x71),
-    partEQBass: ignored("part", 0x08, 0, 0x72),
-    partEQTreble: ignored("part", 0x08, 0, 0x73),
-    partEQMidBass: ignored("part", 0x08, 0, 0x74),
-    partEQMidTreble: ignored("part", 0x08, 0, 0x75),
-    partEQBassFrequency: ignored("part", 0x08, 0, 0x76),
-    partEQTrebleFrequency: ignored("part", 0x08, 0, 0x77),
-    partEQMidBassFrequency: ignored("part", 0x08, 0, 0x78),
-    partEQMidTrebleFrequency: ignored("part", 0x08, 0, 0x79),
-    partEQBassQ: ignored("part", 0x08, 0, 0x7a),
-    partEQTrebleQ: ignored("part", 0x08, 0, 0x7b),
-    partEQMidBassQ: ignored("part", 0x08, 0, 0x7c),
-    partEQMidTrebleQ: ignored("part", 0x08, 0, 0x7d),
-    partEQBassShape: ignored("part", 0x08, 0, 0x7e),
-    partEQTrebleShape: ignored("part", 0x08, 0, 0x7f),
+    detune: unsupported("part", 0x08, 0, 0x09, 2),
+    noteLimitLow: unsupported("part", 0x08, 0, 0x0f),
+    noteLimitHigh: unsupported("part", 0x08, 0, 0x10),
+    rcvPitchBend: unsupported("part", 0x08, 0, 0x30),
+    rcvChannelAfterTouch: unsupported("part", 0x08, 0, 0x31),
+    rcvProgramChange: unsupported("part", 0x08, 0, 0x32),
+    rcvControlChange: unsupported("part", 0x08, 0, 0x33),
+    rcvPolyAfterTouch: unsupported("part", 0x08, 0, 0x34),
+    rcvNoteMessage: unsupported("part", 0x08, 0, 0x35),
+    rcvRPN: unsupported("part", 0x08, 0, 0x36),
+    rcvNRPN: unsupported("part", 0x08, 0, 0x37),
+    rcvModulation: unsupported("part", 0x08, 0, 0x38),
+    rcvVolume: unsupported("part", 0x08, 0, 0x39),
+    rcvPan: unsupported("part", 0x08, 0, 0x3a),
+    rcvExpression: unsupported("part", 0x08, 0, 0x3b),
+    rcvHold1: unsupported("part", 0x08, 0, 0x3c),
+    rcvPortamento: unsupported("part", 0x08, 0, 0x3d),
+    rcvSostenuto: unsupported("part", 0x08, 0, 0x3e),
+    rcvSoftPedal: unsupported("part", 0x08, 0, 0x3f),
+    rcvBankSelect: unsupported("part", 0x08, 0, 0x40),
+    pitchEGInitialLevel: unsupported("part", 0x08, 0, 0x69),
+    pitchEGAttackTime: unsupported("part", 0x08, 0, 0x6a),
+    pitchEGReleaseLevel: unsupported("part", 0x08, 0, 0x6b),
+    pitchEGReleaseTime: unsupported("part", 0x08, 0, 0x6c),
+    velocityLimitLow: unsupported("part", 0x08, 0, 0x6d),
+    velocityLimitHigh: unsupported("part", 0x08, 0, 0x6e),
+    bendPitchLowControl: unsupported("part", 0x08, 0, 0x70),
+    filterEGDepth: unsupported("part", 0x08, 0, 0x71),
+    partEQBass: unsupported("part", 0x08, 0, 0x72),
+    partEQTreble: unsupported("part", 0x08, 0, 0x73),
+    partEQMidBass: unsupported("part", 0x08, 0, 0x74),
+    partEQMidTreble: unsupported("part", 0x08, 0, 0x75),
+    partEQBassFrequency: unsupported("part", 0x08, 0, 0x76),
+    partEQTrebleFrequency: unsupported("part", 0x08, 0, 0x77),
+    partEQMidBassFrequency: unsupported("part", 0x08, 0, 0x78),
+    partEQMidTrebleFrequency: unsupported("part", 0x08, 0, 0x79),
+    partEQBassQ: unsupported("part", 0x08, 0, 0x7a),
+    partEQTrebleQ: unsupported("part", 0x08, 0, 0x7b),
+    partEQMidBassQ: unsupported("part", 0x08, 0, 0x7c),
+    partEQMidTrebleQ: unsupported("part", 0x08, 0, 0x7d),
+    partEQBassShape: unsupported("part", 0x08, 0, 0x7e),
+    partEQTrebleShape: unsupported("part", 0x08, 0, 0x7f),
 
     // MULTI PART for VL (09 nn xx)
-    noteAssign: ignored("part", 0x09, 0, 0x00),
-    noteFilter: ignored("part", 0x09, 0, 0x02),
-    pressureControlNumber: ignored("part", 0x09, 0, 0x03),
-    pressureControlDepth: ignored("part", 0x09, 0, 0x04),
-    embouchureControlNumber: ignored("part", 0x09, 0, 0x05),
-    embouchureControlDepth: ignored("part", 0x09, 0, 0x06),
-    tonguingControlNumber: ignored("part", 0x09, 0, 0x07),
-    tonguingControlDepth: ignored("part", 0x09, 0, 0x08),
-    screamControlNumber: ignored("part", 0x09, 0, 0x09),
-    screamControlDepth: ignored("part", 0x09, 0, 0x0a),
-    breathControlNumber: ignored("part", 0x09, 0, 0x0b),
-    breathControlDepth: ignored("part", 0x09, 0, 0x0c),
-    growlControlNumber: ignored("part", 0x09, 0, 0x0d),
-    growlControlDepth: ignored("part", 0x09, 0, 0x0e),
-    throatFormantControlNumber: ignored("part", 0x09, 0, 0x0f),
-    throatFormantControlDepth: ignored("part", 0x09, 0, 0x10),
-    harmonicEnhancerControlNumber: ignored("part", 0x09, 0, 0x11),
-    harmonicEnhancerControlDepth: ignored("part", 0x09, 0, 0x12),
-    dampingControlNumber: ignored("part", 0x09, 0, 0x13),
-    dampingControlDepth: ignored("part", 0x09, 0, 0x14),
-    absorptionControlNumber: ignored("part", 0x09, 0, 0x15),
-    absorptionControlDepth: ignored("part", 0x09, 0, 0x16),
+    noteAssign: unsupported("part", 0x09, 0, 0x00),
+    noteFilter: unsupported("part", 0x09, 0, 0x02),
+    pressureControlNumber: unsupported("part", 0x09, 0, 0x03),
+    pressureControlDepth: unsupported("part", 0x09, 0, 0x04),
+    embouchureControlNumber: unsupported("part", 0x09, 0, 0x05),
+    embouchureControlDepth: unsupported("part", 0x09, 0, 0x06),
+    tonguingControlNumber: unsupported("part", 0x09, 0, 0x07),
+    tonguingControlDepth: unsupported("part", 0x09, 0, 0x08),
+    screamControlNumber: unsupported("part", 0x09, 0, 0x09),
+    screamControlDepth: unsupported("part", 0x09, 0, 0x0a),
+    breathControlNumber: unsupported("part", 0x09, 0, 0x0b),
+    breathControlDepth: unsupported("part", 0x09, 0, 0x0c),
+    growlControlNumber: unsupported("part", 0x09, 0, 0x0d),
+    growlControlDepth: unsupported("part", 0x09, 0, 0x0e),
+    throatFormantControlNumber: unsupported("part", 0x09, 0, 0x0f),
+    throatFormantControlDepth: unsupported("part", 0x09, 0, 0x10),
+    harmonicEnhancerControlNumber: unsupported("part", 0x09, 0, 0x11),
+    harmonicEnhancerControlDepth: unsupported("part", 0x09, 0, 0x12),
+    dampingControlNumber: unsupported("part", 0x09, 0, 0x13),
+    dampingControlDepth: unsupported("part", 0x09, 0, 0x14),
+    absorptionControlNumber: unsupported("part", 0x09, 0, 0x15),
+    absorptionControlDepth: unsupported("part", 0x09, 0, 0x16),
 
     // MULTI PART additional (0A nn xx)
-    partOutputSelect: ignored("part", 0x0a, 0, 0x10),
-    partHighPassFilterCutoff: ignored("part", 0x0a, 0, 0x20),
-    partHighPassFilterResonance: ignored("part", 0x0a, 0, 0x21),
-    mwHPFControlDepth: ignored("part", 0x0a, 0, 0x22),
-    bendHPFControlDepth: ignored("part", 0x0a, 0, 0x23),
-    catHPFControlDepth: ignored("part", 0x0a, 0, 0x24),
-    patHPFControlDepth: ignored("part", 0x0a, 0, 0x25),
-    ac1HPFControlDepth: ignored("part", 0x0a, 0, 0x26),
-    ac2HPFControlDepth: ignored("part", 0x0a, 0, 0x27),
+    partOutputSelect: unsupported("part", 0x0a, 0, 0x10),
+    partHighPassFilterCutoff: unsupported("part", 0x0a, 0, 0x20),
+    partHighPassFilterResonance: unsupported("part", 0x0a, 0, 0x21),
+    mwHPFControlDepth: unsupported("part", 0x0a, 0, 0x22),
+    bendHPFControlDepth: unsupported("part", 0x0a, 0, 0x23),
+    catHPFControlDepth: unsupported("part", 0x0a, 0, 0x24),
+    patHPFControlDepth: unsupported("part", 0x0a, 0, 0x25),
+    ac1HPFControlDepth: unsupported("part", 0x0a, 0, 0x26),
+    ac2HPFControlDepth: unsupported("part", 0x0a, 0, 0x27),
 
     // A/D PART (10 nn xx)
-    adInputGain: ignored("adPart", 0x10, 0, 0x00),
-    adBankSelectMSB: ignored("adPart", 0x10, 0, 0x01),
-    adBankSelectLSB: ignored("adPart", 0x10, 0, 0x02),
-    adProgramNumber: ignored("adPart", 0x10, 0, 0x03),
-    adRcvChannel: ignored("adPart", 0x10, 0, 0x04),
-    adVolume: ignored("adPart", 0x10, 0, 0x0b),
-    adPan: ignored("adPart", 0x10, 0, 0x0e),
-    adDryLevel: ignored("adPart", 0x10, 0, 0x11),
-    adChorusSend: ignored("adPart", 0x10, 0, 0x12),
-    adReverbSend: ignored("adPart", 0x10, 0, 0x13),
-    adVariationSend: ignored("adPart", 0x10, 0, 0x14),
-    adRcvProgramChange: ignored("adPart", 0x10, 0, 0x32),
-    adRcvControlChange: ignored("adPart", 0x10, 0, 0x33),
-    adRcvVolume: ignored("adPart", 0x10, 0, 0x39),
-    adRcvPan: ignored("adPart", 0x10, 0, 0x3a),
-    adRcvExpression: ignored("adPart", 0x10, 0, 0x3b),
-    adRcvBankSelect: ignored("adPart", 0x10, 0, 0x40),
-    adAC1ControllerNumber: ignored("adPart", 0x10, 0, 0x59),
-    adAC2ControllerNumber: ignored("adPart", 0x10, 0, 0x60),
+    adInputGain: unsupported("adPart", 0x10, 0, 0x00),
+    adBankSelectMSB: unsupported("adPart", 0x10, 0, 0x01),
+    adBankSelectLSB: unsupported("adPart", 0x10, 0, 0x02),
+    adProgramNumber: unsupported("adPart", 0x10, 0, 0x03),
+    adRcvChannel: unsupported("adPart", 0x10, 0, 0x04),
+    adVolume: unsupported("adPart", 0x10, 0, 0x0b),
+    adPan: unsupported("adPart", 0x10, 0, 0x0e),
+    adDryLevel: unsupported("adPart", 0x10, 0, 0x11),
+    adChorusSend: unsupported("adPart", 0x10, 0, 0x12),
+    adReverbSend: unsupported("adPart", 0x10, 0, 0x13),
+    adVariationSend: unsupported("adPart", 0x10, 0, 0x14),
+    adRcvProgramChange: unsupported("adPart", 0x10, 0, 0x32),
+    adRcvControlChange: unsupported("adPart", 0x10, 0, 0x33),
+    adRcvVolume: unsupported("adPart", 0x10, 0, 0x39),
+    adRcvPan: unsupported("adPart", 0x10, 0, 0x3a),
+    adRcvExpression: unsupported("adPart", 0x10, 0, 0x3b),
+    adRcvBankSelect: unsupported("adPart", 0x10, 0, 0x40),
+    adAC1ControllerNumber: unsupported("adPart", 0x10, 0, 0x59),
+    adAC2ControllerNumber: unsupported("adPart", 0x10, 0, 0x60),
 
     // A/D SYSTEM (11 00 00)
-    adMonoStereoMode: ignored("global", 0x11, 0x00, 0x00),
+    adMonoStereoMode: unsupported("global", 0x11, 0x00, 0x00),
 
     // DRUM SETUP n, note rr (3n rr xx)
-    drumKeyAssign: ignored("drum", 0x30, 0, 0x08),
-    drumFilterCutoff: ignored("drum", 0x30, 0, 0x0b),
-    drumFilterResonance: ignored("drum", 0x30, 0, 0x0c),
-    drumEGAttack: ignored("drum", 0x30, 0, 0x0d),
-    drumEGDecay1: ignored("drum", 0x30, 0, 0x0e),
-    drumEGDecay2: ignored("drum", 0x30, 0, 0x0f),
-    drumEQBass: ignored("drum", 0x30, 0, 0x20),
-    drumEQTreble: ignored("drum", 0x30, 0, 0x21),
-    drumEQMidBass: ignored("drum", 0x30, 0, 0x22),
-    drumEQMidTreble: ignored("drum", 0x30, 0, 0x23),
-    drumEQBassFrequency: ignored("drum", 0x30, 0, 0x24),
-    drumEQTrebleFrequency: ignored("drum", 0x30, 0, 0x25),
-    drumEQMidBassFrequency: ignored("drum", 0x30, 0, 0x26),
-    drumEQMidTrebleFrequency: ignored("drum", 0x30, 0, 0x27),
-    drumEQBassQ: ignored("drum", 0x30, 0, 0x28),
-    drumEQTrebleQ: ignored("drum", 0x30, 0, 0x29),
-    drumEQMidBassQ: ignored("drum", 0x30, 0, 0x2a),
-    drumEQMidTrebleQ: ignored("drum", 0x30, 0, 0x2b),
-    drumEQBassShape: ignored("drum", 0x30, 0, 0x2c),
-    drumEQTrebleShape: ignored("drum", 0x30, 0, 0x2d),
-    drumOutputSelect: ignored("drum", 0x30, 0, 0x40),
-    drumHighPassFilterCutoff: ignored("drum", 0x30, 0, 0x50),
-    drumHighPassFilterResonance: ignored("drum", 0x30, 0, 0x51),
-    drumVelocityPitchSense: ignored("drum", 0x30, 0, 0x60),
-    drumVelocityLPFCutoffSense: ignored("drum", 0x30, 0, 0x61),
+    drumKeyAssign: unsupported("drum", 0x30, 0, 0x08),
+    drumFilterCutoff: unsupported("drum", 0x30, 0, 0x0b),
+    drumFilterResonance: unsupported("drum", 0x30, 0, 0x0c),
+    drumEGAttack: unsupported("drum", 0x30, 0, 0x0d),
+    drumEGDecay1: unsupported("drum", 0x30, 0, 0x0e),
+    drumEGDecay2: unsupported("drum", 0x30, 0, 0x0f),
+    drumEQBass: unsupported("drum", 0x30, 0, 0x20),
+    drumEQTreble: unsupported("drum", 0x30, 0, 0x21),
+    drumEQMidBass: unsupported("drum", 0x30, 0, 0x22),
+    drumEQMidTreble: unsupported("drum", 0x30, 0, 0x23),
+    drumEQBassFrequency: unsupported("drum", 0x30, 0, 0x24),
+    drumEQTrebleFrequency: unsupported("drum", 0x30, 0, 0x25),
+    drumEQMidBassFrequency: unsupported("drum", 0x30, 0, 0x26),
+    drumEQMidTrebleFrequency: unsupported("drum", 0x30, 0, 0x27),
+    drumEQBassQ: unsupported("drum", 0x30, 0, 0x28),
+    drumEQTrebleQ: unsupported("drum", 0x30, 0, 0x29),
+    drumEQMidBassQ: unsupported("drum", 0x30, 0, 0x2a),
+    drumEQMidTrebleQ: unsupported("drum", 0x30, 0, 0x2b),
+    drumEQBassShape: unsupported("drum", 0x30, 0, 0x2c),
+    drumEQTrebleShape: unsupported("drum", 0x30, 0, 0x2d),
+    drumOutputSelect: unsupported("drum", 0x30, 0, 0x40),
+    drumHighPassFilterCutoff: unsupported("drum", 0x30, 0, 0x50),
+    drumHighPassFilterResonance: unsupported("drum", 0x30, 0, 0x51),
+    drumVelocityPitchSense: unsupported("drum", 0x30, 0, 0x60),
+    drumVelocityLPFCutoffSense: unsupported("drum", 0x30, 0, 0x61),
     // Bank select MSB, LSB, program and note of the source drum kit
-    drumSourceDrumKit: ignored("drum", 0x30, 0, 0x70, 4),
+    drumSourceDrumKit: unsupported("drum", 0x30, 0, 0x70, 4),
 
     // PLUGIN BOARD, board type tt, serial number nn (70 tt nn)
-    pluginBoardPartAssign: ignored("pluginBoard", 0x70, 0, 0)
+    pluginBoardPartAssign: unsupported("pluginBoard", 0x70, 0, 0)
 } as const satisfies Record<
-    AnalyzedMessage.XGIgnoredParameter,
-    IgnoredParameterAddress
+    AnalyzedMessage.XGUnsupportedParameter,
+    UnsupportedParameterAddress
 >;
 
 /**
- * The address bytes each kind of {@link IgnoredParameterAddress} keeps from a message, as a mask of the three
+ * The address bytes each kind of {@link UnsupportedParameterAddress} keeps from a message, as a mask of the three
  * address bytes packed into one number. The rest are the bytes the kind fills in.
  */
-const IGNORED_ADDRESS_MASKS: Record<
-    Exclude<IgnoredParameterAddress["kind"], "gsPart" | "gsPort">,
+const UNSUPPORTED_ADDRESS_MASKS: Record<
+    Exclude<UnsupportedParameterAddress["kind"], "gsPart" | "gsPort">,
     number
 > = {
     global: 0x7f_7f_7f,
@@ -840,33 +840,36 @@ const IGNORED_ADDRESS_MASKS: Record<
     pluginBoard: 0x7f_00_00
 };
 
-const IGNORED_MASKS = [...new Set(Object.values(IGNORED_ADDRESS_MASKS))];
+const UNSUPPORTED_MASKS = [
+    ...new Set(Object.values(UNSUPPORTED_ADDRESS_MASKS))
+];
 
-const XG_IGNORED_BY_ADDRESS = new Map<
+const XG_UNSUPPORTED_BY_ADDRESS = new Map<
     number,
-    keyof typeof XG_IGNORED_PARAMETERS
+    keyof typeof XG_UNSUPPORTED_PARAMETERS
 >();
-for (const name in XG_IGNORED_PARAMETERS) {
-    const parameter = name as AnalyzedMessage.XGIgnoredParameter;
-    const [a1, a2, a3] = XG_IGNORED_PARAMETERS[parameter].address;
-    XG_IGNORED_BY_ADDRESS.set((a1 << 16) | (a2 << 8) | a3, parameter);
+for (const name in XG_UNSUPPORTED_PARAMETERS) {
+    const parameter = name as AnalyzedMessage.XGUnsupportedParameter;
+    const [a1, a2, a3] = XG_UNSUPPORTED_PARAMETERS[parameter].address;
+    XG_UNSUPPORTED_BY_ADDRESS.set((a1 << 16) | (a2 << 8) | a3, parameter);
 }
 
 /**
- * Finds the XG parameter without sound at an address, see {@link XG_IGNORED_PARAMETERS}.
+ * Finds the XG parameter without sound at an address, see {@link XG_UNSUPPORTED_PARAMETERS}.
  * @param a1 The first address byte.
  * @param a2 The second address byte.
  * @param a3 The third address byte.
  * @returns The parameter, or undefined if the address isn't one.
  */
-export function findXGIgnoredParameter(a1: number, a2: number, a3: number) {
+export function findXGUnsupportedParameter(a1: number, a2: number, a3: number) {
     const packed = (a1 << 16) | (a2 << 8) | a3;
-    for (const mask of IGNORED_MASKS) {
-        const parameter = XG_IGNORED_BY_ADDRESS.get(packed & mask);
+    for (const mask of UNSUPPORTED_MASKS) {
+        const parameter = XG_UNSUPPORTED_BY_ADDRESS.get(packed & mask);
         if (
             parameter !== undefined &&
-            IGNORED_ADDRESS_MASKS[XG_IGNORED_PARAMETERS[parameter].kind] ===
-                mask
+            UNSUPPORTED_ADDRESS_MASKS[
+                XG_UNSUPPORTED_PARAMETERS[parameter].kind
+            ] === mask
         )
             return parameter;
     }
@@ -879,67 +882,67 @@ export function findXGIgnoredParameter(a1: number, a2: number, a3: number) {
  * keeps them, the synthesizer passes them by. Block B (`50`) has the same parameters for the other port of the pair.
  * The receive switches (Rx. BANK SELECT too) are only decoded, the synthesizer ignores them.
  */
-export const GS_IGNORED_PARAMETERS = {
+export const GS_UNSUPPORTED_PARAMETERS = {
     // PARTIAL RESERVE, one byte for each of the 16 parts
-    partialReserve: ignored("gsPort", 0x40, 0x01, 0x10, 16),
+    partialReserve: unsupported("gsPort", 0x40, 0x01, 0x10, 16),
     // REVERB SEND LEVEL TO CHORUS, only the SC-55 manual lists it
-    reverbSendToChorus: ignored("gsPort", 0x40, 0x01, 0x36),
+    reverbSendToChorus: unsupported("gsPort", 0x40, 0x01, 0x36),
 
     // PATCH PART (40 1x xx), the receive switches
-    rxPitchBend: ignored("gsPart", 0x40, 0x10, 0x03),
-    rxChannelPressure: ignored("gsPart", 0x40, 0x10, 0x04),
-    rxProgramChange: ignored("gsPart", 0x40, 0x10, 0x05),
-    rxControlChange: ignored("gsPart", 0x40, 0x10, 0x06),
-    rxPolyPressure: ignored("gsPart", 0x40, 0x10, 0x07),
-    rxNoteMessage: ignored("gsPart", 0x40, 0x10, 0x08),
-    rxRPN: ignored("gsPart", 0x40, 0x10, 0x09),
-    rxNRPN: ignored("gsPart", 0x40, 0x10, 0x0a),
-    rxModulation: ignored("gsPart", 0x40, 0x10, 0x0b),
-    rxVolume: ignored("gsPart", 0x40, 0x10, 0x0c),
-    rxPanpot: ignored("gsPart", 0x40, 0x10, 0x0d),
-    rxExpression: ignored("gsPart", 0x40, 0x10, 0x0e),
-    rxHold1: ignored("gsPart", 0x40, 0x10, 0x0f),
-    rxPortamento: ignored("gsPart", 0x40, 0x10, 0x10),
-    rxSostenuto: ignored("gsPart", 0x40, 0x10, 0x11),
-    rxSoft: ignored("gsPart", 0x40, 0x10, 0x12),
-    keyboardRangeLow: ignored("gsPart", 0x40, 0x10, 0x1d),
-    keyboardRangeHigh: ignored("gsPart", 0x40, 0x10, 0x1e),
-    rxBankSelect: ignored("gsPart", 0x40, 0x10, 0x23),
-    rxBankSelectLSB: ignored("gsPart", 0x40, 0x10, 0x24),
+    rxPitchBend: unsupported("gsPart", 0x40, 0x10, 0x03),
+    rxChannelPressure: unsupported("gsPart", 0x40, 0x10, 0x04),
+    rxProgramChange: unsupported("gsPart", 0x40, 0x10, 0x05),
+    rxControlChange: unsupported("gsPart", 0x40, 0x10, 0x06),
+    rxPolyPressure: unsupported("gsPart", 0x40, 0x10, 0x07),
+    rxNoteMessage: unsupported("gsPart", 0x40, 0x10, 0x08),
+    rxRPN: unsupported("gsPart", 0x40, 0x10, 0x09),
+    rxNRPN: unsupported("gsPart", 0x40, 0x10, 0x0a),
+    rxModulation: unsupported("gsPart", 0x40, 0x10, 0x0b),
+    rxVolume: unsupported("gsPart", 0x40, 0x10, 0x0c),
+    rxPanpot: unsupported("gsPart", 0x40, 0x10, 0x0d),
+    rxExpression: unsupported("gsPart", 0x40, 0x10, 0x0e),
+    rxHold1: unsupported("gsPart", 0x40, 0x10, 0x0f),
+    rxPortamento: unsupported("gsPart", 0x40, 0x10, 0x10),
+    rxSostenuto: unsupported("gsPart", 0x40, 0x10, 0x11),
+    rxSoft: unsupported("gsPart", 0x40, 0x10, 0x12),
+    keyboardRangeLow: unsupported("gsPart", 0x40, 0x10, 0x1d),
+    keyboardRangeHigh: unsupported("gsPart", 0x40, 0x10, 0x1e),
+    rxBankSelect: unsupported("gsPart", 0x40, 0x10, 0x23),
+    rxBankSelectLSB: unsupported("gsPart", 0x40, 0x10, 0x24),
 
     // PATCH PART (40 4x xx)
-    outputAssign: ignored("gsPart", 0x40, 0x40, 0x21)
+    outputAssign: unsupported("gsPart", 0x40, 0x40, 0x21)
 } as const satisfies Record<
-    AnalyzedMessage.GSIgnoredParameter,
-    IgnoredParameterAddress
+    AnalyzedMessage.GSUnsupportedParameter,
+    UnsupportedParameterAddress
 >;
 
-const GS_IGNORED_GLOBAL_BY_ADDRESS = new Map<
+const GS_UNSUPPORTED_GLOBAL_BY_ADDRESS = new Map<
     number,
-    keyof typeof GS_IGNORED_PARAMETERS
+    keyof typeof GS_UNSUPPORTED_PARAMETERS
 >();
-const GS_IGNORED_PART_BY_ADDRESS = new Map<
+const GS_UNSUPPORTED_PART_BY_ADDRESS = new Map<
     number,
-    keyof typeof GS_IGNORED_PARAMETERS
+    keyof typeof GS_UNSUPPORTED_PARAMETERS
 >();
-for (const name in GS_IGNORED_PARAMETERS) {
-    const parameter = name as AnalyzedMessage.GSIgnoredParameter;
-    const { kind, address } = GS_IGNORED_PARAMETERS[parameter];
+for (const name in GS_UNSUPPORTED_PARAMETERS) {
+    const parameter = name as AnalyzedMessage.GSUnsupportedParameter;
+    const { kind, address } = GS_UNSUPPORTED_PARAMETERS[parameter];
     (kind === "gsPart"
-        ? GS_IGNORED_PART_BY_ADDRESS
-        : GS_IGNORED_GLOBAL_BY_ADDRESS
+        ? GS_UNSUPPORTED_PART_BY_ADDRESS
+        : GS_UNSUPPORTED_GLOBAL_BY_ADDRESS
     ).set((address[1] << 8) | address[2], parameter);
 }
 
 /**
- * Finds the GS parameter without sound at an address, see {@link GS_IGNORED_PARAMETERS}.
+ * Finds the GS parameter without sound at an address, see {@link GS_UNSUPPORTED_PARAMETERS}.
  * @param a2 The second address byte, for a part parameter its low nibble is the part and is ignored.
  * @param a3 The third address byte.
  * @returns The parameter, or undefined if the address isn't one.
  */
-export function findGSIgnoredParameter(a2: number, a3: number) {
+export function findGSUnsupportedParameter(a2: number, a3: number) {
     return (
-        GS_IGNORED_GLOBAL_BY_ADDRESS.get((a2 << 8) | a3) ??
-        GS_IGNORED_PART_BY_ADDRESS.get(((a2 & 0xf0) << 8) | a3)
+        GS_UNSUPPORTED_GLOBAL_BY_ADDRESS.get((a2 << 8) | a3) ??
+        GS_UNSUPPORTED_PART_BY_ADDRESS.get(((a2 & 0xf0) << 8) | a3)
     );
 }

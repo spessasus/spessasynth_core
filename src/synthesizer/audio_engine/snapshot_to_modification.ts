@@ -11,7 +11,10 @@ import type {
     UserDrumModification
 } from "../../midi/midi_tools/midi_editor/types";
 import { SpessaLog } from "../../utils/loggin";
-import { BLOCKED_CONTROLLERS } from "../../midi/midi_tools/midi_editor/blocked_controllers";
+import {
+    BLOCKED_CONTROLLERS,
+    type LockableController
+} from "../../midi/midi_tools/midi_editor/blocked_controllers";
 import { CONTROLLER_TABLE_SIZE } from "../../midi/midi_constants";
 import * as DrumParameterUtils from "../../midi/drum_parameter_utils";
 import * as BankSelectHacks from "../../midi/bank_select_hacks";
@@ -99,7 +102,7 @@ export function snapshotToModification(
             }
         }
 
-        const controllers = new Map<MIDIController, number>();
+        const controllers = new Map<LockableController, number>();
         const refused = new Array<number>();
         for (let ccNumber = 0; ccNumber < CONTROLLER_TABLE_SIZE; ccNumber++) {
             if (!channelSnapshot.lockedControllers[ccNumber]) continue;
@@ -108,14 +111,10 @@ export function snapshotToModification(
                 continue;
             }
             const targetValue = channelSnapshot.midiControllers[ccNumber] >> 7; // Channel controllers are stored as 14 bit values
-            controllers.set(ccNumber as MIDIController, targetValue);
+            controllers.set(ccNumber as LockableController, targetValue);
         }
 
-        const midiParams = {} as {
-            [P in keyof ChannelMIDIParameter]?: ClearableParameter<
-                ChannelMIDIParameter[P]
-            >;
-        };
+        const midiParams: NonNullable<ChannelModification["midiParams"]> = {};
 
         for (const [parameter, value] of Object.entries(
             channelSnapshot.midiParameters

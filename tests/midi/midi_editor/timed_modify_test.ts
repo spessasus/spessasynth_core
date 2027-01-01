@@ -771,7 +771,7 @@ function setupOf(midi: BasicMIDI) {
         for (const syx of MIDIUtils.analyzeSysEx(e.data)) {
             const what =
                 syx.type === "User Drum Setup"
-                    ? `set ${syx.drumSet} key ${syx.midiNote} ${syx.parameter}`
+                    ? `set ${syx.drumSet} key ${syx.key} ${syx.parameter}`
                     : "parameter" in syx
                       ? `${syx.type} ${syx.parameter}`
                       : syx.type;
@@ -879,7 +879,7 @@ test("a User Drum Set changes at its tick, and the file's own change after it is
             {
                 type: "User Drum Setup",
                 drumSet: 0,
-                midiNote: 38,
+                key: 38,
                 parameter: "level",
                 value: 99
             },
@@ -2618,7 +2618,7 @@ describe("a locked drum kit keeps the file's own drum edits before the first not
                 {
                     type: "User Drum Setup",
                     drumSet: 0,
-                    midiNote: 40,
+                    key: 40,
                     parameter: "level",
                     value: 20
                 },

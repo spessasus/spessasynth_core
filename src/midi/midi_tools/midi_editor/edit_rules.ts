@@ -21,7 +21,12 @@ import type {
     EditOptions,
     GlobalOptions
 } from "./types";
-import { canWriteRxLock, drumOption, lockedPatch } from "./lock_units";
+import {
+    canWriteRxLock,
+    controllerOption,
+    drumOption,
+    lockedPatch
+} from "./lock_units";
 import { drumSetupReaches } from "../state_tracker/part_rules";
 
 /**
@@ -372,7 +377,7 @@ function clearedController(
     change: ChannelModification | undefined,
     cc: MIDIController
 ) {
-    const value = change?.controllers?.get(cc);
+    const value = controllerOption(change, cc);
     if (value === "clear") return `controller ${cc}`;
     // A bank select goes with a locked or cleared patch, the locked one comes back with the next program change
     if (
@@ -467,7 +472,7 @@ export function decideEntry(
         case "Program Change": {
             // SysEx can change programs.
             // The editor follows the synth here, it ignores the GS/XG receive switches
-            // (they analyze as Ignored Param or Other With Data and stay in the file as they are)
+            // (they analyze as Unsupported Param or Other With Data and stay in the file as they are)
             return options.channelChanges.get(syx.part)?.patch
                 ? "delete"
                 : "keep";
@@ -497,7 +502,7 @@ export function decideEntry(
         case "User Drum Setup": {
             return drumOption(
                 options.userDrumParams?.get(syx.drumSet),
-                syx.midiNote,
+                syx.key,
                 syx.parameter
             ) === undefined
                 ? "keep"
@@ -604,7 +609,7 @@ function deletesController(
     change: ChannelModification | undefined,
     cc: MIDIController
 ) {
-    if (change?.controllers?.get(cc) !== undefined) return true;
+    if (controllerOption(change, cc) !== undefined) return true;
     switch (cc) {
         case MIDIControllers.bankSelect:
         case MIDIControllers.bankSelectLSB: {

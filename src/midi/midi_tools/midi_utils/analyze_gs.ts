@@ -22,8 +22,8 @@ import {
     GS_INSERTION_PARAMETER_BY_ADDRESS,
     GS_PART_CONTROLLER_BY_ADDRESS,
     GS_PART_PARAMETER_BY_ADDRESS,
-    GS_IGNORED_PARAMETERS,
-    findGSIgnoredParameter,
+    GS_UNSUPPORTED_PARAMETERS,
+    findGSUnsupportedParameter,
     PITCH_OFFSET_FINE_ZERO_BYTE,
     PITCH_OFFSET_FINE_MIN_BYTE,
     PITCH_OFFSET_FINE_MAX_BYTE
@@ -33,7 +33,7 @@ import { gsPartAddress, gsRxPortAddress, gsRxAddress } from "./addresses";
 import { unrecognized, readPartTables } from "./analyze_shared";
 
 /**
- * Reads a GS parameter that the synthesizer has no sound for (see {@link GS_IGNORED_PARAMETERS}).
+ * Reads a GS parameter that the synthesizer has no sound for (see {@link GS_UNSUPPORTED_PARAMETERS}).
  * Returns undefined if the address isn't one, or the message is cut off before the last data byte.
  * @param syx The message, without F0.
  * @param channel The channel the address reaches, -1 for none.
@@ -44,12 +44,12 @@ function readGSIgnored(
     channel: number,
     port: number
 ): AnalyzedMessage.SysEx[] | undefined {
-    const parameter = findGSIgnoredParameter(syx[5], syx[6]);
+    const parameter = findGSUnsupportedParameter(syx[5], syx[6]);
     if (parameter === undefined) return undefined;
-    const { kind, size } = GS_IGNORED_PARAMETERS[parameter];
+    const { kind, size } = GS_UNSUPPORTED_PARAMETERS[parameter];
     if (!hasDataBytes(syx, 7, size, true)) return undefined;
     const base = {
-        type: "Ignored Param",
+        type: "Unsupported Param",
         system: "gs",
         parameter,
         data: Array.from(syx.slice(7, 7 + size))
@@ -275,16 +275,16 @@ export function analyzeGS(
         const analyzed = new Array<AnalyzedMessage.SysEx>();
         for (let i = 0; i < dataLength && a3 + i < 128; i++) {
             const value = syx[i + 7];
-            const midiNote = a3 + i;
+            const key = a3 + i;
             if (actualDrumParam === -1) {
                 const noteOff = handleSingleUserDrum(
                     (a2 & 0xf0) | 7,
-                    midiNote,
+                    key,
                     value & 1
                 );
                 const noteOn = handleSingleUserDrum(
                     (a2 & 0xf0) | 8,
-                    midiNote,
+                    key,
                     (value >> 4) & 1
                 );
                 if (!noteOff || !noteOn) return unrecognized(syx);
@@ -294,7 +294,7 @@ export function analyzeGS(
             }
             const result = handleSingleUserDrum(
                 (a2 & 0xf0) | actualDrumParam,
-                midiNote,
+                key,
                 value
             );
             if (!result) return unrecognized(syx);
@@ -310,7 +310,7 @@ export function analyzeGS(
     if (a2 === 0x01) {
         // Patch name, shown on the display
         if (a3 === 0x00) return [{ type: "Display Data", data: syx }];
-        // 0x36 is the SC-55 reverb send to chorus, decoded and ignored by the synthesizer (see GS_IGNORED_PARAMETERS)
+        // 0x36 is the SC-55 reverb send to chorus, decoded and ignored by the synthesizer (see GS_UNSUPPORTED_PARAMETERS)
         const effect = GS_EFFECT_PARAMETER_BY_ADDRESS.get(a3);
         return effect === undefined
             ? (readGSIgnored(syx, -1, port) ?? unrecognized(syx))
@@ -650,7 +650,7 @@ function handleSingleUserDrum(
     if (drumSet > 1 || parameter === undefined) return undefined;
     return {
         type: "User Drum Setup",
-        midiNote: a3,
+        key: a3,
         drumSet,
         parameter,
         value:
