@@ -224,7 +224,6 @@ export class SoundBankManager {
      * @param system The MIDI system to select the preset for.
      * @param channel10 If the request comes from channel 10, see {@link MIDIPatchTools.selectPatch}.
      * @returns The preset with the added bank offset or undefined if no sound banks are present.
-     * @internal
      */
     public getPreset(patch: MIDIPatch, system: MIDISystem, channel10 = false) {
         return this.soundBankList.length === 0 ||
