@@ -112,6 +112,6 @@
     },
     "dependencies": {
         "fflate": "0.8.4",
-        "stb-vorbis": "^0.0.9"
+        "stb-vorbis": "^0.0.10"
     }
 }
