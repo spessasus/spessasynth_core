@@ -6,7 +6,7 @@ import path from "node:path";
 import * as worker_threads from "node:worker_threads";
 import {
     AudioFiles,
-    BasicMIDI,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -34,7 +34,7 @@ if (!worker_threads.isMainThread) {
 
     const inputPath = path.join(midiDir, file);
     const midiBin = await fs.readFile(inputPath);
-    const midi = BasicMIDI.fromArrayBuffer(midiBin.buffer);
+    const midi = SongLoader.fromArrayBuffer(midiBin.buffer);
     const { bufferSize, logFileName, outputFileName, sampleRate, tailSeconds } =
         renderTestsConfig.spessasynth;
     const sampleCount = sampleRate * (midi.duration + tailSeconds);

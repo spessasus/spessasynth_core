@@ -1,5 +1,5 @@
 import {
-    BasicMIDI,
+    SongLoader,
     SpessaSynthProcessor,
     SpessaSynthSequencer
 } from "../../../src";
@@ -14,7 +14,7 @@ if (args.length !== 1) {
 const midPath = args[0];
 
 const m = await fs.readFile(midPath);
-const mid = BasicMIDI.fromArrayBuffer(m.buffer);
+const mid = SongLoader.fromArrayBuffer(m.buffer);
 const rate = 44_100;
 const proc = new SpessaSynthProcessor(rate);
 

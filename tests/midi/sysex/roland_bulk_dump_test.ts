@@ -5,10 +5,10 @@
 // A malformed packet, or one with a byte that can't be read, is one Other With Data and nothing of it applies.
 import { describe, expect, test } from "vitest";
 import {
-    BasicMIDI,
     MIDIBuilder,
     MIDIControllers,
     MIDIUtils,
+    SongLoader,
     SpessaLog,
     SpessaSynthProcessor
 } from "../../../src";
@@ -488,7 +488,7 @@ test("the state tracker takes a group B dump on a track of port B like its 50 me
         midi.noteOn(20, 2, 0, 60, 100);
         midi.noteOff(480, 2, 0, 60);
         midi.flush();
-        const parsed = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+        const parsed = SongLoader.fromArrayBuffer(midi.writeMIDI());
         const tracker = new MIDIStateTracker(parsed);
         parsed.iterate((e, track) => tracker.process(e, track));
         return tracker.parts;

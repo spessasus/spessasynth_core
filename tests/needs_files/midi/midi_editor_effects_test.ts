@@ -1,5 +1,5 @@
 import fs from "node:fs/promises";
-import { BasicMIDI, SpessaLog } from "../../../src";
+import { SongLoader, SpessaLog } from "../../../src";
 
 const args = process.argv.slice(2);
 if (args.length !== 2) {
@@ -8,7 +8,7 @@ if (args.length !== 2) {
 }
 
 const mid = await fs.readFile(args[0]);
-const midi = BasicMIDI.fromArrayBuffer(mid.buffer);
+const midi = SongLoader.fromArrayBuffer(mid.buffer);
 
 SpessaLog.setLogLevel(true, true, true);
 

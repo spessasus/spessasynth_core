@@ -4,7 +4,7 @@ The code here converts tracker modules (MOD, XM, S3M, IT) to MIDI with an embedd
 It uses both the MIDI and the sound bank folders, so neither of them imports from it.
 All public symbols are exported through `exports.ts`.
 
-- `song_loader.ts` - `SongLoader`, loads any song: the files `BasicMIDI` reads and the tracker modules.
+- `song_loader.ts` - `SongLoader`, loads any song into a `BasicMIDI`: SMF, RMIDI, XMF and the tracker modules.
 - `load_tracker_module.ts` - detects the module format and runs the conversion.
 - `tracker_module.ts` - `TrackerModule`, the base class of all formats.
 - `tracker_sound_bank.ts` - `TrackerSampleBank`, one SF2 preset per sample, plus presets for the sample variants created when the playback needs them.

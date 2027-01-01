@@ -1,7 +1,7 @@
 import {
-    BasicMIDI,
     MIDIPatchTools,
     type RMIDInfoData,
+    SongLoader,
     SoundBankLoader,
     SpessaLog
 } from "../src";
@@ -22,7 +22,7 @@ console.timeEnd("Parsed sound bank in");
 SpessaLog.setLogLevel(true, true, true);
 console.time("Parsed MIDI file in");
 const midFile = await fs.readFile(midPath);
-const mid = BasicMIDI.fromArrayBuffer(midFile.buffer);
+const mid = SongLoader.fromArrayBuffer(midFile.buffer);
 console.timeEnd("Parsed MIDI file in");
 
 const used = mid.getUsedProgramsAndKeys(sbk);

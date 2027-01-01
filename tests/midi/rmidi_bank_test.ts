@@ -7,6 +7,7 @@ import {
     MIDIControllers,
     MIDIMessageTypes,
     MIDIUtils,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -39,7 +40,7 @@ function writeAndRead(midi: BasicMIDI, bankOffset = 1, soundBank = bank) {
         soundBank,
         bankOffset
     });
-    return BasicMIDI.fromArrayBuffer(bytes);
+    return SongLoader.fromArrayBuffer(bytes);
 }
 
 // Plays a song and returns what each note plays with, in playing order
@@ -187,7 +188,7 @@ describe("a file that is written again", () => {
 
     test("keeps its own offset when it isn't corrected and none is given", () => {
         const first = writeAndRead(midi, 1);
-        const second = BasicMIDI.fromArrayBuffer(
+        const second = SongLoader.fromArrayBuffer(
             first.writeRMIDI(bank.writeSFe(), { correctBankOffset: false })
         );
         expect(second.bankOffset).toBe(1);
@@ -196,7 +197,7 @@ describe("a file that is written again", () => {
     });
 
     test("gets offset 0 when it is corrected and none is given", () => {
-        const second = BasicMIDI.fromArrayBuffer(
+        const second = SongLoader.fromArrayBuffer(
             writeAndRead(midi, 1).writeRMIDI(bank.writeSFe(), {
                 soundBank: bank
             })
@@ -216,7 +217,7 @@ test("a song that is not corrected can use the player's own bank next to the emb
         m.programChange(30, 1, 0, 5);
         addNote(m, 40, 50, 1, 0);
     });
-    const written = BasicMIDI.fromArrayBuffer(
+    const written = SongLoader.fromArrayBuffer(
         midi.writeRMIDI(own.writeSFe(), {
             soundBank: own,
             bankOffset: 1,

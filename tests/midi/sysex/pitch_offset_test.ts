@@ -4,10 +4,10 @@
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
-    BasicMIDI,
     BasicPreset,
     MIDIBuilder,
     MIDIUtils,
+    SongLoader,
     SpessaLog,
     SpessaSynthProcessor,
     SpessaSynthSequencer
@@ -283,7 +283,7 @@ test("a locked offset of 5 Hz holds over the file's own 3 Hz", () => {
     midi.noteOn(480, 1, 0, 60, 100);
     midi.noteOff(720, 1, 0, 60);
     midi.flush();
-    const file = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+    const file = SongLoader.fromArrayBuffer(midi.writeMIDI());
     file.modify([
         {
             ticks: 0,

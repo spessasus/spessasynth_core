@@ -1,6 +1,6 @@
 import {
     AudioFiles,
-    BasicMIDI,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -38,7 +38,7 @@ synth.midiChannels[0].synthCore.voices.length = 1;
 synth.setSystemParameter("autoAllocateVoices", true);
 
 console.info("Parsing MIDI file...");
-const midi = BasicMIDI.fromArrayBuffer(mid.buffer);
+const midi = SongLoader.fromArrayBuffer(mid.buffer);
 console.info(`Now playing: ${midi.getName()}`);
 const seq = new SpessaSynthSequencer(synth);
 seq.loadNewSongList([midi]);

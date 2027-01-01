@@ -16,9 +16,6 @@ import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
 import type { MIDIModification } from "./midi_tools/midi_editor/types";
 import { getUsedProgramsAndKeys } from "./midi_tools/used_programs_and_keys";
 import { MIDITrack } from "./midi_track";
-import { parseSMFInternal } from "./read/midi";
-import { parseRMIDIInternal } from "./read/rmidi";
-import { loadXMF } from "./read/xmf";
 import type {
     CallableSoundBank,
     MIDIFormat,
@@ -36,7 +33,7 @@ import { DEFAULT_RMIDI_WRITE_OPTIONS, writeRMIDIInternal } from "./write/rmidi";
  * BasicMIDI is the base of a complete MIDI file.
  * It represents a single MIDI sequence, with an optional sound bank attached to it.
  *
- * Initialize the class using {@link BasicMIDI.fromArrayBuffer}.
+ * Load a file with {@link SongLoader.fromArrayBuffer}.
  *
  * @group MIDI
  */
@@ -329,60 +326,6 @@ export class BasicMIDI {
         return readBinaryString(encodingInfo, lengthToRead);
     }
 
-    /**
-     * Loads a MIDI file (SMF, RMIDI, XMF) from a given ArrayBuffer.
-     * @param arrayBuffer The ArrayBuffer containing the binary file data.
-     * @param fileName The _optional_ name of the file, will be used if the MIDI file does not have a name.
-     *
-     * @remarks
-     * This function reads the MIDI file format, extracts the header and track chunks,
-     * and populates the BasicMIDI instance with the parsed data.
-     * It supports Standard MIDI Files (SMF), RIFF MIDI (RMIDI), and Extensible Music Format (XMF).
-     * It also handles embedded soundbanks in RMIDI and XMF files.
-     *
-     * > **Tip**
-     * >
-     * > {@link SongLoader.fromArrayBuffer} reads the same files and tracker modules too.
-     */
-    public static fromArrayBuffer(
-        arrayBuffer: ArrayBuffer,
-        fileName = ""
-    ): BasicMIDI {
-        const mid = new BasicMIDI();
-        const binaryData = new IndexedByteArray(arrayBuffer);
-        const initialString = readBinaryString(binaryData, 4);
-        switch (initialString) {
-            case "RIFF": {
-                // Possibly an RMID file (https://github.com/spessasus/sf2-rmidi-specification#readme)
-                parseRMIDIInternal(mid, binaryData, fileName);
-                break;
-            }
-
-            case "XMF_": {
-                // Extensible Music Format
-                loadXMF(mid, binaryData, fileName);
-                break;
-            }
-
-            default: {
-                // Assume Standard MIDI File
-                parseSMFInternal(mid, binaryData, fileName);
-                break;
-            }
-        }
-        return mid;
-    }
-
-    // noinspection JSUnusedGlobalSymbols
-    /**
-     * Loads a MIDI file (SMF, RMIDI, XMF) from a given file.
-     * @param file The file to load.
-     */
-    public static async fromFile(file: File) {
-        // An alias for now...
-        return this.fromArrayBuffer(await file.arrayBuffer(), file.name);
-    }
-
     // noinspection JSUnusedGlobalSymbols
     /**
      * Copies a `BasicMIDI` instance, including track data.
@@ -593,7 +536,7 @@ export class BasicMIDI {
      *
      * ```ts
      * // Create your midi and synthesizer
-     * const midi = BasicMIDI.fromArrayBuffer(yourBufferGoesHere);
+     * const midi = SongLoader.fromArrayBuffer(yourBufferGoesHere);
      * const synth = new SpessaSynthProcessor(44100);
      *
      * // ...
@@ -669,7 +612,7 @@ export class BasicMIDI {
      *     const soundBank = SoundBankLoader.fromArrayBuffer(
      *         await sfInput.files[0].arrayBuffer()
      *     );
-     *     const midi = BasicMIDI.fromArrayBuffer(
+     *     const midi = SongLoader.fromArrayBuffer(
      *         await midiInput.files[0].arrayBuffer()
      *     );
      *

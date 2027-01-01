@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises";
 import path from "node:path";
-import { BasicMIDI, SpessaLog } from "../../../src";
+import { SongLoader, SpessaLog } from "../../../src";
 import { toISODateString } from "../../../src/utils/date";
 
 // Process arguments
@@ -23,7 +23,7 @@ for (const entry of entries) {
     if (!stat.isFile()) continue;
     const bin = await fs.readFile(fullPath);
     if (dec.decode(bin.buffer.slice(8, 12)) !== "RMID") continue;
-    const rmid = BasicMIDI.fromArrayBuffer(bin.buffer);
+    const rmid = SongLoader.fromArrayBuffer(bin.buffer);
     if (!rmid.rmidiInfo.creationDate) continue;
     const date = rmid.getRMIDInfo("creationDate");
     console.info(

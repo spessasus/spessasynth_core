@@ -1,4 +1,4 @@
-import { BasicMIDI } from "../../../src";
+import { SongLoader } from "../../../src";
 import * as fs from "node:fs/promises";
 
 // Process arguments
@@ -10,7 +10,7 @@ if (args.length !== 1) {
 const midPath = args[0];
 
 const m = await fs.readFile(midPath);
-const mid = BasicMIDI.fromArrayBuffer(m.buffer);
+const mid = SongLoader.fromArrayBuffer(m.buffer);
 
 console.info(
     mid.loop.start === mid.firstNoteOn

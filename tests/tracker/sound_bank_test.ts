@@ -1,7 +1,6 @@
 // Assertion tests for the sound bank that the reader makes from a tracker module (IT), and the controllers for it.
 import { describe, expect, test } from "vitest";
 import {
-    BasicMIDI,
     type BasicSoundBank,
     GeneratorTypes,
     SongLoader,
@@ -40,7 +39,7 @@ test("it has the attenuation of the module, also after it was SF2", () => {
 
 test("an RMI file made from the module has the same bank", () => {
     const rmi = midi.writeRMIDI(file, { correctBankOffset: false });
-    expect(BasicMIDI.fromArrayBuffer(rmi).embeddedSoundBank).toEqual(file);
+    expect(SongLoader.fromArrayBuffer(rmi).embeddedSoundBank).toEqual(file);
 });
 
 // Plays a module until its first note and returns the generators of the voice

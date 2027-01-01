@@ -116,14 +116,14 @@ const output = sfont.writeDLS();
 ## RMI To MIDI
 
 ```ts
-const rmid = BasicMIDI.fromArrayBuffer(input);
+const rmid = SongLoader.fromArrayBuffer(input);
 const output = rmid.writeMIDI();
 ```
 
 ## RMI To SF2/SF3
 
 ```ts
-const rmid = BasicMIDI.fromArrayBuffer(input);
+const rmid = SongLoader.fromArrayBuffer(input);
 if (!rmid.embeddedSoundBank) {
     throw new Error("This RMI file does not contain a sound bank!");
 }
@@ -141,7 +141,7 @@ const output = sfont.samples.some((s) =>
 This uses two inputs, `input1` for MIDI and `input2` for the sound bank.
 
 ```ts
-const mid = BasicMIDI.fromArrayBuffer(input1);
+const mid = SongLoader.fromArrayBuffer(input1);
 const sfont = SoundBankLoader.fromArrayBuffer(input2);
 // Compress the samples and use writeSF3 to save space (see SF2 To SF3)
 const sfontBinary = sfont.writeSF2();
@@ -176,7 +176,7 @@ const output = mid.writeRMIDI(mid.embeddedSoundBank!, {
 ## DLS RMI To SF2 RMI
 
 ```ts
-const dlsRMID = BasicMIDI.fromArrayBuffer(input);
+const dlsRMID = SongLoader.fromArrayBuffer(input);
 if (!dlsRMID.embeddedSoundBank) {
     throw new Error("This RMI file does not contain a sound bank!");
 }

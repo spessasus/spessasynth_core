@@ -6,6 +6,7 @@ import {
     MIDIControllers,
     MIDIMessageTypes,
     MIDIUtils,
+    SongLoader,
     SpessaLog,
     type SpessaSynthSequencer
 } from "../../src";
@@ -104,7 +105,7 @@ describe("a track that switches its port", () => {
         addPort(m, 0, 0, 0);
         addNote(m, 0, 240, 0, 0);
         m.flush();
-        const midi = BasicMIDI.fromArrayBuffer(m.writeMIDI());
+        const midi = SongLoader.fromArrayBuffer(m.writeMIDI());
         expect(midi.tracks[0].port).toBe(0);
         // The program change is before the port events
         for (const [how, seq] of playAndSeek(midi))
@@ -334,7 +335,7 @@ describe("a track without a port event", () => {
                     );
             }
             m.flush();
-            return BasicMIDI.fromArrayBuffer(m.writeMIDI());
+            return SongLoader.fromArrayBuffer(m.writeMIDI());
         };
 
         test("when every track with notes has such a name", () => {

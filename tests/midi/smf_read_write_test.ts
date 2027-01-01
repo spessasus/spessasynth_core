@@ -1,11 +1,12 @@
 // Assertion tests for reading and writing Standard MIDI Files, built from raw bytes (damaged files included).
 import { describe, expect, test } from "vitest";
 import {
-    BasicMIDI,
+    type BasicMIDI,
     IndexedByteArray,
     MIDIMessage,
     MIDIMessageTypes,
     type MIDITrack,
+    SongLoader,
     SpessaLog
 } from "../../src";
 import { computingTime } from "../utils/computing_time";
@@ -33,9 +34,9 @@ const mthd = (tracks: number, format = 1) =>
     chunk("MThd", [0, format, 0, tracks, 0, 96]);
 
 const read = (...chunks: number[][]) =>
-    BasicMIDI.fromArrayBuffer(new Uint8Array(chunks.flat()).buffer);
+    SongLoader.fromArrayBuffer(new Uint8Array(chunks.flat()).buffer);
 const writeAndRead = (midi: BasicMIDI) =>
-    BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+    SongLoader.fromArrayBuffer(midi.writeMIDI());
 
 // The events of each track as "tick: status and data bytes in hex"
 const tracksOf = (midi: BasicMIDI) =>
@@ -319,7 +320,9 @@ describe("a written file", () => {
             ])
         );
         const written = midi.writeMIDI();
-        expect(BasicMIDI.fromArrayBuffer(written).writeMIDI()).toEqual(written);
+        expect(SongLoader.fromArrayBuffer(written).writeMIDI()).toEqual(
+            written
+        );
     });
 
     // Running status would leave out the status byte, and the reader would take the data byte for one

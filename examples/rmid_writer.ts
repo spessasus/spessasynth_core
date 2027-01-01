@@ -2,8 +2,8 @@
 import * as fs from "node:fs/promises";
 import {
     AudioFiles,
-    BasicMIDI,
     BasicSoundBank,
+    SongLoader,
     SoundBankLoader,
     SpessaLog
 } from "../src";
@@ -29,7 +29,7 @@ SpessaLog.setLogLevel(true, true, true);
 const bankFile = await fs.readFile(sfPath);
 const bank = SoundBankLoader.fromArrayBuffer(bankFile.buffer);
 const midiFile = await fs.readFile(midPath);
-const midi = BasicMIDI.fromArrayBuffer(midiFile.buffer);
+const midi = SongLoader.fromArrayBuffer(midiFile.buffer);
 console.info("Loaded bank and MIDI!");
 
 // Trim sf2 for midi

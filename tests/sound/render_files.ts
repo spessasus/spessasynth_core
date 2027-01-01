@@ -3,6 +3,7 @@
 // The compare_commits.ts script runs it for the older commit too, with the version of this file in that commit
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { SongLoader, SoundBankLoader } from "../../src";
 import type { RenderSettings } from "./render_song";
 
 const [input, output] = process.argv.slice(2);
@@ -15,11 +16,16 @@ const songs = JSON.parse(
 for (const [song, settings] of Object.entries(songs)) {
     try {
         // Imported here, so that an older commit without one of these reports it like any other error
-        const { BasicMIDI, SoundBankLoader } = await import("../../src");
+        const core: Record<string, unknown> = await import("../../src");
+        // Before 4.5.0 BasicMIDI loaded the songs
+        const { fromArrayBuffer } = (core.SongLoader ??
+            core.BasicMIDI) as typeof SongLoader;
         const { renderSong } = await import("./render_song");
         const [left, right] = await renderSong(
-            BasicMIDI.fromArrayBuffer(read(`${song}.mid`), `${song}.mid`),
-            SoundBankLoader.fromArrayBuffer(read("bank.sfe")),
+            fromArrayBuffer(read(`${song}.mid`), `${song}.mid`),
+            (core.SoundBankLoader as typeof SoundBankLoader).fromArrayBuffer(
+                read("bank.sfe")
+            ),
             settings
         );
         const sound = new Float32Array(left.length + right.length);

@@ -3,7 +3,7 @@ import { gsToneNumber } from "../../../src/midi/midi_tools/midi_utils/encode_sys
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
-    BasicMIDI,
+    type BasicMIDI,
     BasicSoundBank,
     type ChannelModification,
     type ClearableParameter,
@@ -17,6 +17,7 @@ import {
     MIDIUtils,
     type ModifyMIDIOptions,
     NonRegisteredParameterTypesMSB,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -747,7 +748,7 @@ test("a change in the second track of a format 2 file goes on that track", () =>
     ];
     const track = [0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, body.length, ...body];
     const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 2, 0, 2, 0x01, 0xe0];
-    const midi = BasicMIDI.fromArrayBuffer(
+    const midi = SongLoader.fromArrayBuffer(
         new Uint8Array([...header, ...track, ...track]).buffer
     );
     midi.modify([at(1200, volume(2))]);
@@ -1384,7 +1385,7 @@ describe("a change at the tick of a System Exclusive that ends the song", () => 
         const file = newFile([0]);
         file.tracks[0].pushEvents(volumeAt700());
         file.flush();
-        const midi = BasicMIDI.fromArrayBuffer(file.writeMIDI());
+        const midi = SongLoader.fromArrayBuffer(file.writeMIDI());
         const warnings = warningsOf(() => {
             midi.modify([at(700, masterVolume(0.5))]);
         });

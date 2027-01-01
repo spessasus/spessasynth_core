@@ -1,4 +1,9 @@
-import { BasicMIDI, MIDIBuilder, MIDIMessageTypes, MIDIUtils } from "../../src";
+import {
+    MIDIBuilder,
+    MIDIMessageTypes,
+    MIDIUtils,
+    SongLoader
+} from "../../src";
 
 export const GM_ON = [...MIDIUtils.reset(0, "gm").data];
 export const GM2_ON = [...MIDIUtils.reset(0, "gm2").data];
@@ -20,7 +25,7 @@ export function midiFile(
     for (const port of ports) m.addTrack(`port ${port}`, port);
     build?.(m);
     m.flush();
-    return BasicMIDI.fromArrayBuffer(m.writeMIDI());
+    return SongLoader.fromArrayBuffer(m.writeMIDI());
 }
 
 /**

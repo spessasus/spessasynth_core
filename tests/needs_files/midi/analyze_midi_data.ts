@@ -1,8 +1,8 @@
 import {
-    BasicMIDI,
     MIDIControllers,
     MIDIMessageTypes,
     MIDIUtils,
+    SongLoader,
     SpessaLog
 } from "../../../src";
 import fs from "node:fs/promises";
@@ -22,7 +22,7 @@ const midPath: string = args[0];
 SpessaLog.setLogLevel(true, true, true);
 console.time("Parsed MIDI file in");
 const midFile = await fs.readFile(midPath);
-const mid = BasicMIDI.fromArrayBuffer(midFile.buffer);
+const mid = SongLoader.fromArrayBuffer(midFile.buffer);
 console.timeEnd("Parsed MIDI file in");
 
 console.group("\n\n\n--- MIDI File Analysis ---");

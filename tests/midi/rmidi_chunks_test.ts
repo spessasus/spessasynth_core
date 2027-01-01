@@ -1,7 +1,13 @@
 // RMIDI files with odd chunk layouts: zeros after the chunks, a 64-bit bank and an INFO size past the end,
 // And the bank offset of files with a DLS bank
 import { describe, expect, test } from "vitest";
-import { BasicMIDI, MIDIControllers, MIDIMessage, SpessaLog } from "../../src";
+import {
+    type BasicMIDI,
+    MIDIControllers,
+    MIDIMessage,
+    SongLoader,
+    SpessaLog
+} from "../../src";
 import { computingTime } from "../utils/computing_time";
 import { addNote, midiFile } from "../utils/midi_file";
 
@@ -54,7 +60,7 @@ function rmidOf(song: number[], ...parts: number[][]) {
 const rmid = (...parts: number[][]) => rmidOf(smf, ...parts);
 
 function load(file: Uint8Array) {
-    return BasicMIDI.fromArrayBuffer(file.buffer as ArrayBuffer, "test.rmi");
+    return SongLoader.fromArrayBuffer(file.buffer as ArrayBuffer, "test.rmi");
 }
 
 function name(mid: BasicMIDI) {

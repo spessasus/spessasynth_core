@@ -1,6 +1,6 @@
 import {
-    BasicMIDI,
     BasicSoundBank,
+    SongLoader,
     SoundBankLoader,
     SpessaSynthProcessor,
     SpessaSynthSequencer
@@ -38,7 +38,7 @@ const seq = new SpessaSynthSequencer(synth);
 
 console.info("Engine initialized, loading MIDI...");
 console.time("MIDI parsed in");
-const midi = BasicMIDI.fromArrayBuffer(mid.buffer);
+const midi = SongLoader.fromArrayBuffer(mid.buffer);
 console.timeEnd("MIDI parsed in");
 console.time("New song loaded in");
 seq.loadNewSongList([midi]);

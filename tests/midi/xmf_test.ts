@@ -1,6 +1,6 @@
 // XMF files made here byte by byte: a folder with one file node per content
 import { expect, test } from "vitest";
-import { BasicMIDI, SpessaLog } from "../../src";
+import { SongLoader, SpessaLog } from "../../src";
 import { addNote, midiFile } from "../utils/midi_file";
 
 SpessaLog.setLogLevel(false, false, false);
@@ -39,7 +39,7 @@ function load(...files: number[][]) {
     const root = node(files.length, [], files.flat());
     // The file length, no metadata table and the start of the tree
     const start = 8 + 3 + 3 + 3;
-    return BasicMIDI.fromArrayBuffer(
+    return SongLoader.fromArrayBuffer(
         new Uint8Array([
             ...text("XMF_1.00"),
             ...vlq(start + root.length),

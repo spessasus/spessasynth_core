@@ -1,7 +1,7 @@
 // Assertion tests for single cases of the MIDI editor, one block per case.
 import { describe, expect, test } from "vitest";
 import {
-    BasicMIDI,
+    type BasicMIDI,
     BasicSoundBank,
     MIDIBuilder,
     MIDIControllers,
@@ -10,6 +10,7 @@ import {
     MIDIMessageTypes,
     MIDIUtils,
     NonRegisteredParameterTypesMSB,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -119,7 +120,7 @@ function formatTwo(tracks: number[][]) {
     ];
     for (const t of tracks)
         bytes.push(0x4d, 0x54, 0x72, 0x6b, ...u32(t.length), ...t);
-    return BasicMIDI.fromArrayBuffer(new Uint8Array(bytes).buffer);
+    return SongLoader.fromArrayBuffer(new Uint8Array(bytes).buffer);
 }
 
 function newFile() {
@@ -1504,7 +1505,7 @@ test("a format 2 setup goes on the first note's track and the timing survives a 
     const before = noteTicks(midi);
     modify(midi, { midiParams: { system: "clear", volume: 100 } });
     const conductorEnd = midi.tracks[0].events.at(-1)?.ticks;
-    const back = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+    const back = SongLoader.fromArrayBuffer(midi.writeMIDI());
     expect(conductorEnd).toBe(96);
     expect(noteTicks(back)).toBe(before);
     expect(before).toBe("112");
@@ -2472,7 +2473,7 @@ test("no selection of another channel is written on the channel", () => {
 function playTo(midi: BasicMIDI, seconds: number) {
     const synth = new SpessaSynthProcessor(44_100, { effectsEnabled: false });
     const seq = new SpessaSynthSequencer(synth);
-    seq.loadNewSongList([BasicMIDI.fromArrayBuffer(midi.writeMIDI())]);
+    seq.loadNewSongList([SongLoader.fromArrayBuffer(midi.writeMIDI())]);
     seq.currentTime = seconds;
     return synth;
 }
@@ -3628,7 +3629,7 @@ describe("controllers that select banks, write parameters or are channel mode me
  * A tracker walked over the written file, it tells what each part receives and holds at the end.
  */
 function outputTracker(midi: BasicMIDI) {
-    const output = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+    const output = SongLoader.fromArrayBuffer(midi.writeMIDI());
     const tracker = new MIDIStateTracker(output);
     output.iterate((e, track) => tracker.process(e, track));
     return tracker;

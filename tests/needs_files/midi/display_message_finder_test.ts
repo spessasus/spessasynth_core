@@ -1,4 +1,4 @@
-import { BasicMIDI, MIDIMessageTypes } from "../../../src";
+import { type BasicMIDI, MIDIMessageTypes, SongLoader } from "../../../src";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 
@@ -28,7 +28,7 @@ async function walk(dir: string) {
         if (ext !== ".mid" && ext !== ".midi") continue;
         try {
             const file = await fs.readFile(fullPath);
-            if (checkMid(BasicMIDI.fromArrayBuffer(file.buffer), fullPath)) {
+            if (checkMid(SongLoader.fromArrayBuffer(file.buffer), fullPath)) {
                 await fs.copyFile(fullPath, path.join(outPath, entry.name));
             }
             checkedFiles++;

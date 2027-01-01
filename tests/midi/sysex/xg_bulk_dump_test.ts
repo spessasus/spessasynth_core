@@ -7,10 +7,10 @@
 import { describe, expect, test } from "vitest";
 import {
     type AnalyzedMessage,
-    BasicMIDI,
     MIDIBuilder,
     MIDIControllers,
     MIDIUtils,
+    SongLoader,
     SpessaLog,
     SpessaSynthProcessor
 } from "../../../src";
@@ -480,7 +480,7 @@ test("the state tracker takes a dump on a track of port B like its single messag
         midi.noteOn(20, 2, 1, 60, 100);
         midi.noteOff(480, 2, 1, 60);
         midi.flush();
-        const parsed = BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+        const parsed = SongLoader.fromArrayBuffer(midi.writeMIDI());
         const tracker = new MIDIStateTracker(parsed);
         parsed.iterate((e, track) => tracker.process(e, track));
         return tracker.parts;
