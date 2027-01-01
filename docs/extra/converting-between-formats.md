@@ -160,6 +160,28 @@ const output = mid.writeRMIDI(sfontBinary, {
 });
 ```
 
+### With only a few presets
+
+An RMI file doesn't have to contain every preset of its song. It can have a few special ones, and the rest plays with the
+sound bank of the player. For example, the bank below has its own presets in bank 1, and the song selects bank 1 for them
+and bank 0 for the normal GM presets:
+
+```ts
+const mid = SongLoader.fromArrayBuffer(input1);
+const sfont = SoundBankLoader.fromArrayBuffer(input2);
+const output = mid.writeRMIDI(sfont.writeSF2(), {
+    soundBank: sfont,
+    // The song selects the right banks already
+    correctBankOffset: false
+});
+```
+
+`correctBankOffset` has to be off here. It makes the song use only the presets of the embedded bank, so every preset that
+isn't in there would be replaced with one that is.
+
+Without the correction, the song keeps the bank offset it was loaded with ({@link BasicMIDI.bankOffset}), which is 0 for
+MIDI files. Set `bankOffset` to write another one.
+
 ## Tracker module (MOD/XM/S3M/IT) To RMI
 
 `SongLoader` loads tracker modules as MIDI files with an embedded sound bank. The bank is written as SFe, since SF2 can't store
@@ -185,14 +207,12 @@ const sfontBinary = sfont.writeSF2();
 // The existing RMIDI metadata is kept. Only the provided fields get overwritten
 const output = dlsRMID.writeRMIDI(sfontBinary, {
     soundBank: sfont,
-    // The bank offset gets detected for DLS RMI files
-    bankOffset: dlsRMID.bankOffset,
     metadata: {
         engineer: sfont.soundBankInfo.engineer,
         // Either use the embedded date or today
         creationDate: dlsRMID.getRMIDInfo("creationDate") ?? new Date()
     },
-    // Recommended to be disabled for this conversion
+    // The file selects the right banks already, so it stays as it is and keeps its bank offset
     correctBankOffset: false
 });
 ```

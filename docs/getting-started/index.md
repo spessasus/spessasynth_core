@@ -101,6 +101,7 @@ const outL = new Float32Array(2048);
 const outR = new Float32Array(2048);
 // 2048 / 128 = 16
 for (let i = 0; i < 16; i++) {
+    sequencer.processTick();
     // Start rendering at a given offset and render 128 samples
     synth.process(outL, outR, i * 128, 128);
 }
