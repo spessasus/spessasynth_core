@@ -472,7 +472,7 @@ export class BasicMIDI {
      *   Anything that implements the {@link BasicSoundBank.getPreset} method.
      *   This can be used to provide custom selectors and sound bank lists.
      *   A synthesizer's sound bank manager works too, with a bank offset of 0.
-     * @param bankOffset The offset that the song adds to the banks of this sound bank, {@link bankOffset} by default.
+     * @param bankOffset The offset that the song adds to the banks of this sound bank, {@link BasicMIDI.bankOffset} by default.
      *   A sound bank manager has it in its banks already.
      * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`.
      *   A GS user drum set is resolved to the presets and keys it plays, it never appears in the result itself.
@@ -988,22 +988,23 @@ export class BasicMIDI {
     /**
      * INTERNAL USE ONLY!
      */
-    protected copyMetadataFrom(this: Writable<BasicMIDI>, mid: BasicMIDI) {
+    protected copyMetadataFrom(mid: BasicMIDI) {
+        const song = this as Writable<BasicMIDI>;
         // Properties can be assigned
-        this.fileName = mid.fileName;
-        this.timeDivision = mid.timeDivision;
-        this.duration = mid.duration;
-        this.firstNoteOn = mid.firstNoteOn;
-        this.lastVoiceEventTick = mid.lastVoiceEventTick;
-        this.format = mid.format;
-        this.bankOffset = mid.bankOffset;
-        this.isKaraokeFile = mid.isKaraokeFile;
-        this.isMultiPort = mid.isMultiPort;
-        this.isDLSRMIDI = mid.isDLSRMIDI;
+        song.fileName = mid.fileName;
+        song.timeDivision = mid.timeDivision;
+        song.duration = mid.duration;
+        song.firstNoteOn = mid.firstNoteOn;
+        song.lastVoiceEventTick = mid.lastVoiceEventTick;
+        song.format = mid.format;
+        song.bankOffset = mid.bankOffset;
+        song.isKaraokeFile = mid.isKaraokeFile;
+        song.isMultiPort = mid.isMultiPort;
+        song.isDLSRMIDI = mid.isDLSRMIDI;
 
         // Copying arrays
-        this.tempoChanges = [...mid.tempoChanges];
-        this.extraMetadata = mid.extraMetadata.map(
+        song.tempoChanges = [...mid.tempoChanges];
+        song.extraMetadata = mid.extraMetadata.map(
             (m) =>
                 new MIDIMessage(
                     m.ticks,
@@ -1011,7 +1012,7 @@ export class BasicMIDI {
                     new IndexedByteArray(m.data)
                 )
         );
-        this.lyrics = mid.lyrics.map(
+        song.lyrics = mid.lyrics.map(
             (arr) =>
                 new MIDIMessage(
                     arr.ticks,
@@ -1019,23 +1020,23 @@ export class BasicMIDI {
                     new IndexedByteArray(arr.data)
                 )
         );
-        this.portChannelOffsetMap = [...mid.portChannelOffsetMap];
-        this.namedPorts = new Set(mid.namedPorts);
-        this.midiChannelCount = mid.midiChannelCount;
-        this.usedParts = new Set(mid.usedParts);
-        this.playedDevicePorts = [...mid.playedDevicePorts];
-        this.binaryName = mid.binaryName?.slice();
+        song.portChannelOffsetMap = [...mid.portChannelOffsetMap];
+        song.namedPorts = new Set(mid.namedPorts);
+        song.midiChannelCount = mid.midiChannelCount;
+        song.usedParts = new Set(mid.usedParts);
+        song.playedDevicePorts = [...mid.playedDevicePorts];
+        song.binaryName = mid.binaryName?.slice();
 
         // Copying objects
-        this.loop = { ...mid.loop };
-        this.keyRange = { ...mid.keyRange };
-        this.rmidiInfo = {};
+        song.loop = { ...mid.loop };
+        song.keyRange = { ...mid.keyRange };
+        song.rmidiInfo = {};
         for (const v of Object.entries(mid.rmidiInfo)) {
             const key = v[0];
             const value = v[1];
-            this.rmidiInfo[key as keyof RMIDInfoData] = new Uint8Array(value);
+            song.rmidiInfo[key as keyof RMIDInfoData] = new Uint8Array(value);
         }
-        this.rmidiExtraChunks = {
+        song.rmidiExtraChunks = {
             info: mid.rmidiExtraChunks.info.map((c) => c.slice()),
             file: mid.rmidiExtraChunks.file.map((c) => c.slice())
         };

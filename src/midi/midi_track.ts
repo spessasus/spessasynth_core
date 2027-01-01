@@ -47,11 +47,12 @@ export class MIDITrack {
      * Copies a `MIDITrack` into this track.
      * @param track The track to copy.
      */
-    public copyFrom(this: Writable<MIDITrack>, track: MIDITrack) {
-        this.name = track.name;
-        this.port = track.port;
-        this.channels = new Set(track.channels);
-        this.events = track.events.map(
+    public copyFrom(track: MIDITrack) {
+        const copy = this as Writable<MIDITrack>;
+        copy.name = track.name;
+        copy.port = track.port;
+        copy.channels = new Set(track.channels);
+        copy.events = track.events.map(
             (e) =>
                 new MIDIMessage(
                     e.ticks,

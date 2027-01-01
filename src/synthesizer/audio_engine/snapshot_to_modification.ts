@@ -106,7 +106,7 @@ export function snapshotToModification(
         const refused = new Array<number>();
         for (let ccNumber = 0; ccNumber < CONTROLLER_TABLE_SIZE; ccNumber++) {
             if (!channelSnapshot.lockedControllers[ccNumber]) continue;
-            if (BLOCKED_CONTROLLERS.has(ccNumber as MIDIController)) {
+            if (BLOCKED_CONTROLLERS[ccNumber as MIDIController] !== undefined) {
                 refused.push(ccNumber);
                 continue;
             }
