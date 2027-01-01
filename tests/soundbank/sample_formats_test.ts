@@ -15,6 +15,7 @@ import {
 import { buildWAV, inspectWAV, joinBytes } from "./sfe_file_builder";
 import { makeBank } from "../utils/render_bank";
 import { encodeSquareWave } from "../utils/encode_vorbis";
+import { flac16, flac24, stereoFLAC } from "../utils/flac_files";
 
 SpessaLog.setLogLevel(false, false, false);
 await AudioFiles.ready;
@@ -62,7 +63,7 @@ const pcm = {
     f64: bytesOf(new Float64Array(audio)),
     alaw: new Uint8Array([0xd5, 0xa5, 0x2a, 0xb5])
 };
-const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0x22]);
+const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0, 1, 2, 3, 4]);
 const monoVorbis = await encodeSquareWave(1, 0.5);
 const stereoVorbis = await encodeSquareWave(2, 0.5);
 
@@ -270,8 +271,8 @@ const rows: Row[] = [
         dls: "silent"
     },
     {
-        name: "FLAC",
-        data: flac,
+        name: "MP3",
+        data: mp3,
         length: 4,
         plays: false,
         sf2: "silent",
@@ -309,6 +310,34 @@ const rows: Row[] = [
     {
         name: "stereo Vorbis",
         data: stereoVorbis,
+        plays: false,
+        sf2: "silent",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "silent"
+    },
+    {
+        name: "mono FLAC, 16-bit",
+        data: flac16,
+        plays: true,
+        sf2: "points",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "s16le"
+    },
+    {
+        name: "mono FLAC, 24-bit",
+        data: flac24,
+        plays: true,
+        sf2: "points",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "s16le",
+        lossy: true
+    },
+    {
+        name: "stereo FLAC",
+        data: stereoFLAC,
         plays: false,
         sf2: "silent",
         sf3: "kept",

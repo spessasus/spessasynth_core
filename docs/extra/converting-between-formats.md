@@ -30,13 +30,13 @@ Downloadable Sounds (DLS), or MIDI-related formats (RMI, MIDI), these examples w
 >
 > `encodeVorbis` stands for your own function that encodes 32-bit float audio into an Ogg Vorbis stream, such as a
 > WebAssembly build of libvorbis. Core doesn't include one. SF3 allows other kinds of compression too. Core also plays
-> A-law, and the loop below keeps it as it is, since it's a compression already. Only Ogg Vorbis is official in SF3, so
-> [Sample Data](sample-data.md) says which programs play the rest and how to encode A-law too.
+> FLAC and A-law, and the loop below keeps them as they are, since they are compressed already. Only Ogg Vorbis is
+> official in SF3, so [Sample Data](sample-data.md) says which programs play the rest and how to encode them too.
 
 ```ts
 const sfont = SoundBankLoader.fromArrayBuffer(input);
 for (const sample of sfont.samples) {
-    // Compressed samples are kept as they are, A-law too, and an encoder can't use a rate of 0.
+    // Compressed samples are kept as they are, FLAC and A-law too, and an encoder can't use a rate of 0.
     // A sample with fewer than 2 points plays as silence anyway
     if (
         AudioFiles.isCompressed(sample.getRawData()) ||

@@ -180,7 +180,7 @@ a song at any point in time, GS and XG bulk dumps, and accurate seeking!
 - **Variable compression quality:** _You choose between file size and quality!_
 - **Compression preserving:** _Avoid decompressing and recompressing uncompressed samples for minimal quality loss!_
 - **Custom compression function:** _You supply the encoder, so other formats than Vorbis can be written too
-  (SpessaSynth only plays Ogg Vorbis back)._
+  (SpessaSynth plays Ogg Vorbis and FLAC back)._
 
 #### Read and write DLS Level One or Two files
 

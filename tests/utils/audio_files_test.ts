@@ -8,6 +8,7 @@ import { getFormatChunks, getWAVHeader } from "../../src/utils/audio_files/wav";
 import { buildWAV, inspectWAV, joinBytes } from "../soundbank/sfe_file_builder";
 import { computingTime } from "./computing_time";
 import { encodeSquareWave } from "./encode_vorbis";
+import { flac16, flac24, stereoFLAC } from "./flac_files";
 import { getOggPages, setOggPosition } from "./ogg_pages";
 
 await AudioFiles.ready;
@@ -53,9 +54,14 @@ const monoVorbis = await encodeSquareWave(1, 0.5);
 const stereoVorbis = await encodeSquareWave(2, 0.5);
 const secondMono = await encodeSquareWave(1, 0.5, 2);
 
+// SFe lists FLAC only with 8, 16 and 24 bits. The header has the bit depth minus 1, here 19
+const flac20 = flac16.slice();
+flac20[20] |= 1;
+flac20[21] = (flac20[21] & 0x0f) | 0x30;
+
 const s16Points = new Int16Array([0, 16_384, -32_768, 8192]);
 const wav16 = buildWAV(1, 16, bytesOf(s16Points));
-const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0x22]);
+const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0, 1, 2, 3, 4]);
 
 describe("reading the headers", () => {
     test("16-bit points", () => {
@@ -212,7 +218,7 @@ describe("reading the headers", () => {
             ascii("RIFF"),
             ascii("OggS"),
             ascii("RIFF\0\0\0\0sfbk"),
-            flac,
+            mp3,
             monoVorbis.subarray(0, 40),
             new Uint8Array(1000).map((_, i) => (i * 7919) % 256)
         ];
@@ -327,7 +333,7 @@ describe("length", () => {
     });
 
     test("data core can't read has no length", () => {
-        expect(AudioFiles.getLength(flac)).toBeUndefined();
+        expect(AudioFiles.getLength(mp3)).toBeUndefined();
         expect(AudioFiles.getLength(wav16.subarray(0, 40))).toBeUndefined();
     });
 
@@ -384,17 +390,21 @@ describe("format", () => {
         ],
         ["ADPCM", adpcmWAV(2, 1, 256, 256), "other"],
         ["a damaged WAV file", wav16.subarray(0, 40), "other"],
-        ["FLAC", flac, "other"],
+        ["MP3", mp3, "other"],
         ["no bytes", new Uint8Array(0), "other"],
         ["mono Vorbis", monoVorbis, "vorbis"],
-        ["stereo Vorbis", stereoVorbis, "other"]
+        ["stereo Vorbis", stereoVorbis, "other"],
+        ["mono FLAC, 16-bit", flac16, "flac"],
+        ["mono FLAC, 24-bit", flac24, "flac"],
+        ["mono FLAC, 20-bit", flac20, "other"],
+        ["stereo FLAC", stereoFLAC, "other"]
     ];
     for (const [name, data, format] of formats) {
         test(`${name} is ${format}`, () => {
             expect(AudioFiles.getFormat(data)).toBe(format);
             // A-law is a compression, and data that core can't play may hold any kind of it
             expect(AudioFiles.isCompressed(data)).toBe(
-                ["vorbis", "alaw", "other"].includes(format)
+                ["vorbis", "flac", "alaw", "other"].includes(format)
             );
         });
     }
@@ -480,8 +490,16 @@ describe("decoding", () => {
         );
     });
 
+    test("FLAC", () => {
+        for (const file of [flac16, flac24])
+            expect(AudioFiles.decode(file)).toEqual([
+                new Float32Array([0, 0.5, -1, 0.25])
+            ]);
+        expect(() => AudioFiles.decode(stereoFLAC)).toThrow();
+    });
+
     test("the error for other data doesn't name Ogg Vorbis", () => {
-        expect(() => AudioFiles.decode(flac)).toThrow(
+        expect(() => AudioFiles.decode(mp3)).toThrow(
             /^Invalid or unsupported compressed data\.$/
         );
     });

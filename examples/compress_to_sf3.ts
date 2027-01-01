@@ -91,7 +91,7 @@ const bank = SoundBankLoader.fromArrayBuffer(bin.buffer);
 // Compress each sample
 console.time("Compressed in");
 for (const [index, sample] of bank.samples.entries()) {
-    // Compressed samples are kept, A-law too, although only Ogg Vorbis is official in SF3.
+    // Compressed samples are kept, FLAC and A-law too, although only Ogg Vorbis is official in SF3.
     // And ffmpeg can't encode a rate of 0. A sample with fewer than 2 points plays as silence anyway
     if (
         !AudioFiles.isCompressed(sample.getRawData()) &&

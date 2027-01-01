@@ -153,8 +153,8 @@ test("a failed decode is remembered until the sample gets new data", () => {
         warnings.push(args.join(" "));
     };
     const s = new EmptySample();
-    const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 1, 2, 3, 4]);
-    s.setRawData(flac, 4);
+    const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0, 1, 2, 3, 4]);
+    s.setRawData(mp3, 4);
     // Data that can't be decoded is decoded only once
     expect(() => s.getAudioData()).toThrow();
     expect(() => s.getAudioData()).toThrow();
@@ -164,7 +164,7 @@ test("a failed decode is remembered until the sample gets new data", () => {
         [...s.getAudioData()],
         "new data is decoded after a failure"
     ).toEqual([0.5, 0.25]);
-    s.setRawData(flac, 4);
+    s.setRawData(mp3, 4);
     // New data that can't be decoded fails again
     expect(() => s.getAudioData()).toThrow();
     expect(warnings).toHaveLength(2);

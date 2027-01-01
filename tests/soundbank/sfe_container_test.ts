@@ -67,7 +67,7 @@ const f32 = (...values: number[]) => bytesOf(new Float32Array(values));
 
 const wav16 = buildWAV(1, 16, s16(0, 16_384, -32_768, 8192));
 const wav16Points = [0, 0.5, -1, 0.25];
-const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 1, 2, 3, 4]);
+const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0, 1, 2, 3, 4]);
 
 // A square wave overshoots full scale when it is encoded
 const monoVorbis = await encodeSquareWave(1, 1);
@@ -86,7 +86,7 @@ describe("before the decoder is ready", () => {
     });
 
     test("compressed data fails like any other, and SF2 stores silence", () => {
-        const bank = loadBank([flac]);
+        const bank = loadBank([mp3]);
         expect(() => bank.samples[0].getAudioData()).toThrow(
             "BasicSoundBank.ready"
         );
@@ -406,7 +406,7 @@ describe("empty samples", () => {
         ["without points", { start: 5, end: 5 }, undefined],
         ["with a rate of 0", { start: 0, end: 44_000, rate: 0 }, undefined],
         // With a length, so the voice tries to decode it
-        ["that can't be decoded", { start: 0, end: 100 }, flac]
+        ["that can't be decoded", { start: 0, end: 100 }, mp3]
     ] as const) {
         test(`a sample ${name} still ends other notes of its exclusive class`, async () => {
             const bank = load({
@@ -472,7 +472,7 @@ describe("WAV formats that SFe doesn't list", () => {
 describe("samples that play as silence", () => {
     const bad: [string, Uint8Array][] = [
         ["stereo", buildWAV(1, 16, s16(1, 2, 3, 4), { channels: 2 })],
-        ["FLAC", flac],
+        ["MP3", mp3],
         ["raw data", s16(9000, 9000, 9000, 9000, 9000, 9000, 9000, 9000)],
         ["a broken Ogg stream", new Uint8Array([0x4f, 0x67, 0x67, 0x53, 1, 2])]
     ];
@@ -505,7 +505,7 @@ describe("samples that play as silence", () => {
         samples: [{ start: 0, end: adpcm.length }]
     };
     for (const [name, file] of [
-        ["an SF3 sample whose length core can't read", inSF3(flac)],
+        ["an SF3 sample whose length core can't read", inSF3(mp3)],
         ["an SF3 sample with a length that core can't play", inSF3(adpcm)],
         ["an SFe sample with a length that core can't play", inSFe]
     ] as const) {
@@ -518,14 +518,14 @@ describe("samples that play as silence", () => {
 
     // The data is dropped right after loading, on purpose
     test("they say nothing when the bank is loaded without sample data", () => {
-        for (const smpl of [adpcm, flac])
+        for (const smpl of [adpcm, mp3])
             expect(
                 warningsOf(() => load(inSF3(smpl), { sampleData: false }))
             ).not.toContainEqual(expect.stringContaining("plays as silence"));
     });
 
-    test("the error for FLAC doesn't name Ogg Vorbis", () => {
-        expect(() => AudioFiles.decode(flac)).toThrow(
+    test("the error for MP3 doesn't name Ogg Vorbis", () => {
+        expect(() => AudioFiles.decode(mp3)).toThrow(
             /^Invalid or unsupported compressed data\.$/
         );
     });
@@ -670,7 +670,7 @@ describe("samples that play as silence", () => {
         });
         synth.soundBankManager.addSoundBank(edited, "main");
         synth.noteOn(0, 60, 100);
-        sample.setRawData(flac, 1000);
+        sample.setRawData(mp3, 1000);
         expect(() => synth.noteOn(0, 60, 100)).not.toThrow();
     });
 });
@@ -918,16 +918,16 @@ describe("SoundFont 2 samples", () => {
         expect(looped).toMatchObject({ loopStart: 0, loopEnd: 900 });
     });
 
-    test("an SF3 sample that isn't Ogg Vorbis, such as FLAC, is written back unchanged", () => {
+    test("an SF3 sample that isn't Ogg Vorbis, such as MP3, is written back unchanged", () => {
         const bank = load({
             form: "sfbk",
-            smpl: flac,
-            samples: [{ start: 0, end: flac.length, type: 0x11 }]
+            smpl: mp3,
+            samples: [{ start: 0, end: mp3.length, type: 0x11 }]
         });
         const [again] = SoundBankLoader.fromArrayBuffer(
             bank.writeSF3()
         ).samples;
-        expect(again.getRawData()).toEqual(flac);
+        expect(again.getRawData()).toEqual(mp3);
         expect(AudioFiles.isCompressed(again.getRawData())).toBe(true);
     });
 
@@ -1000,17 +1000,17 @@ describe("damaged samples", () => {
     });
 
     test("resampling a sample core can't play keeps its data", () => {
-        const bank = loadBank([flac]);
+        const bank = loadBank([mp3]);
         bank.samples[0].resampleData(22_050);
         const [saved] = SoundBankLoader.fromArrayBuffer(
             bank.writeSFe()
         ).samples;
-        expect(saved.getRawData()).toEqual(flac);
+        expect(saved.getRawData()).toEqual(mp3);
     });
 
     test("a sample without data gets a rate that SF2 allows", () => {
         const bank = load({
-            smpl: flac,
+            smpl: mp3,
             samples: [{ start: 0, end: 100, rate: 192_000 }]
         });
         const [saved] = SoundBankLoader.fromArrayBuffer(
@@ -1473,16 +1473,16 @@ describe("writing", () => {
 
     // FluidSynth's SoundFont 3 format asks for it. PCM samples count in points and compressed ones in bytes
     test("SF3 puts the PCM samples first in the file and keeps the order of the bank", () => {
-        const file = loadBank([flac, wav16, flac, wav16]).writeSF3();
-        const [flac1, pcm1, flac2, pcm2] = headers(file);
+        const file = loadBank([mp3, wav16, mp3, wav16]).writeSF3();
+        const [mp3First, pcm1, mp3Second, pcm2] = headers(file);
         expect(Math.max(pcm1.end, pcm2.end) * 2).toBeLessThanOrEqual(
-            Math.min(flac1.start, flac2.start)
+            Math.min(mp3First.start, mp3Second.start)
         );
         expect(headers(file).map((h) => h.type & 0x10)).toEqual([
             0x10, 0, 0x10, 0
         ]);
         const { samples } = SoundBankLoader.fromArrayBuffer(file);
-        for (const i of [0, 2]) expect(samples[i].getRawData()).toEqual(flac);
+        for (const i of [0, 2]) expect(samples[i].getRawData()).toEqual(mp3);
         for (const i of [1, 3])
             expect([...samples[i].getAudioData()]).toEqual(wav16Points);
     });

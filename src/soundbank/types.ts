@@ -277,8 +277,8 @@ export interface SF2Losses {
      */
     bankNumbers: number;
     /**
-     * The samples stored as mono WAV files with more than 16 bits (24 and 32-bit integers, 32 and 64-bit floats),
-     * which SF2 stores as 16-bit.
+     * The samples stored as mono WAV files with more than 16 bits (24 and 32-bit integers, 32 and 64-bit floats)
+     * or as 24-bit FLAC, which SF2 stores as 16-bit.
      */
     sampleFormats: number;
     /**
@@ -307,7 +307,7 @@ export interface SFeWriteOptions extends SoundBankWriteOptions {
  * The data of a sample as a file stores it.
  * - `Int16Array` - 16-bit sample points, as in SF2 files.
  * - `Uint8Array` - a whole file. Mono WAV files in one of the formats of {@link WaveFormat} and mono Ogg Vorbis
- * streams play, anything else is silent. {@link AudioFiles.getFormat} tells which one it is.
+ * and FLAC streams play, anything else is silent. {@link AudioFiles.getFormat} tells which one it is.
  *
  * @group Sound Banks.Samples
  */

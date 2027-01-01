@@ -36,7 +36,7 @@ console.info("Loaded bank and MIDI!");
 bank.trim(midi.getUsedProgramsAndKeys(bank));
 
 // Write rmid. SF3 keeps the compressed samples, SF2 would decode them.
-// A-law counts as compressed, although only Ogg Vorbis is official in SF3
+// FLAC and A-law count as compressed, although only Ogg Vorbis is official in SF3
 const rmidi = midi.writeRMIDI(
     bank.samples.some((s) => AudioFiles.isCompressed(s.getRawData()))
         ? bank.writeSF3()

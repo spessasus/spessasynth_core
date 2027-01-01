@@ -25,14 +25,15 @@ export type WaveFormat = WaveWriteFormat | "s32le" | "f64le" | "alaw";
  * How the raw data of a sample stores its audio, as {@link AudioFiles.getFormat} reads it from the headers.
  * - one of {@link WaveFormat} - 16-bit points (`s16le`) or a mono WAV file in that format
  * - `vorbis` - a mono Ogg Vorbis stream
- * - `other` - data that core can't play, such as a stereo or damaged file, ADPCM or FLAC. It plays as silence.
+ * - `flac` - a mono FLAC stream with 8, 16 or 24 bits
+ * - `other` - data that core can't play, such as a stereo or damaged file, ADPCM or MP3. It plays as silence.
  *
- * A sample can still play as silence when an Ogg Vorbis stream turns out to be damaged.
+ * A sample can still play as silence when a compressed stream turns out to be damaged.
  * [Sample Data](../../docs/extra/sample-data.md) lists what the sound bank writers do with each format.
  *
  * @group Utilities
  */
-export type AudioFileFormat = WaveFormat | "vorbis" | "other";
+export type AudioFileFormat = WaveFormat | "vorbis" | "flac" | "other";
 
 /**
  * Options for writing a WAVE file.
