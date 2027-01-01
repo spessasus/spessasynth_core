@@ -410,6 +410,12 @@ describe("volume", () => {
         ]);
     });
 
+    // ProTracker doesn't play a row with a note again at the first tick of a repeat, but Fast Tracker 2 does
+    test("E9x plays the note at the first tick of a repeated row", () => {
+        const channel = play(["C-4 01 .. E94 | --- .. .. EE1"]);
+        expect(startsOf(channel)).toEqual([0, 4, 6, 10]);
+    });
+
     // Fast Tracker 2 also counts the first tick, see TrackerChannel.multiRetrigger
     test("Rxy plays the note again every y ticks and changes the volume", () => {
         const channel = play(["C-4 01 .. R22"]);

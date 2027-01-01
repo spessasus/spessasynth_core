@@ -327,6 +327,14 @@ export class ProTrackerModule extends TrackerModule {
     }
 
     protected processTick(channel: TrackerChannel) {
+        // A repeated row with a note doesn't play it again at its first tick. Fast Tracker 2 does
+        if (
+            this.tick === 0 &&
+            channel.rowNote !== NOTE_NONE &&
+            channel.rowEffect === ProTrackerEffects.extended &&
+            channel.rowParam >> 4 === ProTrackerExtendedEffects.retrigger
+        )
+            return;
         this.processTickEffect(channel, channel.rowEffect, channel.rowParam);
     }
 

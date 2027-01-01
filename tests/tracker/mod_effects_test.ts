@@ -314,6 +314,14 @@ describe("the ticks of a note", () => {
         expect(startsOf(play(["C-2 01", "--- -- E90"]))).toEqual([0]);
     });
 
+    // ProTracker leaves out tick 0 of a row with a note, also when a pattern delay repeats it
+    test("E9x doesn't play it at the first tick of a repeated row with a note", () => {
+        const repeated = (cell: string) =>
+            startsOf(play(["C-2 01", `${cell} | --- -- EE1`]));
+        expect(repeated("C-2 01 E94")).toEqual([0, 6, 10, 16]);
+        expect(repeated("--- -- E94")).toEqual([0, 6, 10, 12, 16]);
+    });
+
     test("ECx sets the volume to 0 at tick x", () => {
         expect(volumesInRow(["C-2 01 EC2"], 0)).toEqual([64, 64, 0, 0, 0, 0]);
         expect(volumesInRow(["C-2 01 EC0"], 0)[0]).toBe(0);
