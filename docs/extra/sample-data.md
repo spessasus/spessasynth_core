@@ -52,6 +52,7 @@ const format = rawData ? AudioFiles.getFormat(rawData) : undefined;
 Loading keeps the data as the file stores it:
 
 - **SoundFont 2**: 16-bit points. The `sm24` chunk with the lower 8 bits of 24-bit samples is ignored.
+  A ROM sample, whose audio is on a sound card and not in the file, becomes an ordinary silent sample of the same length.
 - **SoundFont 3**: compressed samples keep their data, usually an Ogg Vorbis stream, and get their length from it. The
   other samples are 16-bit points.
 - **SFe**: every sample keeps its container with the length that the file stores. A container that doesn't lie inside

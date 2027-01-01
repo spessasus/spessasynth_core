@@ -893,7 +893,7 @@ describe("sample lengths", () => {
 
 describe("SoundFont 2 samples", () => {
     const smpl = s16(...new Array<number>(200).fill(16_384));
-    const [normal, rom, looped] = load({
+    const [normal, , looped] = load({
         form: "sfbk",
         smpl,
         // Right after smpl, so reading past the end of the sample would find it
@@ -908,10 +908,6 @@ describe("SoundFont 2 samples", () => {
 
     test("a normal sample plays", () => {
         expect(normal.getAudioData()[0]).toBe(0.5);
-    });
-
-    test("a ROM sample plays", () => {
-        expect(rom.getAudioData()[0]).toBe(0.5);
     });
 
     test("a loop start before the sample is 0, a loop end past it is kept", () => {
@@ -1179,27 +1175,66 @@ describe("loops of silent samples", () => {
     });
 });
 
+// Their addresses point into the ROM of a sound card, even if they are inside smpl (SFe 4.0, section 9.2)
 describe("ROM samples", () => {
-    // A mono and a right sample with the ROM flag
     const bank = load({
         form: "sfbk",
-        smpl: new Uint8Array(400),
+        smpl: s16(...new Array<number>(200).fill(16_384)),
         samples: [
             { start: 0, end: 50 },
-            { start: 60, end: 100, type: 0x80_01 },
-            { start: 60, end: 100, type: 0x80_02 }
+            { start: 60, end: 100, loopStart: 70, loopEnd: 90, type: 0x80_01 },
+            { start: 60, end: 100, type: 0x80_02 },
+            { start: 5000, end: 5040, type: 0x80_01 },
+            { start: 100, end: 60, type: 0x80_01 }
         ]
     });
+    const [normal, rom, right, outside, backwards] = bank.samples;
 
-    test("SF2 keeps the flag, so other players still skip them", () => {
-        const { samples } = SoundBankLoader.fromArrayBuffer(bank.writeSF2());
-        expect(samples.map((s) => s.sampleType)).toEqual([1, 0x80_01, 0x80_02]);
+    test("play as silence and keep their length and loop", () => {
+        for (const sample of [rom, right, outside])
+            expect(sample.getAudioData()).toEqual(new Float32Array(40));
+        expect(rom).toMatchObject({
+            name: "sample 1",
+            loopStart: 10,
+            loopEnd: 30
+        });
+        expect(backwards.sampleLength).toBe(0);
+        expect(normal.getAudioData()).toEqual(new Float32Array(50).fill(0.5));
     });
 
-    test("SFe does not get the flag or a wrong link", () => {
-        const { samples } = SoundBankLoader.fromArrayBuffer(bank.writeSFe());
-        expect(samples.map((s) => s.sampleType)).toEqual([1, 1, 1]);
-        expect(samples.filter((s) => s.linkedSample)).toHaveLength(0);
+    test("become ordinary mono samples in every format", () => {
+        for (const file of [
+            bank.writeSF2(),
+            bank.writeSF3(),
+            bank.writeSFe()
+        ]) {
+            const { samples } = SoundBankLoader.fromArrayBuffer(file);
+            expect(samples.map((s) => s.sampleType)).toEqual([1, 1, 1, 1, 1]);
+            expect(samples[1].getAudioData()).toEqual(new Float32Array(40));
+        }
+    });
+
+    test("two that link each other stay a pair", () => {
+        const { samples } = load({
+            form: "sfbk",
+            smpl: new Uint8Array(400),
+            samples: [
+                { start: 0, end: 50, type: 0x80_02, link: 1 },
+                { start: 60, end: 100, type: 0x80_04, link: 0 }
+            ]
+        });
+        expect(samples[0].linkedSample).toBe(samples[1]);
+        expect(samples.map((s) => s.sampleType)).toEqual([2, 4]);
+    });
+
+    // A compressed stream is always in the file
+    test("the flag does nothing on a compressed SF3 sample", () => {
+        const [sample] = load({
+            form: "sfbk",
+            smpl: monoVorbis,
+            samples: [{ start: 0, end: monoVorbis.length, type: 0x80_11 }]
+        }).samples;
+        expect(sample.getRawData()).toEqual(monoVorbis);
     });
 });
 
