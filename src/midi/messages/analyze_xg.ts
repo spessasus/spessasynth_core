@@ -1,8 +1,8 @@
+import { DEFAULT_XG_DRUM_MAP } from "../midi_constants";
 import { type MatrixSource, MIDIControllers } from "../enums";
 import type { SysExAcceptedArray } from "../../utils/types";
 import type * as AnalyzedMessage from "./analyzed_message";
 import {
-    DEFAULT_XG_DRUM_MAP,
     hasDataBytes,
     isWholeParameterMessage,
     XG_MATRIX_DESTINATIONS,

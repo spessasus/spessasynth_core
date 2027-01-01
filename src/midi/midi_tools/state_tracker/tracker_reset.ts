@@ -1,11 +1,11 @@
+import { defaultRxChannel, defaultRxPort } from "../../rules/receive_rules";
 import type { MIDIStateTracker } from "./midi_state_tracker";
 import type { TrackedPart } from "./tracked_part";
 import type { MIDISystem } from "../../types";
 import type { MIDIController } from "../../enums";
-import { CONTROLLER_TABLE_SIZE } from "../../midi_constants";
+import { CONTROLLER_TABLE_SIZE, MELODIC_MAP } from "../../midi_constants";
 import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../parameters/channel";
 import { DEFAULT_GLOBAL_MIDI_PARAMETERS } from "../../parameters/global";
-import { MELODIC_MAP } from "../../messages/sysex_data";
 import * as BankSelectHacks from "../../bank_select_hacks";
 import {
     channelResetAction,
@@ -22,8 +22,6 @@ import {
     applySetDrums,
     defaultDrumMap,
     defaultPortamentoNote,
-    defaultRxChannel,
-    defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     PART_MODE_REFUSED,

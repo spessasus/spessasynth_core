@@ -3,8 +3,7 @@ import { MIDIMessage } from "../midi/midi_message";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { getStringBytes } from "../utils/byte_functions/string";
 import * as MIDIUtils from "../midi/messages/midi_utils";
-import { MELODIC_MAP } from "../midi/messages/sysex_data";
-import { MIDI_DRUM_CHANNEL } from "../midi/midi_constants";
+import { MIDI_DRUM_CHANNEL, MELODIC_MAP } from "../midi/midi_constants";
 import {
     type MIDIController,
     MIDIControllers,

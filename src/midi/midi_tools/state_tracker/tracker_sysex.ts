@@ -1,13 +1,13 @@
+import {
+    rxChannelAfterRxPort,
+    rxChannelFromEntry
+} from "../../rules/receive_rules";
 import type { MIDIStateTracker } from "./midi_state_tracker";
 import type { SysExAcceptedArray } from "../../../utils/types";
 import type * as AnalyzedMessage from "../../messages/analyzed_message";
 import { analyzeSysEx } from "../../messages/midi_utils";
 import { sysExAction } from "../../messages/system_rules";
 import { channelParameterId } from "./part_parameters";
-import {
-    rxChannelAfterRxPort,
-    rxChannelFromEntry
-} from "../../rules/part_rules";
 
 /**
  * Decides a System Exclusive like the synthesizer (systemExclusive in processor.ts) and applies the analyzer's

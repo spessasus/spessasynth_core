@@ -1,10 +1,8 @@
-import { xgGroupBase } from "../rules/part_rules";
+import { DEFAULT_GS_DRUM_MAP, DEFAULT_XG_DRUM_MAP } from "../midi_constants";
 import { MIDIControllers } from "../enums";
 import type { MIDISystem } from "../types";
 import type * as AnalyzedMessage from "./analyzed_message";
 import {
-    DEFAULT_GS_DRUM_MAP,
-    DEFAULT_XG_DRUM_MAP,
     GSChorusAddressMap,
     GSDelayAddressMap,
     GSDrumParamMap,
@@ -30,7 +28,7 @@ import {
     GM2_CHORUS_PARAMETERS
 } from "./sysex_data";
 import { gs, xg, deviceControl, resetData } from "./messages";
-import { channelToGSPart, gsBlockFor } from "./addresses";
+import { channelToGSPart, gsBlockFor, xgGroupBase } from "./addresses";
 import { check7Bit, fitRound } from "./encode_channel_message";
 import { writeXGEffect } from "./xg_effect_layout";
 import { writeDrumValue } from "./drum_values";

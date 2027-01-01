@@ -1,5 +1,5 @@
+import { DEFAULT_GS_DRUM_MAP } from "../midi_constants";
 import { gsIgnoredFromPort } from "./system_rules";
-import { acceptsRxPort, rxPortFromSender } from "../rules/part_rules";
 import {
     type MatrixDestination,
     type MatrixSource,
@@ -8,7 +8,6 @@ import {
 import type { SysExAcceptedArray } from "../../utils/types";
 import type * as AnalyzedMessage from "./analyzed_message";
 import {
-    DEFAULT_GS_DRUM_MAP,
     GS_USER_DRUM_PARAMETER_BY_ADDRESS,
     gsDataByteCount,
     hasDataBytes,
@@ -26,7 +25,13 @@ import {
     PITCH_OFFSET_FINE_MAX_BYTE
 } from "./sysex_data";
 import { gsPacketDataEnd, splitGSBulkDump } from "./roland_bulk_dump";
-import { gsPartAddress, gsRxPortAddress, gsRxAddress } from "./addresses";
+import {
+    gsPartAddress,
+    gsRxPortAddress,
+    gsRxAddress,
+    acceptsRxPort,
+    rxPortFromSender
+} from "./addresses";
 import { unrecognized, readPartTables } from "./analyze_shared";
 import { readDrumValue } from "./drum_values";
 

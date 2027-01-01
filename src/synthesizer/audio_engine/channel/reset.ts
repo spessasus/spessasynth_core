@@ -1,4 +1,8 @@
-import { CONTROLLER_TABLE_SIZE } from "../../../midi/midi_constants";
+import { defaultRxPort } from "../../../midi/rules/receive_rules";
+import {
+    CONTROLLER_TABLE_SIZE,
+    MELODIC_MAP
+} from "../../../midi/midi_constants";
 import type { MIDIController } from "../../../midi/enums";
 import {
     channelResetAction,
@@ -12,11 +16,9 @@ import {
 } from "../../../midi/rules/controller_rules";
 import {
     defaultPortamentoNote,
-    defaultRxPort,
     isProtectedDrumPart,
     PART_RESET_PARAMETERS
 } from "../../../midi/rules/part_rules";
-import { MELODIC_MAP } from "../../../midi/messages/sysex_data";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
 import * as BankSelectHacks from "../../../midi/bank_select_hacks";
 import type { MIDIChannel } from "./midi_channel";

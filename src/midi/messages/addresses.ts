@@ -1,5 +1,3 @@
-import { xgGroupBase } from "../rules/part_rules";
-
 /**
  * Converts GS part number to MIDI channel number.
  * @param part The part number.
@@ -106,4 +104,33 @@ export function xgRxAddress(value: number, senderPort: number) {
     if (value === 0x7f) return -1;
     if (value >= 0x40) return undefined;
     return xgGroupBase(Math.max(senderPort, 0)) + value;
+}
+
+/**
+ * The first channel of a port's group of 4 ports, where XG part numbers start counting.
+ * @param port The port.
+ * @internal
+ */
+export function xgGroupBase(port: number) {
+    return (port >> 2) * 64;
+}
+
+/**
+ * Decides if a GS CHANNEL MSG RX PORT value is received: 0-3 pick a port of the group, other values are ignored
+ * (the part keeps its port).
+ * @param value The RX PORT value.
+ * @internal
+ */
+export function acceptsRxPort(value: number) {
+    return value >= 0 && value <= 3;
+}
+
+/**
+ * The port a GS CHANNEL MSG RX PORT value picks: the value is a port of the sender's group of 4 ports.
+ * @param senderPort The port the message came from.
+ * @param value The RX PORT value (0-3, see acceptsRxPort).
+ * @internal
+ */
+export function rxPortFromSender(senderPort: number, value: number) {
+    return xgGroupBase(senderPort) / 16 + value;
 }

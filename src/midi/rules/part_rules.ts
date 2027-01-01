@@ -1,6 +1,11 @@
 import type { MIDISystem } from "../types";
 import type { MIDIPatch } from "../midi_patch";
-import { MIDI_DRUM_CHANNEL } from "../midi_constants";
+import {
+    MIDI_DRUM_CHANNEL,
+    DEFAULT_GS_DRUM_MAP,
+    DEFAULT_XG_DRUM_MAP,
+    MELODIC_MAP
+} from "../midi_constants";
 import * as BankSelectHacks from "../bank_select_hacks";
 import type { ChannelMIDIParameter } from "../parameters/channel";
 import type * as AnalyzedMessage from "../messages/analyzed_message";
@@ -9,11 +14,6 @@ import {
     MIDIControllers,
     NonRegisteredParameterTypesMSB
 } from "../enums";
-import {
-    DEFAULT_GS_DRUM_MAP,
-    DEFAULT_XG_DRUM_MAP,
-    MELODIC_MAP
-} from "../messages/sysex_data";
 
 /**
  * {@link applySetDrums}: the part refuses (a protected XG drum part).
@@ -312,70 +312,6 @@ export function defaultPortamentoNote(system: MIDISystem) {
 }
 
 /**
- * The port a part listens to after a reset: the port of its own channel.
- * GS Rx picks a channel on this port.
- * @param channel The absolute channel number.
- * @internal
- */
-export function defaultRxPort(channel: number) {
-    return channel >> 4;
-}
-
-/**
- * Decides if a GS CHANNEL MSG RX PORT value is received: 0-3 pick a port of the group, other values are ignored
- * (the part keeps its port).
- * @param value The RX PORT value.
- * @internal
- */
-export function acceptsRxPort(value: number) {
-    return value >= 0 && value <= 3;
-}
-
-/**
- * The receive channel of a part after RX PORT moved it: the same channel number on the new port, OFF stays OFF.
- * @param rxChannel The part's absolute receive channel, -1 is OFF.
- * @param rxPort The new port the part listens to.
- * @internal
- */
-export function rxChannelAfterRxPort(rxChannel: number, rxPort: number) {
-    return rxChannel === -1 ? -1 : rxPort * 16 + (rxChannel % 16);
-}
-
-/**
- * The absolute receive channel an Rx CHANNEL message sets.
- * GS counts the channel on the port the part listens to, XG gives it absolute, OFF (-1) stays OFF.
- * @param value The value of the analyzed entry (absolute, -1 is OFF) or the GS channel number.
- * @param relative If the value counts on the port the part listens to (GS).
- * @param rxPort The port the part listens to.
- * @internal
- */
-export function rxChannelFromEntry(
-    value: number,
-    relative: boolean,
-    rxPort: number
-) {
-    return relative && value >= 0 ? rxPort * 16 + value : value;
-}
-
-/**
- * The receive channel a part starts with: its own channel.
- * @param channel The absolute channel number.
- * @internal
- */
-export function defaultRxChannel(channel: number) {
-    return channel;
-}
-
-/**
- * The first channel of a port's group of 4 ports, where XG part numbers start counting.
- * @param port The port.
- * @internal
- */
-export function xgGroupBase(port: number) {
-    return (port >> 2) * 64;
-}
-
-/**
  * Decides if a part entry of a System Exclusive does exactly what a channel message does on a channel
  * that reaches only its part, so the one can replace the other.
  * A controller change and a program change can: the synthesizer runs both through the same part handlers
@@ -477,16 +413,6 @@ export function acceptsNRPNDataEntry(
         nrpn !== 0x3f_ff &&
         (controller === MIDIControllers.dataEntryMSB || lsbAppliesNRPN(nrpn))
     );
-}
-
-/**
- * The port a GS CHANNEL MSG RX PORT value picks: the value is a port of the sender's group of 4 ports.
- * @param senderPort The port the message came from.
- * @param value The RX PORT value (0-3, see acceptsRxPort).
- * @internal
- */
-export function rxPortFromSender(senderPort: number, value: number) {
-    return xgGroupBase(senderPort) / 16 + value;
 }
 
 /**

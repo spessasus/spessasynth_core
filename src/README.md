@@ -15,6 +15,7 @@ A module only imports from the ones before it, types included. ESLint checks it.
 
 - `utils` ← `midi` ← `soundbank` ← `synthesizer` ← `sequencer`
 - `soundbank` ← `tracker`
+- Inside `midi`: `messages/` ← `rules/` ← `midi_tools/`
 
 When a module needs something from a later one, it declares a small interface with only what it needs,
 like `CallableSoundBank` in `midi` or `SF2Channel` in `soundbank`.

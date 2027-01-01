@@ -1,6 +1,6 @@
+import { MELODIC_MAP } from "../../midi_constants";
 import { isNoteOn, MIDIMessage } from "../../midi_message";
 import { MIDIControllers, MIDIMessageTypes } from "../../enums";
-import { MELODIC_MAP } from "../../messages/sysex_data";
 import type { EditContext } from "./types";
 import { handleSysEx } from "./sysex";
 import { handleControllerChange } from "./controller_change";

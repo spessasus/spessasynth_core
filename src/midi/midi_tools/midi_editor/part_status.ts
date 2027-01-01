@@ -1,8 +1,8 @@
 import * as BankSelectHacks from "../../bank_select_hacks";
+import { MELODIC_MAP } from "../../midi_constants";
 import type { MIDIPatch } from "../../midi_patch";
 import type { MIDISystem } from "../../types";
 import { type MIDIController, MIDIControllers } from "../../enums";
-import { MELODIC_MAP } from "../../messages/sysex_data";
 import {
     acceptsBankLSB,
     acceptsBankMSB,

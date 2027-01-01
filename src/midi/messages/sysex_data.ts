@@ -414,20 +414,6 @@ export type NRPNDrumParameter = keyof typeof NRPNDrumParamMap;
  */
 export const NRPNDrumParamByMSB = reverseMap(NRPNDrumParamMap);
 
-/**
- * In GS, 0 is melodic and 1 is the first drum map.
- */
-export const DEFAULT_GS_DRUM_MAP = 1;
-/**
- * In XG, 0 is melodic, 1 is a non-editable drum and 2 is the first drum map.
- */
-export const DEFAULT_XG_DRUM_MAP = 2;
-/**
- * The drum map number meaning melodic (not a drum channel).
- * Shared by GS and XG.
- */
-export const MELODIC_MAP = 0;
-
 // The GS pitch offset fine byte: 0x80 is 0 Hz, 0x08 is -12 Hz and 0xF8 is +12 Hz
 export const PITCH_OFFSET_FINE_ZERO_BYTE = 0x80;
 export const PITCH_OFFSET_FINE_MIN_BYTE = 0x08;

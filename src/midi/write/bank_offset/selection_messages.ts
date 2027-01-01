@@ -1,3 +1,4 @@
+import { xgGroupBase } from "../../messages/addresses";
 import { gsBlockFor } from "../../messages/addresses";
 import { MIDIMessage } from "../../midi_message";
 import * as BankSelectHacks from "../../bank_select_hacks";
@@ -164,7 +165,7 @@ export function partSelectionSysEx(
 ) {
     const events = new Array<MIDIMessage>();
     if (BankSelectHacks.isSystemXG(system)) {
-        const number = part - PartRules.xgGroupBase(port);
+        const number = part - xgGroupBase(port);
         if (port < 0 || number < 0 || number > 0x3f) return undefined;
         const message = (address: number, value: number) => {
             const event = MIDIUtils.xgMessage(

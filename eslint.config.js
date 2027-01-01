@@ -157,6 +157,10 @@ export default defineConfig(
     ...Object.entries({
         utils: "midi|soundbank|tracker|synthesizer|sequencer",
         midi: "soundbank|tracker|synthesizer|sequencer",
+        "midi/messages":
+            "soundbank|tracker|synthesizer|sequencer|rules|midi_tools|basic_midi",
+        "midi/rules":
+            "soundbank|tracker|synthesizer|sequencer|midi_tools|basic_midi",
         soundbank: "tracker|synthesizer|sequencer",
         tracker: "synthesizer|sequencer",
         synthesizer: "tracker|sequencer",

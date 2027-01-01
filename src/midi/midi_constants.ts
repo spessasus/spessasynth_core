@@ -48,3 +48,19 @@ export const DEFAULT_DRUM_REVERB = new Int8Array(128).fill(127);
 // Kicks have no reverb
 DEFAULT_DRUM_REVERB[35] = 0;
 DEFAULT_DRUM_REVERB[36] = 0;
+
+/**
+ * In GS, 0 is melodic and 1 is the first drum map.
+ */
+export const DEFAULT_GS_DRUM_MAP = 1;
+
+/**
+ * In XG, 0 is melodic, 1 is a non-editable drum and 2 is the first drum map.
+ */
+export const DEFAULT_XG_DRUM_MAP = 2;
+
+/**
+ * The drum map number meaning melodic (not a drum channel).
+ * Shared by GS and XG.
+ */
+export const MELODIC_MAP = 0;

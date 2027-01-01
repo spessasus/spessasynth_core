@@ -11,14 +11,11 @@ import {
     acceptsBankLSB,
     acceptsBankMSB,
     acceptsNRPNDataEntry,
-    acceptsRxPort,
     applyGSPartMode,
     applyProgramChange,
     applySetDrums,
     defaultDrumMap,
     defaultPortamentoNote,
-    defaultRxChannel,
-    defaultRxPort,
     drumFlagFollowsRequest,
     hasEquivalentChannelForm,
     isDefaultDrumPart,
@@ -30,8 +27,6 @@ import {
     PART_MODE_SET_DRUMS_PROGRAM_0,
     PART_RESET_PARAMETERS,
     partMIDIKeyShift,
-    rxChannelAfterRxPort,
-    rxPortFromSender,
     selectsUserDrumSet,
     SET_DRUMS_COMMIT,
     SET_DRUMS_REFUSED,
@@ -53,14 +48,21 @@ import {
     writeControllerTable
 } from "../../src/midi/rules/controller_rules";
 import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../src";
-import { buildReceiveTable } from "../../src/midi/rules/receive_rules";
+import {
+    buildReceiveTable,
+    defaultRxChannel,
+    defaultRxPort,
+    rxChannelAfterRxPort
+} from "../../src/midi/rules/receive_rules";
 import {
     gsBlockFor,
     gsPartAddress,
     gsRxAddress,
     gsRxPortAddress,
     xgPartAddress,
-    xgRxAddress
+    xgRxAddress,
+    acceptsRxPort,
+    rxPortFromSender
 } from "../../src/midi/messages/addresses";
 import {
     type AnalyzedMessage,

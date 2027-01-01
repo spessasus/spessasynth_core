@@ -1,11 +1,8 @@
+import { defaultRxChannel, defaultRxPort } from "../../rules/receive_rules";
 import type { MIDIPatch, MIDIPatchFull } from "../../midi_patch";
 import { CONTROLLER_TABLE_SIZE } from "../../midi_constants";
 import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../parameters/channel";
-import {
-    defaultRxChannel,
-    defaultRxPort,
-    isDefaultDrumPart
-} from "../../rules/part_rules";
+import { isDefaultDrumPart } from "../../rules/part_rules";
 
 /**
  * The state the MIDI state tracker keeps for one part, named after the fields of the synthesizer's MIDIChannel.

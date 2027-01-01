@@ -1,6 +1,6 @@
 import * as BankSelectHacks from "../../bank_select_hacks";
 import type * as AnalyzedMessage from "../../messages/analyzed_message";
-import { MELODIC_MAP } from "../../messages/sysex_data";
+import { MELODIC_MAP } from "../../midi_constants";
 import { drumSetupReaches } from "../../rules/part_rules";
 import {
     channelParameterId,

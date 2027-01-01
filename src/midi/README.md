@@ -49,7 +49,7 @@ public side. It knows nothing about the parts of a synth, `rules/` and everythin
 
 - `midi_utils.ts` - the public functions. Code in `src/` imports the internal ones from the files below.
 - `messages.ts` - creates GS, XG and universal System Exclusives and the resets.
-- `addresses.ts` - converts between channels, part numbers and the GS and XG part addresses.
+- `addresses.ts` - converts between channels, ports, part numbers and the GS and XG part addresses.
 - `analyze.ts` - `analyzeSysEx`, the only System Exclusive decoder (the synth applies its results), RPN and NRPN,
   the MIDI system and the tempo of a message.
 - `analyze_gm.ts`, `analyze_gs.ts`, `analyze_xg.ts` - the decoder of each manufacturer, with `analyze_shared.ts` for
@@ -78,11 +78,12 @@ The `rules/` directory: what a part does with a message. The synth, the state tr
 writer share these rules, so they can't drift apart.
 
 - `part_rules.ts` - decides the bank selects and NRPN data entries (GM ignores the channel messages), program changes,
-  drum parts, part modes, the receive port, the values a part reset restores, the key shift of played notes, mono mode,
+  drum parts, part modes, the values a part reset restores, the key shift of played notes, mono mode,
   which parts a drum setup reaches and which part SysEx entries have an equivalent channel message.
 - `controller_rules.ts` - the controller defaults (`DEFAULT_MIDI_CONTROLLERS`, the RP-15 list and values), the channel
   reset actions, the 14-bit controller table and the parameter selection.
-- `receive_rules.ts` - builds the receive table (which parts receive each channel).
+- `receive_rules.ts` - decides which channel and port a part receives (Rx CHANNEL and RX PORT) and builds the receive table
+  (which parts receive each channel).
 
 ### MIDI tools
 

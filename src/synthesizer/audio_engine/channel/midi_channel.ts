@@ -1,5 +1,10 @@
+import {
+    defaultRxChannel,
+    defaultRxPort,
+    rxChannelAfterRxPort
+} from "../../../midi/rules/receive_rules";
 import { GSInsertionControlSources } from "../../enums";
-import { DEFAULT_DRUM_REVERB } from "../../../midi/midi_constants";
+import { DEFAULT_DRUM_REVERB, MELODIC_MAP } from "../../../midi/midi_constants";
 import { resetChannelInternal, resetRP15 } from "./reset";
 import { renderVoice, VoiceSendBuffer } from "./render_voice";
 import { controllerChange } from "./controller_change";
@@ -17,12 +22,9 @@ import {
     applyGSPartMode,
     applySetDrums,
     defaultDrumMap,
-    defaultRxChannel,
-    defaultRxPort,
     drumFlagFollowsRequest,
     isDefaultDrumPart,
     partMIDIKeyShift,
-    rxChannelAfterRxPort,
     PART_MODE_REFUSED,
     PART_MODE_SET_DRUMS_PROGRAM_0,
     SET_DRUMS_REFUSED,
@@ -73,7 +75,6 @@ import type { DrumParameter } from "../../../midi/types";
 import type { CustomChannelVibrato } from "./types";
 import type { Voice } from "../voice/voice";
 import { SpessaLog } from "../../../utils/loggin";
-import { MELODIC_MAP } from "../../../midi/messages/sysex_data";
 
 /**
  * This class represents a single MIDI channel within a {@link SpessaSynthProcessor}.
