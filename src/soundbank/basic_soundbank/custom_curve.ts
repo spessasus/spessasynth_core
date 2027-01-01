@@ -5,7 +5,7 @@ import type { BasicPreset } from "./basic_preset";
 import type { BasicSoundBank } from "./basic_soundbank";
 import { SpessaLog } from "../../utils/loggin";
 import type { IndexedByteArray } from "../../utils/indexed_array";
-import { writeBinaryStringIndexed } from "../../utils/byte_functions/string";
+import { encodeUTF8 } from "../../utils/byte_functions/utf8";
 import {
     readLittleEndianIndexed,
     writeWord
@@ -71,7 +71,7 @@ export interface CustomCurvePoint {
  */
 export class CustomCurve extends ModulatorCurve {
     /**
-     * The name of the curve, up to 40 characters are written.
+     * The name of the curve, up to 40 bytes of UTF-8 are written.
      */
     public name: string;
 
@@ -356,7 +356,8 @@ export class CustomCurve extends ModulatorCurve {
      */
     public write(data: IndexedByteArray) {
         const count = this.pointCount;
-        writeBinaryStringIndexed(data, this.name, 40);
+        data.set(encodeUTF8(this.name, 40), data.currentIndex);
+        data.currentIndex += 40;
         writeWord(data, count);
         for (let i = 0; i < count; i++) {
             writeWord(data, this.data[START_SIZE + i]);

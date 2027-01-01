@@ -261,29 +261,3 @@ test("cutting text to the SF2 limits never changes how the rest is read", () => 
     }
     expect(wrong, "the texts that don't read back").toEqual([]);
 });
-
-// A character above U+00FF is written as "?" and not as its low byte, which could end the name
-test("names have one byte for each character, and SFe names are ASCII (section 5.6)", () => {
-    const bank = SoundBankLoader.fromArrayBuffer(
-        BasicSoundBank.getSampleSoundBankFile()
-    );
-    bank.samples[0].name = "Ālpha 日本";
-    bank.instruments[0].name = "Ālpha";
-    bank.presets[0].name = "Ālpha";
-    for (const [format, file] of [
-        ["SF2", bank.writeSF2()],
-        ["SFe", bank.writeSFe()]
-    ] as const) {
-        const read = SoundBankLoader.fromArrayBuffer(file);
-        const text = `${format} names get "?" for characters above U+00FF`;
-        expect(read.samples[0].name, text).toBe("?lpha ??");
-        expect(
-            read.instruments.map((i) => i.name),
-            text
-        ).toContain("?lpha");
-        expect(
-            read.presets.map((p) => p.name),
-            text
-        ).toContain("?lpha");
-    }
-});

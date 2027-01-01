@@ -8,8 +8,11 @@ import {
     GeneratorTypes
 } from "./generator_types";
 import { Modulator } from "./modulator";
-import type { ExtendedSF2Chunks } from "../soundfont/write/types";
-import { writeBinaryStringIndexed } from "../../utils/byte_functions/string";
+import type {
+    ExtendedSF2Chunks,
+    SoundFontWriteFormat
+} from "../soundfont/write/types";
+import { writeName } from "../soundfont/element_names";
 import { writeWord } from "../../utils/byte_functions/little_endian";
 import { ConsoleColors } from "../../utils/other";
 import { BasicZone } from "./basic_zone";
@@ -361,12 +364,15 @@ export class BasicInstrument {
      * @internal
      * @param instData
      * @param index
+     * @param format
      */
-    public write(instData: ExtendedSF2Chunks, index: number) {
+    public write(
+        instData: ExtendedSF2Chunks,
+        index: number,
+        format: SoundFontWriteFormat
+    ) {
         SpessaLog.info(`%cWriting ${this.name}...`, ConsoleColors.info);
-        // Split up the name
-        writeBinaryStringIndexed(instData.pdta, this.name.slice(0, 20), 20);
-        writeBinaryStringIndexed(instData.xdta, this.name.slice(20), 20);
+        writeName(instData, this.name, format === "sfe");
         // Inst start index
         writeWord(instData.pdta, index & 0xff_ff);
         writeWord(instData.xdta, index >>> 16);

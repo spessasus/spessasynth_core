@@ -24,6 +24,7 @@ import { MOD_BYTE_SIZE, type Modulator } from "../../basic_soundbank/modulator";
 import { fromSF2DefaultModulators, upgradeSF2Bank } from "../sf2_compatibility";
 import { parseDateString, parseSFeDate } from "../../../utils/date";
 import { readInfoText } from "../../../utils/byte_functions/utf8";
+import { decodeName } from "../element_names";
 import * as AudioFiles from "../../../utils/audio_files/audio_files";
 
 /**
@@ -434,8 +435,7 @@ export class SoundFont2 extends BasicSoundBank {
             isSFe,
             xChunks.shdr
         );
-        // Trim names
-        for (const s of samples) s.name = s.name.trim();
+        for (const s of samples) s.name = decodeName(s.name, isSFe).trim();
         this.addElements(this.samples, samples);
 
         // Read modulators and generators
@@ -469,8 +469,7 @@ export class SoundFont2 extends BasicSoundBank {
             // Remove EOI
             instruments.pop();
         }
-        // Trim names
-        for (const i of instruments) i.name = i.name.trim();
+        for (const i of instruments) i.name = decodeName(i.name, isSFe).trim();
         this.addElements(this.instruments, instruments);
 
         const ibagIndexes = readZoneIndexes(ibagChunk);
@@ -528,8 +527,7 @@ export class SoundFont2 extends BasicSoundBank {
             presets.pop();
         }
 
-        // Trim names
-        for (const p of presets) p.name = p.name.trim();
+        for (const p of presets) p.name = decodeName(p.name, isSFe).trim();
         this.addElements(this.presets, presets);
 
         const pbagIndexes = readZoneIndexes(pbagChunk);

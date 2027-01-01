@@ -10,6 +10,7 @@ import { SampleTypes } from "../../enums";
 import type { BasicSoundBank } from "../../basic_soundbank/basic_soundbank";
 
 import { sf2AllowsRate } from "../sf2_compatibility";
+import { writeName } from "../element_names";
 import type { ExtendedSF2Chunks, SampleAddress } from "./types";
 
 /**
@@ -32,9 +33,7 @@ export function getSHDR(
     // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
     const xshdrData = new IndexedByteArray(shdrSize);
     for (const [index, sample] of bank.samples.entries()) {
-        // Sample name
-        writeBinaryStringIndexed(shdrData, sample.name.slice(0, 20), 20);
-        writeBinaryStringIndexed(xshdrData, sample.name.slice(20), 20);
+        writeName({ pdta: shdrData, xdta: xshdrData }, sample.name, isSFe);
         const {
             start: dwStart,
             end: dwEnd,

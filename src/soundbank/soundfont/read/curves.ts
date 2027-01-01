@@ -3,6 +3,7 @@ import type { RIFFChunk } from "../../../utils/riff_chunk";
 import { CustomCurve } from "../../basic_soundbank/custom_curve";
 import { SpessaLog } from "../../../utils/loggin";
 import { readBinaryStringIndexed } from "../../../utils/byte_functions/string";
+import { decodeName } from "../element_names";
 
 // The name and the point count
 const CURVE_HEADER_SIZE = 42;
@@ -22,7 +23,7 @@ export function readCurves(curveChunk: RIFFChunk) {
         if (data.currentIndex + CURVE_HEADER_SIZE > data.length) {
             throw new Error(`The CURV chunk is truncated at curve ${c}.`);
         }
-        const name = readBinaryStringIndexed(data, 40);
+        const name = decodeName(readBinaryStringIndexed(data, 40), true);
         const pointCount = readLittleEndianIndexed(data, 2);
         if (data.currentIndex + pointCount * 4 > data.length) {
             throw new Error(`The CURV chunk is truncated at curve ${c}.`);
