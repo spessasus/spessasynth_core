@@ -1026,12 +1026,11 @@ export class SpessaSynthProcessor {
             throw new Error(`Invalid MIDI port: ${port}.`);
         }
         if (time > this.currentTime) {
-            this.eventQueue.push({
-                message: raw,
-                port,
-                time
-            });
-            this.eventQueue.sort((e1, e2) => e1.time - e2.time);
+            // Most messages are scheduled in order, so look for the place from the end.
+            // Messages with the same time stay in the order they came in
+            let index = this.eventQueue.length;
+            while (index > 0 && this.eventQueue[index - 1].time > time) index--;
+            this.eventQueue.splice(index, 0, { message: raw, port, time });
         } else {
             this.processMessageInternal(raw, port);
         }
