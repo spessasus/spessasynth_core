@@ -12,15 +12,15 @@ import { RMIDI_INFO_CHUNKS } from "../rmidi_info";
 const DEFAULT_COPYRIGHT = "Created using SpessaSynth";
 
 export const DEFAULT_RMIDI_WRITE_OPTIONS: RMIDIWriteOptions = {
-    bankOffset: 0,
+    bankOffset: undefined,
     metadata: {},
     correctBankOffset: true,
     soundBank: undefined
 };
 
 /**
- * Writes an RMIDI file. Note that this method modifies the MIDI file in-place.
- * @param mid MIDI to modify.
+ * Writes an RMIDI file.
+ * @param mid The MIDI to write. It gets changed, so pass a copy.
  * @param soundBankBinary The binary sound bank to embed into the file.
  * @param options Extra options for writing the file.
  * @returns the binary data
@@ -30,7 +30,10 @@ export function writeRMIDIInternal(
     soundBankBinary: ArrayBuffer,
     options: RMIDIWriteOptions
 ) {
-    const offset = options.bankOffset;
+    const { correctBankOffset, soundBank } = options;
+    const offset =
+        options.bankOffset ??
+        (correctBankOffset && soundBank ? 0 : mid.bankOffset);
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > 127) {
         throw new Error(
             `Invalid bank offset: ${offset}. It must be an integer between 0 and 127.`
@@ -41,15 +44,9 @@ export function writeRMIDIInternal(
     SpessaLog.group("%cWriting the RMIDI File...", ConsoleColors.info);
     SpessaLog.info("metadata", metadata);
     SpessaLog.info("Initial bank offset", mid.bankOffset);
-    if (options.correctBankOffset) {
-        if (options.soundBank) {
-            correctBankOffsetInternal(
-                mid,
-                options.bankOffset,
-                options.soundBank
-            );
-            // The file now selects the embedded bank at this offset, a later write starts from it
-            mid.bankOffset = options.bankOffset;
+    if (correctBankOffset) {
+        if (soundBank) {
+            correctBankOffsetInternal(mid, offset, soundBank);
         } else {
             SpessaLog.warn(
                 "No sound bank provided, skipping the bank offset correction."

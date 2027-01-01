@@ -400,9 +400,16 @@ export class BasicMIDI {
      * @param mid The MIDI to copy.
      */
     public copyFrom(mid: BasicMIDI) {
-        this.copyMetadataFrom(mid);
-
+        this.copySongFrom(mid);
         this.embeddedSoundBank = mid.embeddedSoundBank?.slice(0); // Deep copy
+    }
+
+    /**
+     * Copies everything but the embedded sound bank, which can be very large.
+     * @param mid The MIDI to copy.
+     */
+    private copySongFrom(mid: BasicMIDI) {
+        this.copyMetadataFrom(mid);
         this.tracks = mid.tracks.map((track) => MIDITrack.copyFrom(track)); // Deep copy of each track array
 
         // @ts-expect-error special case, otherwise readonly
@@ -706,8 +713,12 @@ export class BasicMIDI {
         soundBankBinary: ArrayBuffer,
         configuration: Partial<RMIDIWriteOptions> = DEFAULT_RMIDI_WRITE_OPTIONS
     ): ArrayBuffer {
+        // The writer changes the banks and the info of the song, so it gets a copy.
+        // The file gets the new sound bank instead of the embedded one
+        const song = new BasicMIDI();
+        song.copySongFrom(this);
         return writeRMIDIInternal(
-            this,
+            song,
             soundBankBinary,
             fillWithDefaults(configuration, DEFAULT_RMIDI_WRITE_OPTIONS)
         );

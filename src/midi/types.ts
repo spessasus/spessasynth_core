@@ -166,10 +166,13 @@ export interface NoteTime {
  */
 export interface RMIDIWriteOptions {
     /**
-     * The bank offset to apply to the file, an integer from 0 to 127. Defaults to `0`.
+     * The bank offset of the embedded sound bank, an integer from 0 to 127.
      * [See this for more info](https://github.com/spessasus/sf2-rmidi-specification#dbnk-chunk)
+     *
+     * If it is left out, a corrected file gets `0`. Without the correction the song keeps its own offset
+     * ({@link BasicMIDI.bankOffset}), since its bank selects stay as they are.
      */
-    bankOffset: number;
+    bankOffset?: number;
     /**
      * The metadata of the file. If left undefined, some basic metadata (like the song's title) will be copied from the MIDI.
      * All properties are optional.
@@ -186,6 +189,9 @@ export interface RMIDIWriteOptions {
     /**
      * If the function should correct all program-selects and bank-selects in the MIDI file to reflect the embedded sound bank (i.e., make it [self-contained](https://github.com/spessasus/sf2-rmidi-specification#self-contained-file)).
      * Recommended unless a specific use-case is required. Defaults to `true`.
+     *
+     * Disable it for a file that already selects the right banks, for example one that embeds only a few presets
+     * and plays the rest with the player's own sound bank.
      */
     correctBankOffset: boolean;
 

@@ -35,8 +35,7 @@ const bank = bankOfPatches(COMMON_PATCHES);
 
 // Writes the RMIDI with the embedded bank and reads it back
 function writeAndRead(midi: BasicMIDI, bankOffset = 1, soundBank = bank) {
-    // The writer changes the song, so it gets a copy
-    const bytes = BasicMIDI.copyFrom(midi).writeRMIDI(soundBank.writeSFe(), {
+    const bytes = midi.writeRMIDI(soundBank.writeSFe(), {
         soundBank,
         bankOffset
     });
@@ -186,21 +185,64 @@ describe("a file that is written again", () => {
         expectSamePlayback(midi, second);
     });
 
-    // The first write changes the song and its offset
-    test("without reading it back gives the same events", () => {
-        const song = BasicMIDI.copyFrom(midi);
-        const write = () =>
-            BasicMIDI.fromArrayBuffer(
-                song.writeRMIDI(bank.writeSF2(), {
-                    soundBank: bank,
-                    bankOffset: 1
-                })
-            );
-        const first = write();
-        const second = write();
+    test("keeps its own offset when it isn't corrected and none is given", () => {
+        const first = writeAndRead(midi, 1);
+        const second = BasicMIDI.fromArrayBuffer(
+            first.writeRMIDI(bank.writeSFe(), { correctBankOffset: false })
+        );
+        expect(second.bankOffset).toBe(1);
         expect(eventsOf(second, 1)).toEqual(eventsOf(first, 1));
         expectSamePlayback(midi, second);
     });
+
+    test("gets offset 0 when it is corrected and none is given", () => {
+        const second = BasicMIDI.fromArrayBuffer(
+            writeAndRead(midi, 1).writeRMIDI(bank.writeSFe(), {
+                soundBank: bank
+            })
+        );
+        expect(second.bankOffset).toBe(0);
+        expectSamePlayback(midi, second);
+    });
+});
+
+// The embedded bank has only the preset on bank 1, the player's own bank plays the rest
+test("a song that is not corrected can use the player's own bank next to the embedded one", () => {
+    const own = bankOfPatches([[0, 0, 5, false]], "embedded ");
+    const midi = midiFile([0], (m) => {
+        m.programChange(0, 1, 0, 0);
+        addNote(m, 10, 20, 1, 0);
+        m.controllerChange(30, 1, 0, MIDIControllers.bankSelect, 1);
+        m.programChange(30, 1, 0, 5);
+        addNote(m, 40, 50, 1, 0);
+    });
+    const written = BasicMIDI.fromArrayBuffer(
+        midi.writeRMIDI(own.writeSFe(), {
+            soundBank: own,
+            bankOffset: 1,
+            correctBankOffset: false
+        })
+    );
+    expect(eventsOf(written, 1)).toEqual(eventsOf(midi, 1));
+    expect(playedPresets(written, bank)).toEqual([
+        playedPresets(midi, bank)[0],
+        expect.stringContaining("embedded ")
+    ]);
+});
+
+test("writing an RMIDI doesn't change the song", () => {
+    const midi = midiFile([0], (m) => {
+        m.systemExclusive(0, 1, GM_ON);
+        m.programChange(5, 1, 0, 0);
+        addNote(m, 20, 100, 1, 0);
+    });
+    const before = BasicMIDI.copyFrom(midi);
+    midi.writeRMIDI(bank.writeSFe(), {
+        soundBank: bank,
+        bankOffset: 1,
+        metadata: { name: "Another name" }
+    });
+    expect(midi).toEqual(before);
 });
 
 // GM ignores the bank selects, so a GM System On becomes a GS reset when the presets need another bank
