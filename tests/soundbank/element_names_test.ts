@@ -1,5 +1,5 @@
 // The names of presets, instruments, samples and curves. SFe stores UTF-8 with at most 40 bytes (SFe 4.0, section 5.6),
-// The first 20 in pdta and the rest in xdta. SF2 has one byte for each character
+// The first 20 in pdta and the rest in xdta. SF2 has one byte for each character if they fit Latin-1
 import { describe, expect, test } from "vitest";
 import {
     type BasicSoundBank,
@@ -124,14 +124,42 @@ describe("SF2 names", () => {
             ).toEqual(three("Café"));
     });
 
-    // The low byte of a character above U+00FF could be 0 and end the name
-    test('have one byte for each character, which is "?" above U+00FF', () => {
-        expect(sf2Names(readBackSF2(bankNamed("Ālpha é 日本")))).toEqual(
-            three("?lpha é ??")
-        );
+    test("are Latin-1 if they fit", () => {
+        const bank = bankNamed("Café");
+        const file = Buffer.from(bank.writeSF2());
+        expect(file.includes(Buffer.from("Café", "latin1"))).toBe(true);
+        expect(file.includes("Café")).toBe(false);
+        expect(sf2Names(readBackSF2(bank))).toEqual(three("Café"));
     });
 
-    test("have 20 characters, or 40 with extended limits", () => {
+    // The low byte of a character above U+00FF could be 0 and end the name
+    test("are UTF-8 if they don't fit Latin-1, so nothing is lost", () => {
+        for (const name of ["Ālpha é 日本", "日本 🎹"])
+            expect(sf2Names(readBackSF2(bankNamed(name)))).toEqual(three(name));
+    });
+
+    // Without extended limits only the first 20 bytes are written, and half a character would make all of it unreadable
+    test("in UTF-8 are cut in front of a character that doesn't fit", () => {
+        const bank = bankNamed("日".repeat(15));
+        for (const [writeExtendedLimits, length] of [
+            [false, 6],
+            [true, 13]
+        ] as const)
+            expect(
+                sf2Names(
+                    SoundBankLoader.fromArrayBuffer(
+                        bank.writeSF2({ writeExtendedLimits })
+                    )
+                )
+            ).toEqual(three("日".repeat(length)));
+    });
+
+    test("of more than 20 bytes but not characters are kept whole", () => {
+        const name = "日".repeat(10);
+        expect(sf2Names(readBackSF2(bankNamed(name)))).toEqual(three(name));
+    });
+
+    test("in Latin-1 have 20 characters, or 40 with extended limits", () => {
         const bank = bankNamed("é".repeat(50));
         for (const [writeExtendedLimits, length] of [
             [false, 20],

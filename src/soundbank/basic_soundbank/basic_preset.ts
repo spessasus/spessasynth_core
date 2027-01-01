@@ -639,15 +639,17 @@ export class BasicPreset implements MIDIPatchFull {
      * @param phdrData
      * @param index
      * @param format
+     * @param nameLimit
      * @internal
      */
     public write(
         phdrData: ExtendedSF2Chunks,
         index: number,
-        format: SoundFontWriteFormat
+        format: SoundFontWriteFormat,
+        nameLimit: number
     ) {
         SpessaLog.info(`%cWriting ${this.name}...`, ConsoleColors.info);
-        writeName(phdrData, this.name, format === "sfe");
+        writeName(phdrData, this.name, format === "sfe", nameLimit);
 
         writeWord(phdrData.pdta, this.program);
         let wBank;

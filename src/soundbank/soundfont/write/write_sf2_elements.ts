@@ -28,6 +28,7 @@ import {
  * @param format SF2 or SFe
  * @param rf64
  * @param isPreset
+ * @param nameLimit The most bytes a name can have.
  * @param curveIndex SFe only: the index of a custom curve, for the extended modulator records
  */
 export function writeSF2Elements(
@@ -35,6 +36,7 @@ export function writeSF2Elements(
     format: SoundFontWriteFormat,
     rf64: boolean,
     isPreset: boolean,
+    nameLimit: number,
     curveIndex?: (curve: ModulatorCurve) => number
 ): {
     gen: ExtendedSF2Chunks;
@@ -157,7 +159,7 @@ export function writeSF2Elements(
     };
 
     for (const [i, el] of elements.entries())
-        el.write(hdrData, zoneIndexes[i], format);
+        el.write(hdrData, zoneIndexes[i], format, nameLimit);
 
     // Write terminal header records
     if (isPreset) {

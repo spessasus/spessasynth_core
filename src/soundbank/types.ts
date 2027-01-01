@@ -226,7 +226,7 @@ export interface SoundFont2WriteOptions extends SoundBankWriteOptions {
      * > **Note**
      * >
      * > The chunk will only be written if needed.
-     * > Without it, names are cut to 20 characters, and a bank whose indices don't fit 16 bits can't be written.
+     * > Without it, names are cut to 20 bytes, and a bank whose indices don't fit 16 bits can't be written.
      */
     writeExtendedLimits: boolean;
 }

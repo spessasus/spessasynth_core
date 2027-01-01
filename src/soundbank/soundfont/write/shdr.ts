@@ -19,13 +19,15 @@ import type { ExtendedSF2Chunks, SampleAddress } from "./types";
  * @param addresses Where getSDTA placed each sample, with the loop points to write.
  * @param isSFe If the file is an SFe file.
  * @param rf64 If the file uses 64-bit sizes.
+ * @param nameLimit The most bytes a name can have.
  * @returns The shdr chunk and its xdta part.
  */
 export function getSHDR(
     bank: BasicSoundBank,
     addresses: SampleAddress[],
     isSFe: boolean,
-    rf64: boolean
+    rf64: boolean,
+    nameLimit: number
 ): ExtendedSF2Chunks {
     const sampleLength = 46;
     const shdrSize = sampleLength * (bank.samples.length + 1); // +1 because EOS
@@ -33,7 +35,12 @@ export function getSHDR(
     // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
     const xshdrData = new IndexedByteArray(shdrSize);
     for (const [index, sample] of bank.samples.entries()) {
-        writeName({ pdta: shdrData, xdta: xshdrData }, sample.name, isSFe);
+        writeName(
+            { pdta: shdrData, xdta: xshdrData },
+            sample.name,
+            isSFe,
+            nameLimit
+        );
         const {
             start: dwStart,
             end: dwEnd,

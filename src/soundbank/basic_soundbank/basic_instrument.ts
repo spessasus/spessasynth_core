@@ -365,14 +365,16 @@ export class BasicInstrument {
      * @param instData
      * @param index
      * @param format
+     * @param nameLimit
      */
     public write(
         instData: ExtendedSF2Chunks,
         index: number,
-        format: SoundFontWriteFormat
+        format: SoundFontWriteFormat,
+        nameLimit: number
     ) {
         SpessaLog.info(`%cWriting ${this.name}...`, ConsoleColors.info);
-        writeName(instData, this.name, format === "sfe");
+        writeName(instData, this.name, format === "sfe", nameLimit);
         // Inst start index
         writeWord(instData.pdta, index & 0xff_ff);
         writeWord(instData.xdta, index >>> 16);

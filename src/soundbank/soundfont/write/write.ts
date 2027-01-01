@@ -205,13 +205,29 @@ function writeSFFile(
         infoArrays.push(...RIFFChunk.getParts("CURV", [curvData], rf64));
     }
 
+    // The first 20 bytes of a name are in pdta and the next 20 in xdta
+    const nameLimit = isSFe || writeExtendedLimits ? 40 : 20;
     // Note:
     // https://github.com/spessasus/soundfont-proposals/blob/main/extended_limits.md
     SpessaLog.info("%cWriting instruments...", ConsoleColors.info);
-    const instData = writeSF2Elements(bank, format, rf64, false, curveIndex);
+    const instData = writeSF2Elements(
+        bank,
+        format,
+        rf64,
+        false,
+        nameLimit,
+        curveIndex
+    );
 
     SpessaLog.info("%cWriting presets...", ConsoleColors.info);
-    const presData = writeSF2Elements(bank, format, rf64, true, curveIndex);
+    const presData = writeSF2Elements(
+        bank,
+        format,
+        rf64,
+        true,
+        nameLimit,
+        curveIndex
+    );
 
     // The indices are checked before the samples are written, which can take long
     // A sample link above 16 bits needs xdta too
@@ -221,7 +237,7 @@ function writeSFFile(
             s.linkedSample !== undefined &&
             (sampleIndexes.get(s.linkedSample) ?? 0) > 0xff_ff
     );
-    // Without xdta the indices must fit 16 bits, the names are cut to 20 characters (SFe 4.0, section 9.1)
+    // Without xdta the indices must fit 16 bits, the names are cut to 20 bytes (SFe 4.0, section 9.1)
     if (
         !writeExtendedLimits &&
         (instData.indexOverflow || presData.indexOverflow || linkOverflow)
@@ -242,7 +258,7 @@ function writeSFFile(
     SpessaLog.info("%cWriting PDTA...", ConsoleColors.info);
     // Write pdta
     SpessaLog.info("%cWriting SHDR...", ConsoleColors.info);
-    const shdrChunk = getSHDR(bank, addresses, isSFe, rf64);
+    const shdrChunk = getSHDR(bank, addresses, isSFe, rf64, nameLimit);
 
     const chunks: ExtendedSF2Chunks[] = [
         presData.hdr,
@@ -270,9 +286,9 @@ function writeSFFile(
             (instData.writeXdta ||
                 presData.writeXdta ||
                 linkOverflow ||
-                bank.presets.some((p) => p.name.length > 20) ||
-                bank.instruments.some((i) => i.name.length > 20) ||
-                bank.samples.some((s) => s.name.length > 20)));
+                [...bank.presets, ...bank.instruments, ...bank.samples].some(
+                    (e) => encodeLegacyText(e.name, nameLimit).length > 20
+                )));
 
     if (writeXdta) {
         SpessaLog.info("%cWriting the xdta chunk...", ConsoleColors.info);
