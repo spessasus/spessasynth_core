@@ -492,6 +492,7 @@ export function rxPortFromSender(senderPort: number, value: number) {
 /**
  * The channel MIDI parameters a part reset restores to their defaults, in the order the synthesizer resets them.
  * The port a part listens to is restored with the receive channel (see defaultRxPort).
+ * `toneMap0` isn't here, a reset gives it to the tone map in effect and not to the default.
  * @internal
  */
 export const PART_RESET_PARAMETERS: readonly (keyof ChannelMIDIParameter)[] = [

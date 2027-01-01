@@ -39,22 +39,17 @@ export const DEFAULT_USER_DATA: readonly UserDrumSetParameter[] = Array.from(
     })
 );
 
+// A user drum set has more parameters than these, so its copies can't simply go over all of its own
+const DRUM_PARAMETERS = Object.keys(DEFAULT_DATA[0]) as (keyof DrumParameter)[];
+
 /**
  * Copies the drum data into a specified drum parameter instance.
  * @param source the drum parameter instance to copy from.
  * @param dest the drum parameter instance to copy into.
  */
 export function copyInto(source: DrumParameter, dest: DrumParameter) {
-    dest.pitchCoarse = source.pitchCoarse;
-    dest.pitchFine = source.pitchFine;
-    dest.level = source.level;
-    dest.assignGroup = source.assignGroup;
-    dest.pan = source.pan;
-    dest.reverbSend = source.reverbSend;
-    dest.chorusSend = source.chorusSend;
-    dest.variationSend = source.variationSend;
-    dest.rxNoteOff = source.rxNoteOff;
-    dest.rxNoteOn = source.rxNoteOn;
+    for (const parameter of DRUM_PARAMETERS)
+        dest[parameter] = source[parameter] as never;
 }
 /**
  * Checks if this drum parameter is the default.
@@ -63,18 +58,7 @@ export function copyInto(source: DrumParameter, dest: DrumParameter) {
  */
 export function isDefault(param: DrumParameter, midiNote: number) {
     const d = DEFAULT_DATA[midiNote];
-    return (
-        param.pitchCoarse === d.pitchCoarse &&
-        param.pitchFine === d.pitchFine &&
-        param.level === d.level &&
-        param.assignGroup === d.assignGroup &&
-        param.pan === d.pan &&
-        param.reverbSend === d.reverbSend &&
-        param.chorusSend === d.chorusSend &&
-        param.variationSend === d.variationSend &&
-        param.rxNoteOn === d.rxNoteOn &&
-        param.rxNoteOff === d.rxNoteOff
-    );
+    return DRUM_PARAMETERS.every((p) => param[p] === d[p]);
 }
 
 /**

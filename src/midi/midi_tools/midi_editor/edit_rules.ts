@@ -508,8 +508,24 @@ export function decideEntry(
                 ? "keep"
                 : "delete";
         }
+
+        // The editor has no option for these
+        case "Controller Matrix":
+        case "Scale Tuning":
+        case "Octave Tuning":
+        case "Key Tuning":
+        case "Display Data":
+        case "Unsupported Param":
+        case "Other With Data": {
+            return "keep";
+        }
+
+        default: {
+            // A new kind of message has to decide here if an option removes it
+            syx satisfies never;
+            return "keep";
+        }
     }
-    return "keep";
 }
 
 /**

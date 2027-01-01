@@ -52,6 +52,7 @@ import {
     selectedParameter,
     writeControllerTable
 } from "../../src/midi/midi_tools/state_tracker/controller_rules";
+import { DEFAULT_CHANNEL_MIDI_PARAMETERS } from "../../src";
 import { buildReceiveTable } from "../../src/midi/midi_tools/state_tracker/receive_rules";
 import {
     gsBlockFor,
@@ -527,9 +528,9 @@ describe("a part starts", () => {
     });
 });
 
-test("a part reset puts back the channel, the key shift and the drum map", () => {
-    expect(PART_RESET_PARAMETERS).toEqual(
-        expect.arrayContaining(["rxChannel", "keyShift", "drumMap"])
+test("a part reset puts back every parameter except the tone map, which has a rule of its own", () => {
+    expect(new Set([...PART_RESET_PARAMETERS, "toneMap0"])).toEqual(
+        new Set(Object.keys(DEFAULT_CHANNEL_MIDI_PARAMETERS))
     );
 });
 
