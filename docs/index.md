@@ -16,6 +16,8 @@ _If you're looking for the SpessaSynth web app, it can be found [here](https://s
 >
 > SpessaSynth below `4.4.0` is no longer supported!
 > Please consider updating to get the best performance and latest features.
+>
+> A migration guide for 4.5.0 can be found [here](extra/4-5-migration-guide.md).
 
 ## Table of contents
 
