@@ -45,7 +45,7 @@ export class BasicMIDI {
     public tracks: MIDITrack[] = [];
 
     /**
-     * A flattened, time‑sorted list of all events in the MIDI sequence.
+     * A flattened, time-sorted list of all events in the MIDI sequence.
      * The order between the tracks is preserved.
      * Each entry points to the event's track number and its index within that track.
      *

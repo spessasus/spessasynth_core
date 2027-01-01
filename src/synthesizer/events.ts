@@ -476,10 +476,10 @@ export type UserDrumSetChangeEvent = {
  * | `programChange`      | {@link ProgramChangeEvent}                | Program has been changed.                       |
  * | `polyPressure`       | {@link PolyPressureEvent}                | Note's pressure has been changed.               |
  * | `stopAll`            | {@link StopAllEvent}                      | All voices were stopped on a given channel.     |
- * | `channelAdded`       | —                                         | A new channel was added to the synth.           |
- * | `presetListChange`   | —                                         | The preset list has been changed/initialized.   |
- * | `reset`              | —                                         | The synthesizer is about to be reset.           |
- * | `displayMessage`     | —                                         | The synthesizer has received a display message. |
+ * | `channelAdded`       | -                                         | A new channel was added to the synth.           |
+ * | `presetListChange`   | -                                         | The preset list has been changed/initialized.   |
+ * | `reset`              | -                                         | The synthesizer is about to be reset.           |
+ * | `displayMessage`     | -                                         | The synthesizer has received a display message. |
  * | `globalParamChange`  | {@link GlobalMIDIParameterChangeEvent}    | A global MIDI Parameter has been changed.       |
  * | `channelParamChange` | {@link ChannelMIDIParameterChangeEvent}   | A channel MIDI Parameter has been changed.      |
  * | `effectChange`       | {@link EffectChangeEvent}                 | An effect parameter has been changed.           |

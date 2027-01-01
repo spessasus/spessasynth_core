@@ -21,7 +21,7 @@ This optional meta-event typically appears at the beginning of a track, before a
 It specifies which MIDI port (or bus) the track's events will use.
 The data byte `pp` indicates the port number, where `0` corresponds to the first MIDI port in the system.
 
-While the MIDI spec limits each MIDI port to 16 channels (0–15),
+While the MIDI spec limits each MIDI port to 16 channels (0-15),
 multiple ports can be used to extend the number of channels available.
 This meta-event allows for distinguishing events on different ports, effectively enabling more channels at once.
 
@@ -51,7 +51,7 @@ It seems to work with various multi-port files and might be helpful for others i
 
 > **Note**
 >
-> This is specific to SpessaSynth’s implementation and may differ in other MIDI tools.
+> This is specific to SpessaSynth's implementation and may differ in other MIDI tools.
 
 1. A port event counts only with a port up to `127`. A larger value (Yamaha's `FF` included) is ignored like a missing
    event, also in the middle of a track.

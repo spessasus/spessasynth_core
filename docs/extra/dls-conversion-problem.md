@@ -39,5 +39,5 @@ Also, there is simply a lack of documentation or software to test with. The only
 - Nullsoft MIDI player (Winamp). This seems to use Microsoft's official DLS synth.
 
 I was testing my sound banks with my own program, like this:
-SF2 → DLS → SF2,
+SF2 -> DLS -> SF2,
 then opening them in Polyphone.

@@ -222,7 +222,7 @@ export interface ChannelMIDIParameter {
     /**
      * The GS PITCH OFFSET FINE: a pitch offset in Hz, from -12 to 12 in steps of 0.1 Hz.
      * It is added to every note of a melodic part. The same Hz is more cents on a low key than on a high one.
-     * The cents are about 1706.5 × Hz ÷ (key frequency + 11 Hz).
+     * The cents are about 1706.5 * Hz / (key frequency + 11 Hz).
      * For example, +12 Hz is about +45 cents on A4 (440 Hz) and about +268 cents on C2 (65.4 Hz).
      *
      * Drum parts ignore it, the MIDI resets and {@link SpessaSynthProcessor.reset} set it back to 0.

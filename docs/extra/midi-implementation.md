@@ -236,8 +236,8 @@ Here are some useful resources about this:
 
 - [AWE32 Frequently Asked Questions](http://archive.gamedev.net/archive/reference/articles/article445.html)
 - [AWE32 Developer's Information Pack](https://github.com/user-attachments/files/15757220/adip301.pdf)
-- [S. Christian Collins's AWE32 MIDI Conversion Repository](https://github.com/mrbumpy409/AWE32-midi-conversions)
-- [S. Christian Collins's AWE32 NRPN Filter Tests](https://github.com/mrbumpy409/SoundFont-Spec-Test/tree/main/NRPN%20test%20-%20filter)
+- [S. Christian Collins's AWE32 MIDI Conversion Repository](https://github.com/mrbumpy409/AWE32-midi-conversions)
+- [S. Christian Collins's AWE32 NRPN Filter Tests](https://github.com/mrbumpy409/SoundFont-Spec-Test/tree/main/NRPN%20test%20-%20filter)
 - [FluidSynth AWE32 NRPN implementation](https://www.fluidsynth.org/wiki/FluidFeatures#nrpn-control-change-implementation-chart)
 
 There are a few differences from FluidSynth's implementation:
@@ -1073,8 +1073,8 @@ All 64 SC-88Pro types and `THRU`:
   `GATE REVERB`, `3D DELAY`
 - Pitch: `2 PITCH SHIFTER`, `FB P.SHIFTER`
 - Other: `3D AUTO`, `3D MANUAL`, `LO-FI 1`, `LO-FI 2`
-- Series combinations: `OD→CHORUS`, `OD→FLANGER`, `OD→DELAY`, `DS→CHORUS`, `DS→FLANGER`, `DS→DELAY`,
-  `EH→CHORUS`, `EH→FLANGER`, `EH→DELAY`, `CHO→DELAY`, `FL→DELAY`, `CHO→FLANGER`
+- Series combinations: `OD->CHORUS`, `OD->FLANGER`, `OD->DELAY`, `DS->CHORUS`, `DS->FLANGER`, `DS->DELAY`,
+  `EH->CHORUS`, `EH->FLANGER`, `EH->DELAY`, `CHO->DELAY`, `FL->DELAY`, `CHO->FLANGER`
 - Parallel combinations: `CHO/DELAY`, `FL/DELAY`, `CHO/FLANGER`, `OD1/OD2`, `OD/ROTARY`,
   `OD/PHASER`, `OD/AUTOWAH`, `PH/ROTARY`, `PH/AUTOWAH`
 - Multis: `ROTARY MULTI`, `GTR MULTI 1`-`3`, `CLEAN GT MULTI 1`/`2`, `BASS MULTI`, `RHODES MULTI`, `KEYBOARD MULTI`
