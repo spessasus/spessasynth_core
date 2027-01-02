@@ -1,6 +1,7 @@
 import { type GeneratorType, GeneratorTypes } from "../enums";
 import { GeneratorLimits } from "../basic_soundbank/generator_types";
 import { RIFFChunk } from "../../utils/riff_chunk";
+import { readBinaryString } from "../../utils/byte_functions/string";
 import {
     readLittleEndianIndexed,
     writeDword
@@ -90,35 +91,49 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
 
     /**
      * Reads the articulation from a chunk list.
-     * @param chunks Chunk list for the region/instrument (containing lar2 or lart)
+     * @param chunks Chunk list for the region/instrument (containing lar2, lart or both)
      */
     public read(chunks: RIFFChunk[]) {
-        const lart = RIFFChunk.findListType(chunks, "lart");
-        const lar2 = RIFFChunk.findListType(chunks, "lar2");
-
-        const list = lart ?? lar2;
-        if (!list) return;
-
-        this.mode = lart ? "dls1" : "dls2";
-        while (list.data.currentIndex < list.data.length) {
-            const chunk = RIFFChunk.read(list.data);
-            // Note:
-            // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
-            // "FarmGame.dls" has 'art1' in there.
-            // Hence, we allow art2 in lart and art1 in lar2.
-            if (chunk.header !== "art1" && chunk.header !== "art2")
-                // There may be a cdl chunk, testcase romania_main.dls
-                continue;
-            const artData = chunk.data;
-            const cbSize = readLittleEndianIndexed(artData, 4);
-            if (cbSize !== 8) {
-                SpessaLog.warn(
-                    `CbSize in articulation mismatch. Expected 8, got ${cbSize}`
-                );
-            }
-            const connectionsAmount = readLittleEndianIndexed(artData, 4);
-            for (let i = 0; i < connectionsAmount; i++) {
-                this.connectionBlocks.push(ConnectionBlock.read(artData));
+        for (const list of chunks) {
+            if (list.header !== "LIST") continue;
+            const type = readBinaryString(list.data, 4);
+            if (type !== "lart" && type !== "lar2") continue;
+            // Level 2 files can keep the Level 1 articulators in lart and add the rest in lar2
+            // Testcase: CrysDLS v1.23.dls
+            if (type === "lart") this.mode = "dls1";
+            const earlier = [...this.connectionBlocks];
+            list.data.currentIndex = 4;
+            while (list.data.currentIndex < list.data.length) {
+                const chunk = RIFFChunk.read(list.data);
+                // Note:
+                // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
+                // "FarmGame.dls" has 'art1' in there.
+                // Hence, we allow art2 in lart and art1 in lar2.
+                if (chunk.header !== "art1" && chunk.header !== "art2")
+                    // There may be a cdl chunk, testcase romania_main.dls
+                    continue;
+                const artData = chunk.data;
+                const cbSize = readLittleEndianIndexed(artData, 4);
+                if (cbSize !== 8) {
+                    SpessaLog.warn(
+                        `CbSize in articulation mismatch. Expected 8, got ${cbSize}`
+                    );
+                }
+                const connectionsAmount = readLittleEndianIndexed(artData, 4);
+                for (let i = 0; i < connectionsAmount; i++) {
+                    const block = ConnectionBlock.read(artData);
+                    // The specification leaves open which list counts for a connection that is in both, we keep the first one
+                    // Testcase: DLS_Harp.dls
+                    if (
+                        earlier.every(
+                            (b) =>
+                                b.source.source !== block.source.source ||
+                                b.control.source !== block.control.source ||
+                                b.destination !== block.destination
+                        )
+                    )
+                        this.connectionBlocks.push(block);
+                }
             }
         }
     }
