@@ -15,7 +15,7 @@ It allows you to:
 - Play tracker modules (MOD, XM, S3M, IT) as MIDI files!
 - [and more!](#current-features)
 
-### v4.5.0 is here!
+### v4.5.0 The MIDI Update is here!
 
 Featuring MIDI ports and receive channels like on the hardware, a MIDI editor that can change
 a song at any point in time, GS and XG bulk dumps, and accurate seeking!
