@@ -1,10 +1,15 @@
-import { processEventInternal } from "./process_event";
-import { processTick } from "./process_tick";
 import {
-    assignMIDIPortInternal,
-    loadNewSequenceInternal
-} from "./load_new_sequence";
-import { setTimeToInternal } from "./set_time_to";
+    dispatchEventInternal,
+    externalSendPort,
+    processEventInternal
+} from "./process_event";
+import { processTick } from "./process_tick";
+import { loadNewSequenceInternal } from "./load_new_sequence";
+import type { PortTracker } from "../midi/midi_tools/port_tracker";
+import type { MIDIStateTracker } from "../midi/midi_tools/state_tracker/midi_state_tracker";
+import type { KeptValues } from "./kept_values";
+import { seek } from "./seek";
+import { SongTiming } from "./song_timing";
 import { BasicMIDI } from "../midi/basic_midi";
 import type { SpessaSynthProcessor } from "../synthesizer/processor";
 import {
@@ -15,8 +20,8 @@ import {
 import type { SequencerEvent, SequencerEventCallback } from "./types";
 import { arrayToHexString, ConsoleColors } from "../utils/other";
 import { SpessaLog } from "../utils/loggin";
-import type { SysExAcceptedArray } from "../midi/types";
-import { MIDIUtils } from "../midi/midi_tools/midi_utils";
+import type { SysExAcceptedArray } from "../utils/types";
+import * as MIDIUtils from "../midi/messages/midi_utils";
 
 /**
  * This module is responsible for playing back {@link BasicMIDI} sequences to {@link SpessaSynthProcessor}.
@@ -24,10 +29,6 @@ import { MIDIUtils } from "../midi/midi_tools/midi_utils";
  * @group Sequencer
  */
 export class SpessaSynthSequencer {
-    /**
-     * Sequencer's current song list.
-     */
-    public songs: BasicMIDI[] = [];
     /**
      * The shuffled song indexes.
      * These will be played in order when the shuffle mode is enabled.
@@ -37,14 +38,6 @@ export class SpessaSynthSequencer {
      * The synthesizer connected to the sequencer.
      */
     public readonly synth: SpessaSynthProcessor;
-    /**
-     * If the MIDI messages should be sent to an event instead of the synth.
-     * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
-     *
-     * If true, {@link SequencerEvent.midiMessage} will be emitted.
-     */
-    public externalMIDIPlayback = false;
-
     /**
      * If the notes that were playing when the sequencer was paused should be re-triggered.
      * This will re-trigger the notes at the same velocity when unpausing the sequencer.
@@ -77,13 +70,8 @@ export class SpessaSynthSequencer {
     public autoNextSong = true;
 
     /**
-     * Indicates if the sequencer has finished playing the song list.
-     */
-    public isFinished = false;
-
-    /**
      * A boolean indicating if the smart preloading should be enabled. It is highly recommended.
-     * This causes the sequencer to {@link BasicMIDI.preloadSynth} all the songs when loading them (except for those with embedded sound banks).
+     * This causes the sequencer to {@link SpessaSynthProcessor.preload} the voices of all the songs when loading them (except for those with embedded sound banks).
      *
      * Defaults to true.
      */
@@ -92,6 +80,12 @@ export class SpessaSynthSequencer {
     /**
      * This property can be defined as a function that listens for events.
      * All events are defined in {@link SequencerEvent}.
+     *
+     * > **Warning**
+     * >
+     * > It is also called in the middle of a seek, which sends messages and reports events like playback.
+     * > It must not change the sequencer (seek, change or load songs, switch {@link externalMIDIPlayback}):
+     * > the seek running at that moment would end up in a wrong state.
      *
      * @param event The event that occurred.
      */
@@ -102,11 +96,6 @@ export class SpessaSynthSequencer {
      */
     protected firstNoteTime = 0;
     /**
-     * How long a single MIDI tick currently lasts in seconds.
-     * @internal
-     */
-    protected oneTickToSeconds = 0;
-    /**
      * The current event index in the sorted event list.
      * This is used to track which event is currently being processed.
      * @protected
@@ -114,10 +103,10 @@ export class SpessaSynthSequencer {
      */
     protected index = 0;
     /**
-     * The time that has already been played in the current song.
+     * The event times and stop indexes of the current song.
      * @internal
      */
-    protected playedTime = 0;
+    protected readonly timing = new SongTiming();
     /**
      * The paused time of the sequencer.
      * If the sequencer is not paused, this is undefined.
@@ -148,31 +137,42 @@ export class SpessaSynthSequencer {
      */
     protected readonly playingNotes: Map<number, number>[] = [];
     /**
-     * MIDI Port number for each of the MIDI tracks in the current sequence.
+     * Follows the MIDI port of each track in the current sequence.
      * @internal
      */
-    protected currentMIDIPorts: number[] = [];
+    protected ports?: PortTracker;
     /**
-     * This is used to assign new MIDI port offsets to new ports.
+     * The state tracker of the seek, created for the current song on its first seek.
+     * It shares {@link ports}.
      * @internal
      */
-    protected midiPortChannelOffset = 0;
+    protected seekTracker?: MIDIStateTracker;
     /**
-     * Channel offsets for each MIDI port.
-     * Stored as:
-     * Record<midi port, channel offset>
-     *     @internal
+     * The values the seek keeps, created with {@link seekTracker}.
+     * @internal
      */
-    protected midiPortChannelOffsets: Record<number, number> = {};
-    /** @internal */
-    protected assignMIDIPort = assignMIDIPortInternal.bind(this);
-    /** @internal */
+    protected keptValues?: KeptValues;
+
+    /**
+     * @internal
+     */
     protected loadNewSequence = loadNewSequenceInternal.bind(this);
-    /** @internal */
+    /**
+     * @internal
+     */
     protected processEvent = processEventInternal.bind(this);
-    /** @internal */
-    protected setTimeTo: typeof setTimeToInternal =
-        setTimeToInternal.bind(this);
+    /**
+     * @internal
+     */
+    protected dispatchEvent = dispatchEventInternal.bind(this);
+    /**
+     * @internal
+     */
+    protected externalSendPort = externalSendPort.bind(this);
+    /**
+     * @internal
+     */
+    protected setTimeTo: typeof seek = seek.bind(this);
 
     /**
      * Initializes a new sequencer without any songs loaded.
@@ -188,7 +188,33 @@ export class SpessaSynthSequencer {
         this.processTick = processTick.bind(this);
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
+    protected _songs: readonly BasicMIDI[] = [];
+
+    /**
+     * Sequencer's current song list. Use {@link loadNewSongList} to change it.
+     */
+    public get songs() {
+        return this._songs;
+    }
+
+    /**
+     * @internal
+     */
+    protected _isFinished = false;
+
+    /**
+     * Indicates if the sequencer has finished playing the song list.
+     */
+    public get isFinished() {
+        return this._isFinished;
+    }
+
+    /**
+     * @internal
+     */
     protected _midiData?: BasicMIDI;
 
     // noinspection JSUnusedGlobalSymbols
@@ -207,7 +233,9 @@ export class SpessaSynthSequencer {
         return this._midiData?.duration ?? 0;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected _songIndex = 0;
 
     // noinspection JSUnusedGlobalSymbols
@@ -230,12 +258,14 @@ export class SpessaSynthSequencer {
      */
     public set songIndex(value: number) {
         // No songs to select
-        if (this.songs.length === 0) return;
-        this._songIndex = Math.max(0, value % this.songs.length);
+        if (this._songs.length === 0) return;
+        this._songIndex = Math.max(0, value % this._songs.length);
         this.loadCurrentSong();
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected _shuffleMode = false;
 
     // noinspection JSUnusedGlobalSymbols
@@ -256,6 +286,48 @@ export class SpessaSynthSequencer {
      */
     public set shuffleMode(on: boolean) {
         this._shuffleMode = on;
+    }
+
+    /**
+     * @internal
+     */
+    protected _externalMIDIPlayback = false;
+
+    /**
+     * If the MIDI messages should be sent to an event instead of the synth.
+     * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
+     *
+     * If true, {@link SequencerEvent.midiMessage} will be emitted.
+     *
+     * This field can be set to trigger a change: the notes end where they played before.
+     *
+     * > **Tip**
+     * >
+     * > A seek sends a GS reset, then the file's messages up to the new time without the notes.
+     * > Most controllers, pitch wheels, pressures and parameter System Exclusives are sent only with their last value,
+     * > in the form the file wrote them (a channel message or a part System Exclusive) and in the order they were
+     * > written. Bank select, data entry and parameter selection go out every time, like everything else
+     * > (program changes, resets, other System Exclusives), in file order. The controllers that stop notes are
+     * > left out, and CC 84 (portamento control) is sent once at the end.
+     */
+    public get externalMIDIPlayback() {
+        return this._externalMIDIPlayback;
+    }
+
+    // noinspection JSUnusedGlobalSymbols
+    /**
+     * If the MIDI messages should be sent to an event instead of the synth.
+     * This is used by `spessasynth_lib` to pass them over to Web MIDI API.
+     *
+     * If true, {@link SequencerEvent.midiMessage} will be emitted.
+     *
+     * This field can be set to trigger a change: the notes end where they played before.
+     */
+    public set externalMIDIPlayback(value: boolean) {
+        if (value === this._externalMIDIPlayback) return;
+        // The old target gets nothing from the song anymore, so its notes and pedals would stay down
+        this.sendMIDIAllOff();
+        this._externalMIDIPlayback = value;
     }
 
     /**
@@ -282,8 +354,13 @@ export class SpessaSynthSequencer {
      *
      * This field can be set to trigger a change.
      * @param value the playback rate to set.
+     * @throws RangeError if the rate isn't a finite number above 0. Use {@link pause} to stop the song.
      */
     public set playbackRate(value: number) {
+        if (!(value > 0 && value < Infinity))
+            throw new RangeError(
+                `The playback rate must be a finite number above 0, got ${value}.`
+            );
         const t = this.currentTime;
         this._playbackRate = value;
         this.recalculateStartTime(t);
@@ -297,13 +374,10 @@ export class SpessaSynthSequencer {
      */
     public get currentTime() {
         // Return the paused time if it's set to something other than undefined
-        if (this.pausedTime !== undefined) {
-            return this.pausedTime;
-        }
-
         return (
+            this.pausedTime ??
             (this.synth.currentTime - this.absoluteStartTime) *
-            this._playbackRate
+                this._playbackRate
         );
     }
 
@@ -312,6 +386,17 @@ export class SpessaSynthSequencer {
      * This is the time in seconds since the sequencer started playing.
      *
      * This field can be set to trigger a change.
+     *
+     * > **Tip**
+     * >
+     * > While the song loops, a time after the loop end stops at the loop end, playback never gets past it.
+     *
+     * > **Tip**
+     * >
+     * > Setting the time resets the synthesizer and plays the file up to the new time without its notes,
+     * > with only the last value of each controller and parameter. The synthesizer gets these messages like an external
+     * > device would (see {@link externalMIDIPlayback}). Notes held from before the new time don't sound until they
+     * > are played again, and a held sostenuto pedal holds no notes.
      * @param time the time to set in seconds.
      */
     public set currentTime(time) {
@@ -321,21 +406,23 @@ export class SpessaSynthSequencer {
         if (this.paused) {
             this.pausedTime = time;
         }
-        if (time > this._midiData.duration || time < 0) {
+        if (time > this.endTime || time < 0) {
             // Time is 0
-            if (this.skipToFirstNoteOn) {
-                this.setTimeTicks(this._midiData.firstNoteOn - 1);
-            } else {
-                this.setTimeTicks(0);
-            }
+            this.setTimeTicks(
+                this.skipToFirstNoteOn ? this._midiData.firstNoteOn - 1 : 0
+            );
         } else if (this.skipToFirstNoteOn && time < this.firstNoteTime) {
             this.setTimeTicks(this._midiData.firstNoteOn - 1);
             return;
         } else {
+            // Playback never passes an active loop's end, a seek past it stops there
+            this.timing.update();
+            const target = this.loopActive
+                ? Math.min(time, this.timing.loopEndTime)
+                : time;
             for (const ch of this.playingNotes) ch.clear();
-            this.callEvent("timeChange", { newTime: time });
-            this.setTimeTo(time);
-            this.recalculateStartTime(time);
+            this.callEvent("timeChange", { newTime: target });
+            this.setTimeTo(target);
         }
     }
 
@@ -344,6 +431,34 @@ export class SpessaSynthSequencer {
      */
     public get paused() {
         return this.pausedTime !== undefined;
+    }
+
+    /**
+     * Where the song ends in seconds: the duration, or an active loop's end set past it.
+     * @internal
+     */
+    protected get endTime() {
+        if (!this._midiData) return 0;
+        const { duration } = this._midiData;
+        if (!this.loopActive) return duration;
+        this.timing.update();
+        return Math.max(duration, this.timing.loopEndTime);
+    }
+
+    /**
+     * If the song loops at its loop end. A loop that starts at or after its end counts as no loop, and so does
+     * any loop in a song of 0.2 seconds or less.
+     * Playback and both seeks take their end from it.
+     * @internal
+     */
+    protected get loopActive() {
+        const loop = this._midiData?.loop;
+        return (
+            this.loopCount > 0 &&
+            !this.loopDisabled &&
+            loop !== undefined &&
+            loop.start < loop.end
+        );
     }
 
     /**
@@ -385,7 +500,7 @@ export class SpessaSynthSequencer {
         }
 
         // Reset the time
-        if (this.currentTime >= this._midiData.duration) {
+        if (this.currentTime >= this.endTime) {
             this.currentTime = 0;
         }
 
@@ -408,7 +523,7 @@ export class SpessaSynthSequencer {
             }
         }
         this.pausedTime = undefined;
-        this.isFinished = false;
+        this._isFinished = false;
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -427,8 +542,8 @@ export class SpessaSynthSequencer {
         /**
          * Parse the MIDIs (only the array buffers, MIDI is unchanged)
          */
-        this.songs = midiBuffers;
-        if (this.songs.length === 0) {
+        this._songs = midiBuffers;
+        if (this._songs.length === 0) {
             // The old song isn't in the list anymore, so it can't go on to a next song
             this.unloadSong();
             this.callEvent("songListChange", { newSongList: [] });
@@ -436,16 +551,21 @@ export class SpessaSynthSequencer {
         }
         this._songIndex = 0;
         this.shuffleSongIndexes();
-        this.callEvent("songListChange", { newSongList: [...this.songs] });
+        this.callEvent("songListChange", { newSongList: [...this._songs] });
         // Preload all songs (without embedded sound banks)
         if (this.preload) {
             // The new songs don't play with the old song's bank
             this.synth.clearEmbeddedSoundBank();
             SpessaLog.group("%cPreloading all songs...", ConsoleColors.info);
             try {
-                for (const song of this.songs) {
+                for (const song of this._songs) {
                     if (song.embeddedSoundBank === undefined) {
-                        song.preloadSynth(this.synth);
+                        this.synth.preload(
+                            song.getUsedProgramsAndKeys(
+                                this.synth.soundBankManager,
+                                0
+                            )
+                        );
                     }
                 }
             } catch (error) {
@@ -466,15 +586,17 @@ export class SpessaSynthSequencer {
     protected unloadSong() {
         this._midiData = undefined;
         this.positionChanges++;
-        this.isFinished = true;
-        // Release the notes of the old song, as nothing else will.
+        this._isFinished = true;
+        // Release the notes and pedals of the old song, as nothing else will. It may be paused already.
         // This comes before removing the bank, as a presetListChange listener may throw
-        this.pause();
+        this.sendMIDIAllOff();
         this.pausedTime = 0;
         this.synth.clearEmbeddedSoundBank();
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected callEvent<K extends keyof SequencerEvent>(
         type: K,
         data: SequencerEvent[K]
@@ -485,7 +607,9 @@ export class SpessaSynthSequencer {
         } as SequencerEventCallback);
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected pauseInternal(isFinished: boolean) {
         if (this.paused) {
             return;
@@ -496,15 +620,17 @@ export class SpessaSynthSequencer {
         }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected songIsFinished() {
-        this.isFinished = true;
-        if (this.songs.length === 1 || !this.autoNextSong) {
+        this._isFinished = true;
+        if (this._songs.length === 1 || !this.autoNextSong) {
             this.pauseInternal(true);
             return;
         }
         this._songIndex++;
-        this._songIndex %= this.songs.length;
+        this._songIndex %= this._songs.length;
         this.loadCurrentSong();
     }
 
@@ -514,7 +640,8 @@ export class SpessaSynthSequencer {
      */
     protected stop() {
         this.pausedTime = this.currentTime;
-        this.sendMIDIAllOff();
+        // A paused song still needs the pedal when it goes on
+        this.sendMIDIAllOff(!this._isFinished);
     }
 
     /**
@@ -528,8 +655,10 @@ export class SpessaSynthSequencer {
         }
     }
 
-    /** @internal */
-    protected sendMIDIMessage(message: number[], channelOffset: number) {
+    /**
+     * @internal
+     */
+    protected sendMIDIMessage(message: number[], port: number) {
         if (!this.externalMIDIPlayback) {
             SpessaLog.warn(
                 `Attempting to send ${arrayToHexString(message)} to the synthesizer via sendMIDIMessage. This shouldn't happen!`
@@ -539,17 +668,23 @@ export class SpessaSynthSequencer {
         this.callEvent("midiMessage", {
             message,
             time: this.synth.currentTime,
-            channelOffset
+            port
         });
     }
 
-    /** @internal */
-    protected sendMIDIAllOff() {
-        // Disable sustain on every port
+    /**
+     * Ends every note.
+     * @param keepsPedal If the synthesizer's hold pedals stay as they are, it ends the held notes without them.
+     * An external device may not, so there they always go up.
+     * @internal
+     */
+    protected sendMIDIAllOff(keepsPedal = false) {
         const channelCount = this.synth.midiChannels.length;
-        for (let i = 0; i < channelCount; i++) {
-            this.sendMIDICC(i, MIDIControllers.sustainPedal, 0);
-        }
+        // Disable sustain on every port
+        if (!keepsPedal || this.externalMIDIPlayback)
+            for (let i = 0; i < channelCount; i++) {
+                this.sendMIDICC(i, MIDIControllers.sustainPedal, 0);
+            }
         if (!this.externalMIDIPlayback) {
             this.synth.stopAll();
             return;
@@ -568,7 +703,9 @@ export class SpessaSynthSequencer {
         }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected sendMIDIReset() {
         this.sendMIDIAllOff();
         if (!this.externalMIDIPlayback) {
@@ -585,17 +722,19 @@ export class SpessaSynthSequencer {
         );
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected loadCurrentSong() {
         let index = this._songIndex;
         if (this._shuffleMode) {
             index = this.shuffledSongIndexes[this._songIndex];
         }
-        this.loadNewSequence(this.songs[index]);
+        this.loadNewSequence(this._songs[index]);
         // A song with a duration of 0 plays like any other and the list goes on after it.
         // Only a list of nothing but such songs pauses at 0, since it would change songs forever
         if (this.hasPlayableSong) return;
-        this.isFinished = true;
+        this._isFinished = true;
         if (this.paused) this.pausedTime = 0;
         else this.recalculateStartTime(0);
         this.pauseInternal(true);
@@ -606,12 +745,14 @@ export class SpessaSynthSequencer {
      * @internal
      */
     protected get hasPlayableSong() {
-        return this.songs.some((song) => song.duration > 0);
+        return this._songs.some((song) => song.duration > 0);
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected shuffleSongIndexes() {
-        const indexes = this.songs.map((_, i) => i);
+        const indexes = this._songs.map((_, i) => i);
         this.shuffledSongIndexes.length = 0;
         while (indexes.length > 0) {
             const index = indexes[Math.floor(Math.random() * indexes.length)];
@@ -630,10 +771,17 @@ export class SpessaSynthSequencer {
             return;
         }
         for (const ch of this.playingNotes) ch.clear();
-        const seconds = this._midiData.midiTicksToSeconds(ticks);
+        // Playback never passes an active loop's end, a seek past it stops there
+        const target = this.loopActive
+            ? Math.min(ticks, this._midiData.loop.end)
+            : ticks;
+        // A tick past the end reports the end, where the seek leaves the clock
+        const seconds = Math.min(
+            this._midiData.midiTicksToSeconds(target),
+            this.endTime
+        );
         this.callEvent("timeChange", { newTime: seconds });
-        this.setTimeTo(0, ticks);
-        this.recalculateStartTime(this.playedTime);
+        this.setTimeTo(seconds, target);
     }
 
     /**
@@ -647,45 +795,42 @@ export class SpessaSynthSequencer {
     }
 
     /**
-     * Jumps to a MIDI tick without any further processing.
-     * @param targetTicks The MIDI tick to jump to.
-     * @protected
+     * Jumps to the loop start without any further processing (the soft loop).
      * @internal
      */
-    protected jumpToTick(targetTicks: number) {
+    protected jumpToLoopStart() {
         if (!this._midiData) {
             return;
         }
         this.positionChanges++;
         this.sendMIDIAllOff();
+        // The note offs on the skipped loop end tick never come, the all-off ended those notes
+        for (const ch of this.playingNotes) ch.clear();
         const m = this._midiData;
-        const seconds = m.midiTicksToSeconds(targetTicks);
-        this.callEvent("timeChange", { newTime: seconds });
+        const timing = this.timing;
+        timing.update();
+        this.callEvent("timeChange", { newTime: timing.loopStartTime });
+        this.recalculateStartTime(timing.loopStartTime);
+        this.index = timing.loopStartIndex;
 
-        // Recalculate time and reset indexes
-        this.recalculateStartTime(seconds);
-        this.playedTime = seconds;
         // An event callback may have paused right before the jump
-        if (this.paused) {
-            this.pausedTime = seconds;
-        }
-        const idx = m.timeline.findIndex(
-            (e) => m.tracks[e.tr].events[e.ev].ticks >= targetTicks
-        );
-        // Not length - 1 since we want to mark the track as finished
-        this.index = idx === -1 ? m.timeline.length : idx;
+        if (this.paused) this.pausedTime = timing.loopStartTime;
 
-        // Correct tempo
-        // Some softy-looped files (example: th06_06.mid) have slightly mismatched tempos
-        const targetTempo = m.tempoChanges.find((t) => t.ticks <= targetTicks)!;
-        this.oneTickToSeconds = 60 / (targetTempo.tempo * m.timeDivision);
+        // Put the tracks on the ports they have at the loop start, the soft loop skips the seek
+        this.ports!.reset();
+        for (let i = 0; i < this.index; i++) {
+            const { tr, ev } = m.timeline[i];
+            this.ports!.update(m.tracks[tr].events[ev], tr);
+        }
     }
 
     /*
     SEND MIDI METHOD ABSTRACTIONS
     These abstract the difference between spessasynth and external MIDI
      */
-    /** @internal */
+    /**
+     * @internal
+     */
     protected sendMIDINoteOn(
         channel: number,
         midiNote: number,
@@ -698,11 +843,13 @@ export class SpessaSynthSequencer {
         const midiChannel = channel % 16;
         this.sendMIDIMessage(
             [MIDIMessageTypes.noteOn | midiChannel, midiNote, velocity],
-            channel - midiChannel
+            channel >> 4
         );
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected sendMIDINoteOff(channel: number, midiNote: number) {
         if (!this.externalMIDIPlayback) {
             this.synth.noteOff(channel, midiNote);
@@ -715,11 +862,13 @@ export class SpessaSynthSequencer {
                 midiNote,
                 64 // Make sure to send velocity as well
             ],
-            channel - midiChannel
+            channel >> 4
         );
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected sendMIDICC(channel: number, type: MIDIController, value: number) {
         if (!this.externalMIDIPlayback) {
             this.synth.controllerChange(channel, type, value);
@@ -728,38 +877,22 @@ export class SpessaSynthSequencer {
         const midiChannel = channel % 16;
         this.sendMIDIMessage(
             [MIDIMessageTypes.controllerChange | midiChannel, type, value],
-            channel - midiChannel
+            channel >> 4
         );
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected sendMIDISysEx(syx: SysExAcceptedArray) {
         if (!this.externalMIDIPlayback) {
             this.synth.systemExclusive(syx);
             return;
         }
-        this.sendMIDIMessage([MIDIMessageTypes.systemExclusive, ...syx], 0);
-    }
-
-    /**
-     * Sets the pitch of the given channel
-     * @param channel usually 0-15: the channel to change pitch
-     * @param pitch the 14-bit pitch value
-     * @internal
-     */
-    protected sendMIDIPitchWheel(channel: number, pitch: number) {
-        if (!this.externalMIDIPlayback) {
-            this.synth.pitchWheel(channel, pitch);
-            return;
-        }
-        const midiChannel = channel % 16;
+        // A song can leave port A out, its device is on the first port it plays on
         this.sendMIDIMessage(
-            [
-                MIDIMessageTypes.pitchWheel | midiChannel,
-                pitch & 0x7f,
-                pitch >> 7
-            ],
-            channel - midiChannel
+            [MIDIMessageTypes.systemExclusive, ...syx],
+            this._midiData?.playedDevicePorts[0] ?? 0
         );
     }
 }

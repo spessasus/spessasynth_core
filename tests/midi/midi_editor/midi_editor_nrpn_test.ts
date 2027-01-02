@@ -3,8 +3,8 @@ import {
     NonRegisteredParameterTypesLSB,
     NonRegisteredParameterTypesMSB
 } from "../../../src";
-import { MIDITestMaker } from "../../midi_file/midi_test_maker";
-import { runMIDIEditorTest } from "./run_midi_editor_test";
+import { MIDITestMaker } from "../../sound/midi_test_maker";
+import { runMIDIEditorTest } from "./run_midi_editor";
 
 const test = new MIDITestMaker("MIDI Editor NRPN test");
 
@@ -65,8 +65,8 @@ test.cc(pMSB, drumLevel)
     .note(36, 127);
 
 // Shared NRPN MSB, cleared then kept
-// Expect: LSB 42, MSB (restored),
-// Data 51 (the MSB is reinserted since key 42 needs it)
+// Expect: LSB 42, Data 51 (the deleted MSB isn't written back,
+// The output still holds MSB 26 from the case above)
 test.cc(pMSB, drumLevel)
     .cc(pLSB, 40)
     .cc(dMSB, 101)
@@ -114,12 +114,23 @@ test.switchChannel(2)
     .cc(dMSB, 72);
 
 // Inserted RPN between data entry MSB and LSB
-// Expect: ..., (inserted RPN), Note, NRPN MSB, NRPN LSB,
-// Data MSB 70 (all restored), Data LSB 5
-// (A selection resets the data MSB)
+// Expect: ..., (inserted RPN), Note, NRPN MSB,
+// NRPN LSB (both restored), Data LSB 5
+// (It does nothing alone, so no Data MSB)
 test.switchChannel(3)
     .cc(pMSB, partParameter)
     .cc(pLSB, vibratoRate)
+    .cc(dMSB, 70)
+    .note(60, 127)
+    .cc(dLSB, 5);
+
+// The same with an AWE32 NRPN, which the LSB applies too
+// Expect: ..., (inserted RPN), Note, NRPN MSB, NRPN LSB,
+// Data MSB 70 (all restored), Data LSB 5
+// (A selection resets the data MSB)
+test.switchChannel(6)
+    .cc(pMSB, NonRegisteredParameterTypesMSB.awe32)
+    .cc(pLSB, 16)
     .cc(dMSB, 70)
     .note(60, 127)
     .cc(dLSB, 5);
@@ -163,6 +174,7 @@ runMIDIEditorTest(test, {
         [3, { midiParams: { modulationDepth: 0 } }],
         [4, { midiParams: { modulationDepth: 0 } }],
         [5, { midiParams: { modulationDepth: 0 } }],
+        [6, { midiParams: { modulationDepth: 0 } }],
         [
             9,
             {

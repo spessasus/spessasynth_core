@@ -28,6 +28,7 @@ import {
  * @param format SF2 or SFe
  * @param rf64
  * @param isPreset
+ * @param nameLimit The most bytes a name can have.
  * @param curveIndex SFe only: the index of a custom curve, for the extended modulator records
  */
 export function writeSF2Elements(
@@ -35,6 +36,7 @@ export function writeSF2Elements(
     format: SoundFontWriteFormat,
     rf64: boolean,
     isPreset: boolean,
+    nameLimit: number,
     curveIndex?: (curve: ModulatorCurve) => number
 ): {
     gen: ExtendedSF2Chunks;
@@ -89,11 +91,11 @@ export function writeSF2Elements(
             mods = toSF2Modulators(mods, isPreset);
         }
         currentGenIndex += gens.length;
-        generators.push(...gens);
+        for (const g of gens) generators.push(g);
 
         modulatorIndexes.push(currentModIndex);
         currentModIndex += mods.length;
-        modulators.push(...mods);
+        for (const m of mods) modulators.push(m);
     };
 
     for (const el of elements) {
@@ -116,8 +118,7 @@ export function writeSF2Elements(
 
     const modSize = modulators.length * MOD_BYTE_SIZE;
     const modData = new IndexedByteArray(modSize);
-    for (const m of modulators)
-        m.write(modData, undefined, curveIndex !== undefined);
+    for (const m of modulators) m.write(modData, format === "sfe");
 
     // SFe extended modulator records (custom curves), one per flagged modulator, then the terminal.
     // Without them, xdta's pmod and imod only hold the terminal record.
@@ -158,7 +159,7 @@ export function writeSF2Elements(
     };
 
     for (const [i, el] of elements.entries())
-        el.write(hdrData, zoneIndexes[i], format);
+        el.write(hdrData, zoneIndexes[i], format, nameLimit);
 
     // Write terminal header records
     if (isPreset) {

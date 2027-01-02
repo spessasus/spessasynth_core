@@ -29,7 +29,6 @@ const metadataTypes = {
     contentDescription: 13, // RP-42a (https://amei.or.jp/midistandardcommittee/Recommended_Practice/e/rp42.pdf)
     ID3Metadata: 14 // RP-47 (https://amei.or.jp/midistandardcommittee/Recommended_Practice/e/rp47.pdf)
 } as const;
-
 type metadataTypes = (typeof metadataTypes)[keyof typeof metadataTypes];
 
 const referenceTypeIds = {
@@ -311,15 +310,13 @@ class XMFNode {
                 SpessaLog.warn("No resource format for this file node!");
             } else {
                 const formatTypeID = resourceFormat[0];
+                const resourceFormatID = resourceFormat[1] as resourceFormatIDs;
                 if (formatTypeID !== formatTypeIDs.standard) {
+                    // The format IDs below only count for the standard type
                     SpessaLog.info(
                         `Non-standard formatTypeID: ${resourceFormat.toString()}`
                     );
-                    this.resourceFormat =
-                        resourceFormat.toString() as resourceFormatStrings;
-                }
-                const resourceFormatID = resourceFormat[1] as resourceFormatIDs;
-                if (
+                } else if (
                     Object.values(resourceFormatIDs).includes(resourceFormatID)
                 ) {
                     this.resourceFormat = Object.keys(resourceFormatIDs).find(

@@ -1,284 +1,287 @@
-// SFe custom curves: storage (CURV, xdta, XMOD) and the source value in the synthesizer
+// Assertion tests for the SFe custom curves: their points, the files (CURV, XMOD), the curve list of a bank and the sound.
+import { describe, expect, test } from "vitest";
 import {
     BasicSoundBank,
     CustomCurve,
+    type GeneratorType,
     GeneratorTypes,
     Modulator,
-    ModulatorCurveTypes,
     ModulatorSource
 } from "../../../src";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
-    levelDb,
     makeBank,
     note,
-    type RenderEvent,
     renderLeft,
-    sf2RoundTrip,
-    sfeRoundTrip,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { readBackSF2, readBackSFe } from "../../utils/read_back";
 
 const CC = 20;
 
-// A step at the center: 0 below CC 64, full above
-const step = new CustomCurve([
-    { x: 0, y: 0 },
-    { x: 8191, y: 0 },
-    { x: 8192, y: 16_384 },
-    { x: 16_383, y: 16_384 }
-]);
-// A ramp that rises over the lower half only
-const halfRamp = new CustomCurve([
-    { x: 0, y: 0 },
-    { x: 8192, y: 16_384 },
-    { x: 16_383, y: 16_384 }
-]);
-
-const curveSource = (curve: CustomCurve, isNegative = false) =>
-    new ModulatorSource(CC, curve, true, false, isNegative);
-
-console.info("Curve values:");
-check(step.getY(8191) === 0 && step.getY(8192) === 16_384, "step is vertical");
-check(halfRamp.getY(4096) === 8192, "ramp interpolates (4096 gives 8192)");
-check(halfRamp.getY(16_383) === 16_384, "last point holds");
-
-// 20 dB of attenuation through the step
-const stepMod = new Modulator(
-    curveSource(step),
-    new ModulatorSource(),
-    GeneratorTypes.initialAttenuation,
-    200,
-    0
-);
-// A default modulator with a custom curve (DMOD + XMOD)
-const defaultMod = new Modulator(
-    curveSource(halfRamp, true),
-    new ModulatorSource(),
-    GeneratorTypes.fineTune,
-    100,
-    0
-);
-
-const bank = makeBank(sineSample(), {}, (zone, b) => {
-    zone.addModulators(stepMod);
-    b.defaultModulators = [...b.defaultModulators, defaultMod];
-    b.addCustomCurves(step, halfRamp);
-});
-
-console.info("Storage:");
-const sfe = sfeRoundTrip(bank);
-const sf2 = sf2RoundTrip(bank);
-const sfeMod = sfe.instruments[0].zones[0].modulators.find(
-    (m) => m.primarySource.curveType === ModulatorCurveTypes.custom
-);
-check(sfeMod !== undefined, "SFe keeps the custom curve modulator");
-check(
-    sfeMod?.primarySource.curve.isIdentical(step) === true,
-    "SFe keeps the curve points"
-);
-check(
-    sfeMod !== undefined && Modulator.isIdentical(sfeMod, stepMod, true),
-    "the read modulator is identical to the written one"
-);
-// The envelope time defaults use custom curves too, so look for this one
-const sfeDefault = sfe.defaultModulators.find((m) =>
-    m.primarySource.curve.isIdentical(halfRamp)
-);
-check(
-    sfeDefault?.primarySource.isNegative === true,
-    "SFe DMOD keeps a custom curve (XMOD)"
-);
-check(
-    !sf2.instruments[0].zones[0].modulators.some((m) => m.usesCustomCurve),
-    "SF2 drops custom curve modulators"
-);
-check(
-    !sf2.defaultModulators.some((m) =>
-        m.primarySource.curve.isIdentical(halfRamp)
-    ),
-    "SF2 DMOD drops custom curve modulators"
-);
-
-console.info("Bank curve list:");
-const named = new CustomCurve(
-    [
-        { x: 0, y: 16_384 },
-        { x: 16_383, y: 0 }
-    ],
-    "Falling ramp with a long name that is cut at forty"
-);
-const unused = new CustomCurve(
-    [
+// 0 below CC 64, full above
+const stepCurve = () =>
+    new CustomCurve([
         { x: 0, y: 0 },
-        { x: 16_383, y: 8192 }
-    ],
-    "Unused"
-);
-const listBank = makeBank(sineSample(), {}, (zone, b) => {
-    zone.addModulators(
-        new Modulator(
-            curveSource(named),
-            new ModulatorSource(),
-            GeneratorTypes.pan,
-            100,
-            0
-        ),
-        // Shares the curve with the modulator above
-        new Modulator(
-            curveSource(named, true),
-            new ModulatorSource(),
-            GeneratorTypes.fineTune,
-            10,
-            0
-        )
+        { x: 8191, y: 0 },
+        { x: 8192, y: 16_384 },
+        { x: 16_383, y: 16_384 }
+    ]);
+// Rises over the lower half only
+const halfRamp = () =>
+    new CustomCurve([
+        { x: 0, y: 0 },
+        { x: 8192, y: 16_384 },
+        { x: 16_383, y: 16_384 }
+    ]);
+const curveModulator = (
+    curve: CustomCurve,
+    destination: GeneratorType,
+    amount: number,
+    isNegative = false
+) =>
+    new Modulator(
+        new ModulatorSource(CC, curve, true, false, isNegative),
+        new ModulatorSource(),
+        destination,
+        amount,
+        0
     );
-    b.addCustomCurves(unused, named);
+const zoneOf = (bank: BasicSoundBank) => bank.instruments[0].zones[0];
+
+describe("the points of a curve", () => {
+    test("can make a vertical step", () => {
+        const step = stepCurve();
+        expect(step.getY(8191)).toBe(0);
+        expect(step.getY(8192)).toBe(16_384);
+    });
+
+    test("are joined by straight lines", () => {
+        expect(halfRamp().getY(4096)).toBe(8192);
+        expect(halfRamp().getY(16_383)).toBe(16_384);
+    });
+
+    test("are whole numbers from 0 to 16384", () => {
+        for (const wrong of [-1, 0.5, 16_385]) {
+            for (const point of [
+                { x: wrong, y: 0 },
+                { x: 0, y: wrong }
+            ])
+                expect(
+                    () => new CustomCurve([{ x: 0, y: 0 }, point]),
+                    `x ${point.x}, y ${point.y}`
+                ).toThrow("out of range");
+        }
+    });
+
+    test("can't be edited one by one", () => {
+        const { points } = stepCurve();
+        expect(() => {
+            (points as { x: number; y: number }[])[0].y = 1;
+        }).toThrow(TypeError);
+        expect(points[0].y).toBe(0);
+    });
 });
-// A new bank starts with its two envelope time curves, the added ones follow in order
-const listRead = sfeRoundTrip(listBank);
-const fortyChars = "Falling ramp with a long name that is cut at forty".slice(
-    0,
-    40
-);
-check(
-    listRead.customCurves.map((c) => c.name).join("|") ===
-        ["Attack time", "Decay and release time", "Unused", fortyChars].join(
-            "|"
-        ),
-    "the list keeps its order, unused curves and 40 character names"
-);
-const readNamed = listRead.customCurves[3];
-const readMods = listRead.instruments[0].zones[0].modulators;
-check(
-    readMods.length === 2 &&
-        readMods[0].primarySource.curve === readNamed &&
-        readMods[1].primarySource.curve === readNamed,
-    "modulators share the curve object from the list"
-);
-check(
-    readNamed.useCount === 2 &&
-        readNamed.linkedTo.every((u) => u === listRead.instruments[0]),
-    "use count counts every source, linked to the instrument"
-);
-let deleteThrew = false;
-try {
-    listRead.deleteCustomCurve(readNamed);
-} catch {
-    deleteThrew = true;
-}
-check(deleteThrew, "deleting a used curve throws");
-listRead.deleteCustomCurve(listRead.customCurves[2]);
-check(listRead.customCurves.length === 3, "an unused curve can be deleted");
 
-// Editing a zone keeps the links right
-const zone = listRead.instruments[0].zones[0];
-const deleted = readMods[0];
-zone.deleteModulator(deleted);
-check(readNamed.useCount === 1, "deleting a modulator unlinks its curve");
-const other = listRead.customCurves[0];
-const otherUses = other.useCount;
-deleted.primarySource.curve = other;
-check(
-    other.useCount === otherUses,
-    "a deleted modulator no longer links a curve set on it"
-);
-zone.modulators[0].primarySource.curve = other;
-check(
-    readNamed.useCount === 0 && other.useCount === otherUses + 1,
-    "setting a curve on a zone's modulator moves the link"
-);
-let sharedThrew = false;
-try {
-    listRead.instruments[0].globalZone.addModulators(zone.modulators[0]);
-} catch {
-    sharedThrew = true;
-}
-check(sharedThrew, "a modulator can only be in one zone");
-listRead.deletePreset(listRead.presets[0]);
-listRead.deleteInstrument(listRead.instruments[0]);
-check(
-    other.useCount === otherUses,
-    "deleting the instrument unlinks its curves"
-);
-
-let frozen = false;
-try {
-    (named.points as { x: number; y: number }[])[0].y = 0;
-} catch {
-    frozen = true;
-}
-check(frozen && named.points[0].y === 16_384, "points are frozen");
-const copied = BasicSoundBank.copyFrom(listBank);
-check(
-    copied.customCurves.length === 4 &&
-        copied.customCurves[3] !== named &&
-        copied.customCurves[3].name === named.name &&
-        copied.instruments[0].zones[0].modulators[0].primarySource.curve ===
-            copied.customCurves[3],
-    "a copied bank gets its own curves"
-);
-const unusedOnly = BasicSoundBank.copyFrom(listBank);
-unusedOnly.removeUnusedElements();
-check(
-    unusedOnly.customCurves.length === 3 &&
-        !unusedOnly.customCurves.some((c) => c.name === "Unused"),
-    "removeUnusedElements drops unused curves"
-);
-const orphan = new CustomCurve([
-    { x: 0, y: 0 },
-    { x: 16_383, y: 16_384 }
-]);
-const orphanBank = makeBank(sineSample(), {}, (zone) => {
-    zone.addModulators(
-        new Modulator(
-            curveSource(orphan),
-            new ModulatorSource(),
-            GeneratorTypes.pan,
-            100,
-            0
-        )
+describe("a modulator with a custom curve", () => {
+    const step = stepCurve();
+    const ramp = halfRamp();
+    const zoneModulator = curveModulator(
+        step,
+        GeneratorTypes.initialAttenuation,
+        200
     );
+    const defaultModulator = curveModulator(
+        ramp,
+        GeneratorTypes.fineTune,
+        100,
+        true
+    );
+    const bank = makeBank(sineSample(), {}, (zone, b) => {
+        zone.addModulators([zoneModulator]);
+        b.defaultModulators = [...b.defaultModulators, defaultModulator];
+        b.addCustomCurves([step, ramp]);
+    });
+
+    test("comes back from SFe the same", () => {
+        const read = readBackSFe(bank);
+        const { modulators } = zoneOf(read);
+        expect(modulators).toHaveLength(1);
+        expect(Modulator.isIdentical(modulators[0], zoneModulator, true)).toBe(
+            true
+        );
+        expect(modulators[0].primarySource.curve).toMatchObject({
+            points: step.points
+        });
+    });
+
+    // It comes after the ones that every bank has
+    test("comes back from SFe as a default modulator (DMOD)", () => {
+        const last = readBackSFe(bank).defaultModulators.at(-1)!;
+        expect(Modulator.isIdentical(last, defaultModulator, true)).toBe(true);
+    });
+
+    test("isn't in SF2", () => {
+        const read = readBackSF2(bank);
+        expect(zoneOf(read).modulators).toEqual([]);
+        expect(
+            read.defaultModulators.filter((m) => m.primarySource.index === CC)
+        ).toEqual([]);
+    });
 });
-check(orphan.useCount === 1, "a curve outside the list is still linked");
-let orphanThrew = false;
-try {
-    orphanBank.writeSFe();
-} catch {
-    orphanThrew = true;
-}
-check(orphanThrew, "writing a used curve missing from the list throws");
 
-console.info("Synthesizer:");
-const levelAt = async (value: number) => {
-    const events: RenderEvent[] = [
-        {
-            time: 0,
-            run: (s) => s.controllerChange(0, CC, value)
-        },
-        ...note(0.01)
-    ];
-    const left = await renderLeft(sfe, events, 0.3);
-    return levelDb(left, 0.1, 0.3);
-};
-const low = await levelAt(63);
-const high = await levelAt(64);
-console.info(`  CC 63: ${low.toFixed(2)} dB, CC 64: ${high.toFixed(2)} dB`);
-check(
-    Math.abs(high - low + 20) < 0.5,
-    "the step attenuates 20 dB from CC 64 on"
-);
+describe("the curve list of a bank", () => {
+    const NAME = "Falling ramp with a long name that is cut at forty";
+    // Two modulators with the named curve, and an unused curve before it
+    function listBank() {
+        const points = [
+            { x: 0, y: 16_384 },
+            { x: 16_383, y: 0 }
+        ];
+        const named = new CustomCurve(points, NAME);
+        const bank = makeBank(sineSample(), {}, (zone, b) => {
+            zone.addModulators([
+                curveModulator(named, GeneratorTypes.pan, 100),
+                curveModulator(named, GeneratorTypes.fineTune, 10, true)
+            ]);
+            b.addCustomCurves([new CustomCurve(points, "Unused"), named]);
+        });
+        return { bank, named };
+    }
+    const namesOf = (bank: BasicSoundBank) =>
+        bank.customCurves.map((c) => c.name);
 
-// Editing the curve in place reaches the modulator that uses it
-const readStep = sfeMod?.primarySource.curve;
-if (!(readStep instanceof CustomCurve)) throw new Error("No step curve");
-readStep.setPoints([
-    { x: 0, y: 0 },
-    { x: 16_383, y: 0 }
-]);
-const edited = await levelAt(64);
-console.info(`  CC 64 after setPoints: ${edited.toFixed(2)} dB`);
-check(Math.abs(edited - low) < 0.5, "setPoints changes the sound");
+    // A new bank starts with its two envelope time curves
+    test("keeps its order, unused curves and names of 40 characters", () => {
+        const read = readBackSFe(listBank().bank);
+        expect(namesOf(read)).toEqual([
+            "Attack time",
+            "Decay and release time",
+            "Unused",
+            "Falling ramp with a long name that is cu"
+        ]);
+    });
 
-finish("custom_curve_test");
+    test("has the curves that the modulators use, also after reading a file", () => {
+        const read = readBackSFe(listBank().bank);
+        const named = read.customCurves[3];
+        const [first, second] = zoneOf(read).modulators;
+        expect(first.primarySource.curve).toBe(named);
+        expect(second.primarySource.curve).toBe(named);
+    });
+
+    test("counts the uses of a curve and knows its instruments and presets", () => {
+        const { bank, named } = listBank();
+        const [instrument] = bank.instruments;
+        expect(named.useCount).toBe(2);
+        expect(named.linkedTo).toEqual([instrument, instrument]);
+    });
+
+    test("only deletes unused curves", () => {
+        const { bank, named } = listBank();
+        const unused = bank.customCurves[2];
+        expect(() => {
+            bank.deleteCustomCurve(named);
+        }).toThrow("used");
+        bank.deleteCustomCurve(unused);
+        expect(bank.customCurves).toHaveLength(3);
+        expect(bank.customCurves).not.toContain(unused);
+    });
+
+    test("follows the modulators of a zone", () => {
+        const { bank, named } = listBank();
+        const zone = zoneOf(bank);
+        const [first, second] = zone.modulators;
+        zone.deleteModulator(first);
+        expect(named.useCount).toBe(1);
+
+        const [other] = bank.customCurves;
+        const uses = other.useCount;
+        // It is in no zone any more
+        first.primarySource.curve = other;
+        expect(other.useCount).toBe(uses);
+
+        second.primarySource.curve = other;
+        expect(named.useCount).toBe(0);
+        expect(other.useCount).toBe(uses + 1);
+
+        bank.deletePreset(bank.presets[0]);
+        bank.deleteInstrument(bank.instruments[0]);
+        expect(other.useCount).toBe(uses);
+    });
+
+    test("isn't shared with a copy of the bank", () => {
+        const { bank, named } = listBank();
+        const copy = BasicSoundBank.copyFrom(bank);
+        const copied = copy.customCurves[3];
+        expect(namesOf(copy)).toEqual(namesOf(bank));
+        expect(copied).not.toBe(named);
+        expect(zoneOf(copy).modulators[0].primarySource.curve).toBe(copied);
+    });
+
+    test("loses the unused curves with removeUnusedElements", () => {
+        const { bank } = listBank();
+        bank.removeUnusedElements();
+        expect(namesOf(bank)).toEqual([
+            "Attack time",
+            "Decay and release time",
+            NAME
+        ]);
+    });
+
+    test("has to have every used curve before the bank is written", () => {
+        const curve = halfRamp();
+        const bank = makeBank(sineSample(), {}, (zone) => {
+            zone.addModulators([
+                curveModulator(curve, GeneratorTypes.pan, 100)
+            ]);
+        });
+        expect(curve.useCount).toBe(1);
+        expect(() => bank.writeSFe()).toThrow(
+            "is not in the bank's customCurves"
+        );
+    });
+});
+
+test("a modulator can only be in one zone", () => {
+    const modulator = curveModulator(halfRamp(), GeneratorTypes.pan, 100);
+    const bank = makeBank(sineSample(), {}, (zone) => {
+        zone.addModulators([modulator]);
+    });
+    expect(() => {
+        bank.instruments[0].globalZone.addModulators([modulator]);
+    }).toThrow("already belongs to a zone");
+});
+
+describe("the sound of a step of 20 dB at CC 64", () => {
+    const step = stepCurve();
+    const bank = makeBank(sineSample(), {}, (zone) => {
+        zone.addModulators([
+            curveModulator(step, GeneratorTypes.initialAttenuation, 200)
+        ]);
+    });
+    const levelAt = async (value: number) => {
+        const left = await renderLeft(
+            bank,
+            [
+                { time: 0, run: (s) => s.controllerChange(0, CC, value) },
+                ...note(0.01)
+            ],
+            0.3
+        );
+        return levelDb(left, 0.1, 0.3);
+    };
+
+    test("is louder below it", async () => {
+        expect((await levelAt(63)) - (await levelAt(64))).toBeNear(20, 0.1);
+    });
+
+    test("changes with setPoints", async () => {
+        const low = await levelAt(63);
+        step.setPoints([
+            { x: 0, y: 0 },
+            { x: 16_383, y: 0 }
+        ]);
+        expect(await levelAt(64)).toBeNear(low, 0.01);
+    });
+});

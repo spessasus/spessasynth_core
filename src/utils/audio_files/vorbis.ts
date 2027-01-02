@@ -129,7 +129,8 @@ export function decodeVorbis(file: Uint8Array) {
         try {
             const { channels } = StbVorbis.decode(link);
             if (parts.length > 0 && channels.length !== parts[0].length) break;
-            parts.push(channels);
+            // Stb-vorbis gives a read-only list, the arrays in it are ours to change
+            parts.push([...channels]);
         } catch {
             // The error of stb-vorbis doesn't help, so the caller only says that the data can't be decoded.
             // A damaged later link ends the audio there, like a damaged stream that isn't chained.

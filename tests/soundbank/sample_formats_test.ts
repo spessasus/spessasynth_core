@@ -4,7 +4,7 @@
  * doesn't change what gets written for data that format carries.
  * The table in docs/extra/sample-data.md shows the same rows.
  */
-import { spawnSync } from "node:child_process";
+import { describe, expect, test } from "vitest";
 import {
     AudioFiles,
     type BasicSample,
@@ -12,8 +12,10 @@ import {
     SoundBankLoader,
     SpessaLog
 } from "../../src";
-import { buildWAV, joinBytes } from "./sfe_file_builder";
-import { check, finish, makeBank } from "../synth/sfe/sfe_test_utils";
+import { buildWAV, inspectWAV, joinBytes } from "./sfe_file_builder";
+import { makeBank } from "../utils/render_bank";
+import { encodeSquareWave } from "../utils/encode_vorbis";
+import { flac16, flac24, stereoFLAC } from "../utils/flac_files";
 
 SpessaLog.setLogLevel(false, false, false);
 await AudioFiles.ready;
@@ -26,31 +28,6 @@ const bytesOf = (data: ArrayBufferView) =>
     new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 const equals = (a: ArrayLike<number> | undefined, b: ArrayLike<number>) =>
     a?.length === b.length && Array.from(a).every((v, i) => v === b[i]);
-const throws = (run: () => unknown) => {
-    try {
-        run();
-        return false;
-    } catch {
-        return true;
-    }
-};
-
-// One second of a square wave as an Ogg Vorbis stream, made with ffmpeg. Undefined without ffmpeg
-const encodeVorbis = (channels: number) => {
-    const points = new Float32Array(44_100 * channels);
-    for (let i = 0; i < points.length; i++)
-        points[i] = Math.floor(i / channels / 50) % 2 === 0 ? 0.5 : -0.5;
-    const result = spawnSync(
-        "ffmpeg",
-        [
-            ..."-hide_banner -loglevel error -f f32le -ar 44100 -ac".split(" "),
-            String(channels),
-            ..."-i pipe:0 -c:a libvorbis -f ogg pipe:1".split(" ")
-        ],
-        { input: new Uint8Array(points.buffer), maxBuffer: 1e8 }
-    );
-    return result.status === 0 ? new Uint8Array(result.stdout) : undefined;
-};
 
 // An MS ADPCM wave with a fact chunk. Core doesn't decode it
 const adpcm = joinBytes(
@@ -86,9 +63,9 @@ const pcm = {
     f64: bytesOf(new Float64Array(audio)),
     alaw: new Uint8Array([0xd5, 0xa5, 0x2a, 0xb5])
 };
-const flac = new Uint8Array([0x66, 0x4c, 0x61, 0x43, 0, 0, 0, 0x22]);
-const monoVorbis = encodeVorbis(1);
-const stereoVorbis = encodeVorbis(2);
+const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0, 1, 2, 3, 4]);
+const monoVorbis = await encodeSquareWave(1, 0.5);
+const stereoVorbis = await encodeSquareWave(2, 0.5);
 
 // What a writer does with the data:
 // - kept: the same bytes. A DLS wave counts as kept when its data chunk and format are the same
@@ -294,8 +271,8 @@ const rows: Row[] = [
         dls: "silent"
     },
     {
-        name: "FLAC",
-        data: flac,
+        name: "MP3",
+        data: mp3,
         length: 4,
         plays: false,
         sf2: "silent",
@@ -320,31 +297,54 @@ const rows: Row[] = [
         sf3: "silent",
         sfe: "silent",
         dls: "silent"
+    },
+    {
+        name: "mono Vorbis",
+        data: monoVorbis,
+        plays: true,
+        sf2: "points",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "s16le"
+    },
+    {
+        name: "stereo Vorbis",
+        data: stereoVorbis,
+        plays: false,
+        sf2: "silent",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "silent"
+    },
+    {
+        name: "mono FLAC, 16-bit",
+        data: flac16,
+        plays: true,
+        sf2: "points",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "s16le"
+    },
+    {
+        name: "mono FLAC, 24-bit",
+        data: flac24,
+        plays: true,
+        sf2: "points",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "s16le",
+        lossy: true
+    },
+    {
+        name: "stereo FLAC",
+        data: stereoFLAC,
+        plays: false,
+        sf2: "silent",
+        sf3: "kept",
+        sfe: "kept",
+        dls: "silent"
     }
 ];
-if (monoVorbis && stereoVorbis) {
-    rows.push(
-        {
-            name: "mono Vorbis",
-            data: monoVorbis,
-            plays: true,
-            sf2: "points",
-            sf3: "kept",
-            sfe: "kept",
-            dls: "s16le"
-        },
-        {
-            name: "stereo Vorbis",
-            data: stereoVorbis,
-            plays: false,
-            sf2: "silent",
-            sf3: "kept",
-            sfe: "kept",
-            dls: "silent"
-        }
-    );
-} else
-    console.warn("ffmpeg can't encode Ogg Vorbis, so its rows are left out.");
 
 const makeSample = (row: Row) => {
     const sample = new EmptySample();
@@ -415,7 +415,7 @@ const outcomeOf = (row: Row, sample: BasicSample, isDLS: boolean) => {
     }
     if (row.data instanceof Int16Array && equals(raw, row.data)) return "kept";
     const expected = audioOf(row);
-    if (!expected || throws(() => sample.getAudioData())) return "broken";
+    if (!expected) return "broken";
     const written = sample.getAudioData();
     if (raw instanceof Int16Array)
         return closeTo(written, expected, 1 / 32_768)
@@ -429,128 +429,109 @@ const outcomeOf = (row: Row, sample: BasicSample, isDLS: boolean) => {
         : `wrong audio in ${format}`;
 };
 
-console.info("Every kind of sample data:");
-for (const row of rows) {
-    const sample = makeSample(row);
-    const bank = makeBank(sample);
-    const expected = audioOf(row);
-    check(
-        row.plays
-            ? expected !== undefined &&
-                  closeTo(sample.getAudioData(), expected, 0)
-            : throws(() => makeSample(row).getAudioData()),
-        `${row.name} ${row.plays ? "plays" : "plays as silence"}`
-    );
-    // SF3 keeps exactly the files that are compressed
-    const compressed = AudioFiles.isCompressed(sample.getRawData());
-    check(
-        compressed === (row.sf3 === "kept" && row.data instanceof Uint8Array),
-        `and it ${compressed ? "is" : "isn't"} compressed`
-    );
-    const losses = bank.getSF2Losses();
-    check(
-        losses.sampleFormats === (row.lossy ? 1 : 0) &&
-            losses.silentSamples === (row.sf2 === "silent" ? 1 : 0),
-        `and SF2 loses ${losses.sampleFormats} sample format(s) and ${losses.silentSamples} sample(s) of it`
-    );
-    for (const [writer, write, expect] of [
-        ["SF2", () => bank.writeSF2(), row.sf2],
-        ["SF3", () => bank.writeSF3(), row.sf3],
-        ["SFe", () => bank.writeSFe(), row.sfe],
-        ["DLS", () => bank.writeDLS(), row.dls]
-    ] as const) {
-        const [written] = SoundBankLoader.fromArrayBuffer(write()).samples;
-        const outcome = outcomeOf(row, written, writer === "DLS");
-        check(
-            outcome === expect,
-            `${writer} writes it as ${outcome}${outcome === expect ? "" : `, expected ${expect}`}`
-        );
+describe("every kind of sample data", () => {
+    for (const row of rows) {
+        test(`${row.name} ${row.plays ? "plays" : "plays as silence"}`, () => {
+            const sample = makeSample(row);
+            if (row.plays) expect(sample.getAudioData()).toEqual(audioOf(row));
+            else expect(() => sample.getAudioData()).toThrow();
+        });
+
+        test(`${row.name} is written to every format`, () => {
+            const sample = makeSample(row);
+            const bank = makeBank(sample);
+            // SF3 keeps exactly the files that are compressed
+            expect(AudioFiles.isCompressed(sample.getRawData())).toBe(
+                row.sf3 === "kept" && row.data instanceof Uint8Array
+            );
+            expect(bank.getSF2Losses()).toMatchObject({
+                sampleFormats: row.lossy ? 1 : 0,
+                silentSamples: row.sf2 === "silent" ? 1 : 0
+            });
+            const written = (file: ArrayBuffer, isDLS = false) =>
+                outcomeOf(
+                    row,
+                    SoundBankLoader.fromArrayBuffer(file).samples[0],
+                    isDLS
+                );
+            expect({
+                sf2: written(bank.writeSF2()),
+                sf3: written(bank.writeSF3()),
+                sfe: written(bank.writeSFe()),
+                dls: written(bank.writeDLS(), true)
+            }).toEqual({
+                sf2: row.sf2,
+                sf3: row.sf3,
+                sfe: row.sfe,
+                dls: row.dls
+            });
+        });
     }
-}
+});
 
-console.info("Details:");
-{
-    // A-law in DLS gets the sample's rate and length. A wave that is kept gets the sample's rate too,
-    // Since DLS has no other place for it
-    const alaw = makeSample(rows.find((r) => r.name === "mono A-law")!);
-    alaw.sampleRate = 8000;
-    alaw.setRawData(alaw.getRawData() as Uint8Array, 3);
-    const [writtenAlaw] = SoundBankLoader.fromArrayBuffer(
-        makeBank(alaw).writeDLS()
-    ).samples;
-    check(
-        writtenAlaw.sampleRate === 8000 &&
-            equals(
-                dataOf(writtenAlaw.getRawData() as Uint8Array),
-                pcm.alaw.subarray(0, 3)
-            ),
-        "an A-law wave in DLS gets the sample's rate and is cut to its length"
-    );
-    const kept = makeSample(rows.find((r) => r.name === "MS ADPCM")!);
-    kept.sampleRate = 8000;
-    const [writtenADPCM] = SoundBankLoader.fromArrayBuffer(
-        makeBank(kept).writeDLS()
-    ).samples;
-    const info = AudioFiles.inspect(writtenADPCM.getRawData() as Uint8Array);
-    const original = AudioFiles.inspect(adpcm);
-    // The rate and the average bytes per second change, the rest of the fmt chunk stays
-    const averageOf = (fmt: Uint8Array) =>
-        new DataView(fmt.buffer, fmt.byteOffset).getUint32(8, true);
-    check(
-        info.kind === "wav" &&
-            original.kind === "wav" &&
-            equals(info.fmt.subarray(0, 4), original.fmt.subarray(0, 4)) &&
-            equals(info.fmt.subarray(12), original.fmt.subarray(12)) &&
-            info.sampleRate === 8000 &&
-            averageOf(info.fmt) === Math.round((11_100 * 8000) / 22_050) &&
-            equals(info.data, original.data) &&
-            equals(info.fact ?? [], original.fact ?? [1]) &&
-            writtenADPCM.sampleRate === 8000 &&
-            writtenADPCM.loopEnd === 3,
-        "an ADPCM wave keeps its data, its fact chunk and its loop, and gets the sample's rate"
-    );
-    // The DLS reader reads the length from the blocks
-    check(
-        writtenADPCM.sampleLength === 2 * 500,
-        `and its length is counted from its blocks (${writtenADPCM.sampleLength})`
-    );
-    // A fact chunk after the data is kept too, also for a format that core decodes
-    const lateFact = makeSample({
-        ...rows.find((r) => r.name === "stereo A-law")!,
-        data: joinBytes(
-            wav(6, 8, pcm.alaw, 2),
-            new Uint8Array(16),
-            ascii("fact"),
-            number(4, 4),
-            number(2, 4)
-        )
+describe("waves in DLS", () => {
+    const rowOf = (name: string) => rows.find((r) => r.name === name)!;
+    const throughDLS = (sample: BasicSample) =>
+        SoundBankLoader.fromArrayBuffer(makeBank(sample).writeDLS()).samples[0];
+
+    test("A-law gets the sample's rate and is cut to its length", () => {
+        const sample = makeSample(rowOf("mono A-law"));
+        sample.sampleRate = 8000;
+        sample.setRawData(sample.getRawData() as Uint8Array, 3);
+        const written = throughDLS(sample);
+        expect(written.sampleRate).toBe(8000);
+        expect(inspectWAV(written.getRawData()).data).toEqual(
+            pcm.alaw.subarray(0, 3)
+        );
     });
-    const [writtenLateFact] = SoundBankLoader.fromArrayBuffer(
-        makeBank(lateFact).writeDLS()
-    ).samples;
-    const lateInfo = AudioFiles.inspect(
-        writtenLateFact.getRawData() as Uint8Array
-    );
-    check(
-        lateInfo.kind === "wav" && equals(lateInfo.fact, number(2, 4)),
-        "a stereo A-law wave keeps the fact chunk that came after its data and zeros"
-    );
-    const [writtenExtensible] = SoundBankLoader.fromArrayBuffer(
-        makeBank(
-            makeSample(rows.find((r) => r.name === "stereo s16 EXTENSIBLE")!)
-        ).writeDLS()
-    ).samples;
-    // Read by hand, since reading the file gives every EXTENSIBLE chunk as a plain one.
-    // A written wave starts with its fmt chunk, right after "RIFF", the size and "WAVE"
-    const file = writtenExtensible.getRawData() as Uint8Array;
-    const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
-    check(
-        equals(file.subarray(12, 16), ascii("fmt ")) &&
-            view.getUint32(16, true) === 16 &&
-            view.getUint16(20, true) === 1 &&
-            view.getUint16(22, true) === 2,
-        "a kept EXTENSIBLE wave gets the plain fmt chunk of its format"
-    );
-}
 
-finish("sample_formats_test");
+    // DLS has no other place for the rate
+    test("ADPCM keeps its data, its fact chunk and its loop, and gets the sample's rate", () => {
+        const sample = makeSample(rowOf("MS ADPCM"));
+        sample.sampleRate = 8000;
+        const written = throughDLS(sample);
+        const info = inspectWAV(written.getRawData());
+        const original = inspectWAV(adpcm);
+        expect(info.sampleRate).toBe(8000);
+        // The rate and the average bytes per second change, the rest of the fmt chunk stays
+        expect(info.fmt.subarray(0, 4)).toEqual(original.fmt.subarray(0, 4));
+        expect(info.fmt.subarray(12)).toEqual(original.fmt.subarray(12));
+        expect(info.fmt.subarray(8, 12)).toEqual(
+            number(Math.round((11_100 * 8000) / 22_050), 4)
+        );
+        expect(info.data).toEqual(original.data);
+        expect(original.fact).toBeDefined();
+        expect(info.fact).toEqual(original.fact);
+        expect(written).toMatchObject({ sampleRate: 8000, loopEnd: 3 });
+        // The DLS reader reads the length from the blocks
+        expect(written.sampleLength).toBe(2 * 500);
+    });
+
+    // Also for a format that core decodes
+    test("a stereo A-law wave keeps the fact chunk that came after its data and zeros", () => {
+        const sample = makeSample({
+            ...rowOf("stereo A-law"),
+            data: joinBytes(
+                wav(6, 8, pcm.alaw, 2),
+                new Uint8Array(16),
+                ascii("fact"),
+                number(4, 4),
+                number(2, 4)
+            )
+        });
+        const { fact } = inspectWAV(throughDLS(sample).getRawData());
+        expect(fact).toEqual(number(2, 4));
+    });
+
+    test("a kept EXTENSIBLE wave gets the plain fmt chunk of its format", () => {
+        const written = throughDLS(makeSample(rowOf("stereo s16 EXTENSIBLE")));
+        // Read by hand, since reading the file gives every EXTENSIBLE chunk as a plain one.
+        // A written wave starts with its fmt chunk, right after "RIFF", the size and "WAVE"
+        const file = written.getRawData() as Uint8Array;
+        const view = new DataView(file.buffer, file.byteOffset);
+        expect(file.subarray(12, 16)).toEqual(ascii("fmt "));
+        expect(view.getUint32(16, true)).toBe(16);
+        expect(view.getUint16(20, true)).toBe(1);
+        expect(view.getUint16(22, true)).toBe(2);
+    });
+});

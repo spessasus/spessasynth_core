@@ -9,7 +9,7 @@ import { XGSweepEffect } from "./sweep_effect";
  * The PHASER 2 right side's offset against the left's, in the offset value (not in Hz). Nominally 15/16, measured
  * 0.93794 from offset 32 to 127, which keeps its feedback resonances where the MU2000's are.
  */
-const RIGHT_OFFSET = 0.937_94;
+const RIGHT_OFFSET = 0.93794;
 
 /**
  * The ranges both phasers share: feedback, the input EQ and Dry/Wet.

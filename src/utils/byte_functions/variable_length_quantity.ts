@@ -1,7 +1,13 @@
 import type { IndexedByteArray } from "../indexed_array";
 
 /**
+ * The largest value 4 VLQ bytes can hold, the longest a MIDI file allows.
+ */
+export const MAX_VLQ = 0x0f_ff_ff_ff;
+
+/**
  * Reads VLQ from a MIDI byte array.
+ * A long VLQ (more than 4 bytes only appears in damaged MIDI files) is read whole and never turns negative.
  * @param midiByteArray the array to read from.
  * @returns the number.
  */
@@ -12,8 +18,8 @@ export function readVariableLengthQuantity(
     // Stop at the end of the array even if the last byte has the continuation bit
     while (midiByteArray.currentIndex < midiByteArray.length) {
         const byte = midiByteArray[midiByteArray.currentIndex++];
-        // Extract the first 7 bits
-        out = (out << 7) | (byte & 127);
+        // Extract the first 7 bits. Multiplying instead of shifting, a shift overflows past 31 bits into negative numbers
+        out = out * 128 + (byte & 127);
 
         // If the continuation bit isn't set, stop reading
         if (byte >> 7 !== 1) {

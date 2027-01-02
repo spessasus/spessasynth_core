@@ -5,36 +5,27 @@
 
 // Source - https://stackoverflow.com/a/47593316
 // Seedable random generator
-function splitmix32(a: number) {
+export function splitmix32(a: number) {
     return function () {
         a |= 0;
         a = (a + 0x9e_37_79_b9) | 0;
         let t = a ^ (a >>> 16);
         t = Math.imul(t, 0x21_f0_aa_ad);
-        t = t ^ (t >>> 15);
+        t ^= t >>> 15;
         t = Math.imul(t, 0x73_5a_2d_97);
         return ((t ^ (t >>> 15)) >>> 0) / 4_294_967_296;
     };
 }
-export const randomGenerator = splitmix32(81_572);
 
 /**
  * Formats the given seconds to nice readable time
  * @param totalSeconds time in seconds
  */
-export function formatTime(totalSeconds: number): {
-    seconds: number;
-    minutes: number;
-    time: string;
-} {
+export function formatTime(totalSeconds: number) {
     totalSeconds = Math.floor(totalSeconds);
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = Math.round(totalSeconds - minutes * 60);
-    return {
-        minutes: minutes,
-        seconds: seconds,
-        time: `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`
-    };
+    return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
 }
 
 /**
@@ -52,6 +43,11 @@ export function arrayToHexString(arr: ArrayLike<number>): string {
     return hexString;
 }
 
+/**
+ * The CSS styles for the `%c` parts of the log messages.
+ *
+ * @group Utilities
+ */
 export const ConsoleColors = {
     warn: "color: orange;",
     unrecognized: "color: red;",

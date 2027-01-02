@@ -16,9 +16,9 @@ import type {
     DLSInfoFourCC,
     SF2ChunkFourCC,
     SF2InfoFourCC
-} from "../soundbank/types";
+} from "./types";
 
-import type { RMIDInfoFourCC } from "../midi/types";
+import type { RMIDInfoFourCC } from "./types";
 
 /**
  * General RIFF (and RIFF64) Four Character Codes defined in the RIFF spec.
@@ -147,37 +147,7 @@ export class RIFFChunk {
         if (header.length !== 4) {
             throw new Error(`Invalid header length: ${header}`);
         }
-        // FourCC + 8 bytes for 64-bit size
-        let dataStartOffset = rf64 ? 12 : 8;
-        let headerWritten = header;
-        const dataLength = data.length;
-        let writtenSize = dataLength;
-        if (isList) {
-            // Written header is LIST and the passed header is the first 4 bytes of chunk data
-            dataStartOffset += 4;
-            writtenSize += 4;
-            headerWritten = "LIST";
-        }
-        let finalSize = dataStartOffset + dataLength;
-        if (finalSize % 2 !== 0) {
-            // Pad byte does not get included in the size
-            finalSize++;
-        }
-
-        const outArray = new IndexedByteArray(finalSize);
-        // FourCC ("RIFF", "LIST", "pdta" etc.)
-        writeBinaryStringIndexed(outArray, headerWritten);
-
-        // Chunk size
-        if (rf64) writeQword(outArray, writtenSize);
-        else writeDword(outArray, writtenSize);
-
-        if (isList) {
-            // List type (e.g. "INFO")
-            writeBinaryStringIndexed(outArray, header);
-        }
-        outArray.set(data, dataStartOffset);
-        return outArray;
+        return RIFFChunk.writeParts(header, [data], rf64, isList);
     }
 
     /**

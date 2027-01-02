@@ -1,71 +1,40 @@
+import { defaultRxPort } from "../../../midi/rules/receive_rules";
 import {
     CONTROLLER_TABLE_SIZE,
-    DEFAULT_NRPN,
-    DEFAULT_RPN,
-    MIDI_DRUM_CHANNEL
-} from "../synth_constants";
-import { BankSelectHacks } from "../../../utils/midi_hacks";
-import { type MIDIController, MIDIControllers } from "../../../midi/enums";
+    MELODIC_MAP
+} from "../../../midi/midi_constants";
+import type { MIDIController } from "../../../midi/enums";
+import {
+    channelResetAction,
+    CONTROLLER_RESET_SKIP,
+    CONTROLLER_RESET_WRITE,
+    DEFAULT_MIDI_CONTROLLERS,
+    resetParameterSelection,
+    RP_15_PITCH_WHEEL,
+    RP_15_PRESSURE,
+    RP_15_RESET_CC_NUMS
+} from "../../../midi/rules/controller_rules";
+import {
+    defaultPortamentoNote,
+    isProtectedDrumPart,
+    PART_RESET_PARAMETERS
+} from "../../../midi/rules/part_rules";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
+import * as BankSelectHacks from "../../../midi/bank_select_hacks";
 import type { MIDIChannel } from "./midi_channel";
-
-/**
- * An array with the default MIDI controller values.
- * Note that these are 14-bit, requiring a 7-bit shift to the right for 7-bit values!
- *
- * @group Synthesizer.Constants
- */
-export const DEFAULT_MIDI_CONTROLLERS: Readonly<Int16Array> = new Int16Array(
-    CONTROLLER_TABLE_SIZE
-).fill(0);
-
-const setResetValue = (index: MIDIController, v: number) =>
-    // @ts-expect-error Only set here!
-    (DEFAULT_MIDI_CONTROLLERS[index] = v << 7);
-
-// Values come from Falcosoft MIDI Player
-setResetValue(MIDIControllers.mainVolume, 100);
-setResetValue(MIDIControllers.balance, 64);
-setResetValue(MIDIControllers.expression, 127);
-setResetValue(MIDIControllers.pan, 64);
-
-setResetValue(MIDIControllers.filterResonance, 64);
-setResetValue(MIDIControllers.releaseTime, 64);
-setResetValue(MIDIControllers.attackTime, 64);
-setResetValue(MIDIControllers.brightness, 64);
-
-setResetValue(MIDIControllers.decayTime, 64);
-setResetValue(MIDIControllers.vibratoRate, 64);
-setResetValue(MIDIControllers.vibratoDepth, 64);
-setResetValue(MIDIControllers.vibratoDelay, 64);
-setResetValue(MIDIControllers.generalPurposeController6, 64);
-setResetValue(MIDIControllers.generalPurposeController8, 64);
-
-// GM2, GS and XG all start with a reverb send of 40
-setResetValue(MIDIControllers.reverbDepth, 40);
-
-setResetValue(MIDIControllers.registeredParameterLSB, DEFAULT_RPN);
-setResetValue(MIDIControllers.registeredParameterMSB, DEFAULT_RPN);
-setResetValue(MIDIControllers.nonRegisteredParameterLSB, DEFAULT_NRPN);
-setResetValue(MIDIControllers.nonRegisteredParameterMSB, DEFAULT_NRPN);
-
-/**
- * Default reverb level for each drum instrument.
- *
- * @group Synthesizer.Drum Sets
- */
-export const DEFAULT_DRUM_REVERB = new Int8Array(128).fill(127);
-// Kicks have no reverb
-DEFAULT_DRUM_REVERB[35] = 0;
-DEFAULT_DRUM_REVERB[36] = 0;
 
 /**
  * Reset all controllers for channel.
  * This will reset all controllers to their default values,
  * except for the locked controllers.
  * @param sendCCEvents If controller change events should be emitted for the reset controllers.
+ * @param clearToneMap If the TONE MAP-0 NUMBER in effect goes back to its default too. The MIDI resets keep it.
  */
-export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
+export function resetChannelInternal(
+    this: MIDIChannel,
+    sendCCEvents = true,
+    clearToneMap = false
+) {
     // Reset MIDI controllers
     for (let cc = 0; cc < CONTROLLER_TABLE_SIZE; cc++) {
         if (this.lockedControllers[cc]) {
@@ -78,13 +47,11 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
             continue;
         }
         const resetValue = DEFAULT_MIDI_CONTROLLERS[cc];
-        // The channel mode messages (CC 120 to 127) are not replayed, that would release notes or flip the mono mode.
-        // The mode itself is reset below
-        if (
-            cc >= MIDIControllers.allSoundOff &&
-            cc <= MIDIControllers.polyModeOn
-        ) {
-            if (this._midiControllers[cc] === resetValue) continue;
+        if (this._midiControllers[cc] === resetValue) continue;
+        const action = channelResetAction(cc);
+        if (action === CONTROLLER_RESET_SKIP) continue;
+        if (action === CONTROLLER_RESET_WRITE) {
+            // The channel mode messages are not replayed, the mode itself is reset below
             this._midiControllers[cc] = resetValue;
             // Still tell the host, so it does not keep showing the old value
             if (sendCCEvents)
@@ -95,54 +62,34 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
                 });
             continue;
         }
-        if (
-            this._midiControllers[cc] !== resetValue &&
-            cc !== MIDIControllers.portamentoControl &&
-            cc !== MIDIControllers.dataEntryMSB &&
-            cc !== MIDIControllers.registeredParameterMSB &&
-            cc !== MIDIControllers.registeredParameterLSB &&
-            cc !== MIDIControllers.nonRegisteredParameterMSB &&
-            cc !== MIDIControllers.nonRegisteredParameterLSB
-        ) {
-            this.controllerChange(
-                cc as MIDIController,
-                resetValue >> 7,
-                sendCCEvents
-            );
-        }
+        this.controllerChange(
+            cc as MIDIController,
+            resetValue >> 7,
+            sendCCEvents
+        );
     }
 
     // Reset Poly pressure
     this.polyPressures.fill(0);
 
+    // A locked Rx channel also keeps the port it listens to
+    if (!this.lockedMIDIParameters.rxChannel)
+        this.rxPort = defaultRxPort(this.channel);
     // Reset MIDI parameters (locked will remain in place)
-    this.resetMIDIParameter("pressure");
-    this.resetMIDIParameter("pitchWheel");
-    this.resetMIDIParameter("pitchWheelRange");
-    this.resetMIDIParameter("modulationDepth");
-    this.resetMIDIParameter("rxChannel");
-    this.resetMIDIParameter("efxAssign");
-    this.resetMIDIParameter("eqEnabled");
-    this.resetMIDIParameter("polyMode");
-    this.resetMIDIParameter("keyShift");
-    this.resetMIDIParameter("fineTune");
-    this.resetMIDIParameter("assignMode");
-    this.resetMIDIParameter("randomPan");
-    this.resetMIDIParameter("cc1");
-    this.resetMIDIParameter("cc2");
-    this.resetMIDIParameter("drumMap");
-    this.resetMIDIParameter("velocitySenseOffset");
-    this.resetMIDIParameter("velocitySenseDepth");
-    this.resetMIDIParameter("dryLevel");
+    for (const parameter of PART_RESET_PARAMETERS)
+        this.resetMIDIParameter(parameter);
+    // Before the program change below, which uses it.
+    // A MIDI reset keeps the TONE MAP-0 NUMBER in effect and drops a received one that no program change used yet
+    // (verified on 88emu). Setting it sends the kept value after the reset event, which hosts take as all defaults
+    if (clearToneMap) this.activeToneMap = 0;
+    if (this.activeToneMap !== 0 || this._midiParameters.toneMap0 !== 0)
+        this.setMIDIParameter("toneMap0", this.activeToneMap);
 
     // Reset various other things
     this.octaveTuning.fill(0);
 
-    // Reset portamento:
-    // Portamento has a quirk:
-    // For XG, control is set to 60
-    // For others, it's set to nothing (no portamento on first note-on)
-    this.lastPortamentoNote = this.channelSystem === "xg" ? 60 : -1;
+    // Reset portamento
+    this.lastPortamentoNote = defaultPortamentoNote(this.channelSystem);
     // A pending CC 84 glide should not survive the reset
     this.portamentoForce = false;
 
@@ -158,40 +105,22 @@ export function resetChannelInternal(this: MIDIChannel, sendCCEvents = true) {
 
     // Reset Parameters (do not emit controller change)
     // We reset them here since in the loop, the data entries would come before params
-    this.lastParameterIsRegistered = true;
-    this._midiControllers[MIDIControllers.nonRegisteredParameterLSB] =
-        DEFAULT_NRPN << 7;
-    this._midiControllers[MIDIControllers.nonRegisteredParameterMSB] =
-        DEFAULT_NRPN << 7;
-    this._midiControllers[MIDIControllers.registeredParameterLSB] =
-        DEFAULT_RPN << 7;
-    this._midiControllers[MIDIControllers.registeredParameterMSB] =
-        DEFAULT_RPN << 7;
-    this._midiControllers[MIDIControllers.dataEntryMSB] = 0;
-    this._midiControllers[MIDIControllers.dataEntryLSB] = 0;
+    this.lastParameterIsRegistered = resetParameterSelection(
+        this._midiControllers
+    );
 
     // Reset program: default bank, program 0,
-    // Drums only on every 16th channel 10.
+    // Drums only on every 16th channel 10, unless the drum map is locked.
+    const isDrum =
+        this._midiParameters.drumMap !== MELODIC_MAP ||
+        isProtectedDrumPart(this.channelSystem, this.channel);
     this.setBankMSB(BankSelectHacks.getDefaultBank(this.channelSystem));
     this.setBankLSB(0);
     this.programChange(0);
-    this.setDrums(this.channel % 16 === MIDI_DRUM_CHANNEL);
+    this.setDrums(isDrum);
+    // The drums above select a bank too in XG and GM2, so a locked bank goes in last
+    if (this.restoreLockedBank()) this.programChange(0);
 }
-
-export const RP_15_RESET_CC_NUMS: MIDIController[] = [
-    MIDIControllers.modulationWheel,
-    MIDIControllers.modulationWheelLSB,
-    MIDIControllers.expression,
-    MIDIControllers.expressionLSB,
-    MIDIControllers.sustainPedal,
-    MIDIControllers.portamentoOnOff,
-    MIDIControllers.sostenutoPedal,
-    MIDIControllers.softPedal,
-    MIDIControllers.registeredParameterMSB,
-    MIDIControllers.registeredParameterLSB,
-    MIDIControllers.nonRegisteredParameterMSB,
-    MIDIControllers.nonRegisteredParameterLSB
-];
 
 /**
  * https://amei.or.jp/midistandardcommittee/Recommended_Practice/e/rp15.pdf
@@ -226,8 +155,8 @@ export const RP_15_RESET_CC_NUMS: MIDIController[] = [
  *  GS/XG only reset the specified CCs above.
  */
 export function resetRP15(this: MIDIChannel) {
-    this.pitchWheel(8192);
-    this.setMIDIParameter("pressure", 0);
+    this.pitchWheel(RP_15_PITCH_WHEEL);
+    this.setMIDIParameter("pressure", RP_15_PRESSURE);
 
     for (const resetCC of RP_15_RESET_CC_NUMS) {
         const resetValue = DEFAULT_MIDI_CONTROLLERS[resetCC];
@@ -235,7 +164,6 @@ export function resetRP15(this: MIDIChannel) {
             resetValue !== this._midiControllers[resetCC] &&
             !this.lockedControllers[resetCC]
         ) {
-            // The LSB controllers in the list (CC 33 and 43) are independent, so they are reset on their own
             this.controllerChange(resetCC, resetValue >> 7);
         }
     }

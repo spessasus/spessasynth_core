@@ -1,97 +1,91 @@
-// Decay2VolEnv and sustain2VolEnv: a second decay segment from sustain to sustain + sustain2
+// Assertion tests for decay2VolEnv and sustain2VolEnv: a second decay segment from sustain to sustain + sustain2.
+import { describe, expect, test } from "vitest";
 import { type GeneratorType, GeneratorTypes } from "../../../src";
+import { levelDb } from "../../utils/measure_audio";
 import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
     makeBank,
     note,
     render,
     renderLeft,
     sineSample
-} from "./sfe_test_utils";
+} from "../../utils/render_bank";
+import { testStorage } from "../../utils/read_back";
 
 const play = async (
     gens: Partial<Record<GeneratorType, number>>,
     length?: number
 ) => renderLeft(makeBank(sineSample(), gens), note(0, length), 1);
 
+// The level at a time over 5 periods of the sine, compared with a voice without an envelope
 const peak = levelDb(await play({}), 0.05, 0.1);
-const at = (b: Float32Array, t: number) => levelDb(b, t, t + 0.005) - peak;
+const levelAt = (left: Float32Array, time: number) =>
+    levelDb(left, time, time + 5 / 440) - peak;
 
 // Decay 1: 0.25 s per 100 dB down to 20 dB, so it takes 0.052 s
 // Decay 2: 1 s per 100 dB, 30 dB more, so it takes 0.3125 s
 const DECAY1_END = (0.25 * 200) / 960;
 const DECAY2_LENGTH = 300 / 960;
-const base = {
+const oneSegment = {
     [GeneratorTypes.decayVolEnv]: -2400,
     [GeneratorTypes.sustainVolEnv]: 200
 };
 const twoSegments = {
-    ...base,
+    ...oneSegment,
     [GeneratorTypes.decay2VolEnv]: 0,
     [GeneratorTypes.sustain2VolEnv]: 300
 };
 
-console.info("Falling:");
-const one = await play(base);
-const two = await play(twoSegments);
-check(
-    Math.abs(at(one, 0.5) + 20) < 0.5,
-    `one segment stays at -20 dB (${at(one, 0.5).toFixed(2)})`
-);
-for (const t of [0.1, 0.2, 0.3]) {
-    const expected = -20 - (30 * (t - DECAY1_END)) / DECAY2_LENGTH;
-    check(
-        Math.abs(at(two, t) - expected) < 1,
-        `at ${t} s: ${at(two, t).toFixed(2)} dB, expected ${expected.toFixed(2)}`
-    );
-}
-check(
-    Math.abs(at(two, 0.6) + 50) < 0.5,
-    `ends at -50 dB (${at(two, 0.6).toFixed(2)})`
-);
-check(Math.abs(at(two, 0.9) + 50) < 0.5, "and stays there");
-
-console.info("Rising:");
-const rising = await play({
-    ...base,
-    [GeneratorTypes.decay2VolEnv]: 0,
-    [GeneratorTypes.sustain2VolEnv]: -150
+test("without a second decay the level stays at sustain", async () => {
+    expect(levelAt(await play(oneSegment), 0.5)).toBeNear(-20, 0.1);
 });
-check(
-    Math.abs(at(rising, 0.5) + 5) < 0.5,
-    `a negative sustain 2 rises to -5 dB (${at(rising, 0.5).toFixed(2)})`
-);
 
-console.info("Release:");
-// Slow release so the level right after note off can be compared
-const released = await play(
-    { ...twoSegments, [GeneratorTypes.releaseVolEnv]: 0 },
-    0.2
-);
-const before = levelDb(released, 0.19, 0.2) - peak;
-const after = levelDb(released, 0.2, 0.21) - peak;
-check(
-    Math.abs(after - before) < 1.5 && at(released, 0.5) < at(two, 0.5) - 5,
-    `the release starts from the decay 2 level (${before.toFixed(2)} dB before, ${after.toFixed(2)} dB after)`
-);
+describe("the second decay", () => {
+    test("falls to sustain + sustain 2 in its own time and stays there", async () => {
+        const left = await play(twoSegments);
+        for (const time of [0.1, 0.2, 0.3]) {
+            const expected = -20 - (30 * (time - DECAY1_END)) / DECAY2_LENGTH;
+            expect(levelAt(left, time), `at ${time} s`).toBeNear(expected, 1);
+        }
+        expect(levelAt(left, 0.6)).toBeNear(-50, 0.1);
+        expect(levelAt(left, 0.9)).toBeNear(-50, 0.1);
+    });
 
-console.info("Silent sustain 2:");
-const silent = await render(
-    makeBank(sineSample(), {
-        ...base,
-        [GeneratorTypes.decay2VolEnv]: -2400,
-        [GeneratorTypes.sustain2VolEnv]: 1000
-    }),
-    note(0),
-    1
-);
-check(silent.voicesAtEnd === 0, "a voice that decays to silence ends");
+    test("rises with a negative sustain 2", async () => {
+        const left = await play({
+            ...twoSegments,
+            [GeneratorTypes.sustain2VolEnv]: -150
+        });
+        expect(levelAt(left, 0.5)).toBeNear(-5, 0.1);
+    });
 
-checkStorage(makeBank(sineSample(), twoSegments), [
-    GeneratorTypes.decay2VolEnv,
-    GeneratorTypes.sustain2VolEnv
-]);
-finish("decay2_test");
+    test("ends the voice when it gets to silence", async () => {
+        const bank = makeBank(sineSample(), {
+            ...oneSegment,
+            [GeneratorTypes.decay2VolEnv]: -2400,
+            [GeneratorTypes.sustain2VolEnv]: 1000
+        });
+        const { voicesAtEnd } = await render(bank, note(0), 1);
+        expect(voicesAtEnd).toBe(0);
+    });
+
+    // The release is slow, so the level right after the note off can be measured
+    test("goes over into the release at its current level", async () => {
+        const slowRelease = {
+            ...twoSegments,
+            [GeneratorTypes.releaseVolEnv]: 0
+        };
+        const released = await play(slowRelease, 0.2);
+        const held = await play(slowRelease);
+        // The decay before and the release after the note off both lose 1.6 dB in this time
+        expect(levelAt(released, 0.205)).toBeNear(
+            levelAt(released, 0.188) - 1.6,
+            0.2
+        );
+        expect(levelAt(released, 0.5)).toBeLessThan(levelAt(held, 0.5) - 5);
+    });
+
+    testStorage(makeBank(sineSample(), twoSegments), [
+        GeneratorTypes.decay2VolEnv,
+        GeneratorTypes.sustain2VolEnv
+    ]);
+});

@@ -1,4 +1,4 @@
-import type { MIDIPatchFull } from "../soundbank/basic_soundbank/midi_patch";
+import type { MIDIPatchFull } from "../midi/midi_patch";
 
 import type { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import type { VoiceParameters } from "../soundbank/types";
@@ -32,7 +32,7 @@ export interface SoundBankManagerListEntry {
     /**
      * The bank MSB offset for this sound bank.
      * This value will be added to all {@link BasicPreset.bankMSB} fields when resolving the preset list,
-     * except for the XG drum banks (120 and 127). The result is capped at 127.
+     * except for the XG drum banks (120, 126 and 127). The result is capped at 127.
      */
     bankOffset: number;
 }
@@ -49,6 +49,20 @@ export interface SynthMethodOptions {
      * The {@link SpessaSynthProcessor.currentTime} when the event should execute, in seconds.
      */
     time: number;
+    /**
+     * The MIDI port the message arrives on: 0 is port A (channels 0-15), 1 is port B (channels 16-31) and so on.
+     * Part messages resolve from it per group of 4 ports, like the hardware: GS block A reaches the port's own parts,
+     * block B the other port of the pair A/B (nothing from positions C and D), XG part numbers count from the group.
+     * A port of -1 means no channels: its channel and part messages are dropped,
+     * only the global parameters of its system exclusives apply.
+     *
+     * Live input ({@link SpessaSynthProcessor.processMessage}) creates the channels of its own port when they are missing
+     * (not of other ports a part message addresses),
+     * a queued message when it plays (inside `process()`). Its ports go up to 127.
+     * An F5 port select from any live input replaces the port of every later `processMessage` call
+     * (a queued message takes the port select active when it plays).
+     */
+    port: number;
 }
 
 /**

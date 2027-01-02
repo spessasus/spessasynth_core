@@ -33,7 +33,7 @@ export class GridRead {
     /**
      * The grid sample of the first point. NaN before the first read, which equals no grid sample.
      */
-    private at = Number.NaN;
+    private at = NaN;
     /**
      * The two grid points, which trade places as the read moves.
      */
@@ -61,7 +61,7 @@ export class GridRead {
         this.base = base;
         this.depth = depth;
         this.depth2 = depth2;
-        this.still = depth === 0 && depth2 === 0 && Number.isInteger(base);
+        this.still = depth === 0 && depth2 === 0 && Number.isSafeInteger(base);
         if (this.still && base !== this.at) this.move(base);
     }
 
@@ -80,8 +80,7 @@ export class GridRead {
         const y = this.first.read(line);
         const fraction = delay - whole;
         // On a grid sample the second point weighs nothing
-        if (fraction === 0) return y;
-        return y + fraction * (this.second.read(line) - y);
+        return fraction === 0 ? y : y + fraction * (this.second.read(line) - y);
     }
 
     /**

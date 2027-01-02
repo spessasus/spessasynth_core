@@ -43,7 +43,7 @@ It also enforces the requirement of **spessasynth_core being able to run in the 
 
 ### Start coding
 
-To test your changes, run the `npm run dev` script in `SpessaSynth`. This does three things:
+To test your changes, run the `npm run deps:local` script in `SpessaSynth`. This does three things:
 
 1. It builds your copy of `spessasynth_core`
 2. It builds your copy of `spessasynth_lib`, using your copy of `core`.
@@ -52,8 +52,8 @@ To test your changes, run the `npm run dev` script in `SpessaSynth`. This does t
 You can keep the `npm start` script (the local web server) running in another terminal during this.
 Once the build is done, perform a hard reload in your browser (`Ctrl + Shift + R`).
 
-Before opening a pull request, run `npm run build` in `spessasynth_core` and make sure that it passes,
-as it lints and type-checks the code.
+Before opening a pull request, run `npm run build` and `npm test` in `spessasynth_core` and make sure that both pass.
+The first one lints and type-checks the code, the second one runs the tests.
 
 > **Danger**
 >
@@ -71,7 +71,27 @@ Thank you for your contribution!
 
 `npm run docs` must fully pass. No errors or warnings.
 
-Both are included as pull request checks, so they are checked automatically every time you update your pull request.
+`npm test` must fully pass.
+
+All of them are included as pull request checks, so they are checked automatically every time you update your pull request.
+
+## Tests
+
+The tests are in the `tests` directory and its `README.md` explains how to write one.
+A new feature or a fixed bug should come with a test.
+
+- `npm test` runs all tests. `npm test -- <part of a path>` runs some of them.
+- `npm run test:sound -- <commit>` plays the test songs with an older commit and with your code, and lists what sounds
+  different. Pull requests get this list too. A change of the sound is fine if it's the goal of the pull request.
+
+## Modules
+
+The directories in `src` only import from the ones before them in this order, and ESLint checks it:
+
+`utils`, `midi`, `soundbank`, `synthesizer`, `sequencer`
+
+`tracker` (the tracker modules) uses `midi` and `soundbank`, and nothing imports from it.
+So the MIDI code doesn't know about the synthesizer, and it can be used without it.
 
 ## Code style
 

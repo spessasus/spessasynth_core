@@ -8,8 +8,10 @@ import {
     MIDIMessageTypes
 } from "../enums";
 import { MIDITrack } from "../midi_track";
-import type { MIDIFormat, SysExAcceptedArray } from "../types";
+import type { MIDIFormat } from "../types";
+import type { SysExAcceptedArray } from "../../utils/types";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
+import type { Writable } from "../../utils/writable";
 
 /**
  * Options for initializing the MIDI Builder.
@@ -126,7 +128,7 @@ export class MIDIBuilder extends BasicMIDI {
                 "Can't add more tracks to MIDI format 0. Consider using format 1."
             );
         }
-        const track = new MIDITrack();
+        const track: Writable<MIDITrack> = new MIDITrack();
         track.name = name;
         track.port = port;
         this.tracks.push(track);
@@ -154,7 +156,7 @@ export class MIDIBuilder extends BasicMIDI {
         statusByte: MIDIMessageType,
         eventData: ArrayLike<number>
     ) {
-        if (!this.tracks[track]) {
+        if (this.tracks[track] === undefined) {
             throw new Error(
                 `Track ${track} does not exist. Add it via addTrack method.`
             );
@@ -170,9 +172,9 @@ export class MIDIBuilder extends BasicMIDI {
                 "Can't add voice messages to the conductor track (0) in format 1. Consider using format 0 using a different track."
             );
         }
-        this.tracks[track].pushEvents(
+        this.tracks[track].pushEvents([
             new MIDIMessage(ticks, statusByte, new IndexedByteArray(eventData))
-        );
+        ]);
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -440,19 +442,20 @@ export class MIDIBuilder extends BasicMIDI {
             MIDIControllers.nonRegisteredParameterLSB,
             parameter & 0x7f
         );
-        this.controllerChange(
-            ticks,
-            track,
-            channel,
-            MIDIControllers.dataEntryMSB,
-            value >> 7
-        );
+        // The LSB first, because the MSB applies the NRPNs of SoundFont 2 (section 9.6.1)
         this.controllerChange(
             ticks,
             track,
             channel,
             MIDIControllers.dataEntryLSB,
             value & 0x7f
+        );
+        this.controllerChange(
+            ticks,
+            track,
+            channel,
+            MIDIControllers.dataEntryMSB,
+            value >> 7
         );
     }
 }

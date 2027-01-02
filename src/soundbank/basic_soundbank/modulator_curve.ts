@@ -1,55 +1,9 @@
 /**
  * Modulator_curve.ts
- * the modulator source curves. The built-in curves precompute one table per polarity and direction,
+ * the modulator source curves. The built-in curves precompute their output for every source value, polarity and direction,
  * so the synthesizer only reads a table when computing a modulator. Custom curves are evaluated from their points.
  */
 import { type ModulatorCurveType, ModulatorCurveTypes } from "../enums";
-
-// The source value range, 0 to 16384 (SFe 4.0, section 7.2). The precomputed tables have one more entry, so 16384 is a real index
-const MODULATOR_RESOLUTION = 16_384;
-
-/**
- * The source value of a 7-bit value (velocity, key, pressures, controllers), center-max (SFe 4.0, section 7.2).
- * 64 is exactly the center (8192) and 127 exactly the end (16384).
- * @internal
- */
-export const SOURCE_VALUE_7_BIT = new Uint16Array(128);
-for (let v = 0; v < 128; v++) {
-    SOURCE_VALUE_7_BIT[v] =
-        v <= 64 ? v * 128 : Math.round(8192 + (8192 * (v - 64)) / 63);
-}
-
-/**
- * The source value of a 14-bit value (the pitch wheel and the computed ranges), center-max (SFe 4.0, section 7.2).
- * 8192 stays the center and 16383 is exactly the end (16384).
- * @internal
- */
-export const SOURCE_VALUE_14_BIT = new Uint16Array(16_384);
-for (let w = 0; w < 16_384; w++) {
-    SOURCE_VALUE_14_BIT[w] =
-        w <= 8192 ? w : Math.round(8192 + (8192 * (w - 8192)) / 8191);
-}
-
-// Precalculate lookup tables for concave and convex curves
-const concave = new Float32Array(MODULATOR_RESOLUTION + 1);
-const convex = new Float32Array(MODULATOR_RESOLUTION + 1);
-// The equation is taken from FluidSynth as it's the standard for soundFonts
-// More precisely, the gen_conv.c file
-concave[0] = 0;
-concave[concave.length - 1] = 1;
-
-convex[0] = 0;
-convex[convex.length - 1] = 1;
-for (let i = 1; i < MODULATOR_RESOLUTION; i++) {
-    // The formula was made for a 128-entry table.
-    // At this resolution it goes above 1 near the ends, so clamp it.
-    const x = Math.min(
-        1,
-        (((-200 * 2) / 960) * Math.log(i / (concave.length - 1))) / Math.LN10
-    );
-    convex[i] = 1 - x;
-    concave[concave.length - 1 - i] = x;
-}
 
 /**
  * A modulator source curve: how the source's minimum value approaches its maximum value.
@@ -64,8 +18,9 @@ export abstract class ModulatorCurve {
     public readonly type: ModulatorCurveType;
 
     /**
-     * The precomputed output, one table per transform (0bPD: polarity, direction), indexed by the source value
-     * (0 to 16,384).
+     * The precomputed output of a built-in curve, one table per transform (0bRPD: resolution, polarity, direction),
+     * indexed by the 7-bit or 14-bit source value. The entry after the highest value is for No Controller.
+     * Custom curves have no tables.
      * @internal
      */
     public readonly tables = new Array<Float32Array>();
@@ -114,104 +69,82 @@ export abstract class ModulatorCurve {
             ) ?? this.type.toString()
         );
     }
+}
 
-    /**
-     * Computes the tables. The built-in curves call this at the end of their constructor,
-     * so it never runs while rendering. Custom curves have no tables.
-     */
-    protected buildTables() {
-        for (let transform = 0; transform < 4; transform++) {
-            const isBipolar = (transform & 0b10) !== 0;
-            const isNegative = (transform & 1) !== 0;
-            const table = new Float32Array(MODULATOR_RESOLUTION + 1);
-            for (let v = 0; v <= MODULATOR_RESOLUTION; v++) {
-                const value = v / MODULATOR_RESOLUTION;
-                table[v] = this.evaluate(
-                    isNegative ? 1 - value : value,
-                    isBipolar
-                );
-            }
-            this.tables[transform] = table;
+// The SF2 curve, for a position from 0 to 1.
+// The equation is taken from FluidSynth as it's the standard for soundFonts
+// More precisely, the gen_conv.c file
+const concave = (position: number) =>
+    Math.min(1, (5 / 12) * Math.log10(1 / (1 - position)));
+
+/**
+ * One of the four SF2 curve types (SFe 4.0, section 7.2).
+ */
+class BuiltInCurve extends ModulatorCurve {
+    public constructor(type: ModulatorCurveType) {
+        super(type);
+        // 7-bit and 14-bit
+        for (const range of [128, 16_384])
+            for (const isBipolar of [false, true])
+                for (const isNegative of [false, true]) {
+                    const table = new Float32Array(range + 1);
+                    for (let value = 0; value < range; value++)
+                        table[value] = this.evaluate(
+                            value,
+                            range,
+                            isBipolar,
+                            isNegative
+                        );
+                    // No Controller is always 1. "It should not be a means to turn off a modulator" (SF2 section 8.2.1)
+                    table[range] = 1;
+                    this.tables.push(table);
+                }
+    }
+
+    private evaluate(
+        value: number,
+        range: number,
+        isBipolar: boolean,
+        isNegative: boolean
+    ) {
+        const center = range / 2;
+        if (this.type === ModulatorCurveTypes.switch) {
+            // The center (64) is already on. The negative direction is the exact opposite, off from the center up
+            const on = value >= center !== isNegative;
+            return on ? 1 : isBipolar ? -1 : 0;
         }
-    }
-
-    /**
-     * Computes the output of the curve.
-     * @param value the source value, 0 to 1, already reversed for the negative direction
-     * @param isBipolar if the output is bipolar
-     * @returns the output, 0 to 1, or -1 to 1 when bipolar
-     */
-    protected abstract evaluate(value: number, isBipolar: boolean): number;
-}
-
-class LinearCurve extends ModulatorCurve {
-    public constructor() {
-        super(ModulatorCurveTypes.linear);
-        this.buildTables();
-    }
-
-    protected evaluate(value: number, isBipolar: boolean) {
-        return isBipolar ? value * 2 - 1 : value;
-    }
-}
-
-class ConcaveCurve extends ModulatorCurve {
-    public constructor() {
-        super(ModulatorCurveTypes.concave);
-        this.buildTables();
-    }
-
-    protected evaluate(value: number, isBipolar: boolean) {
+        // The other types never reach 1, SF2 maps 127 to 127/128 (section 9.5.3)
+        const max = range - 1;
+        const highest = max / range;
         if (isBipolar) {
-            value = value * 2 - 1;
-            if (value < 0) {
-                return -concave[Math.trunc(value * -MODULATOR_RESOLUTION)];
-            }
+            // 0 at the center in both directions
+            const position =
+                (isNegative ? center - value : value - center) / center;
+            return Math.min(
+                highest,
+                Math.sign(position) * this.shape(Math.abs(position))
+            );
         }
-        return concave[Math.trunc(value * MODULATOR_RESOLUTION)];
-    }
-}
-
-class ConvexCurve extends ModulatorCurve {
-    public constructor() {
-        super(ModulatorCurveTypes.convex);
-        this.buildTables();
+        const position = isNegative ? max - value : value;
+        return this.type === ModulatorCurveTypes.linear
+            ? position / range
+            : Math.min(highest, this.shape(position / max));
     }
 
-    protected evaluate(value: number, isBipolar: boolean) {
-        if (isBipolar) {
-            value = value * 2 - 1;
-            if (value < 0) {
-                return -convex[Math.trunc(value * -MODULATOR_RESOLUTION)];
+    // From 0 to 1
+    private shape(position: number) {
+        switch (this.type) {
+            case ModulatorCurveTypes.concave: {
+                return concave(position);
             }
-        }
-        return convex[Math.trunc(value * MODULATOR_RESOLUTION)];
-    }
-}
 
-class SwitchCurve extends ModulatorCurve {
-    public constructor() {
-        super(ModulatorCurveTypes.switch);
-        this.buildTables();
-    }
-
-    protected evaluate(value: number, isBipolar: boolean) {
-        value = value >= 0.5 ? 1 : 0;
-        return isBipolar ? value * 2 - 1 : value;
-    }
-
-    protected buildTables() {
-        // SF2 switches on after half of the maximum, so the center (8192, CC value 64) is already on.
-        // The negative direction is the exact opposite, off from the center up
-        for (let transform = 0; transform < 4; transform++) {
-            const isBipolar = (transform & 0b10) !== 0;
-            const isNegative = (transform & 1) !== 0;
-            const table = new Float32Array(MODULATOR_RESOLUTION + 1);
-            for (let v = 0; v <= MODULATOR_RESOLUTION; v++) {
-                const on = v >= MODULATOR_RESOLUTION / 2 !== isNegative;
-                table[v] = this.evaluate(on ? 1 : 0, isBipolar);
+            case ModulatorCurveTypes.convex: {
+                return 1 - concave(1 - position);
             }
-            this.tables[transform] = table;
+
+            default: {
+                return position;
+            }
         }
     }
 }
@@ -220,19 +153,16 @@ class SwitchCurve extends ModulatorCurve {
 class UnresolvedCurve extends ModulatorCurve {
     public constructor(type: ModulatorCurveType) {
         super(type);
-        this.buildTables();
-    }
-
-    protected evaluate() {
-        return 0;
+        const zeros = new Float32Array(16_385);
+        for (let i = 0; i < 8; i++) this.tables.push(zeros);
     }
 }
 
 // Indexed by the curve type
 const BUILT_IN_CURVES: (ModulatorCurve | undefined)[] = [
-    new LinearCurve(),
-    new ConcaveCurve(),
-    new ConvexCurve(),
-    new SwitchCurve()
+    new BuiltInCurve(ModulatorCurveTypes.linear),
+    new BuiltInCurve(ModulatorCurveTypes.concave),
+    new BuiltInCurve(ModulatorCurveTypes.convex),
+    new BuiltInCurve(ModulatorCurveTypes.switch)
 ];
 const UNRESOLVED_CURVES = new Map<ModulatorCurveType, ModulatorCurve>();

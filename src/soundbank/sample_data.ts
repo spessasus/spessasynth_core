@@ -22,7 +22,12 @@ import type { SampleRawData } from "./types";
 export function decodeRawData(rawData: SampleRawData, length: number) {
     const info = AudioFiles.inspect(rawData);
     // Checked first, since decoding every channel only to drop them takes long, and this can run on the audio thread
-    if ((info.kind === "wav" || info.kind === "vorbis") && info.channels !== 1)
+    if (
+        (info.kind === "wav" ||
+            info.kind === "vorbis" ||
+            info.kind === "flac") &&
+        info.channels !== 1
+    )
         throw new Error(`Expected one channel, got ${info.channels}.`);
     const [audioData] = AudioFiles.decode(rawData);
     if (audioData.length === length) return audioData;

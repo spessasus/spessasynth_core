@@ -10,10 +10,14 @@ import { MIDIControllers } from "../../../midi/enums";
 import { ALTERNATING_OFF } from "../voice/wavetable_oscillator/wavetable_oscillator";
 import { timecentsToSeconds } from "../voice/unit_converter";
 import { SpessaLog } from "../../../utils/loggin";
-import { randomGenerator } from "../../../utils/other";
+import {
+    isMonoPart,
+    partVelocity,
+    portamentoGlides
+} from "../../../midi/rules/part_rules";
 
-const clamp = (num: number, min: number, max: number) =>
-    Math.max(min, Math.min(max, num));
+// Every clamp here has a lower bound of zero
+const clamp = (num: number, max: number) => Math.max(0, Math.min(max, num));
 
 /**
  * Sends a "MIDI Note on" message and starts a note.
@@ -35,8 +39,9 @@ export function noteOn(
     const black = this.synthCore.systemParameters.blackMIDIMode;
     if (
         // If black MIDI conditions are met...
-        (black && this.synthCore.voiceCount > 200 && velocity < 40) ||
-        (black && velocity < 10) ||
+        (black &&
+            ((this.synthCore.voiceCount > 200 && velocity < 40) ||
+                velocity < 10)) ||
         // Or channel is muted...
         this._systemParameters.isMuted ||
         // Or channel has no preset...
@@ -44,16 +49,6 @@ export function noteOn(
     ) {
         return;
     }
-
-    // Apply Velocity Sense and clamp
-    const realVelocity = clamp(
-        Math.floor(
-            velocity * (this._midiParameters.velocitySenseDepth / 64) +
-                (this._midiParameters.velocitySenseOffset - 64) * 2
-        ),
-        0,
-        127
-    );
 
     // Sanity check
     if (midiNote > 127 || midiNote < 0) return;
@@ -73,6 +68,12 @@ export function noteOn(
     // The key shift may push the note out of range
     if (soundBankNote > 127 || soundBankNote < 0) return;
 
+    const realVelocity = partVelocity(
+        velocity,
+        this._midiParameters.velocitySenseDepth,
+        this._midiParameters.velocitySenseOffset
+    );
+
     // Monophonic retrigger
     if (
         (this._systemParameters.monophonicRetrigger ??
@@ -81,25 +82,21 @@ export function noteOn(
     )
         this.killNote(midiNote);
 
-    // Gain
-    let voiceGain = 1;
-
     // Portamento
     const previousNote = this.lastPortamentoNote;
-    const portamentoEnabled =
-        this.portamentoForce ||
-        this._midiControllers[MIDIControllers.portamentoOnOff] >= 8192;
 
     // 14-bit MIDI CC -> 7-bit value
     const portamentoTime =
         this._midiControllers[MIDIControllers.portamentoTime] >> 7;
 
-    const canApplyPortamento =
-        portamentoEnabled && // Enabled?
-        !this._drumChannel && // Not a drum channel?
-        previousNote >= 0 && // Valid note?
-        previousNote !== midiNote && // Not the same note?
-        portamentoTime > 0; // Non-instant time?
+    const canApplyPortamento = portamentoGlides(
+        this.portamentoForce,
+        this._midiControllers[MIDIControllers.portamentoOnOff],
+        portamentoTime,
+        this._drumChannel,
+        previousNote,
+        midiNote
+    );
 
     let portaFromKey = -1;
     let portaTime = 0;
@@ -120,12 +117,15 @@ export function noteOn(
     this.playingNotes[midiNote] = true;
 
     // Mono mode. A drum part ignores it, like on the Sound Canvas (SC-88Pro and SC-8850 manuals)
-    if (!this._midiParameters.polyMode && !this._drumChannel) {
+    if (isMonoPart(this._midiParameters.polyMode, this._drumChannel)) {
         if (this.lastMonoNote >= 0 && this.lastMonoNote !== midiNote)
             this.killNote(this.lastMonoNote);
         this.lastMonoNote = midiNote;
         this.lastMonoVelocity = velocity;
     }
+
+    // Gain
+    let voiceGain = 1;
 
     // Get voices
     const voices = this.synthCore.getVoices(
@@ -144,7 +144,7 @@ export function noteOn(
     let variationGain = 1;
     if (this._midiParameters.randomPan) {
         // The range is -500 to 500
-        panOverride = Math.round(randomGenerator() * 1000 - 500);
+        panOverride = Math.round(this.synthCore.randomGenerator() * 1000 - 500);
     }
 
     // Drum parameters
@@ -155,7 +155,9 @@ export function noteOn(
         if (drumPan !== 0) {
             if (drumPan === -64) {
                 // Random pan
-                panOverride = Math.round(randomGenerator() * 1000 - 500);
+                panOverride = Math.round(
+                    this.synthCore.randomGenerator() * 1000 - 500
+                );
             } else {
                 const channelPan =
                     (this._midiControllers[MIDIControllers.pan] >> 7) - 64;
@@ -258,6 +260,8 @@ export function noteOn(
             GeneratorTypes.sampleModes
         ] as SampleLoopingMode;
         const modulated = voice.modulatedGenerators;
+        // ScaleTuning is read once too, with its modulators
+        voice.scaleTuning = modulated[GeneratorTypes.scaleTuning];
 
         // Delayed voice start (SFe): everything below runs from the delayed start time
         // -32768 (the default) is zero time
@@ -316,16 +320,14 @@ export function noteOn(
         // End is exclusive, not inclusive.
         // Testcase: https://github.com/spessasus/spessasynth_core/issues/90
         const endExclusive = sampleData.length;
-        voice.wavetable.cursor = clamp(cursorStartOffset, 0, endExclusive - 1);
-        voice.wavetable.end = clamp(endExclusive + endOffset, 0, endExclusive);
+        voice.wavetable.cursor = clamp(cursorStartOffset, endExclusive - 1);
+        voice.wavetable.end = clamp(endExclusive + endOffset, endExclusive);
         voice.wavetable.loopStart = clamp(
             cached.loopStart + loopStartOffset,
-            0,
             endExclusive
         );
         voice.wavetable.loopEnd = clamp(
             cached.loopEnd + loopEndOffset,
-            0,
             endExclusive
         );
         // Swap loops if needed

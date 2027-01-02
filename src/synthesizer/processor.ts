@@ -6,13 +6,11 @@ import {
     MIDIMessageTypes
 } from "../midi/enums";
 import type { BasicPreset } from "../soundbank/basic_soundbank/basic_preset";
-import {
-    type MIDIPatch,
-    MIDIPatchTools
-} from "../soundbank/basic_soundbank/midi_patch";
+import type { MIDIPatch } from "../midi/midi_patch";
+import * as MIDIPatchTools from "../midi/midi_patch_tools";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { SpessaLog } from "../utils/loggin";
-import { ConsoleColors } from "../utils/other";
+import { ConsoleColors, splitmix32 } from "../utils/other";
 import type {
     GSChorusProcessor,
     GSDelayProcessor,
@@ -35,15 +33,16 @@ import {
 import { SoundBankManager } from "./audio_engine/sound_bank_manager";
 import {
     DEFAULT_SYNTH_METHOD_OPTIONS,
-    DEFAULT_SYNTH_MODE,
     EMBEDDED_SOUND_BANK_ID
 } from "./audio_engine/synth_constants";
+import { DEFAULT_SYNTH_MODE, MAX_MIDI_PORT } from "../midi/midi_constants";
 import { Voice } from "./audio_engine/voice/voice";
 import { CachedVoice } from "./audio_engine/voice/voice_cache";
 
 import { MIDIMessage } from "../midi/midi_message";
-import type { SysExAcceptedArray, UserDrumSetParameter } from "../midi/types";
-import type { MIDISystem } from "../soundbank/types";
+import type { SysExAcceptedArray } from "../utils/types";
+import type { UserDrumSetParameter } from "../midi/types";
+import type { MIDISystem, PresetsWithKeyCombinations } from "../midi/types";
 import { DefaultGSChorus } from "./audio_engine/effects/gs/implementation/chorus";
 import { DefaultGSDelay } from "./audio_engine/effects/gs/implementation/delay";
 import { DefaultGSEqualizer } from "./audio_engine/effects/gs/implementation/equalizer";
@@ -51,30 +50,30 @@ import { DefaultGSInsertion } from "./audio_engine/effects/gs/implementation/ins
 import { DefaultGSReverb } from "./audio_engine/effects/gs/implementation/reverb";
 import {
     DEFAULT_GLOBAL_MIDI_PARAMETERS,
-    type GlobalMIDIParameter,
+    type GlobalMIDIParameter
+} from "../midi/parameters/global";
+import {
     lockMIDIParameterInternal,
     setMIDIParameterInternal
 } from "./audio_engine/parameters/midi";
-import type { UserDrumSetChangeEvent } from "./events";
-import { universalSystemExclusive } from "./audio_engine/system_exclusive/universal";
-import { rolandSystemExclusive } from "./audio_engine/system_exclusive/roland";
-import { yamahaSystemExclusive } from "./audio_engine/system_exclusive/yamaha";
+import type { UserDrumSetChangeEvent, EffectChangeEvent } from "./events";
+import { applySysExInternal } from "./audio_engine/system_exclusive/apply_sysex";
+import { analyzeSysEx } from "../midi/messages/midi_utils";
+import { sysExAction } from "../midi/messages/system_rules";
+import { isDefaultDrumPart } from "../midi/rules/part_rules";
 import { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { DEFAULT_SYNTH_OPTIONS } from "./audio_engine/synth_processor_options";
-import { SoundBankLoader } from "../soundbank/sound_bank_loader";
+import * as SoundBankLoader from "../soundbank/sound_bank_loader";
 import {
     applySnapshot,
     getSynthesizerSnapshot,
     type SynthesizerSnapshot
 } from "./audio_engine/synthesizer_snapshot";
+import type { GSEqualizerParameter } from "../midi/parameters/gs_effects";
 import type {
-    GSChorusParameter,
-    GSDelayParameter,
-    GSEqualizerParameter,
     GSEqualizerProcessor,
     GSInsertionBlock,
-    GSReverbParameter,
     GSReverbProcessor
 } from "./audio_engine/effects/gs/types";
 import type { XGVariationBlock } from "./audio_engine/effects/xg/interface/xg_variation_block";
@@ -86,11 +85,9 @@ import { DefaultXGChorus } from "./audio_engine/effects/xg/implementation/chorus
 import { DefaultXGVariation } from "./audio_engine/effects/xg/implementation/variation";
 import { DefaultXGInsertion } from "./audio_engine/effects/xg/implementation/insertion";
 import { DecodedSampleCache } from "./audio_engine/decoded_sample_cache";
-
-/**
- * Gain smoothing for rapid volume changes. Must be run EVERY SAMPLE
- */
-const GAIN_SMOOTHING_FACTOR = 0.01;
+import { selectPreset } from "./audio_engine/channel/program_change";
+import { setGSMacroInternal } from "./audio_engine/effects/gs/macros";
+import { receiversOfInternal } from "./audio_engine/receivers";
 
 /**
  * Pan smoothing for rapid pan changes
@@ -107,32 +104,6 @@ type CachedVoiceList = CachedVoice[];
 const XG_INSERTION_COUNT = 4;
 
 /**
- * The GS reverb parameters set by the reverb macro.
- */
-const GS_REVERB_MACRO_PARAMETERS: (keyof GSReverbParameter)[] = [
-    "character",
-    "preLowpass",
-    "level",
-    "time",
-    "delayFeedback",
-    "preDelayTime"
-];
-
-/**
- * The GS chorus parameters set by the chorus macro.
- */
-const GS_CHORUS_MACRO_PARAMETERS: (keyof GSChorusParameter)[] = [
-    "preLowpass",
-    "level",
-    "feedback",
-    "delay",
-    "rate",
-    "depth",
-    "sendLevelToReverb",
-    "sendLevelToDelay"
-];
-
-/**
  * The default GS equalizer parameters (SC-8850 manual p.236).
  */
 const DEFAULT_GS_EQUALIZER: GSEqualizerParameter = {
@@ -141,26 +112,6 @@ const DEFAULT_GS_EQUALIZER: GSEqualizerParameter = {
     highFrequency: 0,
     highGain: 0x40
 };
-
-const GS_EQUALIZER_PARAMETERS = Object.keys(
-    DEFAULT_GS_EQUALIZER
-) as (keyof GSEqualizerParameter)[];
-
-/**
- * The GS delay parameters set by the delay macro.
- */
-const GS_DELAY_MACRO_PARAMETERS: (keyof GSDelayParameter)[] = [
-    "preLowpass",
-    "timeCenter",
-    "timeRatioLeft",
-    "timeRatioRight",
-    "levelCenter",
-    "levelLeft",
-    "levelRight",
-    "level",
-    "feedback",
-    "sendLevelToReverb"
-];
 
 /**
  * Moves the voice sends into an effect input buffer, clearing the sends for the next quantum.
@@ -443,19 +394,26 @@ export class SpessaSynthProcessor {
      */
     public drumPreset: SynthesizerPatch | undefined;
     /**
-     * Gain smoothing factor, adjusted to the sample rate.
-     * @internal
-     */
-    public readonly gainSmoothingFactor: number;
-    /**
      * Pan smoothing factor, adjusted to the sample rate.
      * @internal
      */
     public readonly panSmoothingFactor: number;
     /**
+     * The numbers for random pan. Every synthesizer has its own generator with the same start,
+     * so its notes don't depend on what other synthesizers play.
+     * @internal
+     */
+    public readonly randomGenerator = splitmix32(81_572);
+    /**
      * This property can be defined as a function that listens for events.
      * All events are defined in {@link SynthesizerEvent}.
      * It is not called while the `eventsEnabled` system parameter is false.
+     *
+     * > **Warning**
+     * >
+     * > A {@link SpessaSynthSequencer} calls the synthesizer in the middle of its seeks, so this is called then too.
+     * > It must not change that sequencer (seek, change or load songs, switch external MIDI playback):
+     * > the seek running at that moment would end up in a wrong state.
      *
      * @param event The event that occurred.
      */
@@ -552,20 +510,54 @@ export class SpessaSynthProcessor {
      * @internal
      */
     protected readonly xgInsertionBlocks: XGInsertionBlock[];
-
     /**
-     * A sysEx may set a "Part" (channel) to receive on a different channel number.
-     * This slows down the access, so this toggle tracks if it's enabled or not.
+     * The channel each XG insertion block's part number reaches, -1 for none.
+     * The part counts from the group of 4 ports the message came from, so it can't be read from the block alone.
+     * It lives here, not on the blocks, because custom blocks don't know about it.
      * @internal
      */
-    protected customChannelNumbers = false;
+    public readonly xgInsertionPartChannels;
     /**
-     * The channel offset an F5 port select chose for live input (processMessage).
-     * It is added to every later live message until the next F5. Resets keep it, because the player
+     * The channel the XG variation block's part number reaches (in insertion mode), -1 for none.
+     * The part counts from the group of 4 ports the message came from.
+     * @internal
+     */
+    public xgVariationPartChannel = -1;
+
+    /**
+     * Set when a channel's receive channel changes or channels are added,
+     * the receive table is rebuilt on the next channel message.
+     * @internal
+     */
+    public receiversDirty = true;
+    /**
+     * The channels that receive each channel number (the receive table).
+     * A sysEx may set a "Part" (channel) to receive on a different channel number,
+     * so a number can reach several channels (layering) or none (Rx OFF).
+     * @internal
+     */
+    public readonly receivers = new Array<MIDIChannel[]>();
+    /**
+     * The channels that receive a channel message (see {@link receiversOfInternal}).
+     */
+    private readonly receiversOf: typeof receiversOfInternal;
+    /**
+     * Applies a macro of the GS reverb, chorus or delay (see {@link setGSMacroInternal}).
+     * @internal
+     */
+    protected readonly setGSMacro: typeof setGSMacroInternal;
+    /**
+     * Applies an analyzed System Exclusive (see {@link applySysExInternal}).
+     * @internal
+     */
+    public readonly applySysEx: typeof applySysExInternal;
+    /**
+     * The port an F5 port select chose for live input (processMessage), -1 for none.
+     * It replaces the port of every later live message until the next F5. Resets keep it, because the player
      * sends it once before the song, whose own resets must not undo it.
      * @internal
      */
-    protected portSelectChannelOffset = 0;
+    public portSelect = -1;
     /**
      * Left float32 buffer for processing XG insertion effects in-place.
      * (channel outputs are double precision)
@@ -576,27 +568,17 @@ export class SpessaSynthProcessor {
      */
     private readonly xgInsertionBufferR;
     /**
-     * Last time the priorities were assigned.
-     * Used to prevent assigning priorities multiple times when more than one voice is triggered during a quantum.
-     * @internal
-     */
-    private lastPriorityAssignmentTime = 0;
-    /**
      * Synth's event queue from the main thread
      */
     private eventQueue: {
         message: SysExAcceptedArray;
-        channelOffset: number;
+        port: number;
         time: number;
     }[] = [];
     /**
      * The time of a single sample, in seconds.
      */
     private readonly sampleTime: number;
-    /**
-     * For applying the snapshot after an override sound bank too.
-     */
-    private savedSnapshot?: SynthesizerSnapshot;
 
     /**
      * Initializes a new MIDI Synthesizer engine.
@@ -623,6 +605,9 @@ export class SpessaSynthProcessor {
         this.lockMIDIParameter = lockMIDIParameterInternal.bind(this);
         this.setSystemParameter = setSystemParameterInternal.bind(this);
         this.setMIDIParameter = setMIDIParameterInternal.bind(this);
+        this.receiversOf = receiversOfInternal.bind(this);
+        this.setGSMacro = setGSMacroInternal.bind(this);
+        this.applySysEx = applySysExInternal.bind(this);
 
         this.setSystemParameter("effectsEnabled", options.effectsEnabled);
         this.setSystemParameter("eventsEnabled", options.eventsEnabled);
@@ -634,11 +619,7 @@ export class SpessaSynthProcessor {
 
         // For GS user drum set
         this.soundBankManager.systemGetter = () => this.midiParameters.system;
-        // These smoothing factors were tested on 44,100 Hz, adjust them to target sample rate here
-        // Volume  smoothing factor
-        this.gainSmoothingFactor =
-            GAIN_SMOOTHING_FACTOR * (44_100 / sampleRate);
-        // Pan smoothing factor
+        // The pan smoothing factor was tested on 44,100 Hz, adjust it to the target sample rate here
         this.panSmoothingFactor = PAN_SMOOTHING_FACTOR * (44_100 / sampleRate);
 
         const bufSize = this.maxBufferSize;
@@ -670,6 +651,9 @@ export class SpessaSynthProcessor {
                 { length: XG_INSERTION_COUNT },
                 () => new DefaultXGInsertion(sampleRate, bufSize)
             );
+        this.xgInsertionPartChannels = new Int16Array(
+            this.xgInsertionBlocks.length
+        ).fill(-1);
 
         // Initialize buffers
         this.voiceBuffer = new Float64Array(bufSize);
@@ -792,16 +776,25 @@ export class SpessaSynthProcessor {
      * > for the list of supported System Exclusives.
      *
      * @param syx The system exclusive message as an array of bytes, without the starting `F0` byte.
-     * @param channelOffset The channel offset for the message as they usually can only address the first 16 channels.
-     * For example, to send a system exclusive on channel 16,
-     * send a system exclusive for channel 0 and set an offset of 16.
+     * @param options Additional options: the MIDI port the message arrives on (0 is port A).
+     * The port decides which parts the part messages (GS, XG, universal per channel) reach.
+     * A port of -1 means no channels: its part messages reach no part, only the global parameters apply.
+     * Part messages that reach a channel the synthesizer doesn't have are dropped.
+     * The GS mode set doesn't change the channel count, create the channels with {@link createMIDIChannel}.
      * An F5 port select does nothing here, it only works on live input ({@link processMessage}).
      */
     public systemExclusive(
         this: SpessaSynthProcessor,
         syx: SysExAcceptedArray,
-        channelOffset = 0
+        options: Partial<Pick<SynthMethodOptions, "port">> = {}
     ) {
+        const { port } = fillWithDefaults(
+            options,
+            DEFAULT_SYNTH_METHOD_OPTIONS
+        );
+        if (!Number.isSafeInteger(port) || port < -1) {
+            throw new Error(`Invalid MIDI port: ${port}.`);
+        }
         const manufacturer = syx[0];
         if (manufacturer === 0xf5) {
             SpessaLog.info(
@@ -810,47 +803,27 @@ export class SpessaSynthProcessor {
             );
             return;
         }
-        // Ensure that the device ID matches
-        if (
-            // The device ID can be set to "all" which it is by default
-            this.systemParameters.deviceID !== -1 &&
-            syx[1] !== 0x7f && // 0x7f means broadcast, i.e. all MIDI devices
-            this.systemParameters.deviceID !== syx[1]
-        ) {
-            // Not our device ID
+        // Device ID and GS block B from position C or D (see sysExAction)
+        const action = sysExAction(syx, port, this.systemParameters.deviceID);
+        if (action === "ignore") return;
+        // GS Mode Set 01 (double module) is a GS reset too. Both modes have 32 parts,
+        // Double module only means two sets of system effects (SC-88Pro manual p.115-116)
+        if (action !== "apply") {
+            SpessaLog.coolInfo(
+                "MIDI System",
+                {
+                    gm: "General MIDI 1",
+                    gm2: "General MIDI 2",
+                    gs: "Roland GS",
+                    xg: "Yamaha XG"
+                }[action]
+            );
+            this.resetInternal(action, false);
             return;
         }
 
-        switch (manufacturer) {
-            default: {
-                SpessaLog.unsupported(
-                    "System Exclusive",
-                    syx,
-                    `Unknown manufacturer: ${manufacturer}`
-                );
-                break;
-            }
-
-            // Non realtime GM
-            case 0x7e:
-            // Realtime GM
-            case 0x7f: {
-                universalSystemExclusive.call(this, syx, channelOffset);
-                break;
-            }
-
-            // Roland
-            case 0x41: {
-                rolandSystemExclusive.call(this, syx, channelOffset);
-                break;
-            }
-
-            // Yamaha
-            case 0x43: {
-                yamahaSystemExclusive.call(this, syx, channelOffset);
-                break;
-            }
-        }
+        // The analyzer is the only decoder
+        this.applySysEx(syx, analyzeSysEx(syx, port), port);
     }
 
     /**
@@ -867,17 +840,10 @@ export class SpessaSynthProcessor {
         controller: MIDIController,
         value: number
     ) {
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel) {
-                    ch.controllerChange(controller, value);
-                    ch.efxControl(controller, value);
-                }
-            return;
+        for (const ch of this.receiversOf(channel)) {
+            ch.controllerChange(controller, value);
+            ch.efxControl(controller, value);
         }
-        const ch = this.midiChannels[channel];
-        ch.controllerChange(controller, value);
-        ch.efxControl(controller, value);
     }
 
     /**
@@ -892,13 +858,8 @@ export class SpessaSynthProcessor {
      * If the velocity is 0, it will be treated as a Note Off message.
      */
     public noteOn(channel: number, midiNote: number, velocity: number) {
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel)
-                    ch.noteOn(midiNote, velocity);
-            return;
-        }
-        this.midiChannels[channel].noteOn(midiNote, velocity);
+        for (const ch of this.receiversOf(channel))
+            ch.noteOn(midiNote, velocity);
     }
 
     /**
@@ -910,13 +871,7 @@ export class SpessaSynthProcessor {
      * Ranges from 0 to 127.
      */
     public noteOff(channel: number, midiNote: number) {
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel)
-                    ch.noteOff(midiNote);
-            return;
-        }
-        this.midiChannels[channel].noteOff(midiNote);
+        for (const ch of this.receiversOf(channel)) ch.noteOff(midiNote);
     }
 
     /**
@@ -929,13 +884,8 @@ export class SpessaSynthProcessor {
      * @param pressure The pressure value, from 0 to 127.
      */
     public polyPressure(channel: number, midiNote: number, pressure: number) {
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel)
-                    ch.polyPressure(midiNote, pressure);
-            return;
-        }
-        this.midiChannels[channel].polyPressure(midiNote, pressure);
+        for (const ch of this.receiversOf(channel))
+            ch.polyPressure(midiNote, pressure);
     }
 
     /**
@@ -946,17 +896,10 @@ export class SpessaSynthProcessor {
      */
     public channelPressure(channel: number, pressure: number) {
         const source = GSInsertionControlSources.channelPressure;
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel) {
-                    ch.setMIDIParameter("pressure", pressure);
-                    ch.efxControl(source, pressure);
-                }
-            return;
+        for (const ch of this.receiversOf(channel)) {
+            ch.setMIDIParameter("pressure", pressure);
+            ch.efxControl(source, pressure);
         }
-        const ch = this.midiChannels[channel];
-        ch.setMIDIParameter("pressure", pressure);
-        ch.efxControl(source, pressure);
     }
 
     /**
@@ -973,17 +916,10 @@ export class SpessaSynthProcessor {
             midiNote === -1
                 ? GSInsertionControlSources.pitchBend
                 : GSInsertionControlSources.off;
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel) {
-                    ch.pitchWheel(pitch, midiNote);
-                    ch.efxControl(source, pitch);
-                }
-            return;
+        for (const ch of this.receiversOf(channel)) {
+            ch.pitchWheel(pitch, midiNote);
+            ch.efxControl(source, pitch);
         }
-        const ch = this.midiChannels[channel];
-        ch.pitchWheel(pitch, midiNote);
-        ch.efxControl(source, pitch);
     }
 
     /**
@@ -993,53 +929,62 @@ export class SpessaSynthProcessor {
      * @param programNumber The program number to change to, from 0 to 127.
      */
     public programChange(channel: number, programNumber: number) {
-        if (this.customChannelNumbers) {
-            for (const ch of this.midiChannels)
-                if (ch.midiParameters.rxChannel === channel)
-                    ch.programChange(programNumber);
-            return;
-        }
-        this.midiChannels[channel].programChange(programNumber);
+        for (const ch of this.receiversOf(channel))
+            ch.programChange(programNumber);
     }
 
     /**
      * Assigns the first available voice for use.
-     * If none available, will assign priorities.
+     * If none is available, it takes the least important one.
      * @internal
      */
     public assignVoice() {
-        for (let i = 0; i < this.systemParameters.voiceCap; i++) {
+        const cap = this.systemParameters.voiceCap;
+        for (let i = 0; i < cap; i++) {
             const v = this.voices[i];
-            if (!v.isActive) {
-                // Prevent this voice from being stolen
-                v.priority = Infinity;
-                return v;
-            }
+            if (!v.isActive) return v;
         }
-        // No match, assign priorities
         if (this.systemParameters.autoAllocateVoices) {
             SpessaLog.info(
-                `%cAllocating a new voice, total count %c${this.systemParameters.voiceCap + 1}.`,
+                `%cAllocating a new voice, total count %c${cap + 1}.`,
                 ConsoleColors.info,
                 ConsoleColors.value
             );
-            // Allocate a new voice and return it
-            this.allocateNewVoices(1);
-            const v = this.voices[this.voices.length - 1];
+            // Allocate a new voice and return it. A limit that was lowered before left some above it
+            if (cap === this.voices.length) this.allocateNewVoices(1);
             // @ts-expect-error Setter here, readonly for consumers
             this.systemParameters.voiceCap++;
-            // Prevent this voice from being stolen
-            v.priority = Infinity;
-            return v;
+            return this.voices[cap];
         }
-        this.assignVoicePriorities();
-        let lowest = this.voices[0];
-        for (let i = 0; i < this.systemParameters.voiceCap; i++) {
-            const v = this.voices[i];
-            if (v.priority < lowest.priority) lowest = v;
+        SpessaLog.info(
+            "%cPolyphony exceeded, stealing a voice",
+            ConsoleColors.warn
+        );
+        let leastImportant = this.voices[0];
+        let lowestPriority = Infinity;
+        for (let i = 0; i < cap; i++) {
+            const voice = this.voices[i];
+            // The new notes would count as silent and steal each other's voices.
+            // Voices with a delay (SFe) wait for their start
+            if (voice.startTime >= this.currentTime) continue;
+            // Less velocity = less important
+            let priority = voice.velocity / 25; // Map to 0-5
+            // Drums are important
+            if (this.midiChannels[voice.channel].drumChannel) priority += 5;
+            // Released voices aren't, even if their note off came just now
+            if (this.currentTime >= voice.releaseStartTime) priority -= 5;
+            // The newer, more important
+            // Decay 2 (SFe) and sustain count the same, so a sustaining voice ranks as it always did
+            priority -= Math.min(4, voice.volEnv.state);
+            priority -= voice.volEnv.attenuationCb / 200;
+            if (!(priority < lowestPriority)) {
+                continue;
+            }
+
+            leastImportant = voice;
+            lowestPriority = priority;
         }
-        lowest.priority = Infinity;
-        return lowest;
+        return leastImportant;
     }
 
     /**
@@ -1056,49 +1001,69 @@ export class SpessaSynthProcessor {
 
     /**
      * Processes a raw MIDI message and allows scheduling it at a specific time.
-     * This is the live input: it follows the F5 port select, which adds its offset to every later message.
-     * A queued message uses the port select active when it plays.
+     * This is the live input: it creates the channels of its port and follows the F5 port select.
+     *
+     * > **Warning**
+     * >
+     * > A port above 127 throws an error.
+     *
      * @param message The binary MIDI message data to process.
-     * @param channelOffset The channel offset for the message. It will be added to message's channel number if applicable.
-     * @param options Additional options for scheduling the message.
+     * @param options Additional options: the time to schedule the message at and the MIDI port it arrives on.
      */
     public processMessage(
         message: SysExAcceptedArray | MIDIMessage,
-        channelOffset = 0,
-        options: SynthMethodOptions = DEFAULT_SYNTH_METHOD_OPTIONS
+        options: Partial<SynthMethodOptions> = DEFAULT_SYNTH_METHOD_OPTIONS
     ) {
+        // Ignore meta
+        if (message instanceof MIDIMessage && message.statusByte < 0x80) return;
         const raw =
-            message instanceof MIDIMessage
-                ? [message.statusByte, ...message.data]
-                : message;
+            message instanceof MIDIMessage ? message.toBytes() : message;
 
-        const time = options.time;
+        // Read directly, this runs for every message
+        const time = options.time ?? DEFAULT_SYNTH_METHOD_OPTIONS.time;
+        const port = options.port ?? DEFAULT_SYNTH_METHOD_OPTIONS.port;
+        if (!Number.isSafeInteger(port) || port < -1 || port > MAX_MIDI_PORT) {
+            throw new Error(`Invalid MIDI port: ${port}.`);
+        }
         if (time > this.currentTime) {
-            this.eventQueue.push({
-                message: raw,
-                channelOffset,
-                time
-            });
-            this.eventQueue.sort((e1, e2) => e1.time - e2.time);
+            // Most messages are scheduled in order, so look for the place from the end.
+            // Messages with the same time stay in the order they came in
+            let index = this.eventQueue.length;
+            while (index > 0 && this.eventQueue[index - 1].time > time) index--;
+            this.eventQueue.splice(index, 0, { message: raw, port, time });
         } else {
-            this.processMessageInternal(raw, channelOffset);
+            this.processMessageInternal(raw, port);
         }
     }
 
     // noinspection JSUnusedGlobalSymbols
     /**
-     * Processes multiple MIDI messages and allows scheduling them at a specific time.
+     * Processes multiple MIDI messages and allows scheduling them at a specific time, like {@link processMessage}.
+     *
+     * > **Warning**
+     * >
+     * > A port above 127 throws an error.
+     *
      * @param messages The binary MIDI messages to process.
-     * @param channelOffset The channel offset for the messages. It will be added to messages' channel numbers if applicable.
-     * @param options Additional options for scheduling the messages.
+     * @param options Additional options: the time to schedule the messages at and the MIDI port they arrive on.
      */
     public processMessages(
         messages: (SysExAcceptedArray | MIDIMessage)[],
-        channelOffset = 0,
-        options: SynthMethodOptions = DEFAULT_SYNTH_METHOD_OPTIONS
+        options: Partial<SynthMethodOptions> = DEFAULT_SYNTH_METHOD_OPTIONS
     ) {
-        for (const message of messages)
-            this.processMessage(message, channelOffset, options);
+        for (const message of messages) this.processMessage(message, options);
+    }
+
+    // noinspection JSUnusedGlobalSymbols
+    /**
+     * Removes all messages that were scheduled with the `time` option and haven't been played yet.
+     *
+     * > **Tip**
+     * >
+     * > The note offs are removed too, so call {@link stopAll} as well to end the notes that are already playing.
+     */
+    public clearEventQueue() {
+        this.eventQueue.length = 0;
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -1114,6 +1079,7 @@ export class SpessaSynthProcessor {
         for (const c of this.midiChannels) c.destroy();
         this.clearCache();
         this.midiChannels.length = 0;
+        this.receiversDirty = true;
         this.soundBankManager.destroy();
     }
 
@@ -1134,11 +1100,9 @@ export class SpessaSynthProcessor {
         const preset = channelObject.preset;
 
         // Warning is handled in program change
-        if (!preset) {
-            return [];
-        }
-
-        return this.getVoicesForPreset(preset, midiNote, velocity);
+        return preset
+            ? this.getVoicesForPreset(preset, midiNote, velocity)
+            : [];
     }
 
     /**
@@ -1154,7 +1118,6 @@ export class SpessaSynthProcessor {
      * @param snapshot The snapshot to apply.
      */
     public applySnapshot(snapshot: SynthesizerSnapshot) {
-        this.savedSnapshot = snapshot;
         applySnapshot.call(this, snapshot);
         // Don't reset here, I don't know why I put a reset here previously.
     }
@@ -1189,11 +1152,6 @@ export class SpessaSynthProcessor {
         );
         order.unshift(EMBEDDED_SOUND_BANK_ID);
         this.soundBankManager.priorityOrder = order;
-
-        // Apply snapshot again if applicable
-        if (this.savedSnapshot !== undefined) {
-            this.applySnapshot(this.savedSnapshot);
-        }
         SpessaLog.info(
             `%cEmbedded sound bank set at offset %c${offset}`,
             ConsoleColors.recognized,
@@ -1228,144 +1186,109 @@ export class SpessaSynthProcessor {
      * Executes a full system reset of the synthesizer.
      * This will stop all notes and reset all controllers to their default values,
      * except for the locked controllers.
+     * Unlike a reset System Exclusive, it also clears {@link ChannelMIDIParameter.toneMap0}, like turning the device on.
      * @param system The MIDI system to reset the synthesizer to. Defaults to `gs`.
      */
     public reset(system: MIDISystem = DEFAULT_SYNTH_MODE) {
+        this.resetInternal(system, true);
+    }
+
+    /**
+     * The reset of {@link reset} and the reset System Exclusives.
+     * @param system The MIDI system to reset to.
+     * @param clearToneMaps If TONE MAP-0 NUMBER goes back to its default. The MIDI resets keep it (verified on 88emu).
+     */
+    private resetInternal(system: MIDISystem, clearToneMaps: boolean) {
         // Listeners get this before anything is reset
         this.callEvent("reset", system);
         this.stopAll();
         // Reset MIDI parameters
         this.setMIDIParameter("system", system);
-        this.setMIDIParameter("volume", DEFAULT_GLOBAL_MIDI_PARAMETERS.volume);
-        this.setMIDIParameter("pan", DEFAULT_GLOBAL_MIDI_PARAMETERS.pan);
-        this.setMIDIParameter(
+        for (const parameter of [
+            "volume",
+            "pan",
             "keyShift",
-            DEFAULT_GLOBAL_MIDI_PARAMETERS.keyShift
-        );
-        this.setMIDIParameter(
-            "fineTune",
-            DEFAULT_GLOBAL_MIDI_PARAMETERS.fineTune
-        );
+            "fineTune"
+        ] as const)
+            this.setMIDIParameter(
+                parameter,
+                DEFAULT_GLOBAL_MIDI_PARAMETERS[parameter]
+            );
         // Reset private props
         // The F5 port select stays, it belongs to the live input, not to the synthesizer state
         this.tunings.fill(-1); // Set all to no change
-        this.customChannelNumbers = false;
         // Clear the GS effects, then set their defaults
         const locks = this.systemParameters;
         if (!locks.gsReverbLock) this.gsReverbProcessor.reset();
         if (!locks.gsChorusLock) this.gsChorusProcessor.reset();
         if (!locks.gsDelayLock) this.gsDelayProcessor.reset();
         // Hall2 default
-        this.setReverbMacro(4);
+        this.setGSMacro("gsReverb", 4);
         // Chorus3 default
-        this.setChorusMacro(2);
+        this.setGSMacro("gsChorus", 2);
         // Delay1 default
-        this.setDelayMacro(0);
-        if (!this.systemParameters.gsEqualizerLock) {
-            const eq = this.gsEqualizerProcessor;
-            eq.reset();
-            for (const parameter of GS_EQUALIZER_PARAMETERS) {
-                eq[parameter] = DEFAULT_GS_EQUALIZER[parameter];
+        this.setGSMacro("gsDelay", 0);
+        const report = <E extends EffectChangeEvent["effect"]>(
+            effect: E,
+            parameters: Partial<
+                Record<
+                    Extract<EffectChangeEvent, { effect: E }>["parameter"],
+                    number | string
+                >
+            >
+        ) => {
+            for (const [parameter, value] of Object.entries(parameters))
                 this.callEvent("effectChange", {
-                    effect: "gsEqualizer",
+                    effect,
                     parameter,
-                    value: eq[parameter]
-                });
-            }
+                    value
+                } as EffectChangeEvent);
+        };
+        if (!locks.gsEqualizerLock) {
+            this.gsEqualizerProcessor.reset();
+            Object.assign(this.gsEqualizerProcessor, DEFAULT_GS_EQUALIZER);
+            report("gsEqualizer", DEFAULT_GS_EQUALIZER);
         }
-        if (!this.systemParameters.gsInsertionLock) {
+        if (!locks.gsInsertionLock) {
             this.gsInsertionBlock.reset();
-            this.callEvent("effectChange", {
-                effect: "gsInsertion",
-                parameter: "type",
-                value: this.gsInsertionBlock.getType()
-            });
+            report("gsInsertion", { type: this.gsInsertionBlock.getType() });
         }
 
         // Reset XG params
-        if (!this.systemParameters.xgReverbLock) {
+        if (!locks.xgReverbLock) {
             const reverb = this.xgReverbBlock;
             reverb.reset();
-            this.callEvent("effectChange", {
-                effect: "xgReverb",
-                parameter: "type",
-                value: reverb.getType()
-            });
-            this.callEvent("effectChange", {
-                effect: "xgReverb",
-                parameter: "return",
-                value: reverb.return
-            });
-            this.callEvent("effectChange", {
-                effect: "xgReverb",
-                parameter: "pan",
-                value: reverb.pan
+            report("xgReverb", {
+                type: reverb.getType(),
+                return: reverb.return,
+                pan: reverb.pan
             });
         }
-        if (!this.systemParameters.xgChorusLock) {
+        if (!locks.xgChorusLock) {
             const chorus = this.xgChorusBlock;
             chorus.reset();
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "type",
-                value: chorus.getType()
-            });
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "return",
-                value: chorus.return
-            });
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "pan",
-                value: chorus.pan
-            });
-            this.callEvent("effectChange", {
-                effect: "xgChorus",
-                parameter: "sendToReverb",
-                value: chorus.sendToReverb
+            report("xgChorus", {
+                type: chorus.getType(),
+                return: chorus.return,
+                pan: chorus.pan,
+                sendToReverb: chorus.sendToReverb
             });
         }
-        if (!this.systemParameters.xgVariationLock) {
+        if (!locks.xgVariationLock) {
             const variation = this.xgVariationBlock;
             variation.reset();
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "type",
-                value: variation.getType()
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "return",
-                value: variation.return
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "pan",
-                value: variation.pan
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "sendToReverb",
-                value: variation.sendToReverb
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "sendToChorus",
-                value: variation.sendToChorus
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "connection",
-                value: variation.insertionMode ? "insertion" : "system"
-            });
-            this.callEvent("effectChange", {
-                effect: "xgVariation",
-                parameter: "partNumber",
-                value: variation.partNumber
+            this.xgVariationPartChannel = -1;
+            report("xgVariation", {
+                type: variation.getType(),
+                return: variation.return,
+                pan: variation.pan,
+                sendToReverb: variation.sendToReverb,
+                sendToChorus: variation.sendToChorus,
+                connection: variation.insertionMode ? "insertion" : "system",
+                partNumber: variation.partNumber
             });
         }
-        if (!this.systemParameters.xgInsertionLock) {
+        if (!locks.xgInsertionLock) {
             for (
                 let insertionNumber = 0;
                 insertionNumber < this.xgInsertionBlocks.length;
@@ -1373,6 +1296,7 @@ export class SpessaSynthProcessor {
             ) {
                 const insertion = this.xgInsertionBlocks[insertionNumber];
                 insertion.reset();
+                this.xgInsertionPartChannels[insertionNumber] = -1;
                 this.callEvent("effectChange", {
                     effect: "xgInsertion",
                     insertionNumber,
@@ -1389,13 +1313,13 @@ export class SpessaSynthProcessor {
         }
 
         // Reset GS user drums
-        if (!this.systemParameters.userDrumLock)
+        if (!locks.userDrumLock)
             for (const userDrum of this.soundBankManager.userDrumSets)
                 userDrum.reset();
 
         // Reset channels
         // Do not send CC changes as we call reset
-        for (const ch of this.midiChannels) ch.reset(false);
+        for (const ch of this.midiChannels) ch.reset(false, clearToneMaps);
 
         // The GS delay stops at a reset, and its reset above leaves no tail for later.
         // A locked delay keeps its line and runs on, since the lock switches it back on below.
@@ -1453,7 +1377,7 @@ export class SpessaSynthProcessor {
          *                                   │
          *              ┌──────────┬─────────┼────────────────────────┐
          *              │          │         │                        │
-         *              │          │         𜸊                        │
+         *              │          │         v                        │
          *              │          │ ┌───────┴───────┐                │
          *              │          │ │    Chorus     │                │
          *              │          │ │   Processor   ├──────────┐     │
@@ -1462,7 +1386,7 @@ export class SpessaSynthProcessor {
          *         │Equalizer│     │   │          │             │     │
          *         │or Bypass│     │   │          │             │     │
          *         └────┬────┘     │   │          │             │     │
-         *              │          │   │          𜸊             𜸊     𜸊
+         *              │          │   │          v             v     v
          *              │          │   │ ┌────────┴───────┐   ┌─┴─────┴────────┐
          *              │          └───┼>┤     Delay      ├─>>┤     Reverb     │
          *              │              │ │   Processor    │   │   Processor    │
@@ -1471,7 +1395,7 @@ export class SpessaSynthProcessor {
          *              │              │          │                   │
          *              │              │          │                   │
          *              │              │          │                   │
-         *              𜸊              𜸊          𜸊                   𜸊
+         *              v              v          v                   v
          *    ┌─────────┴──────────────┴──────────┴───────────────────┴────┐
          *    │                        Stereo Output                       │
          *    └────────────────────────────────────────────────────────────┘
@@ -1483,14 +1407,14 @@ export class SpessaSynthProcessor {
             while (this.eventQueue[0]?.time <= time) {
                 const q = this.eventQueue.shift();
                 if (q) {
-                    this.processMessageInternal(q.message, q.channelOffset);
+                    this.processMessageInternal(q.message, q.port);
                 }
             }
         }
 
         // Validate
         startIndex = Math.max(startIndex, 0);
-        sampleCount = sampleCount || left.length - startIndex;
+        sampleCount ||= left.length - startIndex;
         if (sampleCount > this.maxBufferSize)
             throw new Error(
                 `Requested ${sampleCount} samples, but maxBufferSize is ${this.maxBufferSize}`
@@ -1507,13 +1431,12 @@ export class SpessaSynthProcessor {
             for (const channel of this.midiChannels)
                 channel.xgInsertionAssigned = false;
 
-            for (const insertion of this.xgInsertionBlocks) {
-                const channel = this.midiChannels[insertion.partNumber];
+            for (const part of this.xgInsertionPartChannels) {
+                const channel = this.midiChannels[part];
                 if (channel) channel.xgInsertionAssigned = true;
             }
             if (variationInsertion) {
-                const channel =
-                    this.midiChannels[this.xgVariationBlock.partNumber];
+                const channel = this.midiChannels[this.xgVariationPartChannel];
                 if (channel) channel.xgInsertionAssigned = true;
             }
         }
@@ -1532,11 +1455,13 @@ export class SpessaSynthProcessor {
             // And voice count
             c.clearVoiceCount();
             // Silent channels are already cleared
-            if (c.outputDirty) {
-                c.outputRight.fill(0);
-                c.outputLeft.fill(0);
-                c.outputDirty = false;
+            if (!c.outputDirty) {
+                continue;
             }
+
+            c.outputRight.fill(0);
+            c.outputLeft.fill(0);
+            c.outputDirty = false;
         }
         this._voiceCount = 0;
 
@@ -1556,11 +1481,13 @@ export class SpessaSynthProcessor {
             this._voiceCount++;
         }
         for (const c of this.midiChannels) {
-            if (c.voiceSendBufferCount > 0) {
-                for (let i = 0; i < c.voiceSendBufferCount; i++)
-                    mixVoiceSendBuffer(c, c.voiceSendBuffers[i], sampleCount);
-                c.voiceSendBufferCount = 0;
+            if (!(c.voiceSendBufferCount > 0)) {
+                continue;
             }
+
+            for (let i = 0; i < c.voiceSendBufferCount; i++)
+                mixVoiceSendBuffer(c, c.voiceSendBuffers[i], sampleCount);
+            c.voiceSendBufferCount = 0;
         }
 
         // Move the voice sends into the effect inputs
@@ -1589,17 +1516,21 @@ export class SpessaSynthProcessor {
 
         // Process insertion effects
         if (isXG && fx) {
-            for (const insertion of this.xgInsertionBlocks) {
-                const channel = this.midiChannels[insertion.partNumber];
+            for (let i = 0; i < this.xgInsertionBlocks.length; i++) {
+                const channel =
+                    this.midiChannels[this.xgInsertionPartChannels[i]];
                 if (channel)
-                    this.processXGInsertion(insertion, channel, sampleCount);
+                    this.processXGInsertion(
+                        this.xgInsertionBlocks[i],
+                        channel,
+                        sampleCount
+                    );
             }
 
             // Variation is processed last
             // See MU128 manual, page 154
             if (variationInsertion) {
-                const channel =
-                    this.midiChannels[this.xgVariationBlock.partNumber];
+                const channel = this.midiChannels[this.xgVariationPartChannel];
                 if (channel)
                     this.processXGInsertion(
                         this.xgVariationBlock,
@@ -1818,6 +1749,37 @@ export class SpessaSynthProcessor {
     }
 
     /**
+     * Loads the voices for these keys, so the first notes that need them play without a delay.
+     * The sequencer does this by default for the songs it loads (it can be disabled: {@link SpessaSynthSequencer.preload}).
+     * @param used The presets and their keys and velocities, for example from {@link BasicMIDI.getUsedProgramsAndKeys}
+     * with the {@link SpessaSynthProcessor.soundBankManager} of this synthesizer.
+     *
+     * @example
+     *
+     * ```ts
+     * synth.preload(midi.getUsedProgramsAndKeys(synth.soundBankManager, 0));
+     * ```
+     */
+    public preload(used: PresetsWithKeyCombinations<SynthesizerPatch>) {
+        SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
+        try {
+            for (const [preset, keys] of used) {
+                SpessaLog.info(
+                    `%cPreloading used samples on %c${preset.name}%c...`,
+                    ConsoleColors.info,
+                    ConsoleColors.recognized,
+                    ConsoleColors.info
+                );
+                for (const [midiNote, velocities] of keys)
+                    for (const velocity of velocities)
+                        this.getVoicesForPreset(preset, midiNote, velocity);
+            }
+        } finally {
+            SpessaLog.groupEnd();
+        }
+    }
+
+    /**
      * Gets voices for a preset.
      * @param preset The preset to get voices for.
      * @param midiNote The MIDI note to use.
@@ -1830,48 +1792,29 @@ export class SpessaSynthProcessor {
         midiNote: number,
         velocity: number
     ): CachedVoiceList {
-        const cached = this.getCachedVoice(preset, midiNote, velocity);
-        // If cached, return it!
-        if (cached !== undefined) {
-            if (this.decodedSamples.enabled) {
-                const key = this.getCachedVoiceIndex(
-                    preset,
-                    midiNote,
-                    velocity
+        const key = this.getCachedVoiceIndex(preset, midiNote, velocity);
+        let voices = this.cachedVoices.get(key);
+        if (voices === undefined) {
+            // Not cached, create the voices
+            voices = new Array<CachedVoice>();
+            for (const voiceParams of preset.getVoiceParameters(
+                midiNote,
+                velocity
+            )) {
+                voices.push(
+                    new CachedVoice(
+                        voiceParams,
+                        midiNote,
+                        velocity,
+                        this.sampleRate
+                    )
                 );
-                for (const v of cached) {
-                    // A sample played as silence has no data to keep
-                    if (v.sampleData)
-                        this.decodedSamples.touch(
-                            v.sample,
-                            key,
-                            v.sampleData.byteLength
-                        );
-                }
             }
-            return cached;
+            this.cachedVoices.set(key, voices);
         }
-        // Not cached...
-        // Create the voices
-        const voices = new Array<CachedVoice>();
-        for (const voiceParams of preset.getVoiceParameters(
-            midiNote,
-            velocity
-        )) {
-            voices.push(
-                new CachedVoice(
-                    voiceParams,
-                    midiNote,
-                    velocity,
-                    this.sampleRate
-                )
-            );
-        }
-        // Cache the voice
-        this.setCachedVoice(preset, midiNote, velocity, voices);
         if (this.decodedSamples.enabled) {
-            const key = this.getCachedVoiceIndex(preset, midiNote, velocity);
             for (const v of voices) {
+                // A sample played as silence has no data to keep
                 if (v.sampleData)
                     this.decodedSamples.touch(
                         v.sample,
@@ -1920,10 +1863,8 @@ export class SpessaSynthProcessor {
         data: SynthesizerEvent[K]
     ) {
         if (!this.systemParameters.eventsEnabled) return;
-        this.onEventCall?.({
-            type,
-            data
-        } as SynthesizerEventCallback);
+        const event = { type, data } as SynthesizerEventCallback;
+        this.onEventCall?.(event);
     }
 
     /**
@@ -1934,9 +1875,9 @@ export class SpessaSynthProcessor {
         // Locked effects are always active.
         // Otherwise, a fresh synthesizer would keep them disabled for the entire offline render.
         // And it's just an optimization case, so always active is fine.
-        this.gsInsertionActive = this.systemParameters.gsInsertionLock
-            ? true
-            : this.midiChannels.some((c) => c.midiParameters.efxAssign);
+        this.gsInsertionActive =
+            this.systemParameters.gsInsertionLock ||
+            this.midiChannels.some((c) => c.midiParameters.efxAssign);
         // The delay only switches on here, and a reset switches it off.
         // Most GS, GM and GM2 files never use it, and once one does, stopping it would freeze its tail
         // And play the rest of it the next time something sends to it.
@@ -2012,458 +1953,6 @@ export class SpessaSynthProcessor {
     }
 
     /**
-     * @internal
-     */
-    protected setReverbMacro(macro: number) {
-        if (this.systemParameters.gsReverbLock) return;
-        if (macro > 8) {
-            // Invalid macros are ignored
-            // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-            SpessaLog.warn(`Invalid reverb macro: ${macro}`);
-            return;
-        }
-        // SC-8850 manual page 81
-        const rev = this.gsReverbProcessor;
-        rev.level = 64;
-        rev.preDelayTime = 0;
-        switch (macro) {
-            /**
-             * REVERB MACRO is a macro parameter that allows global setting of reverb parameters.
-             * When you select the reverb type with REVERB MACRO, each reverb parameter will be set to their most
-             * suitable value.
-             *
-             * Room1, Room2, Room3
-             * These reverbs simulate the reverberation of a room. They provide a well-defined
-             * spacious reverberation.
-             *
-             * Hall1, Hall2
-             * These reverbs simulate the reverberation of a concert hall. They provide a deeper
-             * reverberation than the Room reverbs.
-             *
-             * Plate
-             * This simulates a plate reverb (a studio device using a metal plate).
-             *
-             * Delay
-             * This is a conventional delay that produces echo effects.
-             *
-             * Panning Delay
-             * This is a special delay in which the delayed sounds move left and right.
-             * It is effective when you are listening in stereo.
-             *
-             * Spessa 1
-             * Not a Roland macro. Hall2 with the pre v4.4.11 GS Reverb.
-             */
-            case 0: {
-                // Room1
-                rev.character = 0;
-                rev.preLowpass = 3;
-                rev.time = 80;
-                rev.delayFeedback = 0;
-                rev.preDelayTime = 0;
-                break;
-            }
-
-            case 1: {
-                // Room2
-                rev.character = 1;
-                rev.preLowpass = 4;
-                rev.time = 56;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 2: {
-                // Room3
-                rev.character = 2;
-                rev.preLowpass = 0;
-                rev.time = 72;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 3: {
-                // Hall1
-                rev.character = 3;
-                rev.preLowpass = 4;
-                rev.time = 72;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 4: {
-                // Hall2
-                rev.character = 4;
-                rev.preLowpass = 0;
-                rev.time = 64;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 5: {
-                // Plate
-                rev.character = 5;
-                rev.preLowpass = 0;
-                rev.time = 88;
-                rev.delayFeedback = 0;
-                break;
-            }
-
-            case 6: {
-                // Delay
-                rev.character = 6;
-                rev.preLowpass = 0;
-                rev.time = 32;
-                rev.delayFeedback = 40;
-                break;
-            }
-
-            case 7: {
-                // Panning delay
-                rev.character = 7;
-                rev.preLowpass = 0;
-                rev.time = 64;
-                rev.delayFeedback = 32;
-                break;
-            }
-
-            case 8: {
-                // Spessa 1
-                // Hall 2 but with the dattorro reverb
-                rev.character = 8;
-                rev.preLowpass = 0;
-                rev.time = 64;
-                rev.delayFeedback = 0;
-                break;
-            }
-        }
-        for (const parameter of GS_REVERB_MACRO_PARAMETERS) {
-            this.callEvent("effectChange", {
-                effect: "gsReverb",
-                parameter,
-                value: rev[parameter]
-            });
-        }
-        // The macro is reported last, after its parameters
-        this.callEvent("effectChange", {
-            effect: "gsReverb",
-            parameter: "macro",
-            value: macro
-        });
-    }
-    /**
-     * @internal
-     */
-    protected setChorusMacro(macro: number) {
-        if (this.systemParameters.gsChorusLock) return;
-        if (macro > 7) {
-            // Invalid macros are ignored
-            // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-            SpessaLog.warn(`Invalid chorus macro: ${macro}`);
-            return;
-        }
-        // SC-8850 manual page 83
-        const chr = this.gsChorusProcessor;
-        chr.level = 64;
-        chr.preLowpass = 0;
-        chr.delay = 127;
-        chr.sendLevelToDelay = 0;
-        chr.sendLevelToReverb = 0;
-        this.updateActiveGSEffects();
-        switch (macro) {
-            /**
-             * CHORUS MACRO is a macro parameter that allows global setting of chorus parameters.
-             * When you select the chorus type with CHORUS MACRO, each chorus parameter will be set to their
-             * most suitable value.
-             *
-             * Chorus1, Chorus2, Chorus3, Chorus4
-             * These are conventional chorus effects that add spaciousness and depth to the
-             * sound.
-             * Feedback Chorus
-             * This is a chorus with a flanger-like effect and a soft sound.
-             * Flanger
-             * This is an effect sounding somewhat like a jet airplane taking off and landing.
-             * Short Delay
-             * This is a delay with a short delay time.
-             * Short Delay (FB)
-             * This is a short delay with many repeats.
-             */
-            case 0: {
-                // Chorus1
-                chr.feedback = 0;
-                chr.delay = 112;
-                chr.rate = 3;
-                chr.depth = 5;
-                break;
-            }
-
-            case 1: {
-                // Chorus2
-                chr.feedback = 5;
-                chr.delay = 80;
-                chr.rate = 9;
-                chr.depth = 19;
-                break;
-            }
-
-            case 2: {
-                // Chorus3
-                chr.feedback = 8;
-                chr.delay = 80;
-                chr.rate = 3;
-                chr.depth = 19;
-                break;
-            }
-
-            case 3: {
-                // Chorus4
-                chr.feedback = 16;
-                chr.delay = 64;
-                chr.rate = 9;
-                chr.depth = 16;
-                break;
-            }
-
-            case 4: {
-                // FbChorus
-                chr.feedback = 64;
-                chr.delay = 127;
-                chr.rate = 2;
-                chr.depth = 24;
-                break;
-            }
-
-            case 5: {
-                // Flanger
-                chr.feedback = 112;
-                chr.delay = 127;
-                chr.rate = 1;
-                chr.depth = 5;
-                break;
-            }
-
-            case 6: {
-                // SDelay
-                chr.feedback = 0;
-                chr.delay = 127;
-                chr.rate = 0;
-                chr.depth = 127;
-                break;
-            }
-
-            case 7: {
-                // SDelayFb
-                chr.feedback = 80;
-                chr.delay = 127;
-                chr.rate = 0;
-                chr.depth = 127;
-                break;
-            }
-        }
-        for (const parameter of GS_CHORUS_MACRO_PARAMETERS) {
-            this.callEvent("effectChange", {
-                effect: "gsChorus",
-                parameter,
-                value: chr[parameter]
-            });
-        }
-        // The macro is reported last
-        this.callEvent("effectChange", {
-            effect: "gsChorus",
-            parameter: "macro",
-            value: macro
-        });
-    }
-    /**
-     * @internal
-     */
-    protected setDelayMacro(macro: number) {
-        if (this.systemParameters.gsDelayLock) return;
-        if (macro > 9) {
-            // Invalid macros are ignored
-            // Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-            SpessaLog.warn(`Invalid delay macro: ${macro}`);
-            return;
-        }
-        // SC-8850 manual page 85
-        const dly = this.gsDelayProcessor;
-        dly.level = 64;
-        dly.preLowpass = 0;
-        dly.sendLevelToReverb = 0;
-        dly.levelRight = dly.levelLeft = 0;
-        dly.levelCenter = 127;
-        switch (macro) {
-            /**
-             * DELAY MACRO is a macro parameter that allows global setting of delay parameters. When you select the delay type with DELAY MACRO, each delay parameter will be set to their most
-             * suitable value.
-             *
-             * Delay1, Delay2, Delay3
-             * These are conventional delays. 1, 2 and 3 have progressively longer delay times.
-             * Delay4
-             * This is a delay with a rather short delay time.
-             * Pan Delay1. Pan Delay2. Pan Delay3
-             * The delay sound moves between left and right. This is effective when listening in
-             * stereo. 1, 2 and 3 have progressively longer delay times.
-             * Pan Delay4
-             * This is a rather short delay with the delayed sound moving between left and
-             * right.
-             * It is effective when listening in stereo.
-             * Dly To Rev
-             * Reverb is added to the delay sound, which moves between left and right.
-             * It is effective when listening in stereo.
-             * PanRepeat
-             * The delay sound moves between left and right,
-             * but the pan positioning is different from the effects listed above.
-             * It is effective when listening in stereo.
-             */
-            case 0: {
-                // Delay1
-                dly.timeCenter = 97;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 80;
-                break;
-            }
-
-            case 1: {
-                // Delay2
-                dly.timeCenter = 106;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 80;
-                break;
-            }
-
-            case 2: {
-                // Delay3
-                dly.timeCenter = 115;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 72;
-                break;
-            }
-
-            case 3: {
-                // Delay4
-                dly.timeCenter = 83;
-                dly.timeRatioRight = dly.timeRatioLeft = 1;
-                dly.feedback = 72;
-                break;
-            }
-
-            case 4: {
-                // PanDelay1
-                dly.timeCenter = 105;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 125;
-                dly.levelRight = 60;
-                dly.feedback = 74;
-                break;
-            }
-
-            case 5: {
-                // PanDelay2
-                dly.timeCenter = 109;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 125;
-                dly.levelRight = 60;
-                dly.feedback = 71;
-                break;
-            }
-
-            case 6: {
-                // PanDelay3
-                dly.timeCenter = 115;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 120;
-                dly.levelRight = 64;
-                dly.feedback = 73;
-                break;
-            }
-
-            case 7: {
-                // PanDelay4
-                dly.timeCenter = 93;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 120;
-                dly.levelRight = 64;
-                dly.feedback = 72;
-                break;
-            }
-
-            case 8: {
-                // DelayToReverb
-                dly.timeCenter = 109;
-                dly.timeRatioLeft = 12;
-                dly.timeRatioRight = 24;
-                dly.levelCenter = 0;
-                dly.levelLeft = 114;
-                dly.levelRight = 60;
-                dly.feedback = 61;
-                dly.sendLevelToReverb = 36;
-                break;
-            }
-
-            case 9: {
-                // PanRepeat
-                dly.timeCenter = 110;
-                dly.timeRatioLeft = 21;
-                dly.timeRatioRight = 32;
-                dly.levelCenter = 97;
-                dly.levelLeft = 127;
-                dly.levelRight = 67;
-                dly.feedback = 40;
-                break;
-            }
-        }
-        for (const parameter of GS_DELAY_MACRO_PARAMETERS) {
-            this.callEvent("effectChange", {
-                effect: "gsDelay",
-                parameter,
-                value: dly[parameter]
-            });
-        }
-        // The macro is reported last, after its parameters
-        this.callEvent("effectChange", {
-            effect: "gsDelay",
-            parameter: "macro",
-            value: macro
-        });
-    }
-
-    /**
-     * @internal
-     */
-    protected getCachedVoice(
-        patch: MIDIPatch,
-        midiNote: number,
-        velocity: number
-    ): CachedVoiceList | undefined {
-        return this.cachedVoices.get(
-            this.getCachedVoiceIndex(patch, midiNote, velocity)
-        );
-    }
-
-    /**
-     * @internal
-     */
-    protected setCachedVoice(
-        patch: MIDIPatch,
-        midiNote: number,
-        velocity: number,
-        voices: CachedVoiceList
-    ) {
-        this.cachedVoices.set(
-            this.getCachedVoiceIndex(patch, midiNote, velocity),
-            voices
-        );
-    }
-
-    /**
      * Allocates new voices.
      * @param count
      * @internal
@@ -2509,16 +1998,14 @@ export class SpessaSynthProcessor {
             this.midiChannels.length
         );
         this.midiChannels.push(channel);
+        this.receiversDirty = true;
         // Channel is added first, then reset
         if (sendEvent) this.callEvent("channelAdded", undefined);
         // New channels need the default controllers, otherwise they are silent (CC7 = 0)
         channel.reset(false);
     }
 
-    private processMessageInternal(
-        message: SysExAcceptedArray,
-        channelOffset: number
-    ) {
+    private processMessageInternal(message: SysExAcceptedArray, port: number) {
         const byte = message[0] as MIDIMessageType;
         // Port select (Falcosoft MIDI Player), F0 F5 pp F7 with a 1-based port
         // https://www.vogons.org/viewtopic.php?p=1404746#p1404746
@@ -2532,21 +2019,15 @@ export class SpessaSynthProcessor {
                 return;
             }
             // 00 is treated as the first port
-            this.portSelectChannelOffset = Math.max(0, pp - 1) * 16;
-            const needed = this.portSelectChannelOffset + 16;
-            if (this.midiChannels.length < needed) {
-                SpessaLog.info(
-                    `%cPort select, channel offset %c${this.portSelectChannelOffset}%c. Creating a new port!`,
-                    ConsoleColors.info,
-                    ConsoleColors.value,
-                    ConsoleColors.info
-                );
-                while (this.midiChannels.length < needed)
-                    this.createMIDIChannel();
-            }
+            this.portSelect = Math.max(0, pp - 1);
+            this.createLivePort(this.portSelect);
             return;
         }
-        channelOffset += this.portSelectChannelOffset;
+        // The port select replaces the port of every live message
+        if (this.portSelect >= 0) port = this.portSelect;
+        // Only channel messages and SysEx create the port's channels, a clock or stray data byte on a high port must not.
+        // Any SysEx creates them, so a part setup sent before the port's first note reaches its part
+        if (byte >= 0x80 && byte <= 0xf0) this.createLivePort(port);
         let status: MIDIMessageType;
         let channel = 0;
         if (byte >= 0x80 && byte < 0xf0) {
@@ -2557,7 +2038,9 @@ export class SpessaSynthProcessor {
             status = byte;
         }
 
-        channel += channelOffset;
+        // A port without channels (-1) receives no channel messages
+        if (port < 0 && status < MIDIMessageTypes.systemExclusive) return;
+        channel += port * 16;
         // Process the event
         switch (status) {
             case MIDIMessageTypes.noteOn: {
@@ -2606,10 +2089,9 @@ export class SpessaSynthProcessor {
             }
 
             case MIDIMessageTypes.systemExclusive: {
-                this.systemExclusive(
-                    new IndexedByteArray(message.slice(1)),
-                    channelOffset
-                );
+                this.systemExclusive(new IndexedByteArray(message.slice(1)), {
+                    port
+                });
                 break;
             }
 
@@ -2625,36 +2107,19 @@ export class SpessaSynthProcessor {
     }
 
     /**
-     * Assigns priorities to the voices.
-     * Gets the priority of a voice based on its channel and state.
-     * Higher priority means the voice is more important and should be kept longer.
+     * Creates the channels of a live input port the synthesizer doesn't have yet.
+     * @param port The port, -1 has no channels.
      */
-    private assignVoicePriorities() {
-        if (this.lastPriorityAssignmentTime === this.currentTime) return;
+    private createLivePort(port: number) {
+        const needed = (port + 1) * 16;
+        if (this.midiChannels.length >= needed) return;
         SpessaLog.info(
-            "%cPolyphony exceeded, stealing voices",
-            ConsoleColors.warn
+            `%cLive input on port %c${port}%c. Creating its channels!`,
+            ConsoleColors.info,
+            ConsoleColors.value,
+            ConsoleColors.info
         );
-        this.lastPriorityAssignmentTime = this.currentTime;
-        const cap = this.systemParameters.voiceCap;
-        for (let i = 0; i < cap; i++) {
-            const voice = this.voices[i];
-            voice.priority = 0;
-            if (this.midiChannels[voice.channel].drumChannel) {
-                // Important
-                voice.priority += 5;
-            }
-            if (voice.isInRelease) {
-                // Not important
-                voice.priority -= 5;
-            }
-            // Less velocity = less important
-            voice.priority += voice.velocity / 25; // Map to 0-5
-            // The newer, more important
-            // Decay 2 (SFe) and sustain count the same, so a sustaining voice ranks as it always did
-            voice.priority -= Math.min(4, voice.volEnv.state);
-            voice.priority -= voice.volEnv.attenuationCb / 200;
-        }
+        while (this.midiChannels.length < needed) this.createMIDIChannel();
     }
 
     private updatePresetList(resetSynth: boolean) {
@@ -2663,55 +2128,38 @@ export class SpessaSynthProcessor {
         this.callEvent("presetListChange", mainFont);
         this.getDefaultPresets();
         for (const c of this.midiChannels) {
-            const lock = c.systemParameters.presetLock;
-            // A locked channel keeps its preset and the system it was locked in.
-            // A program change would look up the MIDI patch in the current system,
-            // Which can turn a locked drum kit melodic
-            if (lock && c.preset) {
-                const preset = this.soundBankManager.getPreset(
-                    c.preset,
-                    c.lockedSystem
-                );
-                if (preset) {
-                    c.preset = preset;
-                    // The other channels send it from their program change below.
-                    // The new bank can give a locked channel another preset, so the host hears about it too
-                    if (resetSynth)
-                        this.callEvent("programChange", {
-                            channel: c.channel,
-                            bankLSB: preset.bankLSB,
-                            bankMSB: preset.bankMSB,
-                            program: preset.program,
-                            name: preset.name,
-                            isGMGSDrum: preset.isGMGSDrum,
-                            isDrum: preset.isDrum
-                        });
-                    continue;
-                }
-                // The lookup only fails when no bank has any preset, and then the code below finds none either
-            }
             if (!resetSynth) {
                 // Only point the channel at the new preset object.
                 // No program change, so controllers, drum parameters and playing voices stay as they are
-                const preset = this.soundBankManager.getPreset(
-                    c.patch,
-                    c.channelSystem
+                const preset = this.soundBankManager.getPlayedPreset(
+                    c.lookupPatch,
+                    c.channelSystem,
+                    isDefaultDrumPart(c.channel)
                 );
                 if (preset) c.preset = preset;
                 continue;
             }
-            // Unlock and set
+            if (!c.systemParameters.presetLock) {
+                c.programChange(c.patch.program);
+                continue;
+            }
+            // A locked channel keeps its patch and the system it was locked in, also while there is no sound bank.
+            // A program change would look up the MIDI patch in the current system,
+            // Which can turn a locked drum kit melodic.
+            // It gets unlocked for a moment, because the new preset can turn it into a drum channel or back
+            const { lockedSystem } = c;
             c.setSystemParameter("presetLock", false);
-            c.programChange(c.patch.program);
-            // Restore
-            c.setSystemParameter("presetLock", lock);
+            selectPreset.call(c, lockedSystem);
+            c.setSystemParameter("presetLock", true);
+            c.lockedSystem = lockedSystem;
+            c.updateInternalParams();
         }
         if (resetSynth) this.reset();
     }
 
     private getDefaultPresets() {
         // Override this to XG, to set the default preset to NOT be XG drums!
-        this.defaultPreset = this.soundBankManager.getPreset(
+        this.defaultPreset = this.soundBankManager.getPlayedPreset(
             {
                 bankLSB: 0,
                 bankMSB: 0,
@@ -2720,7 +2168,7 @@ export class SpessaSynthProcessor {
             },
             "xg"
         );
-        this.drumPreset = this.soundBankManager.getPreset(
+        this.drumPreset = this.soundBankManager.getPlayedPreset(
             {
                 bankLSB: 0,
                 bankMSB: 0,

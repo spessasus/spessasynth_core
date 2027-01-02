@@ -35,10 +35,10 @@ export class XGThru extends XGEffect {
     }
 
     public clear() {
-        /* Nothing to clear */
+        // Nothing to clear
     }
 
     protected update() {
-        /* No parameters */
+        // No parameters
     }
 }

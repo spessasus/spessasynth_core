@@ -1,6 +1,7 @@
 import { IndexedByteArray } from "../../../utils/indexed_array";
 import { readSamples } from "./samples";
-import type { SF2InfoFourCC, SoundBankLoadOptions } from "../../types";
+import type { SF2InfoFourCC } from "../../../utils/types";
+import type { SoundBankLoadOptions } from "../../types";
 import { readLittleEndianIndexed } from "../../../utils/byte_functions/little_endian";
 import { readGenerators } from "./generators";
 import { applyPresetZones } from "./preset_zones";
@@ -23,6 +24,7 @@ import { MOD_BYTE_SIZE, type Modulator } from "../../basic_soundbank/modulator";
 import { fromSF2DefaultModulators, upgradeSF2Bank } from "../sf2_compatibility";
 import { parseDateString, parseSFeDate } from "../../../utils/date";
 import { readInfoText } from "../../../utils/byte_functions/utf8";
+import { decodeName } from "../element_names";
 import * as AudioFiles from "../../../utils/audio_files/audio_files";
 
 /**
@@ -401,12 +403,12 @@ export class SoundFont2 extends BasicSoundBank {
                 [xChunks.shdr, shdrChunk, true]
             ];
             if (
-                !pairs.every(
+                pairs.some(
                     ([x, p, sameSize]) =>
-                        x?.header === p.header &&
+                        x?.header !== p.header ||
                         // The data is shorter than the size if the file is cut off
-                        (!sameSize ||
-                            (x.size === p.size && x.data.length === x.size))
+                        (sameSize &&
+                            (x.size !== p.size || x.data.length !== x.size))
                 )
             ) {
                 // Its samples could point at the wrong data (SFe 4.0, section 5.5)
@@ -433,8 +435,7 @@ export class SoundFont2 extends BasicSoundBank {
             isSFe,
             xChunks.shdr
         );
-        // Trim names
-        for (const s of samples) s.name = s.name.trim();
+        for (const s of samples) s.name = decodeName(s.name, isSFe).trim();
         this.addElements(this.samples, samples);
 
         // Read modulators and generators
@@ -468,8 +469,7 @@ export class SoundFont2 extends BasicSoundBank {
             // Remove EOI
             instruments.pop();
         }
-        // Trim names
-        for (const i of instruments) i.name = i.name.trim();
+        for (const i of instruments) i.name = decodeName(i.name, isSFe).trim();
         this.addElements(this.instruments, instruments);
 
         const ibagIndexes = readZoneIndexes(ibagChunk);
@@ -527,8 +527,7 @@ export class SoundFont2 extends BasicSoundBank {
             presets.pop();
         }
 
-        // Trim names
-        for (const p of presets) p.name = p.name.trim();
+        for (const p of presets) p.name = decodeName(p.name, isSFe).trim();
         this.addElements(this.presets, presets);
 
         const pbagIndexes = readZoneIndexes(pbagChunk);

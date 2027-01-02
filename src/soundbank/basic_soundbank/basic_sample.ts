@@ -220,7 +220,7 @@ export class BasicSample {
      * > **Warning**
      * >
      * > For an SFe file, data that wasn't read from a file has to be a WAV file in a format that SFe 4.0 (section 6.3)
-     * > lists, or an Ogg Vorbis stream. `writeSFe` writes the data as it is and doesn't check this.
+     * > lists, or an Ogg Vorbis or FLAC stream. `writeSFe` writes the data as it is and doesn't check this.
      *
      * @param file The file, see {@link SampleRawData}. Core reads what it holds only once,
      * so it must not change after this. Give new data in a new array.
@@ -307,15 +307,17 @@ export class BasicSample {
             throw new Error("ROM samples are not supported.");
         }
         this.sampleType = type;
-        if (!this.isLinked) {
-            // Unlink the other sample
-            if (this.linkedSample) {
-                this.linkedSample.linkedSample = undefined;
-                this.linkedSample.sampleType = type;
-            }
-
-            this.linkedSample = undefined;
+        if (this.isLinked) {
+            return;
         }
+
+        // Unlink the other sample
+        if (this.linkedSample) {
+            this.linkedSample.linkedSample = undefined;
+            this.linkedSample.sampleType = type;
+        }
+
+        this.linkedSample = undefined;
     }
 
     // noinspection JSUnusedGlobalSymbols

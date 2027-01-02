@@ -7,7 +7,7 @@ import {
     MATRIX_CHANNEL_ROW,
     MATRIX_DESTINATION_COUNT
 } from "./controller_matrix";
-import { MatrixDestinations } from "./enums";
+import { MatrixDestinations } from "../../../midi/enums";
 import { GS_SENDS_GAIN } from "../synth_constants";
 
 const TWO_PI = Math.PI * 2;
@@ -112,6 +112,9 @@ export function renderVoice(
         voice.pitchOffset + // Voice pitch offset
         modulated[GeneratorTypes.fineTune] + // Soundfont fine tune
         this.octaveTuning[targetKey] + // MTS octave tuning
+        this.pitchOffsetCents[
+            Math.min(127, Math.max(0, targetKey + this.pitchOffsetKeyShift))
+        ] + // GS pitch offset fine
         this.currentTuning; // Channel tuning
     let semitones = modulated[GeneratorTypes.coarseTune]; // Soundfont coarse tuning
 
@@ -145,8 +148,7 @@ export function renderVoice(
     }
 
     // Calculate tuning by key using soundfont's scale tuning
-    cents +=
-        (targetKey - voice.rootKey) * modulated[GeneratorTypes.scaleTuning];
+    cents += (targetKey - voice.rootKey) * voice.scaleTuning;
 
     // Low pass excursion with LFO and mod envelope
     let lowpassExcursion = 0;
@@ -182,7 +184,7 @@ export function renderVoice(
         if (amp !== 0) {
             if (isXGMatrix) {
                 // XG works in decibels: -100 % is -96 dB, +100 % is +6 dB
-                volumeExcursionCentibels -= amp < 0 ? amp * 960 : amp * 60;
+                volumeExcursionCentibels -= amp * (amp < 0 ? 960 : 60);
             } else {
                 // GS works on the amplitude: -100 % is silence, +100 % twice the level
                 voiceGain *= Math.max(0, 1 + amp);
@@ -410,6 +412,7 @@ export function renderVoice(
 
     // Note, we do not use &&= as it short-circuits!
     // And we don't do = either as wavetable might've marked it as inactive (end of sample)
+    // eslint-disable-next-line unicorn/logical-assignment-operators -- Kept explicit on purpose, see above
     voice.isActive = voice.isActive && envActive;
 
     // Pan

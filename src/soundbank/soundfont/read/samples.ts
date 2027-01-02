@@ -217,6 +217,9 @@ function readSample(
     // https://www.fluidsynth.org/wiki/SoundFont3Format
     // SFe ignores the flag, it's always "compressed" (containerized)
     const compressed = !sfe && !isFloat && (flags & SF3_BIT_FLAG) > 0;
+    // The sample is in the ROM of a sound card. Its addresses may be inside smpl, but they mean the ROM,
+    // So it becomes an ordinary sample of zeros (SFe 4.0, section 9.2). A compressed sample is always in the file
+    const isROM = !sfe && !compressed && (flags & ROM_BIT_FLAG) > 0;
     // SF3 and SFe loop points are already relative to the sample start
     if (!sfe && !compressed) {
         // A point before the sample start becomes 0,
@@ -233,8 +236,7 @@ function readSample(
         samplePitch,
         samplePitchCorrection,
         sampleLink,
-        // Remove the compression flag. SFe ignores the ROM flag too, SF2 keeps it for other players
-        (flags & ~(SF3_BIT_FLAG | (sfe ? ROM_BIT_FLAG : 0))) as SampleType,
+        (flags & ~(SF3_BIT_FLAG | ROM_BIT_FLAG)) as SampleType,
         sampleLoopStartIndex,
         sampleLoopEndIndex
     );
@@ -244,7 +246,12 @@ function readSample(
     }
     // SFe and SF3 store whole files with their offsets in bytes, the others store sample points
     let data: Int16Array | Uint8Array | Float32Array;
-    if (isFloat || sfe || compressed) {
+    if (isROM) {
+        SpessaLog.warn(
+            `Sample ${sampleName} plays as silence: It is in the ROM of a sound card.`
+        );
+        data = new Int16Array(0);
+    } else if (isFloat || sfe || compressed) {
         data = smplData.subarray(sampleStartIndex, sampleEndIndex);
     } else {
         const { buffer, byteOffset, length } = smplData;
@@ -253,24 +260,23 @@ function readSample(
             byteOffset,
             Math.floor(length / 2)
         ).subarray(sampleStartIndex, sampleEndIndex);
-        // Points past the end of the smpl chunk are 0, and the sample keeps its length (SFe 4.0, sections 9.2 and 9.3).
-        // ROM samples point into the ROM, so they stay as they are.
-        // The zeros are added here because 16-bit points are always as long as the sample. So loading without
-        // Sample data allocates them too, each such sample its own, and a failed allocation leaves a sample of length 0,
-        // Not of its full length. That is kept, since only a broken file has points past smpl and no known bank does
-        const fullLength = Math.max(0, sampleEndIndex - sampleStartIndex);
-        if (data.length < fullLength && (flags & ROM_BIT_FLAG) === 0) {
-            try {
-                const padded = new Int16Array(fullLength);
-                padded.set(data);
-                data = padded;
-            } catch {
-                // A broken end can ask for more memory than there is. Only this sample is lost then, not the bank
-                SpessaLog.warn(
-                    `Sample ${sampleName} plays as silence: its ${fullLength} points don't fit in memory.`
-                );
-                data = new Int16Array(0);
-            }
+    }
+    // Points past the end of the smpl chunk are 0, and the sample keeps its length (SFe 4.0, sections 9.2 and 9.3).
+    // The zeros are added here because 16-bit points are always as long as the sample. So loading without
+    // Sample data allocates them too, each such sample its own, and a failed allocation leaves a sample of length 0,
+    // Not of its full length. That is kept, since only a broken file has that many and no known bank does
+    const fullLength = Math.max(0, sampleEndIndex - sampleStartIndex);
+    if (data instanceof Int16Array && data.length < fullLength) {
+        try {
+            const padded = new Int16Array(fullLength);
+            padded.set(data);
+            data = padded;
+        } catch {
+            // A broken end can ask for more memory than there is. Only this sample is lost then, not the bank
+            SpessaLog.warn(
+                `Sample ${sampleName} plays as silence: its ${fullLength} points don't fit in memory.`
+            );
+            data = new Int16Array(0);
         }
     }
     // A container that doesn't lie within the smpl chunk plays as silence (SFe 4.0, section 6.3).

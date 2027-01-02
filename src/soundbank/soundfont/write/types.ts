@@ -51,28 +51,6 @@ export interface SampleAddress {
 }
 
 /**
- * Write indexes for tracking writing a SoundFont file.
- */
-export interface SoundFontWriteIndexes {
-    /**
-     * Generator start index.
-     */
-    gen: number;
-    /**
-     * Modulator start index.
-     */
-    mod: number;
-    /**
-     * Zone start index.
-     */
-    bag: number;
-    /**
-     * Preset/instrument start index.
-     */
-    hdr: number;
-}
-
-/**
  * The format a SoundFont writer writes. SFe is the bank model itself, SF2 follows the rules in sf2_compatibility.ts.
  * SF3 is SF2 with compressed samples.
  * @internal

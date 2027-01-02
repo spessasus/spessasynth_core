@@ -758,7 +758,7 @@ abstract class XGReverbEffect extends XGEffect {
 }
 
 /**
- * HALL 1 (`01 00`).
+ * HALL 1 (`01 00`), also HALL M (`01 06`), its GM2 alias.
  * @internal
  */
 export class XGHall1 extends XGReverbEffect {
@@ -793,25 +793,6 @@ export class XGHall2 extends XGReverbEffect {
         super(sampleRate, memory, block, HALL, HALL_EARLY, {
             tone: LOW_BOOST_100_HZ
         });
-        this.reset();
-    }
-}
-
-/**
- * HALL M (`01 06`). The GM2 alias of HALL 1.
- * @internal
- */
-export class XGHallM extends XGReverbEffect {
-    protected readonly defaults = [
-        18, 10, 8, 13, 49, 0, 0, 0, 0, 40, 0, 4, 50, 8, 64, 0
-    ] as const;
-
-    public constructor(
-        sampleRate: number,
-        memory: DelayMemory,
-        block: XGBlock
-    ) {
-        super(sampleRate, memory, block, HALL, HALL_EARLY);
         this.reset();
     }
 }

@@ -15,11 +15,10 @@ import { getSF2LossesInternal } from "../soundfont/sf2_compatibility";
 import { BasicSample, EmptySample } from "./basic_sample";
 import { BasicInstrument } from "./basic_instrument";
 import { BasicPreset } from "./basic_preset";
-import { BankSelectHacks } from "../../utils/midi_hacks";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 
+import type { MIDISystem, PresetsWithKeyCombinations } from "../../midi/types";
 import type {
-    MIDISystem,
-    PresetsWithKeyCombinations,
     SF2VersionTag,
     SFeWriteOptions,
     SoundBankCloneOptions,
@@ -28,11 +27,8 @@ import type {
     SoundFont2WriteOptions
 } from "../types";
 import { GeneratorTypes } from "./generator_types";
-import {
-    type MIDIPatch,
-    type MIDIPatchFull,
-    MIDIPatchTools
-} from "./midi_patch";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi/midi_patch";
+import * as MIDIPatchTools from "../../midi/midi_patch_tools";
 import {
     DEFAULT_DLS_OPTIONS,
     DownloadableSounds
@@ -47,7 +43,7 @@ import * as AudioFiles from "../../utils/audio_files/audio_files";
  *
  * **Specifications:**
  *
- * - [SoundFont2 Specification](http://www.synthfont.com/sfspec24.pdf)
+ * - [SoundFont2 Specification](https://www.synthfont.com/sfspec24.pdf)
  * - [SoundFont3 Description](https://www.fluidsynth.org/wiki/SoundFont3Format)
  * - [DLS Level 2 Specification](https://midi.org/dls)
  * - [SpessaSynth SFe](../../../docs/extra/sfe-format.md)
@@ -124,12 +120,13 @@ export class BasicSoundBank {
         defaultModulators = true
     ) {
         this.bankType = type;
-        if (defaultModulators) {
-            // The default modulators get their own copies of the curves, like any other curves of the bank
-            const defaults = copyDefaultModulators();
-            this.customCurves.push(...defaults.curves);
-            this.defaultModulators = defaults.modulators;
+        if (!defaultModulators) {
+            return;
         }
+        // The default modulators get their own copies of the curves, like any other curves of the bank
+        const defaults = copyDefaultModulators();
+        this.customCurves.push(...defaults.curves);
+        this.defaultModulators = defaults.modulators;
     }
 
     /**
@@ -226,8 +223,8 @@ export class BasicSoundBank {
         for (const bank of soundBanks.slice(1)) {
             for (const newPreset of bank.presets) {
                 if (
-                    !presets.some((existingPreset) =>
-                        newPreset.matches(existingPreset)
+                    presets.every(
+                        (existingPreset) => !newPreset.matches(existingPreset)
                     )
                 ) {
                     presets.push(newPreset);
@@ -237,7 +234,7 @@ export class BasicSoundBank {
 
         const b = new BasicSoundBank(mainSf.type, false);
         // The first bank's curves, except the ones only its default modulators use
-        b.addCustomCurveList(
+        b.addCustomCurves(
             mainSf.customCurves.filter(
                 (c) =>
                     c.useCount === 0 ||
@@ -249,7 +246,7 @@ export class BasicSoundBank {
         // The defaults come from the first bank, with copies of their curves:
         // The merged bank links its own default modulators, which must not count as uses in the first bank
         const defaults = copyWithOwnCurves(mainSf.defaultModulators);
-        b.addCustomCurveList(defaults.curves);
+        b.addCustomCurves(defaults.curves);
         b.defaultModulators = defaults.modulators;
         b.flush();
         return b;
@@ -270,8 +267,10 @@ export class BasicSoundBank {
             reuseByName: false,
             reuseChildren: "none"
         });
-        // Curves first, so they keep their order (unused ones too)
+        // Everything keeps its order, and what nothing uses is copied too
         for (const c of bank.customCurves) cloner.cloneCustomCurve(c);
+        for (const s of bank.samples) cloner.cloneSample(s);
+        for (const i of bank.instruments) cloner.cloneInstrument(i);
         for (const p of bank.presets) cloner.clonePreset(p);
         copied.soundBankInfo = { ...bank.soundBankInfo };
         const defaults = bank.defaultModulators.map((m) =>
@@ -300,27 +299,27 @@ export class BasicSoundBank {
         sample.pitchCorrection = 20;
         sample.loopEnd = 128;
         sample.setAudioData(sampleData, 44_100);
-        font.addSamples(sample);
+        font.addSamples([sample]);
 
         const inst = new BasicInstrument();
         inst.name = "Saw Wave";
-        inst.globalZone.addGenerators(
+        inst.globalZone.addGenerators([
             new Generator(GeneratorTypes.initialAttenuation, 150),
             new Generator(GeneratorTypes.releaseVolEnv, -1000),
             new Generator(GeneratorTypes.sampleModes, 1)
-        );
+        ]);
 
         inst.createZone(sample);
         const zone2 = inst.createZone(sample);
         zone2.setGenerator(GeneratorTypes.fineTune, -9);
 
-        font.addInstruments(inst);
+        font.addInstruments([inst]);
 
         const preset = new BasicPreset(font);
         preset.name = "Saw Wave";
         preset.createZone(inst);
 
-        font.addPresets(preset);
+        font.addPresets([preset]);
 
         font.soundBankInfo.name = "SpessaSynth Sample Sound Bank";
         font.flush();
@@ -347,7 +346,7 @@ export class BasicSoundBank {
             (c) => !oldCurves.has(c) || c.useCount > 0
         );
         const defaults = copyDefaultModulators();
-        this.addCustomCurveList(defaults.curves);
+        this.addCustomCurves(defaults.curves);
         this.defaultModulators = defaults.modulators;
     }
 
@@ -388,28 +387,14 @@ export class BasicSoundBank {
                 collectCurves(zone.modulators, curveList);
             }
         }
-        this.addCustomCurveList([...curveList]);
+        this.addCustomCurves([...curveList]);
     }
 
     /**
      * Adds {@link CustomCurve}s to this sound bank. Curves already in the bank are skipped.
-     *
-     * > **Tip**
-     * >
-     * > Use {@link addCustomCurveList} for long lists. Spreading hundreds of thousands of curves
-     * > into this call exceeds the call stack and crashes!
-     *
      * @param curves The curves to add.
      */
-    public addCustomCurves(...curves: CustomCurve[]) {
-        this.addCustomCurveList(curves);
-    }
-
-    /**
-     * Adds a list of {@link CustomCurve}s to this sound bank. Curves already in the bank are skipped.
-     * @param curves The curves to add.
-     */
-    public addCustomCurveList(curves: readonly CustomCurve[]) {
+    public addCustomCurves(curves: readonly CustomCurve[]) {
         if (curves.length < 64) {
             for (const curve of curves) {
                 if (!this.customCurves.includes(curve)) {
@@ -420,10 +405,9 @@ export class BasicSoundBank {
         }
         const present = new Set(this.customCurves);
         for (const curve of curves) {
-            if (!present.has(curve)) {
-                present.add(curve);
-                this.customCurves.push(curve);
-            }
+            if (present.has(curve)) continue;
+            present.add(curve);
+            this.customCurves.push(curve);
         }
     }
 
@@ -588,67 +572,25 @@ export class BasicSoundBank {
 
     /**
      * Adds {@link BasicPreset}s to this sound bank.
-     *
-     * > **Tip**
-     * >
-     * > Use {@link addPresetList} for long lists. Spreading hundreds of thousands of presets
-     * > into this call exceeds the call stack and crashes!
-     *
      * @param presets The presets to add.
      */
-    public addPresets(...presets: BasicPreset[]) {
-        this.addPresetList(presets);
-    }
-
-    /**
-     * Adds a list of {@link BasicPreset}s to this sound bank.
-     * @param presets The presets to add.
-     */
-    public addPresetList(presets: readonly BasicPreset[]) {
+    public addPresets(presets: readonly BasicPreset[]) {
         this.addElements(this.presets, presets);
     }
 
     /**
      * Adds {@link BasicInstrument}s to this sound bank.
-     *
-     * > **Tip**
-     * >
-     * > Use {@link addInstrumentList} for long lists. Spreading hundreds of thousands of instruments
-     * > into this call exceeds the call stack and crashes!
-     *
      * @param instruments The instruments to add.
      */
-    public addInstruments(...instruments: BasicInstrument[]) {
-        this.addInstrumentList(instruments);
-    }
-
-    /**
-     * Adds a list of {@link BasicInstrument}s to this sound bank.
-     * @param instruments The instruments to add.
-     */
-    public addInstrumentList(instruments: readonly BasicInstrument[]) {
+    public addInstruments(instruments: readonly BasicInstrument[]) {
         this.addElements(this.instruments, instruments);
     }
 
     /**
      * Adds {@link BasicSample}s to this sound bank.
-     *
-     * > **Tip**
-     * >
-     * > Use {@link addSampleList} for long lists. Spreading hundreds of thousands of samples
-     * > into this call exceeds the call stack and crashes!
-     *
      * @param samples The samples to add.
      */
-    public addSamples(...samples: BasicSample[]) {
-        this.addSampleList(samples);
-    }
-
-    /**
-     * Adds a list of {@link BasicSample}s to this sound bank.
-     * @param samples The samples to add.
-     */
-    public addSampleList(samples: readonly BasicSample[]) {
+    public addSamples(samples: readonly BasicSample[]) {
         this.addElements(this.samples, samples);
     }
 
@@ -774,26 +716,28 @@ export class BasicSoundBank {
                         break;
                     }
                 }
-                if (!isIZoneUsed) {
+                if (isIZoneUsed) {
+                    continue;
+                }
+
+                SpessaLog.info(
+                    `%c${iZone.sample.name}%c removed from %c${instrument.name}%c.`,
+                    ConsoleColors.recognized,
+                    ConsoleColors.info,
+                    ConsoleColors.recognized,
+                    ConsoleColors.info
+                );
+                if (instrument.deleteZone(iZoneIndex)) {
+                    trimmedIZones++;
+                    iZoneIndex--;
                     SpessaLog.info(
-                        `%c${iZone.sample.name}%c removed from %c${instrument.name}%c.`,
-                        ConsoleColors.recognized,
-                        ConsoleColors.info,
+                        `%c${iZone.sample.name}%c deleted`,
                         ConsoleColors.recognized,
                         ConsoleColors.info
                     );
-                    if (instrument.deleteZone(iZoneIndex)) {
-                        trimmedIZones++;
-                        iZoneIndex--;
-                        SpessaLog.info(
-                            `%c${iZone.sample.name}%c deleted`,
-                            ConsoleColors.recognized,
-                            ConsoleColors.info
-                        );
-                    }
-                    if (iZone.sample.useCount < 1) {
-                        this.deleteSample(iZone.sample);
-                    }
+                }
+                if (iZone.sample.useCount < 1) {
+                    this.deleteSample(iZone.sample);
                 }
             }
             return trimmedIZones;
@@ -870,14 +814,16 @@ export class BasicSoundBank {
                             break;
                         }
                     }
-                    if (!isZoneUsed) {
-                        trimmedZones++;
-                        p.deleteZone(zoneIndex);
-                        if (zone.instrument.useCount < 1) {
-                            this.deleteInstrument(zone.instrument);
-                        }
-                        zoneIndex--;
+                    if (isZoneUsed) {
+                        continue;
                     }
+
+                    trimmedZones++;
+                    p.deleteZone(zoneIndex);
+                    if (zone.instrument.useCount < 1) {
+                        this.deleteInstrument(zone.instrument);
+                    }
+                    zoneIndex--;
                 }
                 SpessaLog.info(
                     `%cTrimmed off %c${trimmedZones}%c preset zones from %c${p.name}`,
@@ -975,10 +921,21 @@ export class BasicSoundBank {
      * This uses the {@link MIDIPatchTools.selectPatch} algorithm for selecting the optimal preset.
      * @param patch The patch to select.
      * @param system The MIDI system to select for. If you're unsure, pick `gs`.
+     * @param channel10 If the request comes from channel 10 (of any group of 16 channels),
+     * see {@link MIDIPatchTools.selectPatch}.
      * @returns The selected preset.
      */
-    public getPreset(patch: MIDIPatch, system: MIDISystem): BasicPreset {
-        return MIDIPatchTools.selectPatch(this.presets, patch, system);
+    public getPreset(
+        patch: MIDIPatch,
+        system: MIDISystem,
+        channel10 = false
+    ): BasicPreset {
+        return MIDIPatchTools.selectPatch(
+            this.presets,
+            patch,
+            system,
+            channel10
+        );
     }
 
     /**
@@ -1021,19 +978,21 @@ export class BasicSoundBank {
             31, 32, 33, 40, 41, 48, 56, 57, 58, 64, 65, 66, 126, 127
         ]);
         for (const preset of this.presets) {
-            if (BankSelectHacks.isXGDrum(preset.bankMSB)) {
-                this._isXGBank = true;
-                if (!allowedPrograms.has(preset.program)) {
-                    // Not valid!
-                    this._isXGBank = false;
-                    SpessaLog.info(
-                        `%cThis bank is not valid XG. Preset %c${preset.toString()}%c is not a valid XG drum. XG mode will use presets on bank 128.`,
-                        ConsoleColors.info,
-                        ConsoleColors.value,
-                        ConsoleColors.info
-                    );
-                    break;
-                }
+            if (!BankSelectHacks.isXGDrum(preset.bankMSB)) {
+                continue;
+            }
+
+            this._isXGBank = true;
+            if (!allowedPrograms.has(preset.program)) {
+                // Not valid!
+                this._isXGBank = false;
+                SpessaLog.info(
+                    `%cThis bank is not valid XG. Preset %c${preset.toString()}%c is not a valid XG drum. XG mode will use presets on bank 128.`,
+                    ConsoleColors.info,
+                    ConsoleColors.value,
+                    ConsoleColors.info
+                );
+                break;
             }
         }
     }

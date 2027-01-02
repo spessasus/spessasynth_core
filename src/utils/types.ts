@@ -1,3 +1,5 @@
+import type { WAVFourCC } from "./riff_chunk";
+
 /**
  * The formats {@link AudioFiles.writeWAV} can write.
  * - `u8` - unsigned 8-bit integers
@@ -23,14 +25,15 @@ export type WaveFormat = WaveWriteFormat | "s32le" | "f64le" | "alaw";
  * How the raw data of a sample stores its audio, as {@link AudioFiles.getFormat} reads it from the headers.
  * - one of {@link WaveFormat} - 16-bit points (`s16le`) or a mono WAV file in that format
  * - `vorbis` - a mono Ogg Vorbis stream
- * - `other` - data that core can't play, such as a stereo or damaged file, ADPCM or FLAC. It plays as silence.
+ * - `flac` - a mono FLAC stream with 8, 16 or 24 bits
+ * - `other` - data that core can't play, such as a stereo or damaged file, ADPCM or MP3. It plays as silence.
  *
- * A sample can still play as silence when an Ogg Vorbis stream turns out to be damaged.
+ * A sample can still play as silence when a compressed stream turns out to be damaged.
  * [Sample Data](../../docs/extra/sample-data.md) lists what the sound bank writers do with each format.
  *
  * @group Utilities
  */
-export type AudioFileFormat = WaveFormat | "vorbis" | "other";
+export type AudioFileFormat = WaveFormat | "vorbis" | "flac" | "other";
 
 /**
  * Options for writing a WAVE file.
@@ -127,3 +130,144 @@ export interface WaveMetadata {
      */
     genre: string;
 }
+
+/**
+ * RIFF Four Character Codes found in all sound bank formats.
+ *
+ * @group Utilities.FourCC
+ */
+export type GenericBankInfoFourCC =
+    "INAM" | "ICRD" | "IENG" | "IPRD" | "ICOP" | "ICMT" | "ISFT";
+/**
+ * RIFF Four Character Codes found in SF2 INFO chunk.
+ *
+ * @group Utilities.FourCC
+ */
+export type SF2InfoFourCC =
+    | GenericBankInfoFourCC
+    | "ifil"
+    | "isng"
+    | "irom"
+    | "iver"
+    | "DMOD"
+    | "LIST"
+    | "CURV"
+    | "XMOD";
+/**
+ * RIFF Four Character Codes found in the SF2 structure.
+ *
+ * @group Utilities.FourCC
+ */
+export type SF2ChunkFourCC =
+    | "pdta"
+    | "xdta"
+    | "sdta"
+    | "smpl"
+    | "sm24"
+    | "phdr"
+    | "pbag"
+    | "pmod"
+    | "pgen"
+    | "inst"
+    | "ibag"
+    | "imod"
+    | "igen"
+    | "shdr";
+/**
+ * RIFF Four Character Codes found in the DLS INFO chunk.
+ *
+ * @group Utilities.FourCC
+ */
+export type DLSInfoFourCC = GenericBankInfoFourCC | "ISBJ";
+/**
+ * RIFF Four Character Codes found in the DLS structure.
+ *
+ * @group Utilities.FourCC
+ */
+export type DLSChunkFourCC =
+    | WAVFourCC
+    | "DLS "
+    | "dlid"
+    | "cdl "
+    | "ptbl"
+    | "vers"
+    | "colh"
+    | "wvpl"
+    | "wsmp"
+    | "data"
+    | "lart"
+    | "lar2"
+    | "art2"
+    | "art1"
+    | "lrgn"
+    | "rgnh"
+    | "wlnk"
+    | "lins"
+    | "ins "
+    | "insh"
+    | "rgn "
+    | "rgn2"
+    // Proprietary MobileBAE instrument aliasing chunk
+    | "pgal";
+/**
+ * A simple range interface.
+ *
+ * @group Sound Banks.Zones
+ */
+export interface GenericRange {
+    /**
+     * The minimum value.
+     */
+    min: number;
+    /**
+     * The maximum value.
+     */
+
+    max: number;
+}
+
+/**
+ * RIFF Four Character Codes found in the RMIDI INFO chunk.
+ *
+ * @group Utilities.FourCC
+ */
+export type RMIDInfoFourCC =
+    // Name
+    | "INAM"
+    // Album
+    | "IPRD"
+    // Album two
+    | "IALB"
+    // Artist
+    | "IART"
+    // Genre
+    | "IGNR"
+    // Picture
+    | "IPIC"
+    // Copyright
+    | "ICOP"
+    // Creation date
+    | "ICRD"
+    // Creation date (old spessasynth)
+    | "ICRT"
+    // Comment
+    | "ICMT"
+    // Engineer
+    | "IENG"
+    // Software
+    | "ISFT"
+    // Subject
+    | "ISBJ"
+    // Info encoding
+    | "IENC"
+    // MIDI encoding
+    | "MENC"
+    // Bank offset
+    | "DBNK";
+/**
+ * An array-like type that can hold System Exclusive message data.
+ *
+ * @group MIDI.Protocol
+ */
+export type SysExAcceptedArray =
+    number[] | Uint8Array | Int8Array | Uint8ClampedArray;

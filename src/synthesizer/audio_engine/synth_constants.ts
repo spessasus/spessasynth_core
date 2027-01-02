@@ -1,5 +1,4 @@
 import type { SynthMethodOptions } from "../types";
-import type { MIDISystem } from "../../soundbank/types";
 
 /**
  * Synthesizer's default voice cap.
@@ -7,18 +6,6 @@ import type { MIDISystem } from "../../soundbank/types";
  * @group Synthesizer.Constants
  */
 export const VOICE_CAP = 350;
-/**
- * Default MIDI drum channel number, 0 based index.
- *
- * @group Synthesizer.Constants
- */
-export const MIDI_DRUM_CHANNEL = 9;
-/**
- * Default bank select and SysEx mode.
- *
- * @group Synthesizer.Constants
- */
-export const DEFAULT_SYNTH_MODE: MIDISystem = "gs";
 
 /**
  * Used globally to identify the embedded sound bank
@@ -29,8 +16,15 @@ export const EMBEDDED_SOUND_BANK_ID = `SPESSASYNTH_EMBEDDED_BANK_${Math.random()
 
 export const GENERATOR_OVERRIDE_NO_CHANGE_VALUE = 32_767;
 
+/**
+ * The default options for {@link SpessaSynthProcessor.processMessage} and {@link SpessaSynthProcessor.systemExclusive}:
+ * now, on port A.
+ *
+ * @group Synthesizer.Options
+ */
 export const DEFAULT_SYNTH_METHOD_OPTIONS: SynthMethodOptions = {
-    time: 0
+    time: 0,
+    port: 0
 };
 /**
  * If the note is released faster than that, it is forced to last that long
@@ -74,32 +68,3 @@ export const EFX_SENDS_GAIN_CORRECTION = 2;
  * @internal
  */
 export const GS_SENDS_GAIN = 1.2;
-
-/**
- * The amount of MIDI controllers (128)
- * @internal
- */
-export const CONTROLLER_TABLE_SIZE = 128;
-
-/**
- * RPN NULL per MIDI spec.
- * @internal
- */
-export const DEFAULT_RPN = 0x7f;
-/**
- * Per MIDI spec, avoids handling AWE32 in data entry code.
- * @internal
- */
-export const DEFAULT_NRPN = 127;
-
-/**
- * The program number of GS User Drum Set 1.
- * @internal
- */
-export const GS_USER_DRUM_1 = 64;
-
-/**
- * The program number of GS User Drum Set 2.
- * @internal
- */
-export const GS_USER_DRUM_2 = 65;

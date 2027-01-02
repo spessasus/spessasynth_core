@@ -1,7 +1,7 @@
 import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { OutputLag } from "../blocks/output_lag";
 import { GSEffect } from "../gs_effect";
-import { levelGain, shelfGain } from "../glue";
+import { levelGain } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Drive, type DrivePreset } from "../blocks/drive";
 import { Phaser } from "../blocks/phaser";
@@ -9,7 +9,7 @@ import { LFO } from "../../../../dsp/lfo";
 import { ModulatedDelay } from "../blocks/modulated_delay";
 import { Delay } from "../blocks/delay";
 import { Compressor, detectorGain, recoveryRate } from "../blocks/dynamics";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { PeakingBand } from "../blocks/peaking_band";
 import {
     delay4,
@@ -181,8 +181,7 @@ export class MultiDrive {
      * @param high The high gain parameter.
      */
     public setShelves(low: number, high: number) {
-        this.shelves?.setLow(ShelfCorners.low200, shelfGain(low));
-        this.shelves?.setHigh(ShelfCorners.high4k, shelfGain(high));
+        this.shelves?.set(low, high);
     }
 
     public process(x: number) {
@@ -276,8 +275,7 @@ export class MultiEQ {
      * @param high The high gain parameter.
      */
     public setShelves(low: number, high: number) {
-        this.shelves.setLow(ShelfCorners.low200, shelfGain(low));
-        this.shelves.setHigh(ShelfCorners.high4k, shelfGain(high));
+        this.shelves.set(low, high);
     }
 
     /**

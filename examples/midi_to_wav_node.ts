@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import {
     AudioFiles,
-    BasicMIDI,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -20,7 +20,7 @@ if (args.length !== 3) {
 const sf = await fs.readFile(args[0]);
 const mid = await fs.readFile(args[1]);
 // Parse the MIDI and sound bank
-const midi = BasicMIDI.fromArrayBuffer(mid.buffer);
+const midi = SongLoader.fromArrayBuffer(mid.buffer);
 const soundBank = SoundBankLoader.fromArrayBuffer(sf.buffer);
 
 // Initialize the synthesizer

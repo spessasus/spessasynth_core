@@ -1,8 +1,8 @@
 import type { DelayMemory } from "../../../../dsp/delay_memory";
 import { GSEffect } from "../gs_effect";
-import { balanceDry, balanceWet, shelfGain } from "../glue";
+import { balanceDry, balanceWet } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 
 /**
  * Reverb and Gate Reverb: `L+R -> reverb`, then per side the balance and the EQ.
@@ -43,10 +43,8 @@ export abstract class GSReverbEffect extends GSEffect {
      */
     protected setOutput(balance: number, gain: number, wetGain = 1) {
         const p = this.parameters;
-        this.shelvesL.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesL.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
-        this.shelvesR.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesR.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelvesL.set(p[16], p[17]);
+        this.shelvesR.set(p[16], p[17]);
         this.dry = balanceDry(balance) * gain;
         this.wet = balanceWet(balance) * gain * wetGain;
     }

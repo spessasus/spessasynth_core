@@ -4,13 +4,12 @@ import {
     GeneratorTypes,
     PRE_VOICE_GENERATORS
 } from "../../../soundbank/basic_soundbank/generator_types";
-import { VoiceModulator } from "./voice_modulator";
+import { Modulator } from "../../../soundbank/basic_soundbank/modulator";
 
 /**
  * Generators whose modulators are ignored (SFe 4.0, section 7.1).
- * The first ones act before the voice exists. The rest are not plain values: the spec allows modulating them,
- * but does not recommend it, so they keep the values the bank stores. The sample offsets are not plain values
- * either, but they are modulated, as they always were.
+ * The first ones act before the voice exists. The rest are not value generators, so SF2 does not allow modulators for
+ * them (section 8.1.1). The sample offsets are not value generators either, but existing banks modulate them.
  */
 const UNMODULATED_GENERATORS = new Set<number>([
     ...PRE_VOICE_GENERATORS,
@@ -41,7 +40,7 @@ export class CachedVoice {
     /**
      * The voice's modulators.
      */
-    public readonly modulators: VoiceModulator[];
+    public readonly modulators: Modulator[];
 
     /**
      * Exclusive class number for hi-hats etc.
@@ -87,7 +86,16 @@ export class CachedVoice {
         // Modulators on the generators that are not plain values are ignored (SFe 4.0, section 7.1)
         this.modulators = voiceParams.modulators
             .filter((m) => !UNMODULATED_GENERATORS.has(m.destination))
-            .map(VoiceModulator.fromModulator.bind(VoiceModulator));
+            .map(
+                (m) =>
+                    new Modulator(
+                        m.primarySource,
+                        m.secondarySource,
+                        m.destination,
+                        m.transformAmount,
+                        m.transformType
+                    )
+            );
         this.generators = generators;
 
         // Root key override

@@ -1,8 +1,8 @@
-import { readBigEndian } from "../../utils/byte_functions/big_endian";
-import { MIDI_DRUM_CHANNEL } from "../../synthesizer/audio_engine/synth_constants";
+import { MIDI_DRUM_CHANNEL } from "../midi_constants";
 import type { BasicMIDI } from "../basic_midi";
 import { MIDIMessageTypes } from "../enums";
 import type { NoteTime } from "../types";
+import { getTempo } from "../messages/midi_utils";
 
 /**
  * Calculates all note times in seconds.
@@ -85,8 +85,7 @@ export function getNoteTimesInternal(
         }
         // Set tempo
         else if (event.statusByte === MIDIMessageTypes.setTempo) {
-            const tempo = 60_000_000 / readBigEndian(event.data, 3);
-            oneTickToSeconds = 60 / (tempo * midi.timeDivision);
+            oneTickToSeconds = 60 / (getTempo(event) * midi.timeDivision);
         }
 
         if (++i >= timeline.length) break;
@@ -102,7 +101,8 @@ export function getNoteTimesInternal(
     if (unfinished > 0) {
         // For every channel, for every note that is unfinished (has -1 length)
         for (let channel = 0; channel < unfinishedNotes.length; channel++) {
-            for (const noteIndexes of unfinishedNotes[channel].values()) {
+            const channelNotes = unfinishedNotes[channel];
+            for (const noteIndexes of channelNotes.values()) {
                 for (const noteIndex of noteIndexes) {
                     const note = noteTimes[channel][noteIndex];
                     note.length = elapsedTime - note.start;

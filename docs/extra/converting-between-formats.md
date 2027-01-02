@@ -19,6 +19,7 @@ Downloadable Sounds (DLS), or MIDI-related formats (RMI, MIDI), these examples w
 >     AudioFiles,
 >     BasicMIDI,
 >     BasicSoundBank,
+>     SongLoader,
 >     SoundBankLoader
 > } from "spessasynth_core";
 > ```
@@ -29,13 +30,13 @@ Downloadable Sounds (DLS), or MIDI-related formats (RMI, MIDI), these examples w
 >
 > `encodeVorbis` stands for your own function that encodes 32-bit float audio into an Ogg Vorbis stream, such as a
 > WebAssembly build of libvorbis. Core doesn't include one. SF3 allows other kinds of compression too. Core also plays
-> A-law, and the loop below keeps it as it is, since it's a compression already. Only Ogg Vorbis is official in SF3, so
-> [Sample Data](sample-data.md) says which programs play the rest and how to encode A-law too.
+> FLAC and A-law, and the loop below keeps them as they are, since they are compressed already. Only Ogg Vorbis is
+> official in SF3, so [Sample Data](sample-data.md) says which programs play the rest and how to encode them too.
 
 ```ts
 const sfont = SoundBankLoader.fromArrayBuffer(input);
 for (const sample of sfont.samples) {
-    // Compressed samples are kept as they are, A-law too, and an encoder can't use a rate of 0.
+    // Compressed samples are kept as they are, FLAC and A-law too, and an encoder can't use a rate of 0.
     // A sample with fewer than 2 points plays as silence anyway
     if (
         AudioFiles.isCompressed(sample.getRawData()) ||
@@ -115,14 +116,14 @@ const output = sfont.writeDLS();
 ## RMI To MIDI
 
 ```ts
-const rmid = BasicMIDI.fromArrayBuffer(input);
+const rmid = SongLoader.fromArrayBuffer(input);
 const output = rmid.writeMIDI();
 ```
 
 ## RMI To SF2/SF3
 
 ```ts
-const rmid = BasicMIDI.fromArrayBuffer(input);
+const rmid = SongLoader.fromArrayBuffer(input);
 if (!rmid.embeddedSoundBank) {
     throw new Error("This RMI file does not contain a sound bank!");
 }
@@ -140,7 +141,7 @@ const output = sfont.samples.some((s) =>
 This uses two inputs, `input1` for MIDI and `input2` for the sound bank.
 
 ```ts
-const mid = BasicMIDI.fromArrayBuffer(input1);
+const mid = SongLoader.fromArrayBuffer(input1);
 const sfont = SoundBankLoader.fromArrayBuffer(input2);
 // Compress the samples and use writeSF3 to save space (see SF2 To SF3)
 const sfontBinary = sfont.writeSF2();
@@ -159,13 +160,35 @@ const output = mid.writeRMIDI(sfontBinary, {
 });
 ```
 
+### With only a few presets
+
+An RMI file doesn't have to contain every preset of its song. It can have a few special ones, and the rest plays with the
+sound bank of the player. For example, the bank below has its own presets in bank 1, and the song selects bank 1 for them
+and bank 0 for the normal GM presets:
+
+```ts
+const mid = SongLoader.fromArrayBuffer(input1);
+const sfont = SoundBankLoader.fromArrayBuffer(input2);
+const output = mid.writeRMIDI(sfont.writeSF2(), {
+    soundBank: sfont,
+    // The song selects the right banks already
+    correctBankOffset: false
+});
+```
+
+`correctBankOffset` has to be off here. It makes the song use only the presets of the embedded bank, so every preset that
+isn't in there would be replaced with one that is.
+
+Without the correction, the song keeps the bank offset it was loaded with ({@link BasicMIDI.bankOffset}), which is 0 for
+MIDI files. Set `bankOffset` to write another one.
+
 ## Tracker module (MOD/XM/S3M/IT) To RMI
 
-Tracker modules are loaded as MIDI files with an embedded sound bank. The bank is written as SFe, since SF2 can't store
+`SongLoader` loads tracker modules as MIDI files with an embedded sound bank. The bank is written as SFe, since SF2 can't store
 the gain modulators that keep the level of resonant filters.
 
 ```ts
-const mid = BasicMIDI.fromArrayBuffer(input);
+const mid = SongLoader.fromArrayBuffer(input);
 const output = mid.writeRMIDI(mid.embeddedSoundBank!, {
     // The presets of the converted sound bank are already in the right banks
     correctBankOffset: false
@@ -175,7 +198,7 @@ const output = mid.writeRMIDI(mid.embeddedSoundBank!, {
 ## DLS RMI To SF2 RMI
 
 ```ts
-const dlsRMID = BasicMIDI.fromArrayBuffer(input);
+const dlsRMID = SongLoader.fromArrayBuffer(input);
 if (!dlsRMID.embeddedSoundBank) {
     throw new Error("This RMI file does not contain a sound bank!");
 }
@@ -184,14 +207,12 @@ const sfontBinary = sfont.writeSF2();
 // The existing RMIDI metadata is kept. Only the provided fields get overwritten
 const output = dlsRMID.writeRMIDI(sfontBinary, {
     soundBank: sfont,
-    // The bank offset gets detected for DLS RMI files
-    bankOffset: dlsRMID.bankOffset,
     metadata: {
         engineer: sfont.soundBankInfo.engineer,
         // Either use the embedded date or today
         creationDate: dlsRMID.getRMIDInfo("creationDate") ?? new Date()
     },
-    // Recommended to be disabled for this conversion
+    // The file selects the right banks already, so it stays as it is and keeps its bank offset
     correctBankOffset: false
 });
 ```

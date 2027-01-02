@@ -5,6 +5,7 @@
  * @module
  */
 import type { WaveWriteOptions } from "../types";
+import { decodeFLAC, getFLACLength, readFLACHeader } from "./flac";
 import { decodePCM } from "./pcm";
 import { decodeVorbis, getVorbisLength, readVorbisHeader } from "./vorbis";
 import {
@@ -38,16 +39,23 @@ const INFO_CACHE = new WeakMap<Uint8Array, AudioFileInfo>();
  * @internal
  */
 export type AudioFileInfo =
+    | WAVFileInfo
     // 16-bit points, as SoundFont 2 stores them. They aren't a file
     | { kind: "points"; format: "s16le"; channels: 1; data: Uint8Array }
-    | WAVFileInfo
     | {
           kind: "vorbis";
           channels: number;
           sampleRate: number;
           data: Uint8Array;
       }
-    // Anything else, such as FLAC. Core can't decode it
+    | {
+          kind: "flac";
+          channels: number;
+          sampleRate: number;
+          bits: number;
+          data: Uint8Array;
+      }
+    // Anything else, such as MP3. Core can't decode it
     | { kind: "other" };
 
 /**
@@ -122,6 +130,9 @@ export function getFormat(rawData: Int16Array | Uint8Array) {
         case "vorbis": {
             return info.channels === 1 ? "vorbis" : "other";
         }
+        case "flac": {
+            return info.channels === 1 ? "flac" : "other";
+        }
         default: {
             return "other";
         }
@@ -129,8 +140,8 @@ export function getFormat(rawData: Int16Array | Uint8Array) {
 }
 
 /**
- * Tells if the raw data of a sample is compressed, from its headers only: an Ogg Vorbis stream, an A-law WAV file,
- * or data that core can't play, which may hold any kind of compression.
+ * Tells if the raw data of a sample is compressed, from its headers only: an Ogg Vorbis or FLAC stream,
+ * an A-law WAV file, or data that core can't play, which may hold any kind of compression.
  * SoundFont 3 files store compressed data unchanged and the rest as 16-bit points.
  *
  * @param rawData The raw data of a sample, see {@link BasicSample.getRawData}.
@@ -141,7 +152,12 @@ export function getFormat(rawData: Int16Array | Uint8Array) {
 export function isCompressed(rawData: Int16Array | Uint8Array | undefined) {
     if (!rawData) return false;
     const format = getFormat(rawData);
-    return format === "vorbis" || format === "alaw" || format === "other";
+    return (
+        format === "vorbis" ||
+        format === "flac" ||
+        format === "alaw" ||
+        format === "other"
+    );
 }
 
 /**
@@ -164,9 +180,12 @@ export function inspect(rawData: Int16Array | Uint8Array): AudioFileInfo {
     if (isWAVFile(rawData)) info = readWAVInfo(readChunks(rawData, 12));
     else {
         const vorbis = readVorbisHeader(rawData);
-        info = vorbis
-            ? { kind: "vorbis", ...vorbis, data: rawData }
-            : { kind: "other" };
+        const flac = readFLACHeader(rawData);
+        if (vorbis) info = { kind: "vorbis", ...vorbis, data: rawData };
+        // SFe lists no other bit depths (SFe 4.0, section 6.3), so core treats them like any unknown data
+        else if (flac && [8, 16, 24].includes(flac.bits))
+            info = { kind: "flac", ...flac, data: rawData };
+        else info = { kind: "other" };
     }
     INFO_CACHE.set(rawData, info);
     return info;
@@ -191,6 +210,9 @@ export function getLength(rawData: Int16Array | Uint8Array) {
         case "vorbis": {
             return getVorbisLength(info.data);
         }
+        case "flac": {
+            return getFLACLength(info.data);
+        }
         default: {
             return undefined;
         }
@@ -211,9 +233,9 @@ export function decode(rawData: Int16Array | Uint8Array) {
         checkDecodable(info);
         return decodePCM(info.data, info.format, info.channels);
     }
-    // Other data never reaches the Ogg Vorbis decoder
-    const channels =
-        info.kind === "vorbis" ? decodeVorbis(info.data) : undefined;
+    let channels: Float32Array[] | undefined;
+    if (info.kind === "vorbis") channels = decodeVorbis(info.data);
+    else if (info.kind === "flac") channels = decodeFLAC(info.data);
     if (!channels) throw new Error("Invalid or unsupported compressed data.");
     return channels;
 }

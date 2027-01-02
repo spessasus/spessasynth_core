@@ -1,4 +1,4 @@
-import type { ModulatorSourceIndex, SF2Channel } from "../types";
+import type { ModulatorSourceIndex, SF2Channel, SF2Voice } from "../types";
 import {
     ModulatorControllerSources,
     type ModulatorCurveType,
@@ -8,13 +8,8 @@ import {
     bitMaskToBool,
     toNumericBool
 } from "../../utils/byte_functions/bit_mask";
-import {
-    ModulatorCurve,
-    SOURCE_VALUE_14_BIT,
-    SOURCE_VALUE_7_BIT
-} from "./modulator_curve";
+import { ModulatorCurve } from "./modulator_curve";
 import { CustomCurve, type CustomCurveUser } from "./custom_curve";
-import type { Voice } from "../../synthesizer/audio_engine/voice/voice";
 import { type MIDIController, MIDIControllers } from "../../midi/enums";
 
 /**
@@ -45,7 +40,7 @@ export class ModulatorSource {
     public index: ModulatorSourceIndex;
 
     /**
-     * If this field is set to true, the MIDI Controller Palette is selected. The ‘index’ field value corresponds to one of the 128
+     * If this field is set to true, the MIDI Controller Palette is selected. The 'index' field value corresponds to one of the 128
      * MIDI Continuous Controller messages as defined in the MIDI specification.
      */
     public isCC;
@@ -226,90 +221,88 @@ export class ModulatorSource {
      * @param voice The voice to get the data for.
      * @internal
      */
-    public getValue(channel: SF2Channel, pitchWheel: number, voice: Voice) {
-        // The source value x, 0 to 16,384 (SFe 4.0, section 7.2): 7-bit and 14-bit values are mapped center-max,
-        // So the center and the maximum are exact
-        let x;
+    public getValue(channel: SF2Channel, pitchWheel: number, voice: SF2Voice) {
+        // A 7-bit or a 14-bit value (SFe 4.0, section 7.2)
+        let value;
+        let is14Bit = false;
         if (this.isCC) {
-            // A controller is its 7-bit value alone, the LSB controllers are sources of their own
-            x = SOURCE_VALUE_7_BIT[channel.midiControllers[this.index] >> 7];
+            // A controller is its 7-bit value alone, without its LSB controller
+            value = channel.midiControllers[this.index] >> 7;
         } else {
             switch (this.index) {
-                // No Controller is the end of the range.
+                // No Controller is one above the highest value.
                 // An unknown source makes the modulator ignored when it is read, this is only a fallback
                 default: {
-                    x = 16_384;
+                    value = 16_384;
+                    is14Bit = true;
                     break;
                 }
 
                 case ModulatorControllerSources.noteOnVelocity: {
-                    x = SOURCE_VALUE_7_BIT[voice.velocity];
+                    value = voice.velocity;
                     break;
                 }
 
                 case ModulatorControllerSources.noteOnKeyNum: {
-                    x = SOURCE_VALUE_7_BIT[voice.targetKey];
+                    value = voice.targetKey;
                     break;
                 }
 
                 case ModulatorControllerSources.polyPressure: {
                     // Use MIDI Note here as key shift is internal
-                    x =
-                        SOURCE_VALUE_7_BIT[
-                            channel.polyPressures[voice.midiNote]
-                        ];
+                    value = channel.polyPressures[voice.midiNote];
                     break;
                 }
 
                 case ModulatorControllerSources.channelPressure: {
-                    x = SOURCE_VALUE_7_BIT[channel.midiParameters.pressure];
+                    value = channel.midiParameters.pressure;
                     break;
                 }
 
                 case ModulatorControllerSources.pitchWheel: {
-                    x = SOURCE_VALUE_14_BIT[pitchWheel];
+                    value = pitchWheel;
+                    is14Bit = true;
                     break;
                 }
 
                 case ModulatorControllerSources.pitchWheelRange: {
                     // The range in 1/128 semitones, it may be fractional.
                     // Ranges of 128 semitones and more would read past the table
-                    x =
-                        SOURCE_VALUE_14_BIT[
-                            Math.min(
-                                16_383,
-                                Math.floor(
-                                    channel.midiParameters.pitchWheelRange * 128
-                                )
-                            )
-                        ];
+                    value = Math.min(
+                        16_383,
+                        Math.floor(channel.midiParameters.pitchWheelRange * 128)
+                    );
+                    is14Bit = true;
                     break;
                 }
 
                 case ModulatorControllerSources.modulationDepthRange: {
                     // The parameter is in cents, RPN 5 value is cents * 1.28 (100/128 cents per step)
                     // The source is full at 16 semitones, so it is 8 times that value
-                    x =
-                        SOURCE_VALUE_14_BIT[
-                            Math.min(
-                                16_383,
-                                Math.round(
-                                    channel.midiParameters.modulationDepth *
-                                        1.28
-                                ) * 8
-                            )
-                        ];
+                    value = Math.min(
+                        16_383,
+                        Math.round(
+                            channel.midiParameters.modulationDepth * 1.28
+                        ) * 8
+                    );
+                    is14Bit = true;
                 }
             }
         }
 
         const curve = this.storedCurve;
         if (curve instanceof CustomCurve) {
-            return curve.getValue(x, this.isBipolar, this.isNegative);
+            return curve.getValue(
+                is14Bit ? value : value * 128,
+                this.isBipolar,
+                this.isNegative
+            );
         }
-        // 2-bit transform as in 0bPD
+        // 3-bit transform as in 0bRPD
         return curve.tables[
-            (this.isBipolar ? 0b10 : 0b00) | (this.isNegative ? 1 : 0)
-        ][x];
+            (is14Bit ? 0b100 : 0) |
+                (this.isBipolar ? 0b10 : 0) |
+                (this.isNegative ? 1 : 0)
+        ][value];
     }
 }

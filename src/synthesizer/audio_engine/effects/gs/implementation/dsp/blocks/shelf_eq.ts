@@ -1,4 +1,5 @@
 import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
+import { shelfGain } from "../glue";
 
 /**
  * The corners of the shelves. The labels are what the manuals print, the values are where the hardware's corners
@@ -24,6 +25,16 @@ export class ShelfEQ {
     public constructor(sampleRate: number) {
         this.low = new FirstOrderFilter(sampleRate);
         this.high = new FirstOrderFilter(sampleRate);
+    }
+
+    /**
+     * Sets both shelves, at the corners nearly every type has (200 Hz and 4 kHz).
+     * @param low The low gain parameter.
+     * @param high The high gain parameter.
+     */
+    public set(low: number, high: number) {
+        this.setLow(ShelfCorners.low200, shelfGain(low));
+        this.setHigh(ShelfCorners.high4k, shelfGain(high));
     }
 
     /**

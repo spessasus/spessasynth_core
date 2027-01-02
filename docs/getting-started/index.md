@@ -65,11 +65,11 @@ Here is the most basic audio loop for the synthesizer and sequencer,
 continuing from the minimal setup above:
 
 ```ts
-import { BasicMIDI, SpessaSynthSequencer } from "spessasynth_core";
+import { SongLoader, SpessaSynthSequencer } from "spessasynth_core";
 
 // `midiBuffer` is an ArrayBuffer containing a MIDI file
 const sequencer = new SpessaSynthSequencer(synth);
-sequencer.loadNewSongList([BasicMIDI.fromArrayBuffer(midiBuffer)]);
+sequencer.loadNewSongList([SongLoader.fromArrayBuffer(midiBuffer)]);
 sequencer.play();
 
 const bufferSize = 128;
@@ -101,6 +101,7 @@ const outL = new Float32Array(2048);
 const outR = new Float32Array(2048);
 // 2048 / 128 = 16
 for (let i = 0; i < 16; i++) {
+    sequencer.processTick();
     // Start rendering at a given offset and render 128 samples
     synth.process(outL, outR, i * 128, 128);
 }

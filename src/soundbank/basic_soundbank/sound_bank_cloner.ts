@@ -6,6 +6,7 @@ import type { SoundBankCloneOptions } from "../types";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import { CustomCurve } from "./custom_curve";
 import type { Modulator } from "./modulator";
+import { decodeUTF8, encodeUTF8 } from "../../utils/byte_functions/utf8";
 
 /**
  * The default clone options, matching {@link BasicSoundBank.clonePreset} and the other clone methods:
@@ -21,8 +22,8 @@ export const DEFAULT_SOUND_BANK_CLONE_OPTIONS: SoundBankCloneOptions = {
 
 type CloneReuse = SoundBankCloneOptions["reuseChildren"];
 
-// Leaves room for "-99" in a 40 character extended name
-const MAX_BASE_NAME_LENGTH = 37;
+// Leaves room for "-99" in the 40 bytes of a name
+const MAX_BASE_NAME_BYTES = 37;
 
 /**
  * Clones presets, instruments, samples and custom curves into a sound bank, as one session.
@@ -213,7 +214,7 @@ export class SoundBankCloner {
         }
         this.created.presets.push(newPreset);
         if (this.options.addToBank) {
-            this.bank.addPresets(newPreset);
+            this.bank.addPresets([newPreset]);
         }
         return newPreset;
     }
@@ -246,7 +247,7 @@ export class SoundBankCloner {
         this.instrumentClones.set(instrument, newInstrument);
         this.created.instruments.push(newInstrument);
         if (this.options.addToBank) {
-            this.bank.addInstruments(newInstrument);
+            this.bank.addInstruments([newInstrument]);
         }
         return newInstrument;
     }
@@ -286,7 +287,7 @@ export class SoundBankCloner {
         this.sampleClones.set(sample, newSample);
         this.created.samples.push(newSample);
         if (this.options.addToBank) {
-            this.bank.addSamples(newSample);
+            this.bank.addSamples([newSample]);
         }
 
         const linked = sample.linkedSample;
@@ -377,7 +378,7 @@ export class SoundBankCloner {
         }
         let free = name;
         if (taken.has(name)) {
-            const base = name.slice(0, MAX_BASE_NAME_LENGTH);
+            const base = decodeUTF8(encodeUTF8(name, MAX_BASE_NAME_BYTES)).text;
             let count = 1;
             while (taken.has(`${base}-${count}`)) {
                 count++;

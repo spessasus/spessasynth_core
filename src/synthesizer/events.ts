@@ -1,17 +1,19 @@
 import type { MIDIController } from "../midi/enums";
 import type { UserDrumSetParameter } from "../midi/types";
-import type { MIDIPatchFull } from "../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../soundbank/types";
-import type { ChannelMIDIParameter } from "./audio_engine/channel/parameters/midi";
-import type { GlobalMIDIParameter } from "./audio_engine/parameters/midi";
+import type { MIDIPatchFull } from "../midi/midi_patch";
+import type { MIDISystem } from "../midi/types";
+import type { ChannelMIDIParameter } from "../midi/parameters/channel";
+import type { GlobalMIDIParameter } from "../midi/parameters/global";
 import type {
     GSChorusProcessor,
     GSDelayProcessor,
-    GSEqualizerParameter,
-    GSInsertionParameter,
     GSReverbProcessor
 } from "./audio_engine/effects/gs/types";
-import type { XGVariationConnection } from "../midi/midi_tools/analyzed_message";
+import type {
+    GSEqualizerParameter,
+    GSInsertionParameter
+} from "../midi/parameters/gs_effects";
+import type { XGVariationConnection } from "../midi/parameters/xg_effects";
 
 /**
  * A shared interface for all channel events.
@@ -370,7 +372,8 @@ export type EffectChangeEvent =
            * The parameter that was changed:
            * - `"type"` - 16-bit effect type (`MSB << 8 | LSB`). Note that this resets the parameters!
            * - `"return" | "pan" | "sendToReverb" | "sendToChorus"` - common parameters (7-bit).
-           * - `"partNumber"` - the channel routed through the effect in insertion mode (127 = OFF).
+           * - `"partNumber"` - the part routed through the effect in insertion mode, as sent: 0-63 count from the
+           *   group of 4 ports the message came from, 64-127 mean no part.
            * - `number` - 0-based type-specific parameter index (0-15). Value is 14-bit/7-bit. 7-bit values use the lower 7 bits.
            */
           parameter:
@@ -414,7 +417,8 @@ export type EffectChangeEvent =
           /**
            * The parameter that was changed:
            * - `"type"` - 16-bit effect type (`MSB << 8 | LSB`). Note that this resets the parameters!
-           * - `"partNumber"` - the channel routed through the insertion effect (127 = OFF).
+           * - `"partNumber"` - the part routed through the insertion effect, as sent: 0-63 count from the
+           *   group of 4 ports the message came from, 64-127 mean no part.
            * - `number` - 0-based type-specific parameter index (0-15). Value is 14-bit/7-bit. 7-bit values use the lower 7 bits.
            */
           parameter: "type" | "partNumber" | number;
@@ -472,10 +476,10 @@ export type UserDrumSetChangeEvent = {
  * | `programChange`      | {@link ProgramChangeEvent}                | Program has been changed.                       |
  * | `polyPressure`       | {@link PolyPressureEvent}                | Note's pressure has been changed.               |
  * | `stopAll`            | {@link StopAllEvent}                      | All voices were stopped on a given channel.     |
- * | `channelAdded`       | —                                         | A new channel was added to the synth.           |
- * | `presetListChange`   | —                                         | The preset list has been changed/initialized.   |
- * | `reset`              | —                                         | The synthesizer is about to be reset.           |
- * | `displayMessage`     | —                                         | The synthesizer has received a display message. |
+ * | `channelAdded`       | -                                         | A new channel was added to the synth.           |
+ * | `presetListChange`   | -                                         | The preset list has been changed/initialized.   |
+ * | `reset`              | -                                         | The synthesizer is about to be reset.           |
+ * | `displayMessage`     | -                                         | The synthesizer has received a display message. |
  * | `globalParamChange`  | {@link GlobalMIDIParameterChangeEvent}    | A global MIDI Parameter has been changed.       |
  * | `channelParamChange` | {@link ChannelMIDIParameterChangeEvent}   | A channel MIDI Parameter has been changed.      |
  * | `effectChange`       | {@link EffectChangeEvent}                 | An effect parameter has been changed.           |
@@ -575,7 +579,8 @@ export interface SynthesizerEvent {
      *
      * Notable messages that can trigger this event:
      *
-     * - GS Display Data (Model ID `0x45`) messages with the first address byte `0x10` or `0x20`
+     * - Roland Display Data (Model ID `0x45`) messages, all of them (`0x10` is the Sound Canvas display,
+     *   `0x20` the SC-8850 one)
      * - GS Patch Name
      * - GS Drum Map Name
      * - GS User Drum Set Name

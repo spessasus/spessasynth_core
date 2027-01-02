@@ -1,15 +1,13 @@
-import type { MIDISystem } from "../../soundbank/types";
+import type { MIDISystem } from "../../midi/types";
 import type { BasicSoundBank } from "../../soundbank/basic_soundbank/basic_soundbank";
 import { BasicPreset } from "../../soundbank/basic_soundbank/basic_preset";
-import {
-    type MIDIPatch,
-    type MIDIPatchFull,
-    MIDIPatchTools
-} from "../../soundbank/basic_soundbank/midi_patch";
-import { BankSelectHacks } from "../../utils/midi_hacks";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi/midi_patch";
+import * as MIDIPatchTools from "../../midi/midi_patch_tools";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 import type { SoundBankManagerListEntry, SynthesizerPatch } from "../types";
 import { UserDrumSet } from "./user_drum_set";
-import { GS_USER_DRUM_1, GS_USER_DRUM_2 } from "./synth_constants";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../../midi/midi_constants";
+import { selectsUserDrumSet } from "../../midi/rules/part_rules";
 
 /**
  * A modified version of basic preset that seamlessly integrates bank offset.
@@ -17,7 +15,7 @@ import { GS_USER_DRUM_1, GS_USER_DRUM_2 } from "./synth_constants";
 class SoundBankManagerPreset extends BasicPreset implements SynthesizerPatch {
     public constructor(p: BasicPreset, offset: number) {
         super(p.parentSoundBank, p.globalZone);
-        this.bankMSB = BankSelectHacks.addBankOffset(p.bankMSB, offset, true);
+        this.bankMSB = BankSelectHacks.addBankOffset(p.bankMSB, offset);
 
         this.name = p.name;
         this.bankLSB = p.bankLSB;
@@ -44,7 +42,7 @@ export class SoundBankManager {
      */
     public soundBankList: SoundBankManagerListEntry[] = [];
     /**
-     * The two GS user drum sets, available on programs 65 and 66.
+     * The two GS user drum sets, available on programs 64 and 65 (counted from 0).
      * These override any sound bank presets at those program numbers.
      * Note that these are not selectable in XG mode (implied by the bank selection system)
      * @internal
@@ -72,11 +70,19 @@ export class SoundBankManager {
 
         // Patch resolver for GS user drum
         const resolvePatch = (patch: MIDIPatch) =>
-            this.getPreset(patch, this.systemGetter());
+            this.getPlayedPreset(patch, this.systemGetter());
 
         this.userDrumSets = [
-            new UserDrumSet(GS_USER_DRUM_1, "User Drum Set 1", resolvePatch),
-            new UserDrumSet(GS_USER_DRUM_2, "User Drum Set 2", resolvePatch)
+            new UserDrumSet(
+                GS_USER_DRUM_SET_PROGRAMS[0],
+                "User Drum Set 1",
+                resolvePatch
+            ),
+            new UserDrumSet(
+                GS_USER_DRUM_SET_PROGRAMS[1],
+                "User Drum Set 2",
+                resolvePatch
+            )
         ];
     }
 
@@ -192,45 +198,43 @@ export class SoundBankManager {
     }
 
     /**
-     * Gets a given preset from the sound bank stack.
+     * Gets the preset a channel plays for a patch: the sound bank stack's pick, or a GS user drum set in its place.
      * @param patch The MIDI patch to search for.
      * @param system The MIDI system to select the preset for.
      * @param channel10 If the request comes from channel 10, see {@link MIDIPatchTools.selectPatch}.
      * @returns The preset with the added bank offset or undefined if no sound banks are present.
      * @internal
      */
-    public getPreset(
+    public getPlayedPreset(
         patch: MIDIPatch,
         system: MIDISystem,
         channel10 = false
     ): SynthesizerPatch | undefined {
-        if (
-            this.soundBankList.length === 0 ||
-            this.selectablePresetList.length === 0
-        ) {
-            return undefined;
-        }
+        const preset = this.getPreset(patch, system, channel10);
+        return preset && selectsUserDrumSet(patch, system, preset)
+            ? (this.userDrumSets.find((d) => d.program === patch.program) ??
+                  preset)
+            : preset;
+    }
 
-        const preset = MIDIPatchTools.selectPatch(
-            this.selectablePresetList,
-            patch,
-            system,
-            channel10
-        );
-        // The GS user drum sets exist in every map except the SC-55 map (bank LSB 1),
-        // And drum parts ignore the bank MSB (measured on the SC-88 and SC-88Pro).
-        // A kit of the sound banks at the same program hides them
-        if (
-            BankSelectHacks.isSystemXG(system) ||
-            !patch.isGMGSDrum ||
-            patch.bankLSB === 1 ||
-            (preset?.isGMGSDrum && preset.program === patch.program)
-        ) {
-            return preset;
-        }
-        return (
-            this.userDrumSets.find((d) => d.program === patch.program) ?? preset
-        );
+    /**
+     * Gets the preset the sound bank stack picks for a patch, never a GS user drum set.
+     * This is what {@link CallableSoundBank.getPreset} asks for, the caller resolves the user drum sets.
+     * @param patch The MIDI patch to search for.
+     * @param system The MIDI system to select the preset for.
+     * @param channel10 If the request comes from channel 10, see {@link MIDIPatchTools.selectPatch}.
+     * @returns The preset with the added bank offset or undefined if no sound banks are present.
+     */
+    public getPreset(patch: MIDIPatch, system: MIDISystem, channel10 = false) {
+        return this.soundBankList.length === 0 ||
+            this.selectablePresetList.length === 0
+            ? undefined
+            : MIDIPatchTools.selectPatch(
+                  this.selectablePresetList,
+                  patch,
+                  system,
+                  channel10
+              );
     }
 
     /**
@@ -251,7 +255,7 @@ export class SoundBankManager {
     private bankRemoved(bank: BasicSoundBank) {
         // The same bank can be added under another ID,
         // Its samples are still in use then
-        if (!this.soundBankList.some((s) => s.soundBank === bank)) {
+        if (this.soundBankList.every((s) => s.soundBank !== bank)) {
             this.bankRemovedCallback?.(bank);
         }
     }
@@ -269,7 +273,7 @@ export class SoundBankManager {
                 // For RMIDI spec compliance.
                 if (
                     p.bankMSB + bankOffset > 127 &&
-                    !BankSelectHacks.isXGDrum(p.bankMSB)
+                    !BankSelectHacks.selectsXGDrumKit(p.bankMSB)
                 ) {
                     continue;
                 }
@@ -278,10 +282,12 @@ export class SoundBankManager {
                     bankOffset
                 );
                 const key = selectablePreset.toMIDIString();
-                if (!addedPresets.has(key)) {
-                    addedPresets.add(key);
-                    presetList.push(selectablePreset);
+                if (addedPresets.has(key)) {
+                    continue;
                 }
+
+                addedPresets.add(key);
+                presetList.push(selectablePreset);
             }
         }
         presetList.sort(MIDIPatchTools.compare.bind(MIDIPatchTools));

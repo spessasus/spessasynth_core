@@ -1,30 +1,8 @@
 import type {
-    XGSystemEffectBlock,
-    XGSystemEffectBlockSnapshot,
-    XGSystemEffectParameter
-} from "./xg_system_effect_block";
-
-/**
- * Parameters for the XG chorus effect.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGChorusParameter extends XGSystemEffectParameter {
-    /**
-     * The amount of chorus being sent to the reverb effect.
-     *
-     * 0 is none, 64 is 0 dB and 127 is +6 dB. The send follows the block's pan, so at the center each side gets -3 dB.
-     */
-    sendToReverb: number;
-}
-
-/**
- * A snapshot of a {@link XGChorusBlock}.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGChorusBlockSnapshot
-    extends XGChorusParameter, XGSystemEffectBlockSnapshot {}
+    XGChorusBlockSnapshot,
+    XGChorusParameter
+} from "../../../../../midi/parameters/xg_effects";
+import type { XGSystemEffectBlock } from "./xg_system_effect_block";
 
 /**
  * Chorus broadens the spatial image of the sound, adding depth and richness.

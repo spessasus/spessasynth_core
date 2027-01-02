@@ -36,7 +36,6 @@ import {
     XGHall1,
     XGHall2,
     XGHallL,
-    XGHallM,
     XGPlate,
     XGRoom1,
     XGRoom2,
@@ -80,7 +79,7 @@ const REFLECTIONS: [number, XGEffectConstructor][] = [
 const REVERBS: [number, XGEffectConstructor][] = [
     [0x01_00, XGHall1],
     [0x01_01, XGHall2],
-    [0x01_06, XGHallM],
+    [0x01_06, XGHall1],
     [0x01_07, XGHallL],
     [0x02_00, XGRoom1],
     [0x02_01, XGRoom2],

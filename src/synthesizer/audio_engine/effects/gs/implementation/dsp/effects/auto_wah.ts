@@ -1,8 +1,8 @@
 import { GSEffect } from "../gs_effect";
-import { levelGain, MONO_INPUT, shelfGain, STAGE_OUTPUT } from "../glue";
+import { levelGain, MONO_INPUT, STAGE_OUTPUT } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { Wah } from "../blocks/wah";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 import { modulationDepth, rate1 } from "../conversion";
 
@@ -66,8 +66,7 @@ export class GSAutoWah extends GSEffect {
         // The depth word is the chorus swing in ms over 16
         this.wah.setDepth(modulationDepth(p[5]) / 16);
         this.wah.setPolarity(p[6] === 1);
-        this.shelves.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelves.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelves.set(p[16], p[17]);
         // The pan stage has a gain of 4
         this.pan.set(p[18], levelGain(p[19]) * 4 * STAGE_OUTPUT);
     }

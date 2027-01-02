@@ -56,6 +56,12 @@ const invalidGeneratorTypes = new Set<GeneratorType>([
 ] as const);
 
 /**
+ * Limits an amount per key for DLS, which stores it times 128 in 16 bits. A larger one would come back as another value.
+ */
+export const limitPerKey = (amount: number) =>
+    Math.max(-255, Math.min(255, amount));
+
+/**
  * Represents a single DLS articulator (connection block)
  */
 export class ConnectionBlock {
@@ -509,13 +515,13 @@ export class ConnectionBlock {
                 };
             }
 
-            // Key to something
+            // Key to something, not bipolar according to table 2
             case GeneratorTypes.keyNumToVolEnvHold: {
                 return {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.volEnvHold,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
             case GeneratorTypes.keyNumToVolEnvDecay: {
@@ -523,7 +529,7 @@ export class ConnectionBlock {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.volEnvDecay,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
             case GeneratorTypes.keyNumToModEnvHold: {
@@ -531,7 +537,7 @@ export class ConnectionBlock {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.modEnvHold,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
             case GeneratorTypes.keyNumToModEnvDecay: {
@@ -539,7 +545,7 @@ export class ConnectionBlock {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.modEnvDecay,
                     amount,
-                    isBipolar: true
+                    isBipolar: false
                 };
             }
 
@@ -551,7 +557,7 @@ export class ConnectionBlock {
                 return {
                     source: DLSSources.keyNum,
                     destination: DLSDestinations.pitch,
-                    amount: amount * 128,
+                    amount: limitPerKey(amount) * 128,
                     isBipolar: false // According to table 4, this should be false.
                 };
             }
@@ -808,7 +814,7 @@ export class ConnectionBlock {
         );
         // A mod wheel vibrato follows RPN 5 like it does in SF2
         if (specialDestination) followModulationDepth(mod);
-        zone.addModulators(mod);
+        zone.addModulators([mod]);
     }
 
     /**
@@ -824,39 +830,43 @@ export class ConnectionBlock {
         ) {
             // Vibrato lfo to pitch
             return GeneratorTypes.vibLfoToPitch;
-        } else if (
+        }
+        if (
             source === DLSSources.modLfo &&
             destination === DLSDestinations.pitch
         ) {
             // Mod lfo to pitch
             return GeneratorTypes.modLfoToPitch;
-        } else if (
+        }
+        if (
             source === DLSSources.modLfo &&
             destination === DLSDestinations.filterCutoff
         ) {
             // Mod lfo to filter
             return GeneratorTypes.modLfoToFilterFc;
-        } else if (
+        }
+        if (
             source === DLSSources.modLfo &&
             destination === DLSDestinations.gain
         ) {
             // Mod lfo to volume
             return GeneratorTypes.modLfoToVolume;
-        } else if (
+        }
+        if (
             source === DLSSources.modEnv &&
             destination === DLSDestinations.filterCutoff
         ) {
             // Mod envelope to filter
             return GeneratorTypes.modEnvToFilterFc;
-        } else if (
+        }
+        if (
             source === DLSSources.modEnv &&
             destination === DLSDestinations.pitch
         ) {
             // Mod envelope to pitch
             return GeneratorTypes.modEnvToPitch;
-        } else {
-            return undefined;
         }
+        return undefined;
     }
 
     private failedConversion(msg: string) {

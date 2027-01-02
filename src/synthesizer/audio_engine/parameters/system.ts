@@ -326,7 +326,6 @@ export function setSystemParameterInternal<
     P extends keyof GlobalSystemParameter
 >(this: SpessaSynthProcessor, parameter: P, value: GlobalSystemParameter[P]) {
     if (this.systemParameters[parameter] === value) return;
-    const prev = this.systemParameters[parameter];
     // @ts-expect-error Only setter here, readonly for consumers
     this.systemParameters[parameter] = value;
     for (const ch of this.midiChannels) ch.updateInternalParams();
@@ -355,7 +354,7 @@ export function setSystemParameterInternal<
         }
 
         case "keyShift": {
-            if ((prev as number) !== (value as number)) this.stopAll(true);
+            this.stopAll(true);
             break;
         }
 

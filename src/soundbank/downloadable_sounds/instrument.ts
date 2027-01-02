@@ -13,7 +13,7 @@ import {
 } from "../../utils/byte_functions/little_endian";
 import { ConsoleColors } from "../../utils/other";
 import { DLSVerifier } from "./dls_verifier";
-import type { DLSChunkFourCC } from "../types";
+import type { DLSChunkFourCC } from "../../utils/types";
 import type { DownloadableSoundsSample } from "./sample";
 import { IndexedByteArray } from "../../utils/indexed_array";
 import { BasicPreset } from "../basic_soundbank/basic_preset";
@@ -24,7 +24,7 @@ import {
     GeneratorLimits,
     GeneratorTypes
 } from "../basic_soundbank/generator_types";
-import type { MIDIPatch } from "../basic_soundbank/midi_patch";
+import type { MIDIPatch } from "../../midi/midi_patch";
 import { Modulator } from "../basic_soundbank/modulator";
 import {
     DEFAULT_DLS_CHORUS,
@@ -247,23 +247,23 @@ export class DownloadableSoundsInstrument
         // Override reverb and chorus with 1000 instead of 200
         // Reverb
         if (
-            !instrument.globalZone.modulators.some(
-                (m) => m.destination === GeneratorTypes.reverbEffectsSend
+            instrument.globalZone.modulators.every(
+                (m) => m.destination !== GeneratorTypes.reverbEffectsSend
             )
         ) {
-            instrument.globalZone.addModulators(
+            instrument.globalZone.addModulators([
                 Modulator.copyFrom(DEFAULT_DLS_REVERB)
-            );
+            ]);
         }
         // Chorus
         if (
-            !instrument.globalZone.modulators.some(
-                (m) => m.destination === GeneratorTypes.chorusEffectsSend
+            instrument.globalZone.modulators.every(
+                (m) => m.destination !== GeneratorTypes.chorusEffectsSend
             )
         ) {
-            instrument.globalZone.addModulators(
+            instrument.globalZone.addModulators([
                 Modulator.copyFrom(DEFAULT_DLS_CHORUS)
-            );
+            ]);
         }
 
         // Remove generators with default values
@@ -272,8 +272,8 @@ export class DownloadableSoundsInstrument
                 (g) => g.value !== GeneratorLimits[g.type].def
             );
 
-        soundBank.addPresets(preset);
-        soundBank.addInstruments(instrument);
+        soundBank.addPresets([preset]);
+        soundBank.addInstruments([instrument]);
     }
 
     private writeHeader() {

@@ -8,7 +8,6 @@ import {
     saturateAt,
     SATURATED_INPUT,
     SATURATED_OUTPUT,
-    shelfGain,
     STAGE_OUTPUT
 } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
@@ -17,7 +16,7 @@ import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { LoFiQuantizer } from "../blocks/lofi_quantizer";
 import { SVFSection } from "../../../../dsp/svf_section";
 import { DelayLine } from "../../../../dsp/delay_line";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
@@ -40,11 +39,11 @@ const PRE_GAIN = (2 * 37) / 128 / (1 - PRE_POLE);
  */
 const POST_FILTERS = [
     null,
-    { b0: 121, pole: 113, hz: 978.065, poleQ: 1.0018, zeroQ: 4.115_52 },
-    { b0: 110, pole: 93, hz: 978.065, poleQ: 1.0018, zeroQ: 4.115_52 },
-    { b0: 121, pole: 113, hz: 997.345, poleQ: 0.504_22, zeroQ: 1.961_36 },
-    { b0: 110, pole: 93, hz: 997.345, poleQ: 0.504_22, zeroQ: 1.961_36 },
-    { b0: 121, pole: 113, hz: 992.619, poleQ: 0.255_73, zeroQ: 1.022_92 }
+    { b0: 121, pole: 113, hz: 978.065, poleQ: 1.0018, zeroQ: 4.11552 },
+    { b0: 110, pole: 93, hz: 978.065, poleQ: 1.0018, zeroQ: 4.11552 },
+    { b0: 121, pole: 113, hz: 997.345, poleQ: 0.50422, zeroQ: 1.96136 },
+    { b0: 110, pole: 93, hz: 997.345, poleQ: 0.50422, zeroQ: 1.96136 },
+    { b0: 121, pole: 113, hz: 992.619, poleQ: 0.25573, zeroQ: 1.02292 }
 ];
 
 /**
@@ -168,8 +167,7 @@ export class GSLoFi1 extends GSEffect {
         const balance = this.controlled(0, 15);
         this.dry = panLeft(balance);
         this.wet = panRight(balance);
-        this.shelves.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelves.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelves.set(p[16], p[17]);
         this.pan.set(this.controlled(1, 18), levelGain(p[19]) * STAGE_OUTPUT);
     }
 }

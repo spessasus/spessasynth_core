@@ -42,6 +42,7 @@ function getSampleParts(sample: BasicSample, format: SoundFontWriteFormat) {
             silent: true
         };
     // A container written unchanged keeps its length (SFe 4.0, section 6.3)
+    // eslint-disable-next-line unicorn/no-unnecessary-parameters -- It takes rawData where it is narrowed to a Uint8Array
     const unchanged = (file: Uint8Array) => ({
         parts: [file],
         length: sample.sampleLength,
@@ -58,16 +59,17 @@ function getSampleParts(sample: BasicSample, format: SoundFontWriteFormat) {
         isSFe &&
         stored !== undefined &&
         stored !== "vorbis" &&
+        stored !== "flac" &&
         stored !== "other" &&
         getWriteFormat(stored) !== stored
             ? getWriteFormat(stored)
             : undefined;
     // SFe stores every other sample as a whole file. SF3 stores compressed data of any kind as it is.
-    // That includes data that core can't decode (such as FLAC): the SF3 flag allows any kind of compression,
-    // So another program may be able to play it, as FluidSynth does with ADPCM and FLAC.
+    // That includes data that core can't decode (such as ADPCM): the SF3 flag allows any kind of compression,
+    // So another program may be able to play it, as FluidSynth does with ADPCM.
     // SF3 has no sample length, so a stream that was cut in SFe plays in full there.
     // A-law stays A-law in SF3 too. It is a compression, and 16-bit points would take twice the space.
-    // Only Ogg Vorbis is official in SF3, so whoever needs it encodes A-law first
+    // Only Ogg Vorbis is official in SF3, so whoever needs it encodes A-law and FLAC first
     if (
         rawData instanceof Uint8Array &&
         !convertTo &&

@@ -82,8 +82,8 @@ Legend for the "Type" column:
 | 10                   | Pan                                 | SF2      | Controls the channel's stereo pan.                                                                                                                                                                                 |
 | 11                   | Expression                          | SF2      | Changes the channel's volume, similarly to Main Volume, but independent of it.                                                                                                                                     |
 | 32                   | Bank Select LSB                     | Engine   | Changes the bank number that is used in Program Change. More info: {@link MIDIPatch}                                                                                                                               |
-| 33 - 63 excluding 38 | Controller LSB values               | Engine   | Independent 7-bit controllers. They do not change CC 1 - 31 and CC 1 - 31 do not change them. Modulators can use them as sources.                                                                                  |
-| 38                   | Data Entry LSB                      | Engine   | Sets the selected RPN or NRPN to the given value. Lower 7 bits. [More info](#parameter-numbers)                                                                                                                    |
+| 33 - 63 excluding 38 | Controller LSB values               | Engine   | Stored, but without an effect. They do not change CC 1 - 31, and a modulator can not use them as sources (SoundFont 2 section 8.2.1).                                                                              |
+| 38                   | Data Entry LSB                      | Engine   | Sets the selected RPN to the given value. Lower 7 bits. Only the SoundFont2 and AWE32 NRPNs use it. [More info](#parameter-numbers)                                                                                |
 | 64                   | Sustain Pedal                       | Engine   | Holds the Note Off messages until the pedal is off, then stops them all at once.                                                                                                                                   |
 | 65                   | Portamento On/Off                   | Engine   | Controls if the portamento is enabled or not. [More info](#portamento-implementation)                                                                                                                              |
 | 67                   | Soft Pedal                          | Extended | Lowers the low-pass filter cutoff frequency.                                                                                                                                                                       |
@@ -159,6 +159,7 @@ Drum channels ignore the fine and the coarse tuning. The exception is XG, where 
 #### Supported Non-Registered Parameters
 
 Below is the list of currently implemented Non-Registered Parameters.
+Their value is the Data Entry MSB (CC#6). The Data Entry LSB (CC#38) has no effect on them, like on the Sound Canvas.
 
 rr: Drum MIDI note number (0 - 127)
 
@@ -223,6 +224,9 @@ will disable the extra vibrato for this channel when it is globally enabled.
 As of 3.26.15, SpessaSynth supports the standard SF2 NRPN implementation,
 as defined in Section 9.6 of the SoundFont2.04 specification.
 
+The value is applied when the Data Entry MSB (CC#6) arrives, together with the last Data Entry LSB (CC#38) that was sent.
+So the LSB has to come first: CC#99, CC#98, CC#38, CC#6.
+
 ##### AWE32 NRPN Compatibility Layer
 
 As of 3.26.11, SpessaSynth supports emulation of the AWE32 NRPN generator modification.
@@ -232,8 +236,8 @@ Here are some useful resources about this:
 
 - [AWE32 Frequently Asked Questions](http://archive.gamedev.net/archive/reference/articles/article445.html)
 - [AWE32 Developer's Information Pack](https://github.com/user-attachments/files/15757220/adip301.pdf)
-- [S. Christian Collins's AWE32 MIDI Conversion Repository](https://github.com/mrbumpy409/AWE32-midi-conversions)
-- [S. Christian Collins's AWE32 NRPN Filter Tests](https://github.com/mrbumpy409/SoundFont-Spec-Test/tree/main/NRPN%20test%20-%20filter)
+- [S. Christian Collins's AWE32 MIDI Conversion Repository](https://github.com/mrbumpy409/AWE32-midi-conversions)
+- [S. Christian Collins's AWE32 NRPN Filter Tests](https://github.com/mrbumpy409/SoundFont-Spec-Test/tree/main/NRPN%20test%20-%20filter)
 - [FluidSynth AWE32 NRPN implementation](https://www.fluidsynth.org/wiki/FluidFeatures#nrpn-control-change-implementation-chart)
 
 There are a few differences from FluidSynth's implementation:
@@ -251,13 +255,35 @@ The full selection algorithm is in section 11.2 of the [SFe specification](https
 
 General MIDI (Level 1).
 
-Bank Select (CC#0 and CC#32), NRPN and all GS and XG System Exclusives except the resets are ignored,
-as the General MIDI specification asks. Everything else works like GS.
+Bank Select (CC#0 and CC#32) and NRPN are ignored, as the General MIDI specification asks.
+GM2, GS and XG receive them. GS and XG System Exclusives are still received, like on every Sound Canvas
+and XG device it was checked on. The bank parameters of a part System Exclusive
+(GS TONE NUMBER and TONE MAP NUMBER, XG BANK SELECT MSB and LSB) are written directly in GM too.
+A program change uses the bank the channel already has, like the Yamaha devices.
+Everything else works like GS.
 
 > **Note**
 >
-> The MIDI editor and the RMIDI writer turn a GM file into a GS one. Bank selects and NRPN that GM ignored are
-> then received, so such a file can sound different after it was edited or written as RMIDI.
+> Limits, where the devices differ from each other and the model follows one of them (verified on hardware):
+>
+> - The hardware does this with per-part receive switches: GM System On turns off Rx.BANK SELECT and Rx.NRPN
+>   (XG: Rcv BANK SELECT and Rcv NRPN) on every part, the other resets turn them on, and GS and XG System Exclusives
+>   can set them per part in any mode. The switches are not modeled, their messages are ignored, so a GM file
+>   that turns them back on for a part still has its bank selects and NRPN ignored there.
+> - On the SC-8850 and SC-VA a TONE NUMBER message doesn't change the bank a later program change uses.
+>   Here it does, like on the SC-88, SC-88Pro and SC-55mkII.
+> - In GM, a program change on a Roland device plays the capital tone (bank 0).
+>   Here it keeps the stored bank, like on the Yamaha devices.
+> - GM2 System On turns NRPN off on the SC-8850 and SC-VA. Here it stays on, like on the Yamaha devices.
+> - GS exit is ignored by the SC-55, SC-55mkII, SC-8850 and SC-VA. Here it is a GS reset, like on the SC-88 and SC-88Pro.
+> - The original SC-55 is not modeled: versions 1.00 to 1.21 keep receiving bank selects and NRPN in GM mode,
+>   version 2.00 keeps receiving bank selects, and every version ignores CC#32 in every mode.
+
+> **Note**
+>
+> The MIDI editor turns a GM file into a GS one, where bank selects and NRPN that GM ignored are received,
+> so such a file can sound different after it was edited. The RMIDI writer also turns GM into GS.
+> It corrects the bank selects, but the NRPN that GM ignored are received there too.
 
 ### GS
 
@@ -300,11 +326,26 @@ In practice this means the GM/GS drum presets will be used instead when they exi
 ## System Exclusives
 
 Below is the list of currently implemented System Exclusive messages.
+The synthesizer reads them through {@link MIDIUtils.analyzeSysEx}, so the analyzer recognizes exactly these.
+
+General rules:
+
+- A message whose device ID is neither `7F` nor the synthesizer's {@link GlobalSystemParameter.deviceID `deviceID`}
+  is ignored (the default `-1` accepts every device ID).
+- A GS or XG message needs its whole address and first data byte (all 7-bit), or it is ignored.
+  A parameter that takes more than one data byte needs all of them. GS data ends at the checksum,
+  the last 7-bit byte before `F7` (or before the next `F0` when a file leaves `F7` out).
+  A checksum above `7F` ends the data by itself.
+- The effect messages are skipped while their effect is locked, the drum setup messages while
+  {@link GlobalSystemParameter.drumLock `drumLock`} is on and the User Drum Set messages while
+  {@link GlobalSystemParameter.userDrumLock `userDrumLock`} is on.
+  Global and channel MIDI parameters follow their own locks. Display data and names always go through.
 
 Jump to the links:
 
 - [Roland GS](#roland-gs)
 - [Yamaha XG](#yamaha-xg)
+- [Decoded, not played](#decoded-not-played)
 - [Universal MIDI System Exclusive](#universal-midi-system-exclusive)
 - [Other](#other)
 
@@ -315,16 +356,19 @@ Below are the supported Roland GS messages.
 
 #### Display Data
 
-All messages with address of `0x10 xx xx` (Sound Canvas display) or `0x20 xx xx` (SC-8850 160x64 display) are recognized.
+All Roland messages with model ID `45` (Sound Canvas display, including the SC-8850 160x64 display) are recognized, whatever their address.
 A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted with the System Exclusive data.
 
 #### System Parameters
 
 These are global parameters, affecting the entire synthesizer.
 
-| Name                           | Description                                                                                                                                                                                                                                                                                               |
-| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SYSTEM MODE SET (SC-88+ Reset) | Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `00` (`Single Module Mode`) and `01` (`Double Module Mode`) are accepted, any other value is ignored. Value `01` also makes the synthesizer ensure that it has at least 32 channels. |
+| Name                           | Description                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SYSTEM MODE SET (SC-88+ Reset) | Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `00` (`Single Module Mode`) and `01` (`Double Module Mode`) are accepted, any other value is ignored. Both modes have 32 parts and the mode set doesn't change the channel count, create the channels for block B with {@link SpessaSynthProcessor.createMIDIChannel}. |
+| CHANNEL MSG RX PORT            | Address `00 01 bb`: part `bb` (its high nibble the port in the sender's group of 4 ports, its low nibble the GS part number) listens to port `vv` (`0-3`) of the group, its Rx. channel moves to the same channel number there. Other values are ignored. A locked Rx. channel keeps the port too, and resets restore it. Measured on hardware.                                             |
+
+> Rx. CHANNEL, RX PORT and the XG RECEIVE CHANNEL NUMBER change which channel a part receives. The parts of the library that follow them are listed in [What follows Rx](about-multi-port.md#what-follows-rx).
 
 #### Patch Common Parameters
 
@@ -332,26 +376,27 @@ These are global parameters, affecting the entire synthesizer.
 
 ##### System
 
-| Name             | Description                                                                                                                                                                                       |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MASTER TUNE      | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.fineTune `fineTune`}.                                                                                                                   |
-| MASTER VOLUME    | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.volume `volume`}.                                                                                                                       |
-| MASTER KEY-SHIFT | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.keyShift `keyShift`}.                                                                                                                   |
-| MASTER PAN       | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.pan `pan`}.                                                                                                                             |
-| MODE SET         | GS Reset. Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `7F` (GS mode off) sets it to `gm` instead.                        |
-| PATCH NAME       | Treated as recognized, decoded name is logged to console if verbose output is enabled. A {@link SynthesizerEvent.displayMessage `displayMessage`} will be emitted with the System Exclusive data. |
+| Name             | Description                                                                                                                                                      |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MASTER TUNE      | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.fineTune `fineTune`}.                                                                                  |
+| MASTER VOLUME    | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.volume `volume`}.                                                                                      |
+| MASTER KEY-SHIFT | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.keyShift `keyShift`}.                                                                                  |
+| MASTER PAN       | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.pan `pan`}. Data `0` is hard left like `1`.                                                            |
+| MODE SET         | GS Reset. Resets the synthesizer and sets the Global MIDI Parameter {@link GlobalMIDIParameter.system `system`} to `gs`. Value `7F` (GS exit) is a GS reset too. |
+| PATCH NAME       | A {@link SynthesizerEvent.displayMessage `displayMessage`} event is always emitted with the System Exclusive data, whatever the locks. The name is not decoded.  |
 
 ##### Reverb
 
-| Name                  | Description                                                                                                                                                                                                                    |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| REVERB MACRO          | Sets all Reverb Processor parameters to a predefined value. All GS macros are supported. Refer to [SC-8850 Owner's Manual](https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf), page 81. Macro 8 is [Spessa 1](#reverb-1). |
-| REVERB CHARACTER      | Sets the Reverb Processor property {@link GSReverbProcessor.character `character`}. Character 8 is [Spessa 1](#reverb-1).                                                                                                      |
-| REVERB PRE-LPF        | Sets the Reverb Processor property {@link GSReverbProcessor.preLowpass `preLowpass`}.                                                                                                                                          |
-| REVERB LEVEL          | Sets the Reverb Processor property {@link GSReverbProcessor.level `level`}.                                                                                                                                                    |
-| REVERB TIME           | Sets the Reverb Processor property {@link GSReverbProcessor.time `time`}.                                                                                                                                                      |
-| REVERB DELAY FEEDBACK | Sets the Reverb Processor property {@link GSReverbProcessor.delayFeedback `delayFeedback`}.                                                                                                                                    |
-| REVERB PREDELAY TIME  | Sets the Reverb Processor property {@link GSReverbProcessor.preDelayTime `preDelayTime`}.                                                                                                                                      |
+| Name                        | Description                                                                                                                                                                                                                    |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| REVERB MACRO                | Sets all Reverb Processor parameters to a predefined value. All GS macros are supported. Refer to [SC-8850 Owner's Manual](https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf), page 81. Macro 8 is [Spessa 1](#reverb-1). |
+| REVERB CHARACTER            | Sets the Reverb Processor property {@link GSReverbProcessor.character `character`}. Character 8 is [Spessa 1](#reverb-1).                                                                                                      |
+| REVERB PRE-LPF              | Sets the Reverb Processor property {@link GSReverbProcessor.preLowpass `preLowpass`}.                                                                                                                                          |
+| REVERB LEVEL                | Sets the Reverb Processor property {@link GSReverbProcessor.level `level`}.                                                                                                                                                    |
+| REVERB TIME                 | Sets the Reverb Processor property {@link GSReverbProcessor.time `time`}.                                                                                                                                                      |
+| REVERB DELAY FEEDBACK       | Sets the Reverb Processor property {@link GSReverbProcessor.delayFeedback `delayFeedback`}.                                                                                                                                    |
+| REVERB PREDELAY TIME        | Sets the Reverb Processor property {@link GSReverbProcessor.preDelayTime `preDelayTime`}.                                                                                                                                      |
+| REVERB SEND LEVEL TO CHORUS | Listed in the SC-55 manual only. Read as the ignored parameter `reverbSendToChorus`, the synthesizer has no such send.                                                                                                         |
 
 ##### Chorus
 
@@ -411,43 +456,47 @@ Part (channel) parameters set a specific parameter for a specific channel.
 
 > **Warning**
 >
-> GS can refer up to 32 channels, the top 16 can be accessed with `0x50` instead of `0x40` for the "BLOCK B".
+> GS can refer up to 32 channels from each pair of ports A/B, `0x40` reaches the parts of the port the message arrives on
+> and `0x50` ("BLOCK B") the other port of the pair. From ports C and D (positions 2 and 3 of each group of 4 ports)
+> `0x50` messages are ignored. XG part numbers and Rcv CHANNEL count from the group of 4 ports (`group * 64 + n`).
 >
 > Parts above the current channel count are discarded. To avoid this, add more channels to the synthesizer.
 
-| Name                              | Description                                                                                                                                           |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TONE NUMBER                       | Bank MSB and Program Change in one message.                                                                                                           |
-| Rx. CHANNEL                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxChannel `rxChannel`}.                                                                   |
-| MONO/POLY MODE                    | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.polyMode `polyMode`}. See [poly/mono implementation](#polymono-implementation).           |
-| ASSIGN MODE                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.assignMode `assignMode`}.                                                                 |
-| USE FOR RHYTHM PART               | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`} and turns any channel into a drum channel if the value is not `0`.[^3] |
-| PITCH KEY SHIFT                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.keyShift `keyShift`}.                                                                     |
-| PART LEVEL                        | Aliased to MIDI CC#7 (Main Volume).                                                                                                                   |
-| VELOCITY SENSE DEPTH              | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseDepth `velocitySenseDepth`}.                                                 |
-| VELOCITY SENSE OFFSET             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseOffset `velocitySenseOffset`}.                                               |
-| PART PANPOT                       | Aliased to MIDI CC#10 (Pan), except value `0` enables random pan for every new voice on that channel.                                                 |
-| CC1 CONTROLLER NUMBER             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc1 `cc1`}.                                                                               |
-| CC2 CONTROLLER NUMBER             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc2 `cc2`}.                                                                               |
-| CHORUS SEND LEVEL                 | Aliased to MIDI CC#93 (Chorus Depth).                                                                                                                 |
-| REVERB SEND LEVEL                 | Aliased to MIDI CC#91 (Reverb Depth).                                                                                                                 |
-| PITCH FINE TUNE                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.fineTune `fineTune`}.                                                                     |
-| DELAY SEND LEVEL                  | Aliased to MIDI CC#94 (Variation Depth).                                                                                                              |
-| TONE MODIFY1 (Vibrato rate)       | Aliased to MIDI CC#76 (Vibrato Rate).                                                                                                                 |
-| TONE MODIFY2 (Vibrato depth)      | Aliased to MIDI CC#77 (Vibrato Depth).                                                                                                                |
-| TONE MODIFY3 (TVF Cutoff Freq)    | Aliased to MIDI CC#74 (Brightness).                                                                                                                   |
-| TONE MODIFY4 (TVF Resonance)      | Aliased to MIDI CC#71 (Filter Resonance).                                                                                                             |
-| TONE MODIFY5 (TVF&TVA Env.attack) | Aliased to MIDI CC#73 (Attack Time).                                                                                                                  |
-| TONE MODIFY6 (TVF&TVA Env.decay)  | Aliased to MIDI CC#75 (Decay Time).                                                                                                                   |
-| TONE MODIFY7 (TVA Env.release)    | Aliased to MIDI CC#72 (Release Time).                                                                                                                 |
-| TONE MODIFY8 (Vibrato delay)      | Aliased to MIDI CC#78 (Vibrato Delay).                                                                                                                |
-| SCALE TUNING                      | Treated like MTS octave tuning, tunes an octave in cents. Tuning is repeated for all octaves.                                                         |
-| \* CONTROL                        | See [Patch Part Parameters (Controllers)](#patch-part-parameters-controllers) for more details.                                                       |
-| TONE MAP NUMBER                   | Aliased to MIDI CC#32 (Bank Select LSB).                                                                                                              |
-| EQ ON/OFF                         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.eqEnabled `eqEnabled`}.                                                                   |
-| PART EFX ASSIGN                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.efxAssign `efxAssign`}.                                                                   |
+| Name                              | Description                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TONE NUMBER                       | Bank MSB and Program Change in one message. The bank is written in GM mode too. With one data byte only the bank is set.                                                                                                                                                                                                            |
+| Rx. CHANNEL                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxChannel `rxChannel`} to a channel on the port the part receives (its RX PORT). `10` and above is OFF.                                                                                                                                                                 |
+| MONO/POLY MODE                    | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.polyMode `polyMode`}. See [poly/mono implementation](#polymono-implementation).                                                                                                                                                                                         |
+| ASSIGN MODE                       | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.assignMode `assignMode`}.                                                                                                                                                                                                                                               |
+| USE FOR RHYTHM PART               | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`} and turns any channel into a drum channel if the value is not `0`.[^3]                                                                                                                                                                               |
+| PITCH KEY SHIFT                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.keyShift `keyShift`}.                                                                                                                                                                                                                                                   |
+| PITCH OFFSET FINE                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.pitchOffsetFine `pitchOffsetFine`}, in Hz from -12 to 12 in steps of 0.1. Drum parts ignore it.                                                                                                                                                                         |
+| PART LEVEL                        | Aliased to MIDI CC#7 (Main Volume).                                                                                                                                                                                                                                                                                                 |
+| VELOCITY SENSE DEPTH              | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseDepth `velocitySenseDepth`}.                                                                                                                                                                                                                               |
+| VELOCITY SENSE OFFSET             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseOffset `velocitySenseOffset`}.                                                                                                                                                                                                                             |
+| PART PANPOT                       | Aliased to MIDI CC#10 (Pan), except value `0` enables random pan for every new voice on that channel.                                                                                                                                                                                                                               |
+| CC1 CONTROLLER NUMBER             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc1 `cc1`}.                                                                                                                                                                                                                                                             |
+| CC2 CONTROLLER NUMBER             | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc2 `cc2`}.                                                                                                                                                                                                                                                             |
+| CHORUS SEND LEVEL                 | Aliased to MIDI CC#93 (Chorus Depth).                                                                                                                                                                                                                                                                                               |
+| REVERB SEND LEVEL                 | Aliased to MIDI CC#91 (Reverb Depth).                                                                                                                                                                                                                                                                                               |
+| PITCH FINE TUNE                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.fineTune `fineTune`}.                                                                                                                                                                                                                                                   |
+| DELAY SEND LEVEL                  | Aliased to MIDI CC#94 (Variation Depth).                                                                                                                                                                                                                                                                                            |
+| TONE MODIFY1 (Vibrato rate)       | Aliased to MIDI CC#76 (Vibrato Rate).                                                                                                                                                                                                                                                                                               |
+| TONE MODIFY2 (Vibrato depth)      | Aliased to MIDI CC#77 (Vibrato Depth).                                                                                                                                                                                                                                                                                              |
+| TONE MODIFY3 (TVF Cutoff Freq)    | Aliased to MIDI CC#74 (Brightness).                                                                                                                                                                                                                                                                                                 |
+| TONE MODIFY4 (TVF Resonance)      | Aliased to MIDI CC#71 (Filter Resonance).                                                                                                                                                                                                                                                                                           |
+| TONE MODIFY5 (TVF&TVA Env.attack) | Aliased to MIDI CC#73 (Attack Time).                                                                                                                                                                                                                                                                                                |
+| TONE MODIFY6 (TVF&TVA Env.decay)  | Aliased to MIDI CC#75 (Decay Time).                                                                                                                                                                                                                                                                                                 |
+| TONE MODIFY7 (TVA Env.release)    | Aliased to MIDI CC#72 (Release Time).                                                                                                                                                                                                                                                                                               |
+| TONE MODIFY8 (Vibrato delay)      | Aliased to MIDI CC#78 (Vibrato Delay).                                                                                                                                                                                                                                                                                              |
+| SCALE TUNING                      | Treated like MTS octave tuning, tunes an octave in cents. Tuning is repeated for all octaves.                                                                                                                                                                                                                                       |
+| \* CONTROL                        | See [Patch Part Parameters (Controllers)](#patch-part-parameters-controllers) for more details.                                                                                                                                                                                                                                     |
+| TONE MAP NUMBER                   | Aliased to MIDI CC#32 (Bank Select LSB), but written in GM mode too.                                                                                                                                                                                                                                                                |
+| TONE MAP-0 NUMBER                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.toneMap0 `toneMap0`}, the map bank LSB 0 selects on a melodic part in GS and GM. The part's next program change puts it in effect, like CC#32. The MIDI resets keep the map in effect and drop a value no program change used. Drum parts and a locked CC#32 ignore it. |
+| EQ ON/OFF                         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.eqEnabled `eqEnabled`}.                                                                                                                                                                                                                                                 |
+| PART EFX ASSIGN                   | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.efxAssign `efxAssign`}.                                                                                                                                                                                                                                                 |
 
-[^3]: Unlike with Sound Canvases, there's no limit to drum channels the synthesizer can have. The Drum Map number is stored in Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`}, the same value that XG PART MODE sets. In GS, switching drums or changing the drum map number resets the bank to 0 and selects program 0. In XG and GM2 the message acts as XG PART MODE.
+[^3]: Unlike with Sound Canvases, there's no limit to drum channels the synthesizer can have. The Drum Map number is stored in Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`}, the same value that XG PART MODE sets. In GS and GM, every message resets the bank MSB to 0 and selects program 0, also one that repeats the value. The bank LSB (tone map) stays. In XG and GM2 the message acts as XG PART MODE.
 
 #### Patch Part Parameters (Controllers)
 
@@ -468,18 +517,18 @@ The following messages tune individual drum instruments.
 A drum instrument is defined as a single MIDI key in the drum preset.
 These search for a matching drum channel with the correct `drumMap` Channel MIDI Parameter.
 
-| Name                | Description                                                                                                                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DRUM MAP NAME       | Treated as recognized, decoded name is logged to console if verbose output is enabled. A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted with the System Exclusive data. |
-| PLAY NOTE NUMBER    | Relative pitch tuning of the instrument. [More info](#drum-pitch-coarse-implementation)                                                                                                                 |
-| LEVEL               | The drum's loudness. Normalized against 120 as `gain = (data / 120) ^ 2`.                                                                                                                               |
-| ASSIGN GROUP NUMBER | This overrides the `exclusiveClass` generator, defining custom exclusive notes.                                                                                                                         |
-| PANPOT              | Pan position of the instrument, except value `0` enables random panning for every note. Value `64` leaves the channel pan unchanged (additive of channel).                                              |
-| REVERB SEND LEVEL   | Reverb send level of the instrument. (multiplicative of channel)                                                                                                                                        |
-| CHORUS SEND LEVEL   | Chorus send level of the instrument. (multiplicative of channel)                                                                                                                                        |
-| Rx. NOTE OFF        | Enabling this (as it is disabled by default) forces the drum instrument to immediately terminate when it receives a Note Off.                                                                           |
-| Rx. NOTE ON         | Disabling this prevents the drum instrument from receiving Note On events.                                                                                                                              |
-| DELAY SEND LEVEL    | Delay send level of the instrument. (multiplicative of channel)                                                                                                                                         |
+| Name                | Description                                                                                                                                                     |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DRUM MAP NAME       | A {@link SynthesizerEvent.displayMessage `displayMessage`} event is always emitted with the System Exclusive data, whatever the locks. The name is not decoded. |
+| PLAY NOTE NUMBER    | Relative pitch tuning of the instrument. [More info](#drum-pitch-coarse-implementation)                                                                         |
+| LEVEL               | The drum's loudness. Normalized against 120 as `gain = (data / 120) ^ 2`.                                                                                       |
+| ASSIGN GROUP NUMBER | This overrides the `exclusiveClass` generator, defining custom exclusive notes.                                                                                 |
+| PANPOT              | Pan position of the instrument, except value `0` enables random panning for every note. Value `64` leaves the channel pan unchanged (additive of channel).      |
+| REVERB SEND LEVEL   | Reverb send level of the instrument. (multiplicative of channel)                                                                                                |
+| CHORUS SEND LEVEL   | Chorus send level of the instrument. (multiplicative of channel)                                                                                                |
+| Rx. NOTE OFF        | Enabling this (as it is disabled by default) forces the drum instrument to immediately terminate when it receives a Note Off.                                   |
+| Rx. NOTE ON         | Disabling this prevents the drum instrument from receiving Note On events.                                                                                      |
+| DELAY SEND LEVEL    | Delay send level of the instrument. (multiplicative of channel)                                                                                                 |
 
 #### User Drum set
 
@@ -494,7 +543,7 @@ They are only listed once a sound bank with presets is loaded.
 
 | Name                   | Description                                                                                                                                                | Parameter Name     |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| USER DRUM MAP NAME     | Exactly the same behavior as DRUM MAP NAME.                                                                                                                | N.A.               |
+| USER DRUM MAP NAME     | Exactly the same behavior as DRUM MAP NAME. Only sets 1 and 2 (`21 00 kk`, `21 10 kk`).                                                                    | N.A.               |
 | PLAY NOTE NUMBER       | Relative pitch tuning of the instrument. [More info](#drum-pitch-coarse-implementation)                                                                    | `pitchCoarse`      |
 | LEVEL                  | The drum's loudness. Normalized against 120 as `gain = (data / 120) ^ 2`.                                                                                  | `level`            |
 | ASSIGN GROUP NUMBER    | This overrides the `exclusiveClass` generator, defining custom exclusive notes.                                                                            | `assignGroup`      |
@@ -511,8 +560,37 @@ They are only listed once a sound bank with presets is loaded.
 #### Bulk Dump
 
 Bulk dump messages set many parameters in one message.
+Sound Canvases send them when asked for a dump, and some files contain them in place of program changes and controllers.
 
-SpessaSynth currently recognizes the bulk dump messages for User Drum Set only.
+SpessaSynth reads each packet on its own as the real time messages above that it stands for, with the same results from
+the same port, so the packets may arrive over several ticks.
+The bank and program of a part come after the other parameters of the packet, so the part mode is set before the kit or
+tone is selected. Layout and values were verified on 88emu.
+
+| Block                         | Address                | Description                                                                                                                                                          |
+| ----------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SYSTEM/PATCH (with EXTENSION) | `48 xx xx`, `58 xx xx` | Master tune, volume, key shift and pan, the patch name, reverb, chorus and delay, EQ, EFX and the 16 part records, including the controllers and the part extension. |
+| DRUM SETUP                    | `49 xx xx`             | The drum setup parameters of both drum maps, including the map names.                                                                                                |
+| USER DRUM SET                 | `29 xx xx`             | The User Drum Set parameters, see below.                                                                                                                             |
+
+`4x` is group A (the `40` and `41` messages) and `58` is group B (the block B messages `50`, which reach the
+other port of the pair A/B). Group B leaves out the common block and the EFX and EQ header, as the synthesizer has one
+set of them. Group B DRUM SETUP (`59 xx xx`) is not supported: the drum maps have no port, so its `51` messages would
+edit the maps of every port, and a full dump would overwrite the group A maps with the group B ones.
+The voice reserve (PARTIAL RESERVE, SC-55 and SC-55mkII only) and the undocumented bytes of the dump are left out too.
+Only the single message `40 01 10` decodes the voice reserve (see [Decoded, not played](#decoded-not-played)).
+The checksum isn't checked, like in the real time messages. It only marks the end of the data.
+A packet that holds only such bytes, cuts a parameter of more than one byte (such as the bank and program of a part) or
+holds a value the real time message would ignore is ignored as a whole.
+A part's TONE MAP NUMBER in the extension acts like CC 32: it is used at the part's next program change.
+SETUP (`08 xx xx`), USER TONE (`28 xx xx`), USER EFX (`2A xx xx`), USER PATCH (`2B xx xx`) and the SC-8850 groups C and
+D (`68` to `79`) are not supported.
+
+User Drum Set packets (`29 dp kk`, set `d`, packet `p`) carry one byte per key, starting at key `kk` (real units always send `00`).
+Packets `0` to `A` set the parameters in the table above in order, except packet `6`, which holds both Rx flags:
+bit 0 is Rx NOTE OFF, bit 4 is Rx NOTE ON, and bit 3 is ignored. Packet `B` is the 12 character name of the set,
+which emits a {@link SynthesizerEvent.displayMessage `displayMessage`} event like USER DRUM MAP NAME.
+The checksum of a packet isn't checked either.
 
 ### Yamaha XG
 
@@ -542,26 +620,26 @@ See [currently implemented XG effects](#currently-implemented-xg-effects).
 Variation can act like a system effect (reverb, chorus), being global with sends for each channel,
 or like an insertion effect, routing all audio of a single channel through it.
 
-| Name                      | Description                                                                                                                   |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| REVERB TYPE               | Sets the reverb block type. Unknown types are silent (NO EFFECT).                                                             |
-| REVERB PARAMETER 1-16     | Type-specific reverb parameters.                                                                                              |
-| REVERB RETURN             | Output level of the reverb block. `0` is silence, `64` is normal, `127` is double volume.                                     |
-| REVERB PAN                | Stereo panning of the reverb block. `1` is hard left, `64` is center, `127` is hard right.                                    |
-| CHORUS TYPE               | Sets the chorus block type. Unknown types are silent (NO EFFECT).                                                             |
-| CHORUS PARAMETER 1-16     | Type-specific chorus parameters.                                                                                              |
-| CHORUS RETURN             | Output level of the chorus block. `0` is silence, `64` is normal, `127` is double volume.                                     |
-| CHORUS PAN                | Stereo panning of the chorus block. `1` is hard left, `64` is center, `127` is hard right.                                    |
-| SEND CHORUS TO REVERB     | Amount of chorus output sent to the reverb block. Heard even at chorus return `0`.                                            |
-| VARIATION TYPE            | Sets the variation block type. Unknown types pass dry (THRU).                                                                 |
-| VARIATION PARAMETER 1-10  | Type-specific variation parameters, two-byte.                                                                                 |
-| VARIATION PARAMETER 11-16 | Type-specific variation parameters, single-byte.                                                                              |
-| VARIATION RETURN          | Output level of the variation block. `0` is silence, `64` is normal, `127` is double volume. Ignored in insertion mode.       |
-| VARIATION PAN             | Stereo panning of the variation block. `1` is hard left, `64` is center, `127` is hard right. Ignored in insertion mode.      |
-| SEND VARIATION TO REVERB  | Amount of variation output sent to the reverb block.                                                                          |
-| SEND VARIATION TO CHORUS  | Amount of variation output sent to the chorus block.                                                                          |
-| VARIATION CONNECTION      | `0: INSERTION` routes a single part through the block (like EFFECT 2), `1: SYSTEM` feeds it via sends like reverb and chorus. |
-| VARIATION PART            | The part (channel) routed through the block in insertion mode. `127` (OFF) disables the block. Ignored in system mode.        |
+| Name                      | Description                                                                                                                                                                                      |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| REVERB TYPE               | Sets the reverb block type. Unknown types are silent (NO EFFECT).                                                                                                                                |
+| REVERB PARAMETER 1-16     | Type-specific reverb parameters.                                                                                                                                                                 |
+| REVERB RETURN             | Output level of the reverb block. `0` is silence, `64` is normal, `127` is double volume.                                                                                                        |
+| REVERB PAN                | Stereo panning of the reverb block. `1` is hard left, `64` is center, `127` is hard right.                                                                                                       |
+| CHORUS TYPE               | Sets the chorus block type. Unknown types are silent (NO EFFECT).                                                                                                                                |
+| CHORUS PARAMETER 1-16     | Type-specific chorus parameters.                                                                                                                                                                 |
+| CHORUS RETURN             | Output level of the chorus block. `0` is silence, `64` is normal, `127` is double volume.                                                                                                        |
+| CHORUS PAN                | Stereo panning of the chorus block. `1` is hard left, `64` is center, `127` is hard right.                                                                                                       |
+| SEND CHORUS TO REVERB     | Amount of chorus output sent to the reverb block. Heard even at chorus return `0`.                                                                                                               |
+| VARIATION TYPE            | Sets the variation block type. Unknown types pass dry (THRU).                                                                                                                                    |
+| VARIATION PARAMETER 1-10  | Type-specific variation parameters, two-byte.                                                                                                                                                    |
+| VARIATION PARAMETER 11-16 | Type-specific variation parameters, single-byte.                                                                                                                                                 |
+| VARIATION RETURN          | Output level of the variation block. `0` is silence, `64` is normal, `127` is double volume. Ignored in insertion mode.                                                                          |
+| VARIATION PAN             | Stereo panning of the variation block. `1` is hard left, `64` is center, `127` is hard right. Ignored in insertion mode.                                                                         |
+| SEND VARIATION TO REVERB  | Amount of variation output sent to the reverb block.                                                                                                                                             |
+| SEND VARIATION TO CHORUS  | Amount of variation output sent to the chorus block.                                                                                                                                             |
+| VARIATION CONNECTION      | `0: INSERTION` routes a single part through the block (like EFFECT 2), `1: SYSTEM` feeds it via sends like reverb and chorus. Only the lowest bit is read, so `02` is insertion and `7F` system. |
+| VARIATION PART            | The part (channel) routed through the block in insertion mode. `127` (OFF) disables the block. Ignored in system mode.                                                                           |
 
 The `MW`/`BEND`/`CAT`/`AC1`/`AC2` VARIATION CONTROL DEPTHs are not recognized.
 
@@ -589,37 +667,38 @@ Part (channel) parameters set a specific parameter for a specific channel.
 >
 > Parts above the current channel count are discarded. To avoid this, add more channels to the synthesizer.
 
-| Name                           | Description                                                                                                                                           |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| BANK SELECT MSB                | Aliased to MIDI CC#0 (Bank Select).                                                                                                                   |
-| BANK SELECT LSB                | Aliased to MIDI CC#32 (Bank Select LSB).                                                                                                              |
-| PROGRAM CHANGE                 | Same as a MIDI Program Change on that part's channel.                                                                                                 |
-| RECEIVE CHANNEL NUMBER         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxChannel `rxChannel`}.                                                                   |
-| POLY/MONO MODE                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.polyMode `polyMode`}. See [poly/mono implementation](#polymono-implementation).           |
-| SAME NOTE NUMBER KEY ON ASSIGN | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.assignMode `assignMode`}.                                                                 |
-| PART MODE                      | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`} and turns any channel into a drum channel if the value is not `0`.[^4] |
-| NOTE SHIFT                     | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.keyShift `keyShift`}.                                                                     |
-| VOLUME                         | Aliased to MIDI CC#7 (Main Volume).                                                                                                                   |
-| VELOCITY SENSE DEPTH           | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseDepth `velocitySenseDepth`}.                                                 |
-| VELOCITY SENSE OFFSET          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseOffset `velocitySenseOffset`}.                                               |
-| PAN                            | Aliased to MIDI CC#10 (Pan), except value `0` enables random pan for every new voice on that channel.                                                 |
-| DRY LEVEL                      | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.dryLevel `dryLevel`}.                                                                     |
-| CHORUS                         | Aliased to MIDI CC#93 (Chorus Depth).                                                                                                                 |
-| REVERB                         | Aliased to MIDI CC#91 (Reverb Depth).                                                                                                                 |
-| VIBRATO RATE                   | Aliased to MIDI CC#76 (Vibrato Rate).                                                                                                                 |
-| VIBRATO DEPTH                  | Aliased to MIDI CC#77 (Vibrato Depth).                                                                                                                |
-| VIBRATO DELAY                  | Aliased to MIDI CC#78 (Vibrato Delay).                                                                                                                |
-| FILTER CUTOFF                  | Aliased to MIDI CC#74 (Brightness).                                                                                                                   |
-| FILTER RESONANCE               | Aliased to MIDI CC#71 (Filter Resonance).                                                                                                             |
-| EG ATTACK TIME                 | Aliased to MIDI CC#73 (Attack Time).                                                                                                                  |
-| EG DECAY TIME                  | Aliased to MIDI CC#75 (Decay Time).                                                                                                                   |
-| EG RELEASE TIME                | Aliased to MIDI CC#72 (Release Time).                                                                                                                 |
-| AC1 CONTROLLER NUMBER          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc1 `cc1`}.                                                                               |
-| AC2 CONTROLLER NUMBER          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc2 `cc2`}.                                                                               |
-| PORTAMENTO SWITCH              | Aliased to MIDI CC#65 (Portamento On/Off), as a switch. ON is 127, OFF is 0.                                                                          |
-| PORTAMENTO TIME                | Aliased to MIDI CC#5 (Portamento Time).                                                                                                               |
+| Name                           | Description                                                                                                                                                                                                              |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| BANK SELECT MSB                | Aliased to MIDI CC#0 (Bank Select), but written in GM mode too.                                                                                                                                                          |
+| BANK SELECT LSB                | Aliased to MIDI CC#32 (Bank Select LSB), but written in GM mode too.                                                                                                                                                     |
+| PROGRAM CHANGE                 | Same as a MIDI Program Change on that part's channel.                                                                                                                                                                    |
+| RECEIVE CHANNEL NUMBER         | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.rxChannel `rxChannel`}. The channel is counted from the first port of the group of 4 ports the message arrives on, `00-3F`. `7F` is OFF, `40-7E` is ignored. |
+| POLY/MONO MODE                 | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.polyMode `polyMode`}. See [poly/mono implementation](#polymono-implementation).                                                                              |
+| SAME NOTE NUMBER KEY ON ASSIGN | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.assignMode `assignMode`}.                                                                                                                                    |
+| PART MODE                      | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`} and turns any channel into a drum channel if the value is not `0`.[^4]                                                                    |
+| NOTE SHIFT                     | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.keyShift `keyShift`}.                                                                                                                                        |
+| VOLUME                         | Aliased to MIDI CC#7 (Main Volume).                                                                                                                                                                                      |
+| VELOCITY SENSE DEPTH           | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseDepth `velocitySenseDepth`}.                                                                                                                    |
+| VELOCITY SENSE OFFSET          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.velocitySenseOffset `velocitySenseOffset`}.                                                                                                                  |
+| PAN                            | Aliased to MIDI CC#10 (Pan), except value `0` enables random pan for every new voice on that channel.                                                                                                                    |
+| DRY LEVEL                      | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.dryLevel `dryLevel`}.                                                                                                                                        |
+| CHORUS                         | Aliased to MIDI CC#93 (Chorus Depth).                                                                                                                                                                                    |
+| REVERB                         | Aliased to MIDI CC#91 (Reverb Depth).                                                                                                                                                                                    |
+| VARIATION                      | Aliased to MIDI CC#94 (Variation Depth).                                                                                                                                                                                 |
+| VIBRATO RATE                   | Aliased to MIDI CC#76 (Vibrato Rate).                                                                                                                                                                                    |
+| VIBRATO DEPTH                  | Aliased to MIDI CC#77 (Vibrato Depth).                                                                                                                                                                                   |
+| VIBRATO DELAY                  | Aliased to MIDI CC#78 (Vibrato Delay).                                                                                                                                                                                   |
+| FILTER CUTOFF                  | Aliased to MIDI CC#74 (Brightness).                                                                                                                                                                                      |
+| FILTER RESONANCE               | Aliased to MIDI CC#71 (Filter Resonance).                                                                                                                                                                                |
+| EG ATTACK TIME                 | Aliased to MIDI CC#73 (Attack Time).                                                                                                                                                                                     |
+| EG DECAY TIME                  | Aliased to MIDI CC#75 (Decay Time).                                                                                                                                                                                      |
+| EG RELEASE TIME                | Aliased to MIDI CC#72 (Release Time).                                                                                                                                                                                    |
+| AC1 CONTROLLER NUMBER          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc1 `cc1`}.                                                                                                                                                  |
+| AC2 CONTROLLER NUMBER          | Sets the Channel MIDI Parameter {@link ChannelMIDIParameter.cc2 `cc2`}.                                                                                                                                                  |
+| PORTAMENTO SWITCH              | Aliased to MIDI CC#65 (Portamento On/Off), as a switch. Data `1` is ON (CC 127), anything else is OFF (CC 0).                                                                                                            |
+| PORTAMENTO TIME                | Aliased to MIDI CC#5 (Portamento Time).                                                                                                                                                                                  |
 
-[^4]: In XG, the conventional drum channel (9 within each 16-channel group) cannot be switched back to melodic mode. Switching to drums re-initializes the kit, resetting the program to 0, while switching back to melodic keeps the program. When switching to drums, a channel whose bank MSB is already 120 or 127 keeps it and selects nothing, unless it was not a drum channel before, then it selects program 0. USE FOR RHYTHM PART sets the same value and acts the same way in XG and GM2, and so does PART MODE in GS. GM ignores both messages. After a system reset the value is 0, except on channel 10 where it is 2 in XG and 1 otherwise.
+[^4]: In XG, the conventional drum channel (9 within each 16-channel group) cannot be switched back to melodic mode. Switching to drums re-initializes the kit, resetting the program to 0, while switching back to melodic keeps the program. When switching to drums, a channel whose bank MSB is already 120 or 127 keeps it and selects nothing, unless it was not a drum channel before, then it selects program 0. USE FOR RHYTHM PART sets the same value and acts the same way in XG and GM2, and so does PART MODE in GS. In GM both act like USE FOR RHYTHM PART in GS. After a system reset the value is 0, except on channel 10 where it is 2 in XG and 1 otherwise.
 
 #### Patch Part Controller Depths
 
@@ -650,6 +729,11 @@ A drum instrument is defined as a single MIDI key in the drum preset.
 Edits are applied to every channel whose PART MODE matches the drum setup number,
 stored in the Channel MIDI Parameter {@link ChannelMIDIParameter.drumMap `drumMap`}.
 DRUM SETUP 1 edits the parts in `DRUMS1` mode (the drum channel's mode after XG reset), DRUM SETUP 2 edits `DRUMS2` parts and so on.
+A part in `NORMAL` mode that selects a drum kit with Bank Select MSB `127` (or `120`, or `126` for the SFX kit)
+and a Program Change switches to `DRUMS2` (decided by the bank alone, even if the sound bank lacks the kit),
+and a melodic voice switches a `DRUMS2` part back to `NORMAL` (also when `DRUMS2` was set with PART MODE).
+The drum channel (part 10) keeps `DRUMS1`, and a part set to plain `DRUM` mode (which no drum setup edits) is left alone.
+Verified on hardware.
 
 | Name            | Description                                                                                                                                                |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -671,6 +755,73 @@ DRUM SETUP 1 edits the parts in `DRUMS1` mode (the drum channel's mode after XG 
 | Display Letter | The text that XG MIDIs display on the device. A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted with the System Exclusive data. |
 | Display Bitmap | Dot matrix display data for the XG devices. A {@link SynthesizerEvent.displayMessage `displayMessage`} event will be emitted with the System Exclusive data.   |
 
+#### Bulk Dump
+
+An XG bulk dump (`43 0n 4C bh bl ah am al data... sum`) holds a block of the XG parameter change tables. The XG spec
+v1.32 (page 19) has it start at the block's first address with the block's TOTAL SIZE as the byte count.
+SpessaSynth reads it as the parameter changes it stands for (`43 1n 4C`), one per parameter, with the same results
+from the same port. A display letters or bitmap block is one {@link SynthesizerEvent.displayMessage `displayMessage`}
+event with that parameter change. The device ID {@link GlobalSystemParameter.deviceID `deviceID`} `0x1n` also
+takes the dumps of device `n`.
+
+The dump is received like S-YXG50 receives it (verified on S-YXG50):
+
+- The byte count and the checksum are never checked. The data runs from the address to the byte before F7, and that
+  last byte is the checksum.
+- The dump may start at any parameter of a block. The data fills the parameters from there and stops at the end of
+  the block. Bytes after the block's last parameter are ignored and never reach the next block.
+- A parameter of more than one byte that the data cuts off is left out, the parameters before it are kept.
+- The PART MODE of a MULTI PART dump applies first, so the dump's bank and program stay as they are.
+- A dump that starts on no block, past the block's last address or on the second byte of a parameter (such as
+  `02 01 41`, the variation type LSB) is ignored as a whole.
+
+A dump that holds a value the parameter change would ignore is ignored as a whole too.
+The parameters of a dump that are decoded and not played (see [Decoded, not played](#decoded-not-played)) come out
+as {@link AnalyzedMessage.UnsupportedParam `Unsupported Param`} results, like their single messages do.
+
+### Decoded, not played
+
+{@link MIDIUtils.analyzeSysEx} decodes these parameters of the GS and XG specifications to an
+{@link AnalyzedMessage.UnsupportedParam `Unsupported Param`} result, but the synthesizer has no sound for them and passes them by.
+They are decoded so a file keeps them: the MIDI editor and the state tracker treat them like any other part or system
+entry, and the encoder writes them back as they came. A part parameter reaches its part like the played ones.
+The receive switches (Rx. PROGRAM CHANGE, Rx. CONTROL CHANGE, Rx. PANPOT and the rest), KEYBOARD RANGE and NOTE LIMIT
+are decoded only, the synthesizer has no receive switches.
+
+#### Roland GS
+
+The Rx. switches, KEYBOARD RANGE and Rx. BANK SELECT are part parameters at `40 1x xx` (and the same at `50 1x xx` for the other port of the pair A/B).
+OUTPUT ASSIGN is at `40 4x 21`, PARTIAL RESERVE and REVERB SEND LEVEL TO CHORUS are system parameters.
+
+| Parameter                                                                                                                     | Address            |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| PARTIAL RESERVE (16 bytes, one for each part. Only the SC-55 and SC-55mkII honor it, a bulk dump leaves it out)               | `40 01 10`         |
+| REVERB SEND LEVEL TO CHORUS (SC-55 only)                                                                                      | `40 01 36`         |
+| Rx. PITCH BEND, Rx. CHANNEL PRESSURE, Rx. PROGRAM CHANGE, Rx. CONTROL CHANGE, Rx. POLY PRESSURE, Rx. NOTE MESSAGE             | `40 1x 03` to `08` |
+| Rx. RPN, Rx. NRPN, Rx. MODULATION, Rx. VOLUME, Rx. PANPOT, Rx. EXPRESSION, Rx. HOLD1, Rx. PORTAMENTO, Rx. SOSTENUTO, Rx. SOFT | `40 1x 09` to `12` |
+| KEYBOARD RANGE LOW and HIGH                                                                                                   | `40 1x 1D`, `1E`   |
+| Rx. BANK SELECT, Rx. BANK SELECT LSB                                                                                          | `40 1x 23`, `24`   |
+| OUTPUT ASSIGN (the synthesizer has one output)                                                                                | `40 4x 21`         |
+
+#### Yamaha XG
+
+`nn` is the part, `3n rr` is the drum setup n for the note rr.
+
+| Block                            | Parameters                                                                                                                                                             | Address                                    |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Variation controller depths      | MW, BEND, CAT, AC1 and AC2 CONTROL DEPTH                                                                                                                               | `02 01 5C` to `60`                         |
+| MULTI EQ                         | TYPE, and GAIN, FREQUENCY and Q of the 5 bands and SHAPE of band 1 and 5                                                                                               | `02 40 00` to `14`                         |
+| Insertion controller depths      | MW, BEND, CAT, AC1 and AC2 CONTROL DEPTH of insertion effect 1 to 4                                                                                                    | `03 0n 0D` to `11`                         |
+| Part                             | ELEMENT RESERVE, DETUNE, NOTE LIMIT LOW and HIGH, the Rx. switches (PITCH BEND to BANK SELECT)                                                                         | `08 nn 00`, `09`, `0F`, `10`, `30` to `40` |
+| Part pitch EG and limits         | PITCH EG INITIAL LEVEL, ATTACK TIME, RELEASE LEVEL, RELEASE TIME, VELOCITY LIMIT LOW and HIGH, BEND PITCH LOW CONTROL, FILTER EG DEPTH                                 | `08 nn 69` to `6E`, `70`, `71`             |
+| Part EQ                          | BASS, TREBLE, MID BASS and MID TREBLE gain, frequency and Q, BASS and TREBLE SHAPE                                                                                     | `08 nn 72` to `7F`                         |
+| Multi part for VL                | NOTE ASSIGN, NOTE FILTER and the controller number and depth of the 10 VL controllers (pressure, embouchure, tonguing, scream, breath, growl, throat formant and more) | `09 nn 00`, `02` to `16`                   |
+| Part output and high pass filter | OUTPUT SELECT, HIGH PASS FILTER CUTOFF and RESONANCE, and the high pass filter depths of MW, BEND, CAT, PAT, AC1 and AC2                                               | `0A nn 10`, `20` to `27`                   |
+| A/D part                         | INPUT GAIN, BANK SELECT, PROGRAM NUMBER, Rx. CHANNEL, VOLUME, PAN, DRY LEVEL, the chorus, reverb and variation sends, the Rx. switches, AC1 and AC2 controller numbers | `10 nn xx`                                 |
+| A/D mono and stereo mode         | MONO/STEREO                                                                                                                                                            | `11 00 00`                                 |
+| Drum setup                       | KEY ASSIGN, FILTER CUTOFF and RESONANCE, EG ATTACK, DECAY1 and DECAY2, EQ (all bands), OUTPUT SELECT, HIGH PASS FILTER, VELOCITY SENSE, the source drum kit            | `3n rr 08` to `70`                         |
+| Plugin board                     | PART ASSIGN of the MU1000 and MU2000 boards (board type tt, serial number nn)                                                                                          | `70 tt nn`                                 |
+
 ### Universal MIDI System Exclusive
 
 SpessaSynth has good support for the Universal MIDI System Exclusives, including General MIDI 2 and Device Control messages.
@@ -686,6 +837,8 @@ Below are the supported Universal System Exclusive messages.
 | Master Coarse Tuning | Sets the Global MIDI Parameter {@link GlobalMIDIParameter.keyShift `keyShift`}. |
 
 #### Global Parameter Control
+
+These set the GS reverb and chorus, so they follow the GS reverb and chorus locks.
 
 | Name           | Description                                                                                                                                                                                  |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -725,10 +878,10 @@ The other messages, including the bank variant of the Single Note Tuning Change,
 
 Messages that are not part of the standards above.
 
-| Name                                       | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Port Select (Falcosoft MIDI Player)        | `F0 F5 pp F7`. Selects port `pp` (1-based, `00` is treated as port 1) for live input: every later message sent through `processMessage` is offset by `(pp - 1) * 16` channels. If the synthesizer does not have the channels for that port yet, it adds them. The device ID is not checked. The selected port stays until the next port select message, resets keep it. A port select in a MIDI file or a direct `systemExclusive` call does nothing, and external playback doesn't send it. |
-| Roland MT-32 Master Volume (Model ID `16`) | `F0 41 dd 16 12 10 xx xx vv cs F7`, emitted by Falcosoft MIDI Player. Sets the Global MIDI Parameter {@link GlobalMIDIParameter.volume `volume`} to `vv / 100`. Only the first address byte (`10`) is checked.                                                                                                                                                                                                                                                                               |
+| Name                                       | Description                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Port Select (Falcosoft MIDI Player)        | `F0 F5 pp F7`. Selects port `pp` (1-based, `00` is treated as port 1) for live input: every later message sent through `processMessage` arrives on this port instead of its own, and the port's channels are created when missing. Resets keep it. A port select in a MIDI file or a direct `systemExclusive` call does nothing, and external playback doesn't send it. |
+| Roland MT-32 Master Volume (Model ID `16`) | `F0 41 dd 16 12 10 00 16 vv cs F7`, emitted by Falcosoft MIDI Player. Sets the Global MIDI Parameter {@link GlobalMIDIParameter.volume `volume`} to `vv / 100`. Other addresses with model ID `16` are ignored.                                                                                                                                                         |
 
 ## Implementation Details
 
@@ -835,6 +988,11 @@ For GS: It depends on the bank LSB number (MSB and drum map are ignored for this
 >
 > NRPN drum pitch uses base 64 (`pitch = data - 64`), while GS SysEx `PLAY NOTE NUMBER` uses base 60.
 
+> **Note**
+>
+> The MIDI analysis (`MIDIUtils`) and `BasicMIDI.modify` count every step as a semitone, since a message doesn't tell
+> the bank LSB of its part. For a part with 50 cent steps, a pitch of 4 there plays as 2 semitones.
+
 ## GS Effects
 
 SpessaSynth's GS effects are modeled after the Sound Canvas line.
@@ -915,8 +1073,8 @@ All 64 SC-88Pro types and `THRU`:
   `GATE REVERB`, `3D DELAY`
 - Pitch: `2 PITCH SHIFTER`, `FB P.SHIFTER`
 - Other: `3D AUTO`, `3D MANUAL`, `LO-FI 1`, `LO-FI 2`
-- Series combinations: `OD→CHORUS`, `OD→FLANGER`, `OD→DELAY`, `DS→CHORUS`, `DS→FLANGER`, `DS→DELAY`,
-  `EH→CHORUS`, `EH→FLANGER`, `EH→DELAY`, `CHO→DELAY`, `FL→DELAY`, `CHO→FLANGER`
+- Series combinations: `OD->CHORUS`, `OD->FLANGER`, `OD->DELAY`, `DS->CHORUS`, `DS->FLANGER`, `DS->DELAY`,
+  `EH->CHORUS`, `EH->FLANGER`, `EH->DELAY`, `CHO->DELAY`, `FL->DELAY`, `CHO->FLANGER`
 - Parallel combinations: `CHO/DELAY`, `FL/DELAY`, `CHO/FLANGER`, `OD1/OD2`, `OD/ROTARY`,
   `OD/PHASER`, `OD/AUTOWAH`, `PH/ROTARY`, `PH/AUTOWAH`
 - Multis: `ROTARY MULTI`, `GTR MULTI 1`-`3`, `CLEAN GT MULTI 1`/`2`, `BASS MULTI`, `RHODES MULTI`, `KEYBOARD MULTI`

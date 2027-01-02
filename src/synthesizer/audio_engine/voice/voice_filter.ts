@@ -102,7 +102,7 @@ export class VoiceFilter {
      */
     public y2 = 0;
     /**
-     * For tracking the last cutoff frequency in the apply method, absolute cents.
+     * For tracking the last cutoff frequency in absolute cents.
      * Set to infinity to force recalculation.
      */
     public lastTargetCutoff = Infinity;
@@ -130,7 +130,7 @@ export class VoiceFilter {
     /**
      * The resonance and type key that `chunks` belong to.
      */
-    private chunksKey = Number.NaN;
+    private chunksKey = NaN;
 
     /**
      * Initializes a new instance of the filter.
@@ -157,7 +157,6 @@ export class VoiceFilter {
             dummy.resonanceCb = 0;
             // 8000 is roughly 830 Hz and 13,500 is max
             for (let i = 8000; i < 13_500; i++) {
-                dummy.currentInitialFc = i;
                 dummy.calculateCoefficients(i);
             }
         }
@@ -186,7 +185,7 @@ export class VoiceFilter {
      * @param cutoffCents The cutoff frequency in cents.
      */
     public calculateCoefficients(cutoffCents: number) {
-        cutoffCents = cutoffCents | 0; // Math.floor
+        cutoffCents |= 0; // Math.floor
         if (cutoffCents < 0 || cutoffCents >= CACHE_MAX_CENTS) {
             // Outside the cache range, compute directly
             this.computeCoefficients(cutoffCents);
@@ -212,7 +211,7 @@ export class VoiceFilter {
         let chunk = this.chunks[chunkIndex];
         if (chunk === undefined) {
             // NaN marks coefficients that were not computed yet
-            chunk = new Float64Array(5 << CHUNK_BITS).fill(Number.NaN);
+            chunk = new Float64Array(5 << CHUNK_BITS).fill(NaN);
             this.chunks[chunkIndex] = chunk;
         }
 

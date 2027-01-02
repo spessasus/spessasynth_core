@@ -1,8 +1,8 @@
 import { DLSVerifier } from "./dls_verifier";
 import { DownloadableSoundsSample } from "./sample";
 import { DownloadableSoundsInstrument } from "./instrument";
+import type { DLSInfoFourCC } from "../../utils/types";
 import type {
-    DLSInfoFourCC,
     ProgressFunction,
     SF2VersionTag,
     SoundBankInfoData,
@@ -26,7 +26,7 @@ import {
 } from "../../utils/byte_functions/little_endian";
 import { SpessaLog } from "../../utils/loggin";
 import { BasicSoundBank } from "../basic_soundbank/basic_soundbank";
-import { BankSelectHacks } from "../../utils/midi_hacks";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 import { DownloadableSoundsRegion } from "./region";
 import { fillWithDefaults } from "../../utils/fill_with_defaults";
 import { ConnectionBlock } from "./connection_block";

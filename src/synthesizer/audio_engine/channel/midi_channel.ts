@@ -1,19 +1,38 @@
+import {
+    defaultRxChannel,
+    defaultRxPort,
+    rxChannelAfterRxPort
+} from "../../../midi/rules/receive_rules";
 import { GSInsertionControlSources } from "../../enums";
-import { DEFAULT_DRUM_REVERB, resetChannelInternal, resetRP15 } from "./reset";
+import { DEFAULT_DRUM_REVERB, MELODIC_MAP } from "../../../midi/midi_constants";
+import { resetChannelInternal, resetRP15 } from "./reset";
 import { renderVoice, VoiceSendBuffer } from "./render_voice";
 import { controllerChange } from "./controller_change";
 import { dataEntry } from "./data_entry";
 import { noteOn } from "./note_on";
 import { noteOff } from "./note_off";
 import { programChange } from "./program_change";
+import { CONTROLLER_TABLE_SIZE } from "../../../midi/midi_constants";
 import {
-    CONTROLLER_TABLE_SIZE,
     GENERATOR_OVERRIDE_NO_CHANGE_VALUE,
-    MIDI_DRUM_CHANNEL,
     SPESSASYNTH_GAIN_FACTOR
 } from "../synth_constants";
+import {
+    acceptsBankMSB,
+    applyGSPartMode,
+    applySetDrums,
+    defaultDrumMap,
+    drumFlagFollowsRequest,
+    isDefaultDrumPart,
+    partMIDIKeyShift,
+    PART_MODE_REFUSED,
+    PART_MODE_SET_DRUMS_PROGRAM_0,
+    SET_DRUMS_REFUSED,
+    SET_DRUMS_UNCHANGED,
+    xgPartModeAction
+} from "../../../midi/rules/part_rules";
 import { ControllerMatrix } from "./controller_matrix";
-import type { MatrixDestination, MatrixSource } from "./enums";
+import type { MatrixDestination, MatrixSource } from "../../../midi/enums";
 import {
     computeModulator,
     computeModulators
@@ -26,8 +45,8 @@ import {
 } from "../../../soundbank/basic_soundbank/generator_types";
 import type { SpessaSynthProcessor } from "../../processor";
 import { ModulatorControllerSources } from "../../../soundbank/enums";
-import type { MIDIPatch } from "../../../soundbank/basic_soundbank/midi_patch";
-import { BankSelectHacks } from "../../../utils/midi_hacks";
+import type { MIDIPatch } from "../../../midi/midi_patch";
+import * as BankSelectHacks from "../../../midi/bank_select_hacks";
 import {
     applySnapshot,
     type ChannelSnapshot,
@@ -36,7 +55,9 @@ import {
 import type { ChannelGenerators } from "./awe32_nrpn";
 import {
     type ChannelMIDIParameter,
-    DEFAULT_CHANNEL_MIDI_PARAMETERS,
+    DEFAULT_CHANNEL_MIDI_PARAMETERS
+} from "../../../midi/parameters/channel";
+import {
     lockMIDIParameterInternal,
     setMIDIParameterInternal
 } from "./parameters/midi";
@@ -45,20 +66,15 @@ import {
     DEFAULT_CHANNEL_SYSTEM_PARAMETERS,
     setSystemParameterInternal
 } from "./parameters/system";
-import type { MIDISystem } from "../../../soundbank/types";
-import type { MIDIController } from "../../../midi/enums";
+import type { MIDISystem } from "../../../midi/types";
+import { type MIDIController, MIDIControllers } from "../../../midi/enums";
 
 import type { SynthesizerPatch } from "../../types";
-import { DrumParameterUtils as DrumParameterUtilities } from "../../../midi/drum_parameters";
+import * as DrumParameterUtilities from "../../../midi/drum_parameter_utils";
 import type { DrumParameter } from "../../../midi/types";
 import type { CustomChannelVibrato } from "./types";
 import type { Voice } from "../voice/voice";
 import { SpessaLog } from "../../../utils/loggin";
-import {
-    DEFAULT_GS_DRUM_MAP,
-    DEFAULT_XG_DRUM_MAP,
-    MELODIC_MAP
-} from "../../../midi/midi_tools/sysex_data";
 
 /**
  * This class represents a single MIDI channel within a {@link SpessaSynthProcessor}.
@@ -132,6 +148,11 @@ export class MIDIChannel {
      * The channel's number (0-based index).
      */
     public readonly channel: number;
+    /**
+     * The MIDI port the channel listens to (GS RX PORT). GS Rx picks a channel on this port.
+     * @internal
+     */
+    public rxPort: number;
 
     /**
      * The vibrato settings for the channel.
@@ -204,6 +225,23 @@ export class MIDIChannel {
     protected readonly lockedControllers = new Array(
         CONTROLLER_TABLE_SIZE
     ).fill(false) as boolean[];
+    /**
+     * The GS TONE MAP-0 NUMBER in effect: the received one ({@link ChannelMIDIParameter.toneMap0}) at the last program
+     * change of a melodic part. The MIDI resets keep it, {@link SpessaSynthProcessor.reset} clears it.
+     * @internal
+     */
+    protected activeToneMap = 0;
+    /**
+     * The patch the last program change looked the preset up with, with the TONE MAP-0 NUMBER in effect applied
+     * (see toneMapPatch). The patch itself can hold bank selects that still wait for a program change.
+     * @internal
+     */
+    public readonly lookupPatch: MIDIPatch = {
+        bankMSB: 0,
+        bankLSB: 0,
+        program: 0,
+        isGMGSDrum: false
+    };
 
     /*
     =================
@@ -257,7 +295,9 @@ export class MIDIChannel {
             ) as (keyof ChannelMIDIParameter)[]
         ).map((key) => [key, false])
     ) as Record<keyof ChannelMIDIParameter, boolean>;
-    /** @internal*/
+    /**
+     * @internal
+     */
     protected readonly _midiParameters: Readonly<ChannelMIDIParameter> = {
         ...DEFAULT_CHANNEL_MIDI_PARAMETERS
     };
@@ -311,6 +351,25 @@ export class MIDIChannel {
      * @internal
      */
     protected currentTuning = 0;
+    /**
+     * The pitch offset fine in cents for every key, 0 on a drum part.
+     * It is allocated once and rebuilt in `updateInternalParams` only when the offset changes,
+     * so the voice rendering reads it without any calculation.
+     * @internal
+     */
+    protected readonly pitchOffsetCents = new Float32Array(128);
+    /**
+     * The offset in Hz that {@link pitchOffsetCents} was built for.
+     * @internal
+     */
+    protected pitchOffsetBuilt = 0;
+    /**
+     * The whole semitones of the MIDI key shift (GS PITCH KEY SHIFT, RPN coarse tuning, master key shift) that sound as
+     * cents instead of moving the key, so the pitch offset table is read at the key that sounds.
+     * Updated in `updateInternalParams`.
+     * @internal
+     */
+    protected pitchOffsetKeyShift = 0;
     /**
      * Current key-shift.
      * Updated in `updateInternalParams`.
@@ -373,9 +432,13 @@ export class MIDIChannel {
         overrides: new Int16Array(GENERATORS_AMOUNT),
         overridesEnabled: false
     };
-    /** @internal*/
+    /**
+     * @internal
+     */
     protected readonly computeModulator = computeModulator.bind(this);
-    /** @internal*/
+    /**
+     * @internal
+     */
     protected readonly computeModulators = computeModulators.bind(this);
 
     /**
@@ -405,22 +468,26 @@ export class MIDIChannel {
 
         // @ts-expect-error Rx Channel init here!
         this._midiParameters.rxChannel = channelNumber;
+        this.rxPort = defaultRxPort(channelNumber);
         // Init
         this.resetGeneratorOverrides();
         this.resetGeneratorOffsets();
         this.resetDrumParams();
         this.resetVibratoParams();
         // Drum preset
-        if (this.channel % 16 === MIDI_DRUM_CHANNEL) {
-            if (drumPreset) {
-                this.preset = drumPreset;
-                this.patch.program = drumPreset.program;
-                this.patch.bankLSB = drumPreset.bankLSB;
-                this.patch.bankMSB = drumPreset.bankMSB;
-                this.patch.isGMGSDrum = drumPreset.isGMGSDrum;
-            }
-            this.setDrumFlag(true);
+        if (!isDefaultDrumPart(this.channel)) {
+            return;
         }
+
+        if (drumPreset) {
+            this.preset = drumPreset;
+            this.patch.program = drumPreset.program;
+            this.patch.bankLSB = drumPreset.bankLSB;
+            this.patch.bankMSB = drumPreset.bankMSB;
+            this.patch.isGMGSDrum = drumPreset.isGMGSDrum;
+            Object.assign(this.lookupPatch, this.patch);
+        }
+        this.setDrumFlag(true);
     }
 
     /**
@@ -498,7 +565,9 @@ export class MIDIChannel {
         return this._midiParameters;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     public get channelSystem(): MIDISystem {
         return this._systemParameters.presetLock
             ? this.lockedSystem
@@ -584,6 +653,7 @@ export class MIDIChannel {
      * @param controller The MIDI controller number (0-127).
      * @param value The value of the controller (0-127).
      * @param sendEvent If an event should be emitted.
+     * @param fromSysEx If the controller comes from a part SysEx (its bank select is received in GM too).
      * @remarks
      * This function processes MIDI controller changes, updating the channel's
      * midiControllers table and handling special cases like bank select,
@@ -594,12 +664,14 @@ export class MIDIChannel {
     public controllerChange(
         controller: MIDIController,
         value: number,
-        sendEvent = true
+        sendEvent = true,
+        fromSysEx = false
     ) {
         // Patched with core in the constructor.
         void controller;
         void value;
         void sendEvent;
+        void fromSysEx;
     }
 
     /*
@@ -612,11 +684,13 @@ export class MIDIChannel {
      * Reset this channel to its default state.
      * Except for the locked controllers.
      * @param sendEvent If controller change events should be emitted for the reset controllers.
+     * @param clearToneMap If the TONE MAP-0 NUMBER in effect goes back to its default too. The MIDI resets keep it.
      * @internal
      */
-    public reset(sendEvent = true) {
+    public reset(sendEvent = true, clearToneMap = false) {
         // Patched with core in the constructor.
         void sendEvent;
+        void clearToneMap;
     }
 
     /*
@@ -651,6 +725,8 @@ export class MIDIChannel {
     /**
      * Locks or unlocks a given MIDI controller.
      * This prevents any changes to it until it's unlocked.
+     * A locked bank select (0 and 32) holds the bank the channel has. It also stays over a reset and a part mode message,
+     * and every program change after it uses that bank.
      * @param controller The MIDI controller number (0-127).
      * @param isLocked If the controller should be locked.
      */
@@ -659,6 +735,28 @@ export class MIDIChannel {
         controller: MIDIController,
         isLocked: boolean
     ) {
+        // Resets, part modes and drum switches select a bank without a bank select, so the controller table can have
+        // Another one. GM has only its default bank, the table keeps the value for the next system there
+        if (
+            isLocked &&
+            !this.lockedControllers[controller] &&
+            (controller === MIDIControllers.bankSelect ||
+                controller === MIDIControllers.bankSelectLSB) &&
+            this.channelSystem !== "gm"
+        ) {
+            const value =
+                controller === MIDIControllers.bankSelect
+                    ? this.patch.bankMSB
+                    : this.patch.bankLSB;
+            if (this._midiControllers[controller] >> 7 !== value) {
+                this._midiControllers[controller] = value << 7;
+                this.synthCore.callEvent("controllerChange", {
+                    channel: this.channel,
+                    controller,
+                    value
+                });
+            }
+        }
         this.lockedControllers[controller] = isLocked;
     }
 
@@ -674,34 +772,22 @@ export class MIDIChannel {
      */
     public setDrums(isDrum: boolean) {
         if (this._systemParameters.presetLock) return;
-
-        if (BankSelectHacks.isSystemXG(this.channelSystem)) {
-            // XG and GM2 choose drums by the bank alone.
-            // A leftover flag would force drums on whatever bank comes next
-            this.setIsGMGSDrum(false);
-            if (isDrum) {
-                if (BankSelectHacks.isXGDrum(this.patch.bankMSB)) return;
-                this.setBankMSB(
-                    BankSelectHacks.getDrumBank(this.channelSystem)
-                );
-            } else {
-                if (this.refusesMelodicPart()) return;
-                this.setBankMSB(
-                    BankSelectHacks.getDefaultBank(this.channelSystem)
-                );
-            }
-
-            // Commit the changes and return
-            this.programChange(this.patch.program);
+        const action = applySetDrums(
+            this.patch,
+            this.channelSystem,
+            this.channel,
+            isDrum
+        );
+        if (action === SET_DRUMS_REFUSED) {
+            this.warnProtectedDrumPart();
             return;
         }
-        if (isDrum === this.patch.isGMGSDrum) return;
-        // Flip the drums for GS
-        this.setIsGMGSDrum(isDrum);
+        if (action === SET_DRUMS_UNCHANGED) return;
+        // Commit the change
         this.programChange(this.patch.program);
-        // The selected preset decides if this is a drum channel.
-        // Without any preset there is nothing to follow, so take the request
-        if (!this.preset) this.setDrumFlag(isDrum);
+        // The selected preset decides if this is a drum channel, without one the request may decide
+        if (!this.preset && drumFlagFollowsRequest(this.channelSystem))
+            this.setDrumFlag(isDrum);
     }
 
     /**
@@ -723,40 +809,36 @@ export class MIDIChannel {
      * @internal
      */
     public setPartMode(value: number) {
-        const isDrum = value !== MELODIC_MAP;
+        // With a locked drum map, the message acts like one that repeats it
+        const map = this.lockedMIDIParameters.drumMap
+            ? this._midiParameters.drumMap
+            : value;
+        const isDrum = map !== MELODIC_MAP;
         if (BankSelectHacks.isSystemXG(this.channelSystem)) {
-            if (!isDrum && this.refusesMelodicPart()) return;
-            this.setMIDIParameter("drumMap", value);
-            // Testcase: xg part_mode_drum
-            // Verified with s-yxg50
-            // SetDrums switches the bank and keeps the program,
-            // But switching *to* drums re-initializes the kit
-            // To program 0 instead!
-            // But not if it's already drum
-            // Testcase: 15. U.N. Owen was her (yoimutu).mid
-            const drumsBefore = this._drumChannel;
-            this.setDrums(isDrum);
-            if (isDrum && !drumsBefore) {
-                this.programChange(0);
+            const action = xgPartModeAction(
+                this.channelSystem,
+                this.channel,
+                map,
+                this._drumChannel
+            );
+            if (action === PART_MODE_REFUSED) {
+                this.warnProtectedDrumPart();
+                return;
             }
+            this.setMIDIParameter("drumMap", map);
+            this.setDrums(isDrum);
+            const isRestored = this.restoreLockedBank();
+            if (action === PART_MODE_SET_DRUMS_PROGRAM_0) this.programChange(0);
+            else if (isRestored) this.programChange(this.patch.program);
             return;
         }
-        const previous = this._midiParameters.drumMap;
-        this.setMIDIParameter("drumMap", value);
-        // Testcase: gs_drum_change_test
-        // GS resets to the default kit not only when toggling drums,
-        // But on any map change too.
-        if (
-            !this._systemParameters.presetLock &&
-            (isDrum !== this.patch.isGMGSDrum || value !== previous)
-        ) {
-            this.patch.bankMSB = 0;
-            this.patch.bankLSB = 0;
-            this.patch.isGMGSDrum = isDrum;
-            this.programChange(0);
-            // Without any preset the drum channel state takes the request, like setDrums
-            if (!this.preset) this.setDrumFlag(isDrum);
-        }
+        this.setMIDIParameter("drumMap", map);
+        if (this._systemParameters.presetLock) return;
+        applyGSPartMode(this.patch, map);
+        this.restoreLockedBank();
+        this.programChange(0);
+        // Without any preset the drum channel state takes the request, like setDrums
+        if (!this.preset) this.setDrumFlag(isDrum);
     }
 
     /**
@@ -775,10 +857,12 @@ export class MIDIChannel {
             let vc = 0;
             if (this._voiceCount > 0)
                 for (const v of this.synthCore.voices) {
-                    if (v.channel === this.channel && v.isActive) {
-                        v.isActive = false;
-                        if (++vc >= this._voiceCount) break; // We already checked all the voices
+                    if (!(v.channel === this.channel && v.isActive)) {
+                        continue;
                     }
+
+                    v.isActive = false;
+                    if (++vc >= this._voiceCount) break; // We already checked all the voices
                 }
             this.clearVoiceCount();
         } else {
@@ -786,10 +870,12 @@ export class MIDIChannel {
             let vc = 0;
             if (this._voiceCount > 0)
                 for (const v of this.synthCore.voices) {
-                    if (v.channel === this.channel && v.isActive) {
-                        v.releaseVoice(this.synthCore.currentTime);
-                        if (++vc >= this._voiceCount) break; // We already checked all the voices
+                    if (!(v.channel === this.channel && v.isActive)) {
+                        continue;
                     }
+
+                    v.releaseVoice(this.synthCore.currentTime);
+                    if (++vc >= this._voiceCount) break; // We already checked all the voices
                 }
         }
         this.synthCore.callEvent("stopAll", {
@@ -812,18 +898,15 @@ export class MIDIChannel {
      */
 
     /**
-     * Sets the octave tuning for a given channel.
-     * @param tuning The tuning array of 12 values, each representing the tuning for a note in the octave.
-     * @remarks
-     * Cent tunings are relative.
+     * Sets the scale tuning of one note of the octave: that note plays this many cents off in every octave.
+     * @param note The note of the octave, 0 is C and 11 is B.
+     * @param cents The tuning in cents, stored as a whole number (rounded down).
      * @internal
      */
-    public setOctaveTuning(tuning: Int8Array) {
-        if (tuning.length !== 12) {
-            throw new Error("Tuning is not the length of 12.");
-        }
-        for (let index = 0; index < 128; index++) {
-            this.octaveTuning[index] = tuning[index % 12];
+    public setScaleTuning(note: number, cents: number) {
+        const whole = Math.floor(cents);
+        for (let index = note; index < 128; index += 12) {
+            this.octaveTuning[index] = whole;
         }
     }
 
@@ -914,14 +997,19 @@ export class MIDIChannel {
         // Only Channel System is processed for drum channels.
         // Drum channels ignore key shift
         // Testcase: th07_19_user_gm.mid
-        const currentKeyShift = this._drumChannel
-            ? channelSystem.keyShift
-            : // Global System
-              globalSystem.keyShift +
-              // Global MIDI + Channel MIDI (unless pitch based)
-              (pitchBased ? 0 : midiKeyShift) +
-              // Channel System
-              channelSystem.keyShift;
+        const currentKeyShift =
+            // Global System
+            (this._drumChannel ? 0 : globalSystem.keyShift) +
+            // Global MIDI + Channel MIDI (unless pitch based)
+            (pitchBased
+                ? 0
+                : partMIDIKeyShift(
+                      this._drumChannel,
+                      globalMIDI.keyShift,
+                      channelMIDI.keyShift
+                  )) +
+            // Channel System
+            channelSystem.keyShift;
         // Ensure integer
         this.currentKeyShift = Math.trunc(currentKeyShift);
 
@@ -938,6 +1026,30 @@ export class MIDIChannel {
               channelMIDI.fineTune +
               // MIDI key shift as semitone pitch change
               (pitchBased ? midiKeyShift * 100 : 0);
+
+        // Drum parts ignore the pitch offset fine (verified on 88emu)
+        const pitchOffsetHz = this._drumChannel
+            ? 0
+            : channelMIDI.pitchOffsetFine;
+        if (pitchOffsetHz !== this.pitchOffsetBuilt) {
+            this.pitchOffsetBuilt = pitchOffsetHz;
+            const table = this.pitchOffsetCents;
+            // The measured offset is linear in Hz over the key's frequency plus 11 Hz.
+            // Low keys get a little less than a pure frequency ratio would give.
+            // Fitted to the SC-88Pro from key 24 to 66 within 2.5 cents (verified on 88emu).
+            // The table is read at the key that sounds, with the whole-semitone key shift of the part.
+            // The fine tuning, the pitch wheel and the bank's coarse tune are not counted.
+            // On the hardware a pitch wheel bend moves the offset, a bent note here keeps the cents of its key.
+            for (let key = 0; key < 128; key++) {
+                table[key] =
+                    (1706.5 * pitchOffsetHz) /
+                    (440 * Math.pow(2, (key - 69) / 12) + 11);
+            }
+        }
+
+        // A pitch based key shift sounds as cents, so it doesn't move the key the voice has
+        this.pitchOffsetKeyShift =
+            pitchBased && !this._drumChannel ? Math.round(midiKeyShift) : 0;
 
         // [-1;1] normalized
         const currentPanNormalized =
@@ -977,16 +1089,18 @@ export class MIDIChannel {
         this.noteOnID[midiNote] = 0;
         if (this._voiceCount > 0)
             for (const v of this.synthCore.voices) {
-                if (
+                if (!(
                     v.channel === this.channel &&
                     v.isActive &&
                     v.midiNote === midiNote
-                ) {
-                    v.overrideReleaseVolEnv = releaseTime; // Set release to be very short
-                    v.isInRelease = false; // Force release again
-                    v.releaseVoice(this.synthCore.currentTime);
-                    if (++vc >= this._voiceCount) break; // We already checked all the voices
+                )) {
+                    continue;
                 }
+
+                v.overrideReleaseVolEnv = releaseTime; // Set release to be very short
+                v.isInRelease = false; // Force release again
+                v.releaseVoice(this.synthCore.currentTime);
+                if (++vc >= this._voiceCount) break; // We already checked all the voices
             }
     }
 
@@ -1004,16 +1118,6 @@ export class MIDIChannel {
      */
     public getSnapshot() {
         return getChannelSnapshot.call(this);
-    }
-
-    /**
-     * Strictly internal, used by the sequencer for
-     * very accurate portamento recreation.
-     * @internal
-     * @param midiNote
-     */
-    public setLastNote(midiNote: number) {
-        this.lastPortamentoNote = midiNote;
     }
 
     /**
@@ -1063,20 +1167,30 @@ export class MIDIChannel {
     }
 
     /**
-     * Only XG protects its drum part, GM2 lets channel 10 be melodic.
-     * @returns True if this channel must stay a drum channel.
+     * Sets the port the channel listens to (GS CHANNEL MSG RX PORT), the Rx channel moves to the same channel
+     * number on it. A locked Rx channel also keeps the port.
+     * @param rxPort The new port.
+     * @returns False if the locked Rx channel kept the port.
      * @internal
      */
-    protected refusesMelodicPart() {
-        if (
-            this.channel % 16 !== MIDI_DRUM_CHANNEL ||
-            this.channelSystem !== "xg"
-        )
-            return false;
+    public setRxPort(rxPort: number) {
+        if (this.lockedMIDIParameters.rxChannel) return false;
+        this.rxPort = rxPort;
+        this.setMIDIParameter(
+            "rxChannel",
+            rxChannelAfterRxPort(this._midiParameters.rxChannel, rxPort)
+        );
+        return true;
+    }
+
+    /**
+     * Logs a refused switch of the protected XG drum part to melodic.
+     * @internal
+     */
+    protected warnProtectedDrumPart() {
         SpessaLog.warn(
             `Cannot disable drums on channel ${this.channel} for XG.`
         );
-        return true;
     }
 
     /**
@@ -1094,21 +1208,17 @@ export class MIDIChannel {
             }
 
             case "rxChannel": {
-                this.setMIDIParameter("rxChannel", this.channel);
+                this.setMIDIParameter(
+                    "rxChannel",
+                    defaultRxChannel(this.channel)
+                );
                 break;
             }
 
             case "drumMap": {
-                // Set the correct default map
-                const defaultMap =
-                    this.channelSystem === "xg"
-                        ? DEFAULT_XG_DRUM_MAP
-                        : DEFAULT_GS_DRUM_MAP;
                 this.setMIDIParameter(
                     "drumMap",
-                    this.channel % 16 === MIDI_DRUM_CHANNEL
-                        ? defaultMap
-                        : MELODIC_MAP
+                    defaultDrumMap(this.channelSystem, this.channel)
                 );
                 break;
             }
@@ -1121,31 +1231,55 @@ export class MIDIChannel {
         }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected setBankMSB(bankMSB: number) {
         if (this._systemParameters.presetLock) return;
         this.patch.bankMSB = bankMSB;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected setBankLSB(bankLSB: number) {
         if (this._systemParameters.presetLock) return;
         this.patch.bankLSB = bankLSB;
     }
 
-    /** @internal */
-    protected setIsGMGSDrum(isGMGSDrum: boolean) {
-        if (this._systemParameters.presetLock) return;
-        this.patch.isGMGSDrum = isGMGSDrum;
+    /**
+     * Puts the locked bank selects (CC 0 and CC 32) back after something else selected a bank.
+     * XG channel 10 still takes only drum banks. GM ignores the bank selects of a song, but not a locked one:
+     * a file exported with the lock plays it too, since the editor replaces its GM reset.
+     * @returns If the bank changed. It takes a program change to hear it.
+     * @internal
+     */
+    protected restoreLockedBank() {
+        const { bankMSB, bankLSB } = this.patch;
+        const msb = this._midiControllers[MIDIControllers.bankSelect] >> 7;
+        if (
+            this.lockedControllers[MIDIControllers.bankSelect] &&
+            acceptsBankMSB(true, this.channelSystem, this.channel, msb)
+        )
+            this.setBankMSB(msb);
+        if (this.lockedControllers[MIDIControllers.bankSelectLSB])
+            this.setBankLSB(
+                this._midiControllers[MIDIControllers.bankSelectLSB] >> 7
+            );
+        return this.patch.bankMSB !== bankMSB || this.patch.bankLSB !== bankLSB;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected resetGeneratorOverrides() {
         this.generators.overrides.fill(GENERATOR_OVERRIDE_NO_CHANGE_VALUE);
         this.generators.overridesEnabled = false;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected setGeneratorOverride(
         gen: GeneratorType,
         value: number,
@@ -1153,26 +1287,31 @@ export class MIDIChannel {
     ) {
         this.generators.overrides[gen] = value;
         this.generators.overridesEnabled = true;
-        if (realtime) {
-            let vc = 0;
-            if (this._voiceCount > 0)
-                for (const v of this.synthCore.voices) {
-                    if (v.channel === this.channel && v.isActive) {
-                        v.generators[gen] = value;
-                        this.computeModulators(v);
-                        if (++vc >= this._voiceCount) break; // We already checked all the voices
-                    }
+        if (!realtime) return;
+        let vc = 0;
+        if (this._voiceCount > 0)
+            for (const v of this.synthCore.voices) {
+                if (!(v.channel === this.channel && v.isActive)) {
+                    continue;
                 }
-        }
+
+                v.generators[gen] = value;
+                this.computeModulators(v);
+                if (++vc >= this._voiceCount) break; // We already checked all the voices
+            }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected resetGeneratorOffsets() {
         this.generators.offsets.fill(0);
         this.generators.offsetsEnabled = false;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected setGeneratorOffset(gen: GeneratorType, value: number) {
         // An NRPN may name a generator that does not exist
         const limit = GeneratorLimits[gen] as GeneratorLimit | undefined;
@@ -1182,14 +1321,18 @@ export class MIDIChannel {
         let vc = 0;
         if (this._voiceCount > 0)
             for (const v of this.synthCore.voices) {
-                if (v.channel === this.channel && v.isActive) {
-                    this.computeModulators(v);
-                    if (++vc >= this._voiceCount) break; // We already checked all the voices
+                if (!(v.channel === this.channel && v.isActive)) {
+                    continue;
                 }
+
+                this.computeModulators(v);
+                if (++vc >= this._voiceCount) break; // We already checked all the voices
             }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected resetDrumParams() {
         if (this.synthCore.systemParameters.drumLock || !this._drumChannel)
             return;
@@ -1206,7 +1349,9 @@ export class MIDIChannel {
         }
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected resetVibratoParams() {
         if (!this.synthCore.systemParameters.customVibrato) return;
         this.customVibrato.rate = 0;
@@ -1214,17 +1359,42 @@ export class MIDIChannel {
         this.customVibrato.delay = 0;
     }
 
-    /** @internal */
+    /**
+     * @internal
+     */
     protected addDefaultVibrato() {
-        if (
+        if (!(
             this.customVibrato.delay === 0 &&
             this.customVibrato.rate === 0 &&
             this.customVibrato.depth === 0
-        ) {
-            this.customVibrato.depth = 50;
-            this.customVibrato.rate = 8;
-            this.customVibrato.delay = 0.6;
+        )) {
+            return;
         }
+
+        this.customVibrato.depth = 50;
+        this.customVibrato.rate = 8;
+        this.customVibrato.delay = 0.6;
+    }
+
+    /**
+     * Sets the note state that only notes change: the portamento start note, the pending portamento (CC 84),
+     * and the note and velocity of mono mode. No events are sent.
+     * @param lastPortamentoNote The portamento start note, -1 is none.
+     * @param portamentoForce If the next note glides even with portamento off (a pending CC 84).
+     * @param lastMonoNote The note mono mode plays, -1 is none.
+     * @param lastMonoVelocity The velocity of that note (as received, before the velocity sense).
+     * @internal
+     */
+    public setNoteState(
+        lastPortamentoNote: number,
+        portamentoForce: boolean,
+        lastMonoNote: number,
+        lastMonoVelocity: number
+    ) {
+        this.lastPortamentoNote = lastPortamentoNote;
+        this.portamentoForce = portamentoForce;
+        this.lastMonoNote = lastMonoNote;
+        this.lastMonoVelocity = lastMonoVelocity;
     }
 
     /**
@@ -1233,19 +1403,18 @@ export class MIDIChannel {
      * @param sourceIndex
      * @internal
      */
-    protected computeModulatorsAll(
-        sourceUsesCC: -1 | 0 | 1,
-        sourceIndex: number
-    ) {
+    public computeModulatorsAll(sourceUsesCC: -1 | 0 | 1, sourceIndex: number) {
         // Every matrix source goes through here
         if (this.matrix.active) this.recomputeMatrix();
         let vc = 0;
         if (this._voiceCount > 0)
             for (const v of this.synthCore.voices) {
-                if (v.channel === this.channel && v.isActive) {
-                    this.computeModulators(v, sourceUsesCC, sourceIndex);
-                    if (++vc >= this._voiceCount) break; // We already checked all the voices
+                if (!(v.channel === this.channel && v.isActive)) {
+                    continue;
                 }
+
+                this.computeModulators(v, sourceUsesCC, sourceIndex);
+                if (++vc >= this._voiceCount) break; // We already checked all the voices
             }
     }
 

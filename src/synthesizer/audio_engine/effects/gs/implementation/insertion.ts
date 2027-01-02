@@ -1,7 +1,5 @@
-import type {
-    GSInsertionBlock,
-    GSInsertionBlockSnapshot
-} from "../interface/gs_insertion_block";
+import type { GSInsertionBlock } from "../interface/gs_insertion_block";
+import type { GSInsertionBlockSnapshot } from "../../../../../midi/parameters/gs_effects";
 import type { DefaultGSInsertionProcessor } from "./dsp/insertion_processor";
 import { GSThru } from "./dsp/effects/thru";
 import { GS_EFFECT_LIST } from "./dsp/effect_list";
@@ -233,15 +231,12 @@ export class DefaultGSInsertion implements GSInsertionBlock {
     }
 
     public applySnapshot(snapshot: GSInsertionBlockSnapshot) {
-        // Snapshots from versions without EFX control keep the defaults
-        this.controlSource1 =
-            snapshot.controlSource1 ?? GSInsertionControlSources.off;
-        this.controlDepth1 = snapshot.controlDepth1 ?? DEFAULT_CONTROL_DEPTH;
-        this.controlSource2 =
-            snapshot.controlSource2 ?? GSInsertionControlSources.off;
-        this.controlDepth2 = snapshot.controlDepth2 ?? DEFAULT_CONTROL_DEPTH;
-        this.controlValues[0] = snapshot.controlValues?.[0] ?? 0;
-        this.controlValues[1] = snapshot.controlValues?.[1] ?? 0;
+        this.controlSource1 = snapshot.controlSource1;
+        this.controlDepth1 = snapshot.controlDepth1;
+        this.controlSource2 = snapshot.controlSource2;
+        this.controlDepth2 = snapshot.controlDepth2;
+        this.controlValues[0] = snapshot.controlValues[0];
+        this.controlValues[1] = snapshot.controlValues[1];
         this.setType(snapshot.type);
         const params = snapshot.params;
         for (let i = 0; i < PARAMETER_COUNT && i < params.length; i++) {
@@ -250,8 +245,7 @@ export class DefaultGSInsertion implements GSInsertionBlock {
         this.sendLevelToReverb = snapshot.sendLevelToReverb;
         this.sendLevelToChorus = snapshot.sendLevelToChorus;
         this.sendLevelToDelay = snapshot.sendLevelToDelay;
-        // Snapshots from versions without the EQ keep it on
-        this.sendEQSwitch = snapshot.sendEQSwitch ?? true;
+        this.sendEQSwitch = snapshot.sendEQSwitch;
     }
 
     /**

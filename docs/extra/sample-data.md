@@ -12,7 +12,7 @@ into it, which formats play, and what each sound bank writer does with them.
 A {@link BasicSample} holds one of these:
 
 - **Raw data**, the data as a file stores it. It is either 16-bit points, as SoundFont 2 stores them, or a whole file,
-  such as a WAV file or an Ogg Vorbis stream. Loading a bank gives the samples raw data, and so does
+  such as a WAV file, a FLAC stream or an Ogg Vorbis stream. Loading a bank gives the samples raw data, and so does
   {@link BasicSample.setRawData}.
 - **New audio**, 32-bit floats set with {@link BasicSample.setAudioData}, such as edited audio.
 - **No data**, after {@link BasicSample.releaseData} or when the bank was loaded without sample data.
@@ -52,6 +52,7 @@ const format = rawData ? AudioFiles.getFormat(rawData) : undefined;
 Loading keeps the data as the file stores it:
 
 - **SoundFont 2**: 16-bit points. The `sm24` chunk with the lower 8 bits of 24-bit samples is ignored.
+  A ROM sample, whose audio is on a sound card and not in the file, becomes an ordinary silent sample of the same length.
 - **SoundFont 3**: compressed samples keep their data, usually an Ogg Vorbis stream, and get their length from it. The
   other samples are 16-bit points.
 - **SFe**: every sample keeps its container with the length that the file stores. A container that doesn't lie inside
@@ -75,11 +76,11 @@ rate of 0.
 The bank model is SFe, so raw data is one of three types, depending on whether SFe 4.0 lists its format (section 6.3)
 and whether core can play it. Each {@link AudioFileFormat} belongs to one type.
 
-| Type                     | Formats                                   | Data                                                                                                                  | Plays          | Written to SFe                                                                          |
-| ------------------------ | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------- |
-| SFe formats              | `u8`, `s16le`, `s24le`, `f32le`, `vorbis` | 16-bit points, mono WAV files with 8, 16 or 24-bit integers or 32-bit floats, mono Ogg Vorbis streams                 | Yes            | Unchanged. 16-bit points become a 16-bit WAV file                                       |
-| Other formats core plays | `alaw`, `s32le`, `f64le`                  | Mono WAV files with A-law, 32-bit integers or 64-bit floats                                                           | Yes            | Converted to the closest format SFe lists: A-law to 16-bit, the others to 32-bit floats |
-| Unknown data             | `other`                                   | Anything else, such as WAV files in other formats (ADPCM, MP3), files with more than one channel, damaged files, FLAC | No, as silence | Unchanged, as SFe allows for data that a writer can't decode                            |
+| Type                     | Formats                                           | Data                                                                                                                                           | Plays          | Written to SFe                                                                          |
+| ------------------------ | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | --------------------------------------------------------------------------------------- |
+| SFe formats              | `u8`, `s16le`, `s24le`, `f32le`, `flac`, `vorbis` | 16-bit points, mono WAV files with 8, 16 or 24-bit integers or 32-bit floats, mono FLAC streams with 8, 16 or 24 bits, mono Ogg Vorbis streams | Yes            | Unchanged. 16-bit points become a 16-bit WAV file                                       |
+| Other formats core plays | `alaw`, `s32le`, `f64le`                          | Mono WAV files with A-law, 32-bit integers or 64-bit floats                                                                                    | Yes            | Converted to the closest format SFe lists: A-law to 16-bit, the others to 32-bit floats |
+| Unknown data             | `other`                                           | Anything else, such as WAV files in other formats (ADPCM, MP3), files with more than one channel, damaged files                                | No, as silence | Unchanged, as SFe allows for data that a writer can't decode                            |
 
 - A WAV file may use `WAVE_FORMAT_EXTENSIBLE`. Its `SubFormat` decides the format then, and a file whose `fmt ` chunk is
   too short to hold it is damaged.
@@ -87,14 +88,15 @@ and whether core can play it. Each {@link AudioFileFormat} belongs to one type.
   silence.
 - A-law becomes 16-bit without losing anything. 32-bit integers keep 24 bits as floats, and 64-bit floats keep the
   precision of 32-bit floats.
+- A damaged FLAC or Ogg Vorbis stream plays the part that can be decoded, and the rest of the sample is silent.
 - When core learns to decode a new format, such as ADPCM, that format moves from unknown data to the other formats core
   plays.
 
 ## Playing
 
 A sample decodes its raw data the first time it plays, at the note-on, and keeps the decoded copy. The whole sample is
-decoded at once. To do that work before playing, call {@link BasicSample.getAudioData} first. Compressed data can't be
-decoded before {@link BasicSoundBank.ready} resolves.
+decoded at once. To do that work before playing, call {@link BasicSample.getAudioData} first. Ogg Vorbis can't be decoded
+before {@link BasicSoundBank.ready} resolves.
 
 {@link SynthProcessorOptions.decodedSampleBudget} limits the decoded data that the synthesizer keeps. Over it, the
 samples played least recently drop their decoded copy and decode again when they play.
@@ -105,7 +107,7 @@ A sample that plays as silence starts no voice, but its zone still ends the othe
 (SFe 4.0, section 6.3). That happens when:
 
 - its data is unknown data,
-- its data can't be decoded after all, such as a damaged Ogg Vorbis stream,
+- its data can't be decoded after all, such as an Ogg Vorbis stream that is damaged from the start,
 - it has no data,
 - it has fewer than 2 points,
 - its sample rate is 0.
@@ -132,6 +134,7 @@ every row of this table.
 | Mono WAV, 16-bit                           | SFe formats              | Yes   | 16-bit    | 16-bit    | unchanged    | unchanged |
 | Mono WAV, 24-bit                           | SFe formats              | Yes   | 16-bit    | 16-bit    | unchanged    | 16-bit    |
 | Mono WAV, 32-bit float                     | SFe formats              | Yes   | 16-bit    | 16-bit    | unchanged    | 16-bit    |
+| Mono FLAC                                  | SFe formats              | Yes   | 16-bit    | unchanged | unchanged    | 16-bit    |
 | Mono Ogg Vorbis                            | SFe formats              | Yes   | 16-bit    | unchanged | unchanged    | 16-bit    |
 | Mono WAV, A-law                            | Other formats core plays | Yes   | 16-bit    | unchanged | 16-bit       | unchanged |
 | Mono WAV, 32-bit integer                   | Other formats core plays | Yes   | 16-bit    | 16-bit    | 32-bit float | 16-bit    |
@@ -140,8 +143,8 @@ every row of this table.
 | WAV with two channels, 8 or 16-bit         | Unknown data             | No    | silence   | unchanged | unchanged    | unchanged |
 | WAV with two channels, A-law               | Unknown data             | No    | silence   | unchanged | unchanged    | unchanged |
 | WAV with two channels, other PCM or floats | Unknown data             | No    | silence   | unchanged | unchanged    | silence   |
-| Ogg Vorbis with two channels               | Unknown data             | No    | silence   | unchanged | unchanged    | silence   |
-| Damaged file, or another kind such as FLAC | Unknown data             | No    | silence   | unchanged | unchanged    | silence   |
+| Ogg Vorbis or FLAC with two channels       | Unknown data             | No    | silence   | unchanged | unchanged    | silence   |
+| Damaged file, or another kind such as MP3  | Unknown data             | No    | silence   | unchanged | unchanged    | silence   |
 | New audio                                  |                          | Yes   | 16-bit    | 16-bit    | 32-bit float | 16-bit    |
 | No data                                    |                          | No    | silence   | silence   | silence      | silence   |
 
@@ -152,22 +155,22 @@ every row of this table.
   oscillator plays only 8 and 16-bit PCM. A WAV file that core can't play is kept if DLS can carry it: 8 or 16-bit PCM
   with any number of channels, or any format that is neither PCM nor floats, such as A-law, ADPCM or MP3. Other
   programs may play those. The rest gets silence.
-- Writing 24-bit, 32-bit or 64-bit data as 16-bit loses precision. {@link BasicSoundBank.getSF2Losses} counts such
-  samples, and the ones that SF2 gets as silence.
+- Writing 24-bit, 32-bit or 64-bit data as 16-bit loses precision, 24-bit FLAC too.
+  {@link BasicSoundBank.getSF2Losses} counts such samples, and the ones that SF2 gets as silence.
 
 ### Compressed data
 
-{@link AudioFiles.isCompressed} tells if raw data is compressed: an Ogg Vorbis stream, an A-law WAV file, or unknown
-data, which may hold any kind of compression. SoundFont 3 files store compressed data unchanged and the rest as 16-bit
-points.
+{@link AudioFiles.isCompressed} tells if raw data is compressed: an Ogg Vorbis or FLAC stream, an A-law WAV file, or
+unknown data, which may hold any kind of compression. SoundFont 3 files store compressed data unchanged and the rest as
+16-bit points.
 
 > **Warning**
 >
 > SoundFont 3 officially stores only Ogg Vorbis. FluidSynth 2.6 decodes the other compressed data with libsndfile, so it
-> plays A-law and some unknown data, such as ADPCM or FLAC, with a warning that it isn't officially supported. Other
+> plays A-law, FLAC and some unknown data, such as ADPCM, with a warning that it isn't officially supported. Other
 > programs may play only Ogg Vorbis. FluidSynth refuses the whole bank when it can't load a sample, such as one with two
-> channels. To get Ogg Vorbis only, encode the A-law samples too: skip only the samples whose format is `vorbis` or
-> `other` in the loop of [Converting between formats](converting-between-formats.md).
+> channels. To get Ogg Vorbis only, encode the A-law and FLAC samples too: skip only the samples whose format is
+> `vorbis` or `other` in the loop of [Converting between formats](converting-between-formats.md).
 
 ### New audio in another format
 
@@ -184,8 +187,8 @@ give the sample a WAV file written with {@link AudioFiles.writeWAV} (see {@link 
 - A loop point past the end of a sample keeps its place. Writing SF2 stores it as it is, even past the end of the
   `smpl` chunk.
 - SF3 and DLS don't store a length. Core reads it from the file: the `data` chunk of a WAV file, its `fact` chunk for
-  formats such as MP3, the blocks of ADPCM, or the packets of an Ogg Vorbis stream. A sample whose length core can't
-  read has a length of 0.
+  formats such as MP3, the blocks of ADPCM, the header of a FLAC stream, or the packets of an Ogg Vorbis stream. A sample
+  whose length core can't read has a length of 0.
 - Since DLS stores no length, writing DLS fills the missing points with zeros too. A-law with missing points becomes
   16-bit there, since core can't encode A-law.
 - SF3 keeps compressed data without its length, so a stream that SFe cuts plays in full there, and one with missing

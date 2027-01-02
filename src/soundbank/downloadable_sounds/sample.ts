@@ -235,7 +235,7 @@ export class DownloadableSoundsSample extends DLSVerifier {
             sample.setRawData(new Uint8Array(0), this.lengthWithoutData);
             sample.releaseData();
         }
-        soundBank.addSamples(sample);
+        soundBank.addSamples([sample]);
     }
 
     public write() {

@@ -57,11 +57,11 @@ export class SoundFontInstrument extends BasicInstrument {
         const z = new BasicInstrumentZone(this, sample);
         // Unknown generators are ignored, and so is everything after the index, as in SF2 (SFe 4.0, section 7.1.1)
         z.addGenerators(
-            ...knownGenerators(
+            knownGenerators(
                 generators.slice(0, generators.indexOf(sampleID) + 1)
             )
         );
-        z.addModulators(...modulators);
+        z.addModulators(modulators);
         this.zones.push(z);
         return z;
     }

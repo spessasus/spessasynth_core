@@ -1,5 +1,5 @@
-import { ShelfCorners, ShelfEQ } from "./shelf_eq";
-import { balanceDry, balanceWet, shelfGain } from "../glue";
+import { ShelfEQ } from "./shelf_eq";
+import { balanceDry, balanceWet } from "../glue";
 
 /**
  * The output of most stereo types: dry and wet mixed by the balance, then the 2-band EQ (200 Hz and 4 kHz shelves)
@@ -29,10 +29,8 @@ export class StereoOutput {
     public set(balance: number, low: number, high: number, gain: number) {
         this.dry = balanceDry(balance);
         this.wet = balanceWet(balance);
-        this.shelvesL.setLow(ShelfCorners.low200, shelfGain(low));
-        this.shelvesL.setHigh(ShelfCorners.high4k, shelfGain(high));
-        this.shelvesR.setLow(ShelfCorners.low200, shelfGain(low));
-        this.shelvesR.setHigh(ShelfCorners.high4k, shelfGain(high));
+        this.shelvesL.set(low, high);
+        this.shelvesR.set(low, high);
         this.gain = gain;
     }
 

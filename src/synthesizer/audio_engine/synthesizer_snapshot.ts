@@ -1,9 +1,9 @@
 import type { ChannelSnapshot } from "./channel/channel_snapshot";
 import type { SpessaSynthProcessor } from "../processor";
-import type { GlobalMIDIParameter } from "./parameters/midi";
+import type { GlobalMIDIParameter } from "../../midi/parameters/global";
 import type { GlobalSystemParameter } from "./parameters/system";
 
-import { DrumParameterUtils } from "../../midi/drum_parameters";
+import * as DrumParameterUtils from "../../midi/drum_parameter_utils";
 import type { UserDrumSetParameter } from "../../midi/types";
 import type {
     GSChorusParameter,
@@ -11,11 +11,11 @@ import type {
     GSEqualizerParameter,
     GSInsertionBlockSnapshot,
     GSReverbParameter
-} from "./effects/gs/types";
-import type { XGSystemEffectBlockSnapshot } from "./effects/xg/interface/xg_system_effect_block";
-import type { XGChorusBlockSnapshot } from "./effects/xg/interface/xg_chorus_block";
-import type { XGVariationBlockSnapshot } from "./effects/xg/interface/xg_variation_block";
-import type { XGInsertionBlockSnapshot } from "./effects/xg/interface/xg_insertion_block";
+} from "../../midi/parameters/gs_effects";
+import type { XGSystemEffectBlockSnapshot } from "../../midi/parameters/xg_effects";
+import type { XGChorusBlockSnapshot } from "../../midi/parameters/xg_effects";
+import type { XGVariationBlockSnapshot } from "../../midi/parameters/xg_effects";
+import type { XGInsertionBlockSnapshot } from "../../midi/parameters/xg_effects";
 
 /**
  * This interface is a snapshot of a {@link SpessaSynthProcessor},
@@ -83,6 +83,16 @@ export interface SynthesizerSnapshot {
      * Snapshots of the XG insertion blocks.
      */
     xgInsertionBlocks: XGInsertionBlockSnapshot[];
+    /**
+     * The channel each XG insertion block's part number reaches, -1 for none.
+     * XG part numbers count from the group of 4 ports the message came from,
+     * so a part number of 2 sent on port E reaches channel 66.
+     */
+    xgInsertionPartChannels: number[];
+    /**
+     * The channel the XG variation block's part number reaches (in insertion mode), -1 for none.
+     */
+    xgVariationPartChannel: number;
 
     /**
      * A snapshot of the User Drum Set parameters.
@@ -98,52 +108,7 @@ export function applySnapshot(
     while (this.midiChannels.length < snapshot.midiChannels.length)
         this.createMIDIChannel();
 
-    // Restore channels
-    for (let i = 0; i < snapshot.midiChannels.length; i++)
-        this.midiChannels[i].applySnapshot(snapshot.midiChannels[i]);
-    // Activate the restored receive channel routing
-    this.customChannelNumbers = this.midiChannels.some(
-        (c) => c.midiParameters.rxChannel !== c.channel
-    );
-
-    // Restore effect processors
-    this.gsReverbProcessor.applySnapshot(snapshot.gsReverbProcessor);
-    this.gsChorusProcessor.applySnapshot(snapshot.gsChorusProcessor);
-    this.gsDelayProcessor.applySnapshot(snapshot.gsDelayProcessor);
-    // Snapshots from versions without the equalizer keep the current one
-    // Safety check
-    if (snapshot.gsEqualizerProcessor)
-        this.gsEqualizerProcessor.applySnapshot(snapshot.gsEqualizerProcessor);
-    this.gsInsertionBlock.applySnapshot(snapshot.gsInsertionBlock);
-
-    // Restore XG effects
-    this.xgReverbBlock.applySnapshot(snapshot.xgReverbBlock);
-    this.xgChorusBlock.applySnapshot(snapshot.xgChorusBlock);
-    this.xgVariationBlock.applySnapshot(snapshot.xgVariationBlock);
-    for (let i = 0; i < this.xgInsertionBlocks.length; i++) {
-        const insertion = this.xgInsertionBlocks[i];
-        // The synth may have more insertion blocks than the snapshot (custom blocks)
-        if (i < snapshot.xgInsertionBlocks.length)
-            insertion.applySnapshot(snapshot.xgInsertionBlocks[i]);
-        else insertion.reset();
-    }
-
-    // Restore user drum sets
-    for (let drumSet = 0; drumSet < snapshot.userDrumSets.length; drumSet++) {
-        const userDrumSet = snapshot.userDrumSets[drumSet];
-        const set = this.soundBankManager.userDrumSets[drumSet];
-        for (let midiNote = 0; midiNote < userDrumSet.length; midiNote++) {
-            DrumParameterUtils.copyIntoUser(
-                userDrumSet[midiNote],
-                set.keyParams[midiNote]
-            );
-        }
-        // The snapshot doesn't keep what was committed, so the restored set plays right away
-        set.commit();
-        this.purgeCachedPatch(set);
-    }
-
-    // Restore MIDI parameters
+    // Restore MIDI parameters, the channels select their presets with the system
     type MIDIParameterPair<K extends keyof GlobalMIDIParameter> = [
         K,
         GlobalMIDIParameter[K]
@@ -168,6 +133,52 @@ export function applySnapshot(
         snapshot.lockedMIDIParameters
     ) as [keyof GlobalMIDIParameter, boolean][]) {
         this.lockMIDIParameter(parameter, isLocked);
+    }
+
+    // Restore channels
+    for (let i = 0; i < snapshot.midiChannels.length; i++)
+        this.midiChannels[i].applySnapshot(snapshot.midiChannels[i]);
+    // Activate the restored receive channel routing
+    this.receiversDirty = true;
+
+    // Restore effect processors
+    this.gsReverbProcessor.applySnapshot(snapshot.gsReverbProcessor);
+    this.gsChorusProcessor.applySnapshot(snapshot.gsChorusProcessor);
+    this.gsDelayProcessor.applySnapshot(snapshot.gsDelayProcessor);
+    this.gsEqualizerProcessor.applySnapshot(snapshot.gsEqualizerProcessor);
+    this.gsInsertionBlock.applySnapshot(snapshot.gsInsertionBlock);
+
+    // Restore XG effects
+    this.xgReverbBlock.applySnapshot(snapshot.xgReverbBlock);
+    this.xgChorusBlock.applySnapshot(snapshot.xgChorusBlock);
+    this.xgVariationBlock.applySnapshot(snapshot.xgVariationBlock);
+    this.xgVariationPartChannel = snapshot.xgVariationPartChannel;
+    for (let i = 0; i < this.xgInsertionBlocks.length; i++) {
+        const insertion = this.xgInsertionBlocks[i];
+        // The synth may have more insertion blocks than the snapshot (custom blocks)
+        if (i < snapshot.xgInsertionBlocks.length) {
+            insertion.applySnapshot(snapshot.xgInsertionBlocks[i]);
+            this.xgInsertionPartChannels[i] =
+                snapshot.xgInsertionPartChannels[i];
+        } else {
+            insertion.reset();
+            this.xgInsertionPartChannels[i] = -1;
+        }
+    }
+
+    // Restore user drum sets
+    for (let drumSet = 0; drumSet < snapshot.userDrumSets.length; drumSet++) {
+        const userDrumSet = snapshot.userDrumSets[drumSet];
+        const set = this.soundBankManager.userDrumSets[drumSet];
+        for (let midiNote = 0; midiNote < userDrumSet.length; midiNote++) {
+            DrumParameterUtils.copyIntoUser(
+                userDrumSet[midiNote],
+                set.keyParams[midiNote]
+            );
+        }
+        // The snapshot doesn't keep what was committed, so the restored set plays right away
+        set.commit();
+        this.purgeCachedPatch(set);
     }
 
     // Restore system parameters last
@@ -202,6 +213,8 @@ export function getSynthesizerSnapshot(
         xgChorusBlock: this.xgChorusBlock.getSnapshot(),
         xgVariationBlock: this.xgVariationBlock.getSnapshot(),
         xgInsertionBlocks: this.xgInsertionBlocks.map((i) => i.getSnapshot()),
+        xgInsertionPartChannels: [...this.xgInsertionPartChannels],
+        xgVariationPartChannel: this.xgVariationPartChannel,
         userDrumSets: this.soundBankManager.userDrumSets.map((d) =>
             d.getSnapshot()
         )

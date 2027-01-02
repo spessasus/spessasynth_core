@@ -1,22 +1,21 @@
-// SampleModes 4 (alternating loop) must play exactly like the same loop unrolled into a forward loop,
-// With every interpolation, including the turns and pitched up playback
+// Assertion tests for sampleModes 4, the alternating loop (SFe 4.0, section 9.1).
+// It must play exactly like the same loop unrolled into a forward loop, with every interpolation.
+import { describe, expect, test } from "vitest";
 import {
     BasicSample,
-    BasicSoundBank,
     GeneratorTypes,
     InterpolationTypes,
     SampleTypes,
-    SpessaSynthProcessor
+    type SpessaSynthProcessor
 } from "../../../src";
+import { loudest, maxDifference } from "../../utils/measure_audio";
 import {
-    check,
-    finish,
     makeBank,
-    QUANTUM,
-    SAMPLE_RATE,
-    sf2RoundTrip,
-    sfeRoundTrip
-} from "./sfe_test_utils";
+    note,
+    renderLeft,
+    SAMPLE_RATE
+} from "../../utils/render_bank";
+import { readBackSF2, readBackSFe, zoneGenerator } from "../../utils/read_back";
 
 const LENGTH = 3000;
 
@@ -30,97 +29,77 @@ for (let i = 0; i < LENGTH; i++) {
     data[i] = value;
 }
 
-function sample(name: string, audio: Float32Array, start: number, end: number) {
-    const s = new BasicSample(
-        name,
+function bankWith(
+    audio: Float32Array,
+    loopStart: number,
+    loopEnd: number,
+    sampleModes: number
+) {
+    const sample = new BasicSample(
+        "noise",
         SAMPLE_RATE,
         60,
         0,
         SampleTypes.monoSample,
-        start,
-        end
+        loopStart,
+        loopEnd
     );
-    s.setAudioData(audio, SAMPLE_RATE);
-    return s;
+    sample.setAudioData(audio, SAMPLE_RATE);
+    return makeBank(sample, { [GeneratorTypes.sampleModes]: sampleModes });
 }
 
 // The same loop unrolled: forward to the end turn, then back without repeating either turn point
-function banks(loopStart: number, loopEnd: number) {
+function unrolledBank(loopStart: number, loopEnd: number) {
     // Back from the point before the end turn to the point after the start turn
     const backLength = loopEnd - loopStart - 2;
     const unrolled = new Float32Array(loopEnd + backLength);
     unrolled.set(data.subarray(0, loopEnd));
     for (let i = 0; i < backLength; i++)
         unrolled[loopEnd + i] = data[loopEnd - 2 - i];
-    return {
-        alternating: makeBank(sample("alternating", data, loopStart, loopEnd), {
-            [GeneratorTypes.sampleModes]: 4
-        }),
-        reference: makeBank(
-            sample("unrolled", unrolled, loopStart, unrolled.length),
-            { [GeneratorTypes.sampleModes]: 1 }
-        )
-    };
+    return bankWith(unrolled, loopStart, unrolled.length, 1);
 }
 
-async function renderNote(
-    bank: BasicSoundBank,
-    interpolation: number,
-    key: number
-) {
-    const synth = new SpessaSynthProcessor(SAMPLE_RATE, {
-        effectsEnabled: false,
-        eventsEnabled: false
+// The turn points of the short loop are 700 and 702
+for (const [name, loopStart, loopEnd] of [
+    ["a long loop", 700, 1900],
+    ["a loop of 3 points", 700, 703]
+] as const)
+    describe(`${name} plays like the unrolled one`, () => {
+        const alternating = bankWith(data, loopStart, loopEnd, 4);
+        const unrolled = unrolledBank(loopStart, loopEnd);
+        for (const [type, interpolation] of Object.entries(InterpolationTypes))
+            test(`with ${type} interpolation`, async () => {
+                // Key 60 plays at the root, 79 more than 3 points per output sample, 41 below one
+                for (const key of [60, 79, 41]) {
+                    const events = [
+                        {
+                            time: 0,
+                            run: (s: SpessaSynthProcessor) => {
+                                s.setSystemParameter(
+                                    "interpolationType",
+                                    interpolation
+                                );
+                            }
+                        },
+                        ...note(0, undefined, key)
+                    ];
+                    const played = await renderLeft(alternating, events, 1);
+                    const expected = await renderLeft(unrolled, events, 1);
+                    expect(
+                        loudest(expected, 0, 1),
+                        `key ${key}`
+                    ).toBeGreaterThan(0.001);
+                    expect(
+                        maxDifference(played, expected),
+                        `key ${key}`
+                    ).toBeLessThan(1e-6);
+                }
+            });
     });
-    synth.setSystemParameter(
-        "interpolationType",
-        interpolation as (typeof InterpolationTypes)[keyof typeof InterpolationTypes]
-    );
-    synth.soundBankManager.addSoundBank(bank, "main");
-    await synth.ready;
-    const count = SAMPLE_RATE;
-    const left = new Float32Array(count);
-    const right = new Float32Array(count);
-    synth.noteOn(0, key, 127);
-    for (let i = 0; i < count; i += QUANTUM) {
-        synth.process(left, right, i, Math.min(QUANTUM, count - i));
-    }
-    return left;
-}
 
-// A long loop (turn points 700 and 1899) and a very short one (turn points 700 and 702)
-for (const [loopStart, loopEnd] of [
-    [700, 1900],
-    [700, 703]
-]) {
-    const { alternating, reference } = banks(loopStart, loopEnd);
-    for (const [name, interpolation] of Object.entries(InterpolationTypes)) {
-        // Key 60 plays at the root, 79 more than 3 points per output sample, 41 below one
-        for (const key of [60, 79, 41]) {
-            const a = await renderNote(alternating, interpolation, key);
-            const b = await renderNote(reference, interpolation, key);
-            let maxDiff = 0;
-            let peak = 0;
-            for (let i = 0; i < a.length; i++) {
-                maxDiff = Math.max(maxDiff, Math.abs(a[i] - b[i]));
-                peak = Math.max(peak, Math.abs(b[i]));
-            }
-            check(
-                peak > 0.001 && maxDiff < 1e-6,
-                `loop ${loopStart}-${loopEnd}, ${name}, key ${key}: matches the unrolled loop (max difference ${maxDiff.toExponential(2)})`
-            );
-        }
-    }
-}
-
-const { alternating } = banks(700, 1900);
-// Mode 4 is SFe only: SFe keeps it, SF2 writes it as a forward loop (SFe 4.0, section 9.1)
-const zoneMode = (b: BasicSoundBank) =>
-    b.instruments[0].zones[0].getGenerator(GeneratorTypes.sampleModes, 0);
-check(zoneMode(sfeRoundTrip(alternating)) === 4, "SFe keeps sampleModes 4");
-check(
-    zoneMode(sf2RoundTrip(alternating)) === 1,
-    "SF2 writes sampleModes 4 as a forward loop"
-);
-
-finish("alternating_loop_test");
+test("SFe stores the mode, SF2 a forward loop instead", () => {
+    const bank = bankWith(data, 700, 1900, 4);
+    const { sampleModes } = GeneratorTypes;
+    expect(zoneGenerator(readBackSFe(bank), sampleModes)).toBe(4);
+    expect(zoneGenerator(readBackSF2(bank), sampleModes)).toBe(1);
+});

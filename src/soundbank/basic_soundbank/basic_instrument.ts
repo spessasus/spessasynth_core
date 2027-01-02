@@ -8,8 +8,11 @@ import {
     GeneratorTypes
 } from "./generator_types";
 import { Modulator } from "./modulator";
-import type { ExtendedSF2Chunks } from "../soundfont/write/types";
-import { writeBinaryStringIndexed } from "../../utils/byte_functions/string";
+import type {
+    ExtendedSF2Chunks,
+    SoundFontWriteFormat
+} from "../soundfont/write/types";
+import { writeName } from "../soundfont/element_names";
 import { writeWord } from "../../utils/byte_functions/little_endian";
 import { ConsoleColors } from "../../utils/other";
 import { BasicZone } from "./basic_zone";
@@ -275,10 +278,12 @@ export class BasicInstrument {
             for (const value of effectiveValues) {
                 const count = (occurrencesForValues.get(value) ?? 0) + 1;
                 occurrencesForValues.set(value, count);
-                if (count > targetCount) {
-                    targetValue = value;
-                    targetCount = count;
+                if (!(count > targetCount)) {
+                    continue;
                 }
+
+                targetValue = value;
+                targetCount = count;
             }
 
             // If the global value is the default value just remove it, no need to add it
@@ -310,44 +315,46 @@ export class BasicInstrument {
                     continue;
                 }
                 // Check if that zone has an existing modulator
-                const mod = zone.modulators.find((m) =>
-                    Modulator.isIdentical(m, checkedModulator)
-                );
-                if (!mod) {
+                if (
+                    zone.modulators.every(
+                        (m) => !Modulator.isIdentical(m, checkedModulator)
+                    )
+                ) {
                     // Does not exist for this zone, so it's not global.
                     existsForAllZones = false;
                 }
                 // Exists.
             }
-            if (existsForAllZones) {
-                // Every zone overrides the global one, so the existing global amount does not matter
-                const existingGlobal = globalZone.modulators.find((m) =>
+            if (!existsForAllZones) {
+                continue;
+            }
+            // Every zone overrides the global one, so the existing global amount does not matter
+            const existingGlobal = globalZone.modulators.find((m) =>
+                Modulator.isIdentical(m, checkedModulator)
+            );
+            if (existingGlobal)
+                existingGlobal.transformAmount =
+                    checkedModulator.transformAmount;
+            else
+                globalZone.addModulators([
+                    Modulator.copyFrom(checkedModulator)
+                ]);
+            // Delete it from local zones.
+            for (const zone of this.zones) {
+                const modulator = zone.modulators.find((m) =>
                     Modulator.isIdentical(m, checkedModulator)
                 );
-                if (existingGlobal)
-                    existingGlobal.transformAmount =
-                        checkedModulator.transformAmount;
-                else
-                    globalZone.addModulators(
-                        Modulator.copyFrom(checkedModulator)
-                    );
-                // Delete it from local zones.
-                for (const zone of this.zones) {
-                    const modulator = zone.modulators.find((m) =>
-                        Modulator.isIdentical(m, checkedModulator)
-                    );
-                    if (!modulator) {
-                        continue;
-                    }
-                    // Check if the amount is correct.
-                    // If so, delete it since it's global.
-                    // If not, then it will simply override global as it's identical.
-                    if (
-                        modulator.transformAmount ===
-                        checkedModulator.transformAmount
-                    ) {
-                        zone.deleteModulator(modulator);
-                    }
+                if (!modulator) {
+                    continue;
+                }
+                // Check if the amount is correct.
+                // If so, delete it since it's global.
+                // If not, then it will simply override global as it's identical.
+                if (
+                    modulator.transformAmount ===
+                    checkedModulator.transformAmount
+                ) {
+                    zone.deleteModulator(modulator);
                 }
             }
         }
@@ -357,12 +364,17 @@ export class BasicInstrument {
      * @internal
      * @param instData
      * @param index
+     * @param format
+     * @param nameLimit
      */
-    public write(instData: ExtendedSF2Chunks, index: number) {
+    public write(
+        instData: ExtendedSF2Chunks,
+        index: number,
+        format: SoundFontWriteFormat,
+        nameLimit: number
+    ) {
         SpessaLog.info(`%cWriting ${this.name}...`, ConsoleColors.info);
-        // Split up the name
-        writeBinaryStringIndexed(instData.pdta, this.name.slice(0, 20), 20);
-        writeBinaryStringIndexed(instData.xdta, this.name.slice(20), 20);
+        writeName(instData, this.name, format === "sfe", nameLimit);
         // Inst start index
         writeWord(instData.pdta, index & 0xff_ff);
         writeWord(instData.xdta, index >>> 16);

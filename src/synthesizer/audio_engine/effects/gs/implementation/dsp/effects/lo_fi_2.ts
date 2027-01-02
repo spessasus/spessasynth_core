@@ -1,12 +1,5 @@
 import { GSEffect } from "../gs_effect";
-import {
-    levelGain,
-    panLeft,
-    panRight,
-    saturate,
-    shelfGain,
-    STAGE_GAIN
-} from "../glue";
+import { levelGain, panLeft, panRight, saturate, STAGE_GAIN } from "../glue";
 import { MonoMix } from "../blocks/mono_mix";
 import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import {
@@ -14,7 +7,7 @@ import {
     setColumnHighPass,
     setColumnLowPass
 } from "../blocks/noise_generator";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { MonoPan } from "../blocks/mono_pan";
 import { HARDWARE_RATE, DC_BLOCKER_HZ } from "../hardware";
 
@@ -236,10 +229,8 @@ export class GSLoFi2 extends GSEffect {
         const balance = this.controlled(1, 15);
         this.dry = panLeft(balance);
         this.wet = panRight(balance);
-        this.shelvesL.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesL.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
-        this.shelvesR.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesR.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelvesL.set(p[16], p[17]);
+        this.shelvesR.set(p[16], p[17]);
         const level = levelGain(p[19]) * OUTPUT_GAIN;
         this.pan.set(p[18], level);
         // Mono has the level in the pan
@@ -270,15 +261,14 @@ export class GSLoFi2 extends GSEffect {
      */
     private tune(x: number, modulator: number) {
         const faded = (1 - this.detune) * x;
-        if (!this.radioOn) return faded;
-        return (
-            faded +
-            this.detune *
-                saturate(
-                    4 *
-                        modulator *
-                        (faded + this.noiseLevel * this.radioNoiseValue)
-                )
-        );
+        return this.radioOn
+            ? faded +
+                  this.detune *
+                      saturate(
+                          4 *
+                              modulator *
+                              (faded + this.noiseLevel * this.radioNoiseValue)
+                      )
+            : faded;
     }
 }

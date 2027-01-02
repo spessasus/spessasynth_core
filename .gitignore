@@ -65,10 +65,12 @@ site/
 *.wav
 *.opus
 test.ts
-out.*
 *.sf2
 *.sf3
 *.sf4
+out.*
 *.patch
-/*.md
-/!README.md
+/tests/files/*
+!/tests/files/.gitignore
+/tests/needs_files/vst/output
+/tests/sound/output

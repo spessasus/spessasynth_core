@@ -1,14 +1,17 @@
 import type { MIDIChannel } from "./midi_channel";
-import {
-    GS_USER_DRUM_1,
-    GS_USER_DRUM_2,
-    MIDI_DRUM_CHANNEL
-} from "../synth_constants";
+import type { MIDISystem } from "../../../midi/types";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../../../midi/midi_constants";
 import { UserDrumSet } from "../user_drum_set";
 import { SpessaLog } from "../../../utils/loggin";
-import { DrumParameterUtils } from "../../../midi/drum_parameters";
+import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import { ConsoleColors } from "../../../utils/other";
-import { BankSelectHacks } from "../../../utils/midi_hacks";
+import { MIDIControllers } from "../../../midi/enums";
+import {
+    applyProgramChange,
+    isDefaultDrumPart,
+    takesToneMap,
+    toneMapPatch
+} from "../../../midi/rules/part_rules";
 
 /**
  * Changes the program (preset) of the channel.
@@ -19,24 +22,41 @@ export function programChange(this: MIDIChannel, program: number) {
         return;
     }
 
-    // XG and GM2 choose drums by the bank alone, a set drum flag becomes the drum bank
-    if (
-        this.patch.isGMGSDrum &&
-        BankSelectHacks.isSystemXG(this.channelSystem)
-    ) {
-        this.setIsGMGSDrum(false);
-        this.setBankLSB(0);
-        this.setBankMSB(BankSelectHacks.getDrumBank(this.channelSystem));
-    }
-
-    this.patch.program = program;
-    let preset = this.synthCore.soundBankManager.getPreset(
+    const drumMap = applyProgramChange(
         this.patch,
         this.channelSystem,
-        this.channel % 16 === MIDI_DRUM_CHANNEL
+        this.channel,
+        this._midiParameters.drumMap,
+        program
+    );
+    if (drumMap !== this._midiParameters.drumMap)
+        this.setMIDIParameter("drumMap", drumMap);
+    if (takesToneMap(this.patch))
+        this.activeToneMap = this._midiParameters.toneMap0;
+    Object.assign(
+        this.lookupPatch,
+        toneMapPatch(
+            this.channelSystem,
+            this.patch,
+            this.activeToneMap,
+            this.lockedControllers[MIDIControllers.bankSelectLSB]
+        )
+    );
+    selectPreset.call(this, this.channelSystem);
+}
+
+/**
+ * Looks up the preset of the channel's lookup patch and selects it.
+ * @param system The MIDI system the patch belongs to.
+ */
+export function selectPreset(this: MIDIChannel, system: MIDISystem) {
+    let preset = this.synthCore.soundBankManager.getPlayedPreset(
+        this.lookupPatch,
+        system,
+        isDefaultDrumPart(this.channel)
     );
     if (!preset) {
-        preset = this.synthCore.onMissingPreset(this.patch, this.channelSystem);
+        preset = this.synthCore.onMissingPreset(this.lookupPatch, system);
         if (!preset) {
             // A channel without a selected preset plays nothing until a later selection finds one (SFe 4.0, section 11.2.3)
             this.preset = undefined;
@@ -69,7 +89,7 @@ export function programChange(this: MIDIChannel, program: number) {
     // With the User Drum lock on, the set still gets copied here, the lock only keeps MIDI from editing it.
     if (
         preset.isGMGSDrum &&
-        (preset.program === GS_USER_DRUM_1 || preset.program === GS_USER_DRUM_2)
+        GS_USER_DRUM_SET_PROGRAMS.includes(preset.program)
     ) {
         SpessaLog.info(
             `%cCommitting changes to User Drum Set ${preset.program - 63}!`,
@@ -100,11 +120,11 @@ export function programChange(this: MIDIChannel, program: number) {
     // Do not spread the preset as we don't want to copy it entirely.
     this.synthCore.callEvent("programChange", {
         channel: this.channel,
-        bankLSB: this.preset.bankLSB,
-        bankMSB: this.preset.bankMSB,
-        program: this.preset.program,
-        name: this.preset.name,
-        isGMGSDrum: this.preset.isGMGSDrum,
-        isDrum: this.preset.isDrum
+        bankLSB: preset.bankLSB,
+        bankMSB: preset.bankMSB,
+        program: preset.program,
+        name: preset.name,
+        isGMGSDrum: preset.isGMGSDrum,
+        isDrum: preset.isDrum
     });
 }

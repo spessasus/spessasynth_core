@@ -88,18 +88,15 @@ export function readInfoText(data: Uint8Array, allowLatin1 = true) {
 export function encodeLegacyText(text: string, limit = Infinity) {
     const cut = text.slice(0, limit);
     const latin1 = getStringBytes(cut);
-    if (readInfoText(latin1) === cut) return latin1;
-    const utf8 = encodeUTF8(text);
-    let length = Math.min(utf8.length, limit);
-    while ((utf8[length] & 0xc0) === 0x80) length--;
-    return utf8.subarray(0, length);
+    return readInfoText(latin1) === cut ? latin1 : encodeUTF8(text, limit);
 }
 
 /**
  * Encodes text as UTF-8. A lone surrogate becomes U+FFFD, the same way as in `TextEncoder`.
  * @param text The text to encode.
+ * @param limit The most bytes the text can have. Longer text is cut between characters.
  */
-export function encodeUTF8(text: string) {
+export function encodeUTF8(text: string, limit = Infinity) {
     const bytes = new Array<number>();
     for (const character of text) {
         let c = character.codePointAt(0)!;
@@ -123,5 +120,7 @@ export function encodeUTF8(text: string) {
             );
         }
     }
-    return new Uint8Array(bytes);
+    let length = Math.min(bytes.length, limit);
+    while ((bytes[length] & 0xc0) === 0x80) length--;
+    return new Uint8Array(bytes.slice(0, length));
 }

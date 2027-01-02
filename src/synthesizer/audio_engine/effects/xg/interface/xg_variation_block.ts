@@ -1,64 +1,9 @@
 import type {
-    XGSystemEffectBlock,
-    XGSystemEffectBlockSnapshot,
-    XGSystemEffectParameter
-} from "./xg_system_effect_block";
-import type {
-    XGInsertionBlock,
-    XGInsertionBlockSnapshot,
-    XGInsertionParameter
-} from "./xg_insertion_block";
-
-/**
- * Parameters for the XG variation effect.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGVariationParameter
-    extends XGSystemEffectParameter, XGInsertionParameter {
-    /**
-     * Indicates if variation is in the insertion mode (CONNECTION).
-     * If `false`, then variation is in the `system` mode.
-     *
-     * The two connection modes work as follows:
-     * - `system` routes all channels via sends (like reverb and chorus).
-     * - `insertion` routes a single `partNumber` channel straight through. Note that variation is processed last, after all insertion effects.
-     */
-    insertionMode: boolean;
-
-    /**
-     * The amount of variation being sent to the reverb effect.
-     *
-     * 0 is none, 64 is 0 dB and 127 is +6 dB. The send follows the block's pan, so at the center each side gets -3 dB.
-     *
-     * > **Note**
-     * >
-     * > This is only active in the `system` mode.
-     */
-    sendToReverb: number;
-
-    /**
-     * The amount of variation being sent to the chorus effect.
-     *
-     * 0 is none, 64 is 0 dB and 127 is +6 dB. The send follows the block's pan, so at the center each side gets -3 dB.
-     *
-     * > **Note**
-     * >
-     * > This is only active in the `system` mode.
-     */
-    sendToChorus: number;
-}
-
-/**
- * A snapshot of a {@link XGVariationBlock}.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGVariationBlockSnapshot
-    extends
-        XGVariationParameter,
-        XGSystemEffectBlockSnapshot,
-        XGInsertionBlockSnapshot {}
+    XGVariationBlockSnapshot,
+    XGVariationParameter
+} from "../../../../../midi/parameters/xg_effects";
+import type { XGSystemEffectBlock } from "./xg_system_effect_block";
+import type { XGInsertionBlock } from "./xg_insertion_block";
 
 /**
  * The Variation section provides a wealth of additional effects.

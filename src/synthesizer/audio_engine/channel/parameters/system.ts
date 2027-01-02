@@ -131,7 +131,6 @@ export function setSystemParameterInternal<
     P extends keyof ChannelSystemParameter
 >(this: MIDIChannel, parameter: P, value: ChannelSystemParameter[P]) {
     if (this._systemParameters[parameter] === value) return;
-    const prev = this._systemParameters[parameter];
     // @ts-expect-error We only set it here.
     this._systemParameters[parameter] = value;
     this.updateInternalParams();
@@ -142,8 +141,11 @@ export function setSystemParameterInternal<
         }
 
         case "presetLock": {
-            if (value as boolean)
+            if (value as boolean) {
                 this.lockedSystem = this.synthCore.midiParameters.system;
+                // The key shift of a drum channel depends on the system
+                this.updateInternalParams();
+            }
             break;
         }
 
@@ -153,8 +155,7 @@ export function setSystemParameterInternal<
         }
 
         case "keyShift": {
-            if (!this._drumChannel && (prev as number) !== (value as number))
-                this.stopAllNotes(true);
+            if (!this._drumChannel) this.stopAllNotes(true);
         }
     }
 }

@@ -1,7 +1,5 @@
-import type {
-    XGChorusBlock,
-    XGChorusBlockSnapshot
-} from "../interface/xg_chorus_block";
+import type { XGChorusBlock } from "../interface/xg_chorus_block";
+import type { XGChorusBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 import { DefaultXGSystemEffect } from "./system_effect";
 
 /**

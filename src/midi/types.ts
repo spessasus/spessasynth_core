@@ -1,16 +1,4 @@
-import type { BasicSoundBank } from "../soundbank/basic_soundbank/basic_soundbank";
-import type {
-    MIDIPatch,
-    MIDIPatchFull
-} from "../soundbank/basic_soundbank/midi_patch";
-import type { MIDISystem } from "../soundbank/types";
-
-export type {
-    ChannelDrumModification,
-    ChannelModification,
-    ClearableParameter,
-    UserDrumModification
-} from "./midi_tools/midi_editor";
+import type { MIDIPatch, MIDIPatchFull } from "./midi_patch";
 
 /**
  * RMIDInfoData type represents metadata for an RMIDI file.
@@ -171,10 +159,13 @@ export interface NoteTime {
  */
 export interface RMIDIWriteOptions {
     /**
-     * The bank offset to apply to the file, an integer from 0 to 127. Defaults to `0`.
+     * The bank offset of the embedded sound bank, an integer from 0 to 127.
      * [See this for more info](https://github.com/spessasus/sf2-rmidi-specification#dbnk-chunk)
+     *
+     * If it is left out, a corrected file gets `0`. Without the correction the song keeps its own offset
+     * ({@link BasicMIDI.bankOffset}), since its bank selects stay as they are.
      */
-    bankOffset: number;
+    bankOffset?: number;
     /**
      * The metadata of the file. If left undefined, some basic metadata (like the song's title) will be copied from the MIDI.
      * All properties are optional.
@@ -191,55 +182,19 @@ export interface RMIDIWriteOptions {
     /**
      * If the function should correct all program-selects and bank-selects in the MIDI file to reflect the embedded sound bank (i.e., make it [self-contained](https://github.com/spessasus/sf2-rmidi-specification#self-contained-file)).
      * Recommended unless a specific use-case is required. Defaults to `true`.
+     *
+     * Disable it for a file that already selects the right banks, for example one that embeds only a few presets
+     * and plays the rest with the player's own sound bank.
      */
     correctBankOffset: boolean;
 
     /**
-     * The sound bank instance that `soundBankBinary` contains.
+     * The sound bank that `soundBankBinary` contains, a {@link BasicSoundBank} or anything else with its `getPreset` method.
      * Used for correcting bank and program changes when `correctBankOffset` is enabled.
      * If it is omitted, the correction is skipped and a warning is logged.
      */
-    soundBank?: BasicSoundBank;
+    soundBank?: CallableSoundBank<MIDIPatchFull>;
 }
-
-/**
- * RIFF Four Character Codes found in the RMIDI INFO chunk.
- *
- * @group Utilities.FourCC
- */
-export type RMIDInfoFourCC =
-    // Name
-    | "INAM"
-    // Album
-    | "IPRD"
-    // Album two
-    | "IALB"
-    // Artist
-    | "IART"
-    // Genre
-    | "IGNR"
-    // Picture
-    | "IPIC"
-    // Copyright
-    | "ICOP"
-    // Creation date
-    | "ICRD"
-    // Creation date (old spessasynth)
-    | "ICRT"
-    // Comment
-    | "ICMT"
-    // Engineer
-    | "IENG"
-    // Software
-    | "ISFT"
-    // Subject
-    | "ISBJ"
-    // Info encoding
-    | "IENC"
-    // MIDI encoding
-    | "MENC"
-    // Bank offset
-    | "DBNK";
 
 /**
  * A reference to an event in {@link BasicMIDI.timeline}, pointing at its track and its index in that track.
@@ -256,13 +211,57 @@ export interface TimelineEvent {
      */
     ev: number;
 }
+
 /**
- * An array-like type that can hold System Exclusive message data.
+ * Options for encoding an analyzed message with {@link MIDIUtils.fromAnalyzedMessage}.
  *
  * @group MIDI.Protocol
  */
-export type SysExAcceptedArray =
-    number[] | Uint8Array | Int8Array | Uint8ClampedArray;
+export interface MIDIEncodeOptions {
+    /**
+     * The preferred system to write a System Exclusive message for, when it exists in more than one system
+     * (global and channel MIDI parameters and drum map setups).
+     *
+     * A message that the system does not have uses the one it has, GS first for `gm` and `gm2`
+     * (like the dry level, which is always XG, or a channel parameter for `gm`, which is GS).
+     *
+     * A message named after GS or XG always uses that system,
+     * except the GS reverb and chorus parameters that GM2 also has (the macros GM2 does not have stay GS),
+     * which use the Universal message for `gm` and `gm2`.
+     *
+     * Messages with a standard channel message form (controllers, programs, RPNs and so on) ignore it.
+     */
+    preferredSystem: MIDISystem;
+    /**
+     * The device ID byte of System Exclusive messages. Leave it undefined for the default:
+     * 16 (`0x10`) for Roland and Yamaha, 127 (`0x7F`, broadcast) for Universal messages.
+     * For Yamaha, the high nibble is the message type, so keep it at 1 (`0x1n`, parameter change).
+     * It is written into whichever message the preferred system picks, so keep it undefined when that can be a Universal one
+     * (the XG master pan, the GM2 reverb and chorus).
+     *
+     * It is very rare that you need to change this.
+     */
+    deviceID: number | undefined;
+    /**
+     * The MIDI tick time of the returned messages.
+     */
+    ticks: number;
+    /**
+     * How many semitones a step of the drum pitch coarse counts as, for the drum NRPNs (`Channel Drum Setup`).
+     * XG and the SC-55 drum map (bank LSB 1) play a semitone per step, the GS maps from the SC-88 on half a semitone.
+     * `Map Drum Setup` messages always use 1, like the analysis.
+     */
+    drumPitchStep: number;
+    /**
+     * The MIDI port the returned messages are sent on (0 is port A), like the port they are analyzed from.
+     * The channels and parts in the message are absolute: a channel message is written for `channel - port * 16`
+     * (it must be 0-15), a GS part message addresses the part from this port (block A for its own parts,
+     * block B for the other port of the pair A/B), and an XG part number (and an XG `rxChannel` value)
+     * counts from the port's group of 4 (`part - (port >> 2) * 64`, it must be 0-63).
+     * Analyzing the result with {@link MIDIUtils.analyzeSysEx} from the same port gives the same part.
+     */
+    port: number;
+}
 
 /**
  * An interface that represents a virtual sound bank which can return a preset.
@@ -273,11 +272,22 @@ export interface CallableSoundBank<T extends MIDIPatchFull> {
     /**
      * Returns the matching {@link BasicPreset} instance.
      * This uses the {@link MIDIPatchTools.selectPatch} algorithm for selecting the optimal preset.
+     *
+     * > **Note**
+     * >
+     * > Return the sound bank's own pick. The GS user drum sets (programs 64 and 65, counted from 0, on a drum part)
+     * > are resolved by the caller, which selects them instead of the returned preset where the synthesizer would.
      * @param patch The patch to select.
      * @param system The MIDI system to select for.
-     * @returns The selected preset.
+     * @param channel10 If the request comes from channel 10 (of any group of 16 channels),
+     * see {@link MIDIPatchTools.selectPatch}.
+     * @returns The selected preset, or undefined if there is none.
      */
-    getPreset(patch: MIDIPatch, system: MIDISystem): T | undefined;
+    getPreset(
+        patch: MIDIPatch,
+        system: MIDISystem,
+        channel10?: boolean
+    ): T | undefined;
 }
 /**
  * Represents a single drum instrument's XG/GS parameters.
@@ -369,3 +379,27 @@ export interface UserDrumSetParameter extends DrumParameter {
      */
     sourceNoteNumber: number;
 }
+
+/**
+ * - Key - the preset.
+ * - Value - A Map:
+ *   - Key: The MIDI note number.
+ *   - Value: A set of all velocities this key was pressed with.
+ *
+ * @group Sound Banks
+ */
+export type PresetsWithKeyCombinations<T extends MIDIPatchFull> = Map<
+    T,
+    Map<number, Set<number>>
+>;
+/**
+ * One of the General MIDI systems.
+ *
+ * > **Tip**
+ * >
+ * > Consider reading the [MIDI Implementation](../../docs/extra/midi-implementation.md)
+ * to learn more about these systems.
+ *
+ * @group MIDI.Protocol
+ */
+export type MIDISystem = "gm" | "gm2" | "gs" | "xg";

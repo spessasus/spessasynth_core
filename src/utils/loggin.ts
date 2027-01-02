@@ -1,4 +1,4 @@
-import type { SysExAcceptedArray } from "../midi/types";
+import type { SysExAcceptedArray } from "./types";
 import { arrayToHexString, ConsoleColors } from "./other";
 
 /**
@@ -125,21 +125,6 @@ export class SpessaLog {
     /**
      * @internal
      */
-    public static gmInfo(what: string, value: number | string, unit = "") {
-        if (this.infoEnabled)
-            this.coolInfo(`General MIDI ${what}`, value, unit);
-    }
-
-    /**
-     * @internal
-     */
-    public static gmFail(what: string, syx: SysExAcceptedArray) {
-        if (this.infoEnabled) this.unsupported(`General MIDI ${what}`, syx);
-    }
-
-    /**
-     * @internal
-     */
     public static gsInfo(what: string, value: number | string, unit = "") {
         if (this.infoEnabled) this.coolInfo(`Roland GS ${what}`, value, unit);
     }
@@ -155,42 +140,18 @@ export class SpessaLog {
     /**
      * @internal
      */
-    public static xgInfo(what: string, value: number | string, unit = "") {
-        if (this.infoEnabled) this.coolInfo(`Yamaha XG ${what}`, value, unit);
-    }
-
-    /**
-     * @internal
-     */
-    public static xgFail(what: string, syx: SysExAcceptedArray, reason = "") {
-        if (this.infoEnabled)
-            this.unsupported(`Yamaha XG ${what}`, syx, reason);
-    }
-
-    /**
-     * @internal
-     */
     public static coolInfo(
         what: string,
         value: number | string | boolean,
         unit = ""
     ) {
         if (!this.infoEnabled) return;
-        if (unit)
-            this.info(
-                `%c${what}%c is now set to %c${value}%c ${unit}.`,
-                ConsoleColors.recognized,
-                ConsoleColors.info,
-                ConsoleColors.value,
-                ConsoleColors.info
-            );
-        else
-            this.info(
-                `%c${what}%c is now set to %c${value}%c.`,
-                ConsoleColors.recognized,
-                ConsoleColors.info,
-                ConsoleColors.value,
-                ConsoleColors.info
-            );
+        this.info(
+            `%c${what}%c is now set to %c${value}%c${unit ? ` ${unit}` : ""}.`,
+            ConsoleColors.recognized,
+            ConsoleColors.info,
+            ConsoleColors.value,
+            ConsoleColors.info
+        );
     }
 }

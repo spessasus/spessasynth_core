@@ -1,17 +1,18 @@
 // The creation dates of sound banks (SFe 4.0, section 5.6)
+import { expect, test } from "vitest";
 import { BasicSoundBank, SoundBankLoader } from "../../src";
 import { formatBankDate, parseSFeDate } from "../../src/utils/date";
-import { check, finish } from "../synth/sfe/sfe_test_utils";
 
 const time = (text: string) => parseSFeDate(text)?.getTime();
-check(
-    time("2026-12-03") === Date.UTC(2026, 11, 3),
-    "YYYY-MM-DD is read as UTC"
-);
-check(
-    time("2026-12-03T14:05:06Z") === Date.UTC(2026, 11, 3, 14, 5, 6),
-    "YYYY-MM-DDThh:mm:ssZ is read"
-);
+
+test("YYYY-MM-DD is read as UTC", () => {
+    expect(time("2026-12-03")).toBe(Date.UTC(2026, 11, 3));
+});
+
+test("YYYY-MM-DDThh:mm:ssZ is read", () => {
+    expect(time("2026-12-03T14:05:06Z")).toBe(Date.UTC(2026, 11, 3, 14, 5, 6));
+});
+
 for (const text of [
     "2024-02-30",
     "2026-13-01",
@@ -22,22 +23,24 @@ for (const text of [
     "December 3, 2026",
     ""
 ]) {
-    check(time(text) === undefined, `"${text}" is an unknown date`);
+    test(`"${text}" is an unknown date`, () => {
+        expect(time(text)).toBeUndefined();
+    });
 }
-check(
-    formatBankDate(new Date(Date.UTC(2026, 11, 3, 14, 5, 6, 789))) ===
-        "2026-12-03T14:05:06Z",
-    "a date is written without milliseconds"
-);
-check(
-    formatBankDate(undefined) === undefined &&
-        formatBankDate(new Date(Number.NaN)) === undefined &&
-        formatBankDate(new Date(Date.UTC(12_026, 0, 1))) === undefined,
-    "a missing, invalid or five-digit date is not written"
-);
 
-// A DLS file without a date has no date after loading, and a broken one does not get today's date
-{
+test("a date is written without milliseconds", () => {
+    expect(formatBankDate(new Date(Date.UTC(2026, 11, 3, 14, 5, 6, 789)))).toBe(
+        "2026-12-03T14:05:06Z"
+    );
+});
+
+test("a missing, invalid or five-digit date is not written", () => {
+    expect(formatBankDate(undefined)).toBeUndefined();
+    expect(formatBankDate(new Date(NaN))).toBeUndefined();
+    expect(formatBankDate(new Date(Date.UTC(12_026, 0, 1)))).toBeUndefined();
+});
+
+test("a DLS file keeps its date, and a missing or broken one stays missing", () => {
     const bank = SoundBankLoader.fromArrayBuffer(
         BasicSoundBank.getSampleSoundBankFile()
     );
@@ -46,25 +49,23 @@ check(
         return SoundBankLoader.fromArrayBuffer(bank.writeDLS()).soundBankInfo
             .creationDate;
     };
-    check(readDLS() === undefined, "a DLS file without a date has none");
+    expect(readDLS(), "a DLS file without a date has none").toBeUndefined();
     const date = new Date(Date.UTC(2001, 1, 3, 4, 5, 6));
-    check(
-        readDLS(date)?.getTime() === date.getTime(),
-        "a DLS file keeps its date"
+    expect(readDLS(date)?.getTime(), "a DLS file keeps its date").toBe(
+        date.getTime()
     );
 
     const broken = new Uint8Array(bank.writeDLS());
     const icrd = Buffer.from(broken).indexOf("ICRD");
     broken.fill(0x3f, icrd + 8, icrd + 8 + 20);
-    check(
+    expect(
         SoundBankLoader.fromArrayBuffer(broken.buffer).soundBankInfo
-            .creationDate === undefined,
+            .creationDate,
         "a DLS file with an unreadable date has none"
-    );
-}
+    ).toBeUndefined();
+});
 
-// A missing date is not written
-{
+test("a missing date is not written", () => {
     const bank = SoundBankLoader.fromArrayBuffer(
         BasicSoundBank.getSampleSoundBankFile()
     );
@@ -73,13 +74,11 @@ check(
         ["SF2", bank.writeSF2()],
         ["SFe", bank.writeSFe()]
     ] as const) {
-        check(
-            !Buffer.from(file).includes("ICRD") &&
-                SoundBankLoader.fromArrayBuffer(file).soundBankInfo
-                    .creationDate === undefined,
-            `an unknown date is not written to ${name}`
-        );
+        const text = `an unknown date is not written to ${name}`;
+        expect(Buffer.from(file).includes("ICRD"), text).toBe(false);
+        expect(
+            SoundBankLoader.fromArrayBuffer(file).soundBankInfo.creationDate,
+            text
+        ).toBeUndefined();
     }
-}
-
-finish("bank_date_test");
+});

@@ -45,15 +45,15 @@ export function readBinaryStringIndexed(
 /**
  * Gets ASCII bytes from string.
  * @param string the string.
- * @param addZero adds a zero terminator at the end.
+ * @param zeroTerminate adds a zero terminator at the end.
  * @returns the binary data.
  */
 export function getStringBytes(
     string: string,
-    addZero = false
+    zeroTerminate = false
 ): IndexedByteArray {
     let len = string.length;
-    if (addZero) {
+    if (zeroTerminate) {
         len++;
     }
     const arr = new IndexedByteArray(len);

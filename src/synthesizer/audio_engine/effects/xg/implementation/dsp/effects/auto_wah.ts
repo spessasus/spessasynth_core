@@ -146,12 +146,11 @@ export class XGAutoWah extends XGSweepEffect {
         // The drive starts from silence when it comes on
         if (p[10] > 0 && !this.driven) this.drive.clear();
         this.driven = p[10] > 0;
-        if (this.driven) {
-            this.drive.setDrive(
-                DRIVE_STACK_GAIN * driveGain(p[10]),
-                edgeFactor(DRIVE_EDGE)
-            );
-            this.driveLevel = DRIVE_LEVEL * driveCompensation(p[10]);
-        }
+        if (!this.driven) return;
+        this.drive.setDrive(
+            DRIVE_STACK_GAIN * driveGain(p[10]),
+            edgeFactor(DRIVE_EDGE)
+        );
+        this.driveLevel = DRIVE_LEVEL * driveCompensation(p[10]);
     }
 }

@@ -1,5 +1,7 @@
 import { type GeneratorType, GeneratorTypes } from "../enums";
+import { GeneratorLimits } from "../basic_soundbank/generator_types";
 import { RIFFChunk } from "../../utils/riff_chunk";
+import { readBinaryString } from "../../utils/byte_functions/string";
 import {
     readLittleEndianIndexed,
     writeDword
@@ -8,7 +10,7 @@ import { IndexedByteArray } from "../../utils/indexed_array";
 import { DLSVerifier } from "./dls_verifier";
 import { BasicZone } from "../basic_soundbank/basic_zone";
 import type { BasicInstrumentZone } from "../basic_soundbank/basic_instrument_zone";
-import { ConnectionBlock } from "./connection_block";
+import { ConnectionBlock, limitPerKey } from "./connection_block";
 import { type DLSDestination, DLSDestinations, DLSSources } from "./enums";
 import { SpessaLog } from "../../utils/loggin";
 
@@ -71,14 +73,9 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
             }
             const absoluteValue = zone.getGenerator(
                 absoluteCounterpart,
-                undefined
+                GeneratorLimits[absoluteCounterpart].def
             );
-            const dlsRelative = relativeGenerator.value * -128;
-
-            if (absoluteValue === undefined) {
-                // There's no absolute generator here.
-                continue;
-            }
+            const dlsRelative = limitPerKey(relativeGenerator.value) * -128;
             const subtraction = (60 / 128) * dlsRelative;
             const newAbsolute = absoluteValue - subtraction;
             zone.setGenerator(relativeGenerator.type, dlsRelative, false);
@@ -94,16 +91,20 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
 
     /**
      * Reads the articulation from a chunk list.
-     * @param chunks Chunk list for the region/instrument (containing lar2 or lart)
+     * @param chunks Chunk list for the region/instrument (containing lar2, lart or both)
      */
     public read(chunks: RIFFChunk[]) {
-        const lart = RIFFChunk.findListType(chunks, "lart");
-        const lar2 = RIFFChunk.findListType(chunks, "lar2");
-
-        if (lart) {
-            this.mode = "dls1";
-            while (lart.data.currentIndex < lart.data.length) {
-                const chunk = RIFFChunk.read(lart.data);
+        for (const list of chunks) {
+            if (list.header !== "LIST") continue;
+            const type = readBinaryString(list.data, 4);
+            if (type !== "lart" && type !== "lar2") continue;
+            // Level 2 files can keep the Level 1 articulators in lart and add the rest in lar2
+            // Testcase: CrysDLS v1.23.dls
+            if (type === "lart") this.mode = "dls1";
+            const earlier = [...this.connectionBlocks];
+            list.data.currentIndex = 4;
+            while (list.data.currentIndex < list.data.length) {
+                const chunk = RIFFChunk.read(list.data);
                 // Note:
                 // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
                 // "FarmGame.dls" has 'art1' in there.
@@ -120,30 +121,18 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
                 }
                 const connectionsAmount = readLittleEndianIndexed(artData, 4);
                 for (let i = 0; i < connectionsAmount; i++) {
-                    this.connectionBlocks.push(ConnectionBlock.read(artData));
-                }
-            }
-        } else if (lar2) {
-            this.mode = "dls2";
-            while (lar2.data.currentIndex < lar2.data.length) {
-                const chunk = RIFFChunk.read(lar2.data);
-                // Note:
-                // DLS Specification says that lar2 should only have art2, but a DirectMusic Producer example
-                // "FarmGame.dls" has 'art1' in there.
-                // Hence, we allow art2 in lart and art1 in lar2.
-                if (chunk.header !== "art1" && chunk.header !== "art2")
-                    // There may be a cdl chunk, testcase romania_main.dls
-                    continue;
-                const artData = chunk.data;
-                const cbSize = readLittleEndianIndexed(artData, 4);
-                if (cbSize !== 8) {
-                    SpessaLog.warn(
-                        `CbSize in articulation mismatch. Expected 8, got ${cbSize}`
-                    );
-                }
-                const connectionsAmount = readLittleEndianIndexed(artData, 4);
-                for (let i = 0; i < connectionsAmount; i++) {
-                    this.connectionBlocks.push(ConnectionBlock.read(artData));
+                    const block = ConnectionBlock.read(artData);
+                    // The specification leaves open which list counts for a connection that is in both, we keep the first one
+                    // Testcase: DLS_Harp.dls
+                    if (
+                        earlier.every(
+                            (b) =>
+                                b.source.source !== block.source.source ||
+                                b.control.source !== block.control.source ||
+                                b.destination !== block.destination
+                        )
+                    )
+                        this.connectionBlocks.push(block);
                 }
             }
         }
@@ -189,39 +178,35 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
             // And scale means the keyNumToVolEnvDecay
             const keyToGenValue = value / -128;
             zone.setGenerator(keyToGen, keyToGenValue);
-            // Airfont 340 fix
-            if (keyToGenValue <= 120) {
-                // Apply correction
-                const correction = Math.round((60 / 128) * value);
 
-                const realValueConnection = this.connectionBlocks.find(
-                    (block) =>
-                        block.isStaticParameter &&
-                        block.destination === dlsDestination
-                );
-                if (realValueConnection) {
-                    // Overwrite existing
-                    zone.setGenerator(
-                        realGen,
-                        correction + realValueConnection.shortScale
-                    );
-                }
-            }
+            const realValue = this.connectionBlocks.find(
+                (block) =>
+                    block.isStaticParameter &&
+                    block.destination === dlsDestination
+            )?.shortScale;
+            if (realValue === undefined) return;
+            // A time that was cut off at the 40 seconds of DLS would get far too short.
+            // Testcase: Airfont_340.dls, Chimes
+            if (keyToGenValue > 120 && realValue === 6386) return;
+
+            // Apply correction, overwrite existing
+            const correction = Math.round((60 / 128) * value);
+            zone.setGenerator(realGen, correction + realValue);
         };
 
         for (const connection of this.connectionBlocks) {
+            // If source and control are both zero, it's a generator
+            if (connection.isStaticParameter) {
+                connection.toSFGenerator(zone);
+                continue;
+            }
+
             // SF2 uses 16-bit amounts, DLS uses 32-bit scale.
             const amount = connection.shortScale;
 
             const source = connection.source.source;
             const control = connection.control.source;
             const destination = connection.destination;
-
-            // If source and control are both zero, it's a generator
-            if (connection.isStaticParameter) {
-                connection.toSFGenerator(zone);
-                continue;
-            }
             // A few special cases which are generators
             if (control === DLSSources.none) {
                 // The keyNum source
@@ -312,32 +297,34 @@ export class DownloadableSoundsArticulation extends DLSVerifier {
         }
 
         // Perform DLS1 corrections
-        if (this.mode === "dls1") {
-            // DLS1 only has modulation LFO.
-            // Copy the parameters to vib LFO and convert all pitch values to vibrato LFO (including mod wheel modulator)
-            // This ensures that it stays in sync when using things like GS controller matrix
+        if (this.mode !== "dls1") {
+            return;
+        }
 
-            // Copy over delay and rate to vibrato LFO
-            zone.setGenerator(
-                GeneratorTypes.delayVibLFO,
-                zone.getGenerator(GeneratorTypes.delayModLFO, null)
-            );
-            zone.setGenerator(
-                GeneratorTypes.freqVibLFO,
-                zone.getGenerator(GeneratorTypes.freqModLFO, null)
-            );
+        // DLS1 only has modulation LFO.
+        // Copy the parameters to vib LFO and convert all pitch values to vibrato LFO (including mod wheel modulator)
+        // This ensures that it stays in sync when using things like GS controller matrix
 
-            // Convert pitch excursion to vibrato LFO
-            zone.setGenerator(
-                GeneratorTypes.vibLfoToPitch,
-                zone.getGenerator(GeneratorTypes.modLfoToPitch, null)
-            );
-            zone.setGenerator(GeneratorTypes.modLfoToPitch, null);
+        // Copy over delay and rate to vibrato LFO
+        zone.setGenerator(
+            GeneratorTypes.delayVibLFO,
+            zone.getGenerator(GeneratorTypes.delayModLFO, null)
+        );
+        zone.setGenerator(
+            GeneratorTypes.freqVibLFO,
+            zone.getGenerator(GeneratorTypes.freqModLFO, null)
+        );
 
-            for (const mod of zone.modulators) {
-                if (mod.destination === GeneratorTypes.modLfoToPitch)
-                    mod.destination = GeneratorTypes.vibLfoToPitch;
-            }
+        // Convert pitch excursion to vibrato LFO
+        zone.setGenerator(
+            GeneratorTypes.vibLfoToPitch,
+            zone.getGenerator(GeneratorTypes.modLfoToPitch, null)
+        );
+        zone.setGenerator(GeneratorTypes.modLfoToPitch, null);
+
+        for (const mod of zone.modulators) {
+            if (mod.destination === GeneratorTypes.modLfoToPitch)
+                mod.destination = GeneratorTypes.vibLfoToPitch;
         }
     }
 }

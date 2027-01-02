@@ -27,7 +27,6 @@ import type { BasicPreset } from "../basic_soundbank/basic_preset";
 import type { BasicSample } from "../basic_soundbank/basic_sample";
 import type { SF2Losses } from "../types";
 import * as AudioFiles from "../../utils/audio_files/audio_files";
-import { BYTES_PER_POINT } from "../../utils/audio_files/pcm";
 import { isWrittenAsSilence } from "../sample_data";
 
 /**
@@ -95,7 +94,12 @@ function isSendModulator(m: Modulator) {
 // The amount of 50 cents in the default modulator is 1600, SF2 has 50
 const SF2_DEPTH_SCALE = 32;
 
-function isDepthRange(s: ModulatorSource) {
+/**
+ * If a modulator source is the modulation depth range, which only SFe has.
+ * @param s The source.
+ * @internal
+ */
+export function isDepthRange(s: ModulatorSource) {
     return (
         !s.isCC && s.index === ModulatorControllerSources.modulationDepthRange
     );
@@ -370,7 +374,7 @@ export function fromSF2DefaultModulators(
 ) {
     fromSF2Modulators(read);
     const restored = restoredDefaults(read);
-    bank.addCustomCurveList(restored.curves);
+    bank.addCustomCurves(restored.curves);
     return [...read, ...restored.modulators];
 }
 
@@ -389,7 +393,9 @@ function roundTripChanges(
             // An ignored modulator is not written (SFe 4.0, section 9.1), it never applied, so it is not a loss
             if (isIgnoredModulator(m, preset)) return false;
             if (!sf2KeepsModulator(m, preset)) {
-                return !restored.some((r) => Modulator.isIdentical(r, m, true));
+                return restored.every(
+                    (r) => !Modulator.isIdentical(r, m, true)
+                );
             }
             // A mod wheel vibrato that reads back with another amount
             if (!isDepthRange(m.secondarySource)) return false;
@@ -397,8 +403,8 @@ function roundTripChanges(
             followModulationDepth(read);
             return !Modulator.isIdentical(read, m, true);
         }),
-        added: restored.filter(
-            (r) => !modulators.some((m) => Modulator.isIdentical(r, m, true))
+        added: restored.filter((r) =>
+            modulators.every((m) => !Modulator.isIdentical(r, m, true))
         ).length,
         changedSends: written.filter(
             (m) =>
@@ -409,8 +415,13 @@ function roundTripChanges(
     };
 }
 
-// Every generator a destination can be, the invalid one and endOper aside
-const KNOWN_DESTINATIONS = new Set<number>(Object.values(GeneratorTypes));
+/**
+ * Every generator a modulator destination can be, the invalid one and endOper (it only ends a generator list) aside.
+ * @internal
+ */
+export const KNOWN_DESTINATIONS = new Set<number>(
+    Object.values(GeneratorTypes)
+);
 KNOWN_DESTINATIONS.delete(GeneratorTypes.invalid);
 KNOWN_DESTINATIONS.delete(GeneratorTypes.endOper);
 
@@ -456,16 +467,14 @@ export function getSF2LossesInternal(bank: BasicSoundBank) {
         addedModulators: 0,
         sendAmounts: 0,
         bankNumbers: 0,
-        // Mono WAV files with more than 16 bits. New audio has no format of its own, so it doesn't count.
+        // Mono WAV and FLAC files with more than 16 bits. New audio has no format of its own, so it doesn't count.
         // A sample stored as silence loses everything, so it only counts as that
         sampleFormats: bank.samples.filter((s) => {
             const rawData = s.getRawData();
-            const format = rawData && AudioFiles.getFormat(rawData);
+            const info = rawData && AudioFiles.inspect(rawData);
             return (
-                format !== undefined &&
-                format !== "vorbis" &&
-                format !== "other" &&
-                BYTES_PER_POINT[format] > 2 &&
+                (info?.kind === "wav" || info?.kind === "flac") &&
+                info.bits > 16 &&
                 !silent.has(s)
             );
         }).length,
@@ -556,7 +565,7 @@ export function upgradeSF2Bank(bank: BasicSoundBank, hasDMOD: boolean) {
     for (const instrument of bank.instruments) {
         for (const zone of [instrument.globalZone, ...instrument.zones]) {
             if (hasResonanceModulator(zone.modulators))
-                zone.addModulators(resonanceTwin());
+                zone.addModulators([resonanceTwin()]);
         }
     }
 }

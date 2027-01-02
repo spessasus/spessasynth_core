@@ -264,8 +264,8 @@ abstract class XGChorusProgram extends XGChorusBase {
             const rightSweep = Math.abs(wrapPhase(phase + rightLead));
             let tapL: number;
             let tapR: number;
+            left.position[0] = leftSweep;
             if (stereo) {
-                left.position[0] = leftSweep;
                 right.position[0] = rightSweep;
                 left.read(1);
                 right.read(1);
@@ -274,7 +274,6 @@ abstract class XGChorusProgram extends XGChorusBase {
                 left.write(l + feedback * tapL);
                 right.write(r + feedback * tapR);
             } else {
-                left.position[0] = leftSweep;
                 left.position[1] = rightSweep;
                 left.read(2);
                 tapL = readsL[0];
@@ -583,9 +582,9 @@ export class XGChorus3 extends XGChorusBase {
             const rightSine = raisedCosine(wrapPhase(rightPhase + 1));
             let wetL: number;
             let wetR: number;
+            left.position[0] = leftTriangle;
+            left.position[1] = leftSine;
             if (stereo) {
-                left.position[0] = leftTriangle;
-                left.position[1] = leftSine;
                 right.position[0] = rightTriangle;
                 right.position[1] = rightSine;
                 left.read(2);
@@ -595,8 +594,6 @@ export class XGChorus3 extends XGChorusBase {
                 left.write(l + feedback * wetL);
                 right.write(r + feedback * wetR);
             } else {
-                left.position[0] = leftTriangle;
-                left.position[1] = leftSine;
                 left.position[2] = rightTriangle;
                 left.position[3] = rightSine;
                 left.read(4);
@@ -675,9 +672,9 @@ abstract class XGCelesteProgram extends XGChorusBase {
             const c = bent ? bentTriangle(pc) : raisedCosine(pc);
             let wetL: number;
             let wetR: number;
+            left.position[0] = a;
+            left.position[1] = c;
             if (stereo) {
-                left.position[0] = a;
-                left.position[1] = c;
                 right.position[0] = b;
                 right.position[1] = c;
                 left.read(2);
@@ -687,8 +684,6 @@ abstract class XGCelesteProgram extends XGChorusBase {
                 left.write(l + feedback * readsL[0]);
                 right.write(r + feedback * readsR[0]);
             } else {
-                left.position[0] = a;
-                left.position[1] = c;
                 left.position[2] = b;
                 left.read(3);
                 wetL = readsL[0] + readsL[1];

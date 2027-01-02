@@ -1,6 +1,15 @@
-// RMIDI files with odd chunk layouts: zeros after the chunks, a 64-bit bank and an INFO size past the end
-import { BasicMIDI, SpessaLog } from "../../src";
-import { check, finish } from "../synth/sfe/sfe_test_utils";
+// RMIDI files with odd chunk layouts: zeros after the chunks, a 64-bit bank and an INFO size past the end,
+// And the bank offset of files with a DLS bank
+import { describe, expect, test } from "vitest";
+import {
+    type BasicMIDI,
+    MIDIControllers,
+    MIDIMessage,
+    SongLoader,
+    SpessaLog
+} from "../../src";
+import { computingTime } from "../utils/computing_time";
+import { addNote, midiFile } from "../utils/midi_file";
 
 SpessaLog.setLogLevel(false, false, false);
 
@@ -44,13 +53,14 @@ const smf = [
     ...track
 ];
 
-function rmid(...parts: number[][]) {
-    const body = [...text("RMID"), ...chunk("data", smf), ...parts.flat()];
+function rmidOf(song: number[], ...parts: number[][]) {
+    const body = [...text("RMID"), ...chunk("data", song), ...parts.flat()];
     return new Uint8Array([...text("RIFF"), ...le(body.length, 4), ...body]);
 }
+const rmid = (...parts: number[][]) => rmidOf(smf, ...parts);
 
 function load(file: Uint8Array) {
-    return BasicMIDI.fromArrayBuffer(file.buffer as ArrayBuffer, "test.rmi");
+    return SongLoader.fromArrayBuffer(file.buffer as ArrayBuffer, "test.rmi");
 }
 
 function name(mid: BasicMIDI) {
@@ -61,128 +71,116 @@ function name(mid: BasicMIDI) {
 const bank = chunk("RIFF", [...text("DLS "), ...chunk("colh", le(0, 4))]);
 const info = chunk("LIST", [...text("INFO"), ...chunk("INAM", text("Song\0"))]);
 
-// Some files have zeros after the last chunk, or between chunks
-for (const zeros of [1, 2, 3, 8, 10]) {
-    let mid: BasicMIDI | undefined;
-    try {
-        mid = load(rmid(bank, new Array<number>(zeros).fill(0)));
-    } catch (error) {
-        console.error(error);
+describe("zeros after the last chunk or between chunks are skipped", () => {
+    for (const zeros of [1, 2, 3, 8, 10]) {
+        test(`${zeros} after the bank`, () => {
+            const mid = load(rmid(bank, new Array<number>(zeros).fill(0)));
+            expect(mid.embeddedSoundBank?.byteLength).toBe(bank.length);
+        });
     }
-    check(
-        mid?.embeddedSoundBank?.byteLength === bank.length,
-        `${zeros} zero bytes after the bank`
-    );
-}
-for (const zeros of [2, 6, 10]) {
-    let mid: BasicMIDI | undefined;
-    try {
-        mid = load(rmid(bank, new Array<number>(zeros).fill(0), info));
-    } catch (error) {
-        console.error(error);
+
+    for (const zeros of [2, 6, 10]) {
+        test(`${zeros} between the bank and the INFO list`, () => {
+            const mid = load(
+                rmid(bank, new Array<number>(zeros).fill(0), info)
+            );
+            expect(mid.embeddedSoundBank?.byteLength).toBe(bank.length);
+            expect(name(mid)).toBe("Song");
+        });
     }
-    check(
-        mid?.embeddedSoundBank?.byteLength === bank.length &&
-            name(mid) === "Song",
-        `${zeros} zero bytes between the bank and the INFO list`
-    );
-}
+});
 
 // An SFe bank written with 64-bit sizes (RIFS) has a 12-byte header
-const sfeBody = [...text("SFe4"), 1, 2, 3, 4, 5];
-const bigBank = [
-    ...text("RIFS"),
-    ...le(sfeBody.length, 8),
-    ...sfeBody,
-    ...(sfeBody.length % 2 ? [0] : [])
-];
-{
-    let mid: BasicMIDI | undefined;
-    try {
-        mid = load(rmid(bigBank, info));
-    } catch (error) {
-        console.error(error);
-    }
-    const embedded = mid?.embeddedSoundBank
-        ? new Uint8Array(mid.embeddedSoundBank)
-        : undefined;
-    check(
-        embedded?.length === 12 + sfeBody.length &&
-            embedded.every((b, i) => b === bigBank[i]),
-        "a RIFS bank is embedded whole"
+test("a RIFS bank is embedded whole, and the INFO list after it is read", () => {
+    const body = [...text("SFe4"), 1, 2, 3, 4, 5];
+    const bigBank = [...text("RIFS"), ...le(body.length, 8), ...body, 0];
+    const mid = load(rmid(bigBank, info));
+    // Without the zero after a chunk with an odd size
+    expect(mid.embeddedSoundBank).toEqual(
+        new Uint8Array(bigBank.slice(0, 12 + body.length))
     );
-    check(
-        mid !== undefined && name(mid) === "Song",
-        "the INFO list after a RIFS bank is read"
-    );
-}
+    expect(name(mid)).toBe("Song");
+});
 
-// An unknown chunk with 64-bit sizes is kept with them, so the file can be written and read back
-{
-    const unknownBody = [...text("ABCD"), 1, 2, 3];
-    const unknown = [
-        ...text("RIFS"),
-        ...le(unknownBody.length, 8),
-        ...unknownBody,
-        0
-    ];
-    let error = "";
-    let again: BasicMIDI | undefined;
-    try {
-        const written = load(rmid(unknown, info)).writeRMIDI(
-            new ArrayBuffer(0)
-        );
-        again = load(new Uint8Array(written));
-    } catch (error_) {
-        error = String(error_);
-    }
-    const kept = again?.rmidiExtraChunks.file[0];
-    check(
-        again !== undefined &&
-            name(again) === "Song" &&
-            kept?.length === unknown.length &&
-            kept.every((b, i) => b === unknown[i]),
-        `an unknown RIFS chunk is written back with 64-bit sizes (${error || kept?.length})`
-    );
-}
+test("an unknown chunk with 64-bit sizes is written back with them", () => {
+    const body = [...text("ABCD"), 1, 2, 3];
+    const unknown = [...text("RIFS"), ...le(body.length, 8), ...body, 0];
+    const written = load(rmid(unknown, info)).writeRMIDI(new ArrayBuffer(0));
+    const again = load(new Uint8Array(written));
+    expect(name(again)).toBe("Song");
+    expect(again.rmidiExtraChunks.file[0]).toEqual(new Uint8Array(unknown));
+});
 
-// A cut off RIFS header at the end is not a chunk
-{
-    const cut = [...text("RIFS"), 4, 0, 0, 0, 0, 0];
-    let error = "";
-    let mid: BasicMIDI | undefined;
-    try {
-        mid = load(rmid(info, cut));
-    } catch (error_) {
-        error = String(error_);
-    }
-    check(
-        mid !== undefined &&
-            name(mid) === "Song" &&
-            mid.rmidiExtraChunks.file.length === 0,
-        `a cut off RIFS header at the end is skipped (${error || mid?.rmidiExtraChunks.file.length})`
-    );
-}
+test("a cut off RIFS header at the end is not a chunk", () => {
+    const mid = load(rmid(info, [...text("RIFS"), 4, 0, 0, 0, 0, 0]));
+    expect(name(mid)).toBe("Song");
+    expect(mid.rmidiExtraChunks.file).toHaveLength(0);
+});
 
-// An INFO list that claims to be much larger than the file
-{
-    const broken = chunk(
-        "LIST",
-        [...text("INFO"), ...chunk("INAM", text("Song\0"))],
-        0x7f_ff_ff_f0
+test("an INFO list that claims to be much larger than the file loads in under a second", () => {
+    const broken = rmid(
+        chunk(
+            "LIST",
+            [...text("INFO"), ...chunk("INAM", text("Song\0"))],
+            0x7f_ff_ff_f0
+        )
     );
-    const start = performance.now();
-    let mid: BasicMIDI | undefined;
-    try {
-        mid = load(rmid(broken));
-    } catch (error) {
-        console.error(error);
-    }
-    const time = performance.now() - start;
-    check(
-        mid !== undefined && name(mid) === "Song" && time < 1000,
-        `an INFO size past the end of the file loads in ${time.toFixed(0)} ms`
-    );
-}
+    const time = computingTime(() => {
+        expect(name(load(broken))).toBe("Song");
+    });
+    expect(time).toBeLessThan(1000);
+});
 
-finish("rmidi_chunks_test");
+// Without a DBNK chunk the song decides about it
+describe("the bank offset of a DLS file", () => {
+    const { bankSelect } = MIDIControllers;
+    const dbnk = chunk("LIST", [...text("INFO"), ...chunk("DBNK", [0, 0])]);
+    // One note after a bank select
+    const songWith = (bankMSB: number) => {
+        const midi = midiFile([0], (m) => {
+            m.controllerChange(0, 1, 0, bankSelect, bankMSB);
+            addNote(m, 0, 100, 1, 0);
+        });
+        return [...new Uint8Array(midi.writeMIDI())];
+    };
+
+    test.each([
+        ["1 when the song selects bank 8", 8, [bank], 1],
+        ["0 when it only selects bank 0", 0, [bank], 0],
+        ["0 when it only selects the drum bank 127", 127, [bank], 0],
+        ["the one of the DBNK chunk", 8, [bank, dbnk], 0]
+    ])("is %s", (_, bankMSB, parts, expected) => {
+        const midi = load(rmidOf(songWith(bankMSB), ...parts));
+        expect(midi.bankOffset).toBe(expected);
+        midi.flush();
+        expect(midi.bankOffset).toBe(expected);
+    });
+
+    test("stays when an edit adds a bank select", () => {
+        const midi = load(rmid(bank));
+        midi.tracks[0].addEvents(0, [
+            MIDIMessage.controllerChange(0, 0, bankSelect, 8)
+        ]);
+        midi.flush();
+        expect(midi.bankOffset).toBe(0);
+    });
+});
+
+test.each([
+    ["the RMID header", [...text("RIFF"), ...le(4, 4), ...text("ABCD")]],
+    ["the data chunk", chunk("RIFF", [...text("RMID"), ...chunk("fact", smf)])]
+])("a file without %s closes no log group of the caller", (_, file) => {
+    let open = 0;
+    const functions = { ...SpessaLog.logFunctions };
+    SpessaLog.logFunctions.group = () => open++;
+    SpessaLog.logFunctions.groupCollapsed = () => open++;
+    SpessaLog.logFunctions.groupEnd = () => open--;
+    SpessaLog.groupEnabled = true;
+    try {
+        expect(() => load(new Uint8Array(file))).toThrow("Invalid RMIDI");
+    } finally {
+        SpessaLog.groupEnabled = false;
+        Object.assign(SpessaLog.logFunctions, functions);
+    }
+    expect(open).toBe(0);
+});

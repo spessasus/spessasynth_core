@@ -7,23 +7,26 @@
     "module": "dist/index.js",
     "types": "dist/index.d.ts",
     "scripts": {
-        "test": "echo \"Error: no test specified\" && exit 1",
-        "lint": "eslint",
-        "build:fast": "rimraf -rf dist && tsdown src/index.ts --tsconfig src/tsconfig.json --platform neutral --sourcemap",
-        "build": "npm run test:types && npm run build:fast",
-        "build:renderer": "tsx tests/midi_file/renderer/build.ts",
-        "format": "prettier --list-different --write .",
-        "test:types": "npm run lint && tsc -b ",
-        "test:midi:generate": "tsx tests/midi_file/generate_midi.ts",
-        "test:midi:clean": "tsx tests/midi_file/clean.ts",
-        "test:midi:render": "tsx tests/midi_file/render_audio.ts",
-        "prepublishOnly": "npm run format && npm run build",
-        "prepare": "husky",
-        "dev:vorbis": "npm uninstall stb-vorbis; npm install ../stb-vorbis",
+        "build": "npm run check && npm run build:fast",
+        "build:fast": "rimraf dist && tsdown src/index.ts --tsconfig src/tsconfig.json --platform neutral --sourcemap",
+        "check": "npm run lint && node node_modules/typescript7/bin/tsc -b",
+        "deps:local": "npm uninstall stb-vorbis; npm install ../stb-vorbis",
+        "deps:npm": "npm uninstall stb-vorbis; npm install stb-vorbis",
         "docs": "tsx node_modules/typedoc/bin/typedoc src/index.ts --options typedoc.json",
-        "docs:watch": "tsx node_modules/typedoc/bin/typedoc src/index.ts --options typedoc.json --watch",
-        "docs:serve": "npx concurrently \"npm run docs:watch\" \"npx serve site/\"",
-        "release:vorbis": "npm uninstall stb-vorbis; npm install stb-vorbis"
+        "docs:serve": "concurrently \"npm run docs:watch\" \"browser-sync start --server site --files site --port 3000 --no-open --no-notify --reload-debounce 500\"",
+        "docs:watch": "tsx node_modules/typedoc/bin/typedoc src/index.ts --options typedoc.json --watch --cleanOutputDir false",
+        "format": "prettier --list-different --write .",
+        "format:check": "prettier --check .",
+        "lint": "eslint",
+        "prepare": "husky",
+        "prepublishOnly": "node -e \"const l=Object.entries(require('./package.json').dependencies).filter(([,v])=>/^(file|link):/.test(v));if(l.length){console.error('Linked locally: '+l.map(([k])=>k).join(', ')+'. Run npm run deps:npm before publishing.');process.exit(1)}\" && npm run format:check && npm run build && npm test",
+        "test": "vitest run",
+        "test:midi:build-renderer": "tsx tests/needs_files/vst/renderer/build.ts",
+        "test:midi:clean": "tsx tests/needs_files/vst/clean.ts",
+        "test:midi:generate": "tsx tests/needs_files/vst/generate_midi.ts",
+        "test:midi:render": "tsx tests/needs_files/vst/render_audio.ts",
+        "test:sound": "tsx tests/sound/compare_commits.ts",
+        "test:watch": "vitest"
     },
     "repository": {
         "type": "git",
@@ -57,6 +60,13 @@
         "url": "https://github.com/spessasus/spessasynth_core/issues",
         "email": "spesekspesek@gmail.com"
     },
+    "devEngines": {
+        "runtime": {
+            "name": "node",
+            "version": ">=24",
+            "onFail": "warn"
+        }
+    },
     "files": [
         "dist",
         "README.md",
@@ -66,23 +76,28 @@
     "homepage": "https://github.com/spessasus/spessasynth_core#readme",
     "devDependencies": {
         "@eslint/js": "^10.0.1",
-        "@julusian/midi": "^3.8.1",
+        "@julusian/midi": "^3.9.0",
         "@types/markdown-it": "14.2.0",
         "@types/midi": "^2.0.4",
-        "@types/node": "^26.6.6",
-        "eslint": "^10.4.0",
-        "eslint-config-prettier": "^10.1.8",
-        "eslint-plugin-unicorn": "^64.0.0",
-        "globals": "^17.6.0",
+        "@types/node": "^26.6.12",
+        "browser-sync": "^3.0.4",
+        "concurrently": "^10.1.0",
+        "eslint": "^10.17.0",
+        "eslint-config-prettier": "^10.2.0",
+        "eslint-plugin-unicorn": "^80.0.0",
+        "globals": "^17.15.1",
         "husky": "^9.1.7",
-        "lint-staged": "^17.0.5",
-        "prettier": "^3.8.3",
-        "rimraf": "^6.1.3",
-        "tsdown": "^0.23.2",
-        "tsx": "^4.22.3",
+        "lint-staged": "^17.7.1",
+        "prettier": "^3.10.3",
+        "rimraf": "^6.1.6",
+        "tsdown": "^0.23.11",
+        "tsx": "^4.23.16",
         "typedoc": "0.28.20",
         "typescript": "^6.0.3",
-        "typescript-eslint": "^8.59.4"
+        "typescript-eslint": "^8.77.0",
+        "typescript7": "npm:typescript@^7.1.2",
+        "vitest": "^5.1.2",
+        "wasm-media-encoders": "^0.7.0"
     },
     "lint-staged": {
         "*.ts": [
@@ -93,10 +108,10 @@
     },
     "allowScripts": {
         "esbuild@0.28.1": true,
-        "@julusian/midi@3.8.1": true
+        "@julusian/midi@3.9.0": true
     },
     "dependencies": {
-        "fflate": "0.8.3",
-        "stb-vorbis": "latest"
+        "fflate": "0.8.4",
+        "stb-vorbis": "^0.0.10"
     }
 }

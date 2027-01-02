@@ -1,7 +1,5 @@
-import type {
-    GSEqualizerParameter,
-    GSEqualizerProcessor
-} from "../interface/gs_equalizer_processor";
+import type { GSEqualizerParameter } from "../../../../../midi/parameters/gs_effects";
+import type { GSEqualizerProcessor } from "../interface/gs_equalizer_processor";
 
 // Measured on the SC-88Pro.
 const LOW_FREQUENCIES = [225, 425] as const;

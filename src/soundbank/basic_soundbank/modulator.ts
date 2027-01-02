@@ -17,9 +17,8 @@ import {
 } from "../../utils/byte_functions/little_endian";
 import type { IndexedByteArray } from "../../utils/indexed_array";
 import { ModulatorSource } from "./modulator_source";
-import type { SoundFontWriteIndexes } from "../soundfont/write/types";
 import { CustomCurve, type CustomCurveUser } from "./custom_curve";
-import { type ModulatorCurve, SOURCE_VALUE_7_BIT } from "./modulator_curve";
+import type { ModulatorCurve } from "./modulator_curve";
 
 /**
  * Modulators.ts
@@ -196,11 +195,10 @@ export class Modulator {
      * @internal
      */
     public static getLatestOnly(list: readonly Modulator[]) {
-        return list.filter(
-            (m, i) =>
-                !list.some(
-                    (later, j) => j > i && Modulator.isIdentical(m, later)
-                )
+        return list.filter((m, i) =>
+            list.every(
+                (later, j) => !(j > i && Modulator.isIdentical(m, later))
+            )
         );
     }
 
@@ -284,21 +282,16 @@ export class Modulator {
             `Secondary source: ${this.secondarySource.toString()}\n` +
             `to: ${this.destinationName}\n` +
             `amount: ${this.transformAmount}` +
-            (this.transformType === 2 ? "absolute value" : "")
+            (this.transformType === 2 ? " absolute value" : "")
         );
     }
 
     /**
      * @internal
      * @param modData
-     * @param indexes
      * @param sfe If this is an SFe file, where a modulator that uses a custom curve has the extended flag.
      */
-    public write(
-        modData: IndexedByteArray,
-        indexes?: SoundFontWriteIndexes,
-        sfe = false
-    ) {
+    public write(modData: IndexedByteArray, sfe = false) {
         writeWord(modData, this.primarySource.toSourceEnum());
         writeWord(modData, this.destination);
         writeWord(modData, this.transformAmount);
@@ -309,10 +302,6 @@ export class Modulator {
                 ? this.transformType | MODULATOR_EXTENDED_FLAG
                 : this.transformType
         );
-        if (!indexes) {
-            return;
-        }
-        indexes.mod++;
     }
 
     /**
@@ -365,9 +354,9 @@ const GENERAL_SOURCES = new Set<number>([
 ]);
 
 /**
- * If a reader ignores a modulator with this source. SF2 8.2.1 calls these controllers illegal:
- * bank select, data entry, the RPN and NRPN numbers and the channel mode messages.
- * The general controllers it does not list are reserved, the link included.
+ * If a reader ignores a modulator with this source. SF2 8.2.1 calls these controllers illegal or reserved:
+ * bank select, data entry, the LSB controllers (CC 32 to 63), the RPN and NRPN numbers and the channel mode messages.
+ * The general controllers it does not list are reserved too, the link included.
  * @param source The source to check.
  * @internal
  */
@@ -375,8 +364,7 @@ export const isIllegalSource = (source: ModulatorSource) =>
     source.isCC
         ? source.index === 0 ||
           source.index === 6 ||
-          source.index === 32 ||
-          source.index === 38 ||
+          (source.index >= 32 && source.index <= 63) ||
           (source.index >= 98 && source.index <= 101) ||
           source.index >= 120
         : !GENERAL_SOURCES.has(source.index);
@@ -502,7 +490,7 @@ const defaultSoundFont2Modulators = [
 // The points are (CC value, y), each CC value at its source value (SFe 4.0, section 7.3)
 const getCurve = (name: string, points: [number, number][]) =>
     new CustomCurve(
-        points.map(([cc, y]) => ({ x: SOURCE_VALUE_7_BIT[cc], y })),
+        points.map(([cc, y]) => ({ x: cc * 128, y })),
         name
     );
 

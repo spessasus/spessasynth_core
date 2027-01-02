@@ -1,5 +1,5 @@
 import { DownloadableSoundsArticulation } from "./articulation";
-import type { GenericRange } from "../types";
+import type { GenericRange } from "../../utils/types";
 import { WaveSample } from "./wave_sample";
 import { WaveLink } from "./wave_link";
 import { RIFFChunk } from "../../utils/riff_chunk";

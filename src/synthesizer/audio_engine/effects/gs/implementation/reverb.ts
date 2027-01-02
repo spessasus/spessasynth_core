@@ -1,7 +1,5 @@
-import type {
-    GSReverbParameter,
-    GSReverbProcessor
-} from "../interface/gs_reverb_processor";
+import type { GSReverbParameter } from "../../../../../midi/parameters/gs_effects";
+import type { GSReverbProcessor } from "../interface/gs_reverb_processor";
 import { DattorroReverb } from "./dsp/dattorro";
 import { DelayLine } from "../../dsp/delay_line";
 import { FirstOrderFilter } from "../../dsp/first_order_filter";

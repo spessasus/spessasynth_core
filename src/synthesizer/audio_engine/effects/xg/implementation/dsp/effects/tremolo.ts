@@ -84,8 +84,8 @@ export class XGTremolo extends XGEffect {
             const v = bentTriangle(wrapPhase(p + rightLead));
             let tapL: number;
             let tapR: number;
+            left.position[0] = u;
             if (stereo) {
-                left.position[0] = u;
                 right.position[0] = v;
                 left.read(1);
                 right.read(1);
@@ -94,7 +94,6 @@ export class XGTremolo extends XGEffect {
                 tapL = readsL[0];
                 tapR = right.output[0];
             } else {
-                left.position[0] = u;
                 left.position[1] = v;
                 left.read(2);
                 left.write(0.5 * (l + r));

@@ -1,11 +1,6 @@
-import type { MIDIPatchFull } from "../soundbank/basic_soundbank/midi_patch";
-import type {
-    GenericRange,
-    PresetsWithKeyCombinations
-} from "../soundbank/types";
-import type { SynthesizerSnapshot } from "../synthesizer/audio_engine/synthesizer_snapshot";
-import type { SpessaSynthProcessor } from "../synthesizer/processor";
-import { readBigEndian } from "../utils/byte_functions/big_endian";
+import type { MIDIPatchFull } from "./midi_patch";
+import type { GenericRange } from "../utils/types";
+import type { PresetsWithKeyCombinations } from "./types";
 import {
     getStringBytes,
     readBinaryString
@@ -14,18 +9,14 @@ import { parseDateString, toISODateString } from "../utils/date";
 import { fillWithDefaults } from "../utils/fill_with_defaults";
 import { IndexedByteArray } from "../utils/indexed_array";
 import { SpessaLog } from "../utils/loggin";
-import { ConsoleColors, formatTime } from "../utils/other";
-import { MIDIControllers, MIDIMessageTypes } from "./enums";
+import type { Writable } from "../utils/writable";
 import { MIDIMessage } from "./midi_message";
-import { applySnapshotInternal } from "./midi_tools/apply_snapshot";
 import { getNoteTimesInternal } from "./midi_tools/get_note_times";
-import { MIDIEditor, type ModifyMIDIOptions } from "./midi_tools/midi_editor";
+import { parseTracks } from "./midi_tools/parse_tracks";
+import { MIDIEditor } from "./midi_tools/midi_editor/midi_editor";
+import type { MIDIModification } from "./midi_tools/midi_editor/types";
 import { getUsedProgramsAndKeys } from "./midi_tools/used_programs_and_keys";
 import { MIDITrack } from "./midi_track";
-import { parseSMFInternal } from "./read/midi";
-import { parseRMIDIInternal } from "./read/rmidi";
-import { loadXMF } from "./read/xmf";
-import { loadTrackerModule } from "./read/tracker/load_tracker_module";
 import type {
     CallableSoundBank,
     MIDIFormat,
@@ -43,7 +34,7 @@ import { DEFAULT_RMIDI_WRITE_OPTIONS, writeRMIDIInternal } from "./write/rmidi";
  * BasicMIDI is the base of a complete MIDI file.
  * It represents a single MIDI sequence, with an optional sound bank attached to it.
  *
- * Initialize the class using {@link BasicMIDI.fromArrayBuffer}.
+ * Load a file with {@link SongLoader.fromArrayBuffer}.
  *
  * @group MIDI
  */
@@ -54,7 +45,7 @@ export class BasicMIDI {
     public tracks: MIDITrack[] = [];
 
     /**
-     * A flattened, time‑sorted list of all events in the MIDI sequence.
+     * A flattened, time-sorted list of all events in the MIDI sequence.
      * The order between the tracks is preserved.
      * Each entry points to the event's track number and its index within that track.
      *
@@ -69,6 +60,11 @@ export class BasicMIDI {
      * > consider using {@link BasicMIDI.iterate} instead.
      */
     public readonly timeline: readonly Readonly<TimelineEvent>[] = [];
+    /**
+     * Counts the timeline rebuilds, so a sequencer playing this song notices an edit.
+     * @internal
+     */
+    public timelineVersion = 0;
 
     /**
      * The time division of the MIDI file. The amount of MIDI ticks per beat, usually 480 ticks.
@@ -89,7 +85,7 @@ export class BasicMIDI {
      * > add a controller change (preferably an unused CC, like CC#50) at the time you want the file to end,
      * > then run {@link BasicMIDI.flush}
      */
-    public duration = 0;
+    public readonly duration: number = 0;
 
     /**
      * The tempo changes in the sequence, ordered from the last change to the first.
@@ -116,30 +112,34 @@ export class BasicMIDI {
      * ];
      * ```
      */
-    public tempoChanges: TempoChange[] = [{ ticks: 0, tempo: 120 }];
+    public readonly tempoChanges: readonly Readonly<TempoChange>[] = [
+        { ticks: 0, tempo: 120 }
+    ];
 
     /**
      * Any extra metadata found in the file.
      * These messages were deemed "interesting" by the parsing algorithm
      * and can be displayed by the MIDI player as some form of metadata.
      */
-    public extraMetadata: MIDIMessage[] = [];
+    public readonly extraMetadata: readonly MIDIMessage[] = [];
 
     /**
      * An array containing the lyrics of the sequence.
      */
-    public lyrics: MIDIMessage[] = [];
+    public readonly lyrics: readonly MIDIMessage[] = [];
 
     /**
-     * The MIDI tick time of the first note-on event in the MIDI sequence.
+     * The MIDI tick time of the first note-on event in the MIDI sequence with a velocity above 0.
+     * If there is none, it is the tick of the first note-on event of any velocity.
+     * Only a note on that a part receives counts (Rx and RX PORT are followed), so a note on a part with Rx OFF doesn't.
      */
-    public firstNoteOn = 0;
+    public readonly firstNoteOn: number = 0;
 
     /**
      * The MIDI key range used in the sequence,
      * represented by a minimum and maximum MIDI note numbers.
      */
-    public keyRange: GenericRange = { min: 0, max: 127 };
+    public readonly keyRange: Readonly<GenericRange> = { min: 0, max: 127 };
 
     /**
      * The MIDI tick time of the last voice event (such as note-on, note-off, or control change) in the sequence.
@@ -151,14 +151,33 @@ export class BasicMIDI {
      * > like CC#50) at the time you want the file to end,
      * > then run {@link BasicMIDI.flush}
      */
-    public lastVoiceEventTick = 0;
+    public readonly lastVoiceEventTick: number = 0;
 
     /**
      * An array of channel offsets for each MIDI port, using the [SpessaSynth method](../../docs/extra/about-multi-port.md#spessasynth-implementation).
-     * The index is the port number and the value is the channel offset.
+     * The index is the port number and the value is the channel offset of its device port (`devicePort * 16`).
      *
+     * Every port the file names has an entry, the silent ones (without notes) included.
+     * The other indexes below the highest named port are set to 0, and a port above it has no entry (`undefined`).
+     * A silent port's offset can be at or above {@link midiChannelCount}, the song has no channels there.
+     * Use {@link usedParts} for the parts that play.
+     *
+     * > **Note**
+     * >
+     * > This is computed when the file is parsed or flushed.
      */
-    public portChannelOffsetMap: number[] = [0];
+    public readonly portChannelOffsetMap: readonly number[] = [0];
+
+    /**
+     * The number of MIDI channels the file needs: 16 per device port, up to the highest device port where a part can
+     * play. That is a port with notes, or a silent port with a part that Rx or RX PORT makes receive a channel with
+     * notes (the order of the messages doesn't matter for this).
+     *
+     * > **Note**
+     * >
+     * > This is computed when the file is parsed or flushed.
+     */
+    public readonly midiChannelCount: number = 16;
 
     /**
      * The loop points (in ticks) of the sequence, including both start and end points.
@@ -166,6 +185,11 @@ export class BasicMIDI {
      * If there's nothing detected, the loop will start from the first note on event and end will be the last voice message.
      * Current looping detection is: CC 2/4 (Touhou), CC 111 (RPG Maker), CC 116/117 and 118/119 (EMIDI/XMI)
      * and the "start", "loopStart" and "loopEnd" markers.
+     *
+     * > **Note**
+     * >
+     * > This can be changed to loop another part of the song.
+     * > {@link BasicMIDI.flush} and {@link BasicMIDI.modify} detect the loop again, so change it after them.
      */
     public loop: MIDILoop = { start: 0, end: 0, type: "hard" };
 
@@ -177,6 +201,11 @@ export class BasicMIDI {
     /**
      * The [MIDI file format.](https://www.music.mcgill.ca/~ich/classes/mumt306/StandardMIDIfileformat.html#BM2_2) Usually 0 or
      * 1, rarely 2, indicating the type of the MIDI file.
+     *
+     * > **Note**
+     * >
+     * > Format 2 tracks play one after another, and their ticks are stored that way:
+     * > each track's ticks continue from the end of the track before it.
      */
     public format: MIDIFormat = 0;
 
@@ -225,12 +254,17 @@ export class BasicMIDI {
      * If the MIDI file is a Soft Karaoke file (.kar), this is set to true.
      * [More information about this format here.](https://www.mixagesoftware.com/en/midikit/help/HTML/karaoke_formats.html)
      */
-    public isKaraokeFile = false;
+    public readonly isKaraokeFile: boolean = false;
 
     /**
-     * Indicates if this file is a Multi-Port MIDI file.
+     * Indicates if this file is a Multi-Port MIDI file (notes on more than one port).
+     *
+     * > **Note**
+     * >
+     * > A file that plays on one port can still use channels above 15:
+     * > ports keep their position on the device, so a file on port 2 (counted from 1, port B) plays on channels 16-31.
      */
-    public isMultiPort = false;
+    public readonly isMultiPort: boolean = false;
 
     /**
      * If the MIDI file is a DLS RMIDI file.
@@ -251,13 +285,37 @@ export class BasicMIDI {
      * > If you want to avoid this behavior, make sure you set it to undefined before passing the BasicMIDI.
      */
     public embeddedSoundBank?: ArrayBuffer;
-
+    /**
+     * The parts that receive a note on (velocity above 0) from this file, numbered like the synthesizer's channels.
+     * The file is followed like the synthesizer plays it, Rx and RX PORT included: a note counts for every part
+     * that receives it at that moment, so several parts can be in the set for one channel (layering).
+     * A part with Rx OFF or one that listens to another channel counts only for the notes it receives.
+     * A file without Rx or RX PORT messages gives the channels the notes are sent on:
+     * the port's channel offset plus the MIDI channel.
+     * Tracks that switch ports count for every port they play on.
+     * Computed when the file is parsed or flushed (and copied with the metadata),
+     * so call {@link BasicMIDI.flush} after editing the tracks.
+     */
+    public readonly usedParts: ReadonlySet<number> = new Set();
+    /**
+     * The device ports where the file sends a note on (velocity above 0), routed like the sequencer, sorted.
+     * Rx and RX PORT don't change it, a port counts only when a note is sent on it.
+     * Use it to know which outputs need notes.
+     * Computed when the file is parsed or flushed (and copied with the metadata).
+     */
+    public readonly playedDevicePorts: readonly number[] = [];
+    /**
+     * The MIDI ports the file names (with a port event, a track name or as the port of a track without one).
+     * @internal
+     */
+    public namedPorts = new Set<number>([0]);
     /**
      * The raw, encoded MIDI name, represented as a Uint8Array.
      * Useful when the MIDI file uses a different code page.
      * Undefined if no MIDI name could be found.
+     * @internal
      */
-    protected binaryName?: Uint8Array;
+    public binaryName?: Uint8Array;
 
     /**
      * The encoding of the RMIDI info in file (for example `Shift_JIS` or `utf-8`), if specified.
@@ -274,62 +332,6 @@ export class BasicMIDI {
             lengthToRead--;
         }
         return readBinaryString(encodingInfo, lengthToRead);
-    }
-
-    /**
-     * Loads a MIDI file (SMF, RMIDI, XMF, Tracker Modules) from a given ArrayBuffer.
-     * @param arrayBuffer The ArrayBuffer containing the binary file data.
-     * @param fileName The _optional_ name of the file, will be used if the MIDI file does not have a name.
-     *
-     * @remarks
-     * This function reads the MIDI file format, extracts the header and track chunks,
-     * and populates the BasicMIDI instance with the parsed data.
-     * It supports Standard MIDI Files (SMF), RIFF MIDI (RMIDI), and Extensible Music Format (XMF).
-     * It also handles embedded soundbanks in RMIDI and XMF files.
-     * Tracker modules are converted into MIDI with an embedded sound bank.
-     */
-    public static fromArrayBuffer(
-        arrayBuffer: ArrayBuffer,
-        fileName = ""
-    ): BasicMIDI {
-        const mid = new BasicMIDI();
-        const binaryData = new IndexedByteArray(arrayBuffer);
-        const initialString = readBinaryString(binaryData, 4);
-        switch (initialString) {
-            case "RIFF": {
-                // Possibly an RMID file (https://github.com/spessasus/sf2-rmidi-specification#readme)
-                parseRMIDIInternal(mid, binaryData, fileName);
-                break;
-            }
-
-            case "XMF_": {
-                // Extensible Music Format
-                loadXMF(mid, binaryData, fileName);
-                break;
-            }
-
-            default: {
-                if (
-                    initialString !== "MThd" &&
-                    loadTrackerModule(mid, binaryData, fileName)
-                ) {
-                    break;
-                }
-                // Assume Standard MIDI File
-                parseSMFInternal(mid, binaryData, fileName);
-                break;
-            }
-        }
-        return mid;
-    }
-
-    /**
-     * Loads a MIDI file (SMF, RMIDI, XMF, Tracker Modules) from a given file.
-     * @param file The file to load.
-     */
-    public static async fromFile(file: File) {
-        // An alias for now...
-        return this.fromArrayBuffer(await file.arrayBuffer(), file.name);
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -349,13 +351,21 @@ export class BasicMIDI {
      * @param mid The MIDI to copy.
      */
     public copyFrom(mid: BasicMIDI) {
-        this.copyMetadataFrom(mid);
-
+        this.copySongFrom(mid);
         this.embeddedSoundBank = mid.embeddedSoundBank?.slice(0); // Deep copy
+    }
+
+    /**
+     * Copies everything but the embedded sound bank, which can be very large.
+     * @param mid The MIDI to copy.
+     */
+    private copySongFrom(mid: BasicMIDI) {
+        this.copyMetadataFrom(mid);
         this.tracks = mid.tracks.map((track) => MIDITrack.copyFrom(track)); // Deep copy of each track array
 
         // @ts-expect-error special case, otherwise readonly
         this.timeline = mid.timeline.map((t) => ({ ...t }));
+        this.timelineVersion++;
     }
 
     /**
@@ -461,41 +471,19 @@ export class BasicMIDI {
      * @param soundbank An instance of the parsed sound bank to "play" the MIDI with.
      *   Anything that implements the {@link BasicSoundBank.getPreset} method.
      *   This can be used to provide custom selectors and sound bank lists.
-     * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`
+     *   A synthesizer's sound bank manager works too, with a bank offset of 0.
+     * @param bankOffset The offset that the song adds to the banks of this sound bank, {@link BasicMIDI.bankOffset} by default.
+     *   A sound bank manager has it in its banks already.
+     * @returns The output data is a key-value pair: {@link MIDIPatchFull} -> `Map<midiNote, Set<velocity>>`.
+     *   A GS user drum set is resolved to the presets and keys it plays, it never appears in the result itself.
+     *
+     * A note counts for every part that receives it (Rx and RX PORT are followed), like the synthesizer plays it.
      */
     public getUsedProgramsAndKeys<T extends MIDIPatchFull>(
-        soundbank: CallableSoundBank<T>
+        soundbank: CallableSoundBank<T>,
+        bankOffset = this.bankOffset
     ): PresetsWithKeyCombinations<T> {
-        return getUsedProgramsAndKeys(this, soundbank);
-    }
-
-    /**
-     * Preloads all voices for this sequence in a given {@link SpessaSynthProcessor}.
-     * This caches all the needed voices for playing back this sequence, resulting in a smooth playback.
-     * The sequencer calls this function by default when loading the songs. (it can be disabled: {@link SpessaSynthSequencer.preload}).
-     * @param synth The synthesizer to preload.
-     */
-    public preloadSynth(synth: SpessaSynthProcessor) {
-        SpessaLog.groupCollapsed(`%cPreloading samples...`, ConsoleColors.info);
-        try {
-            // Smart preloading: load only samples used in the midi!
-            const used = this.getUsedProgramsAndKeys(synth.soundBankManager);
-            for (const [preset, keys] of used.entries()) {
-                SpessaLog.info(
-                    `%cPreloading used samples on %c${preset.name}%c...`,
-                    ConsoleColors.info,
-                    ConsoleColors.recognized,
-                    ConsoleColors.info
-                );
-                for (const [midiNote, velocities] of keys.entries()) {
-                    for (const velocity of velocities) {
-                        synth.getVoicesForPreset(preset, midiNote, velocity);
-                    }
-                }
-            }
-        } finally {
-            SpessaLog.groupEnd();
-        }
+        return getUsedProgramsAndKeys(this, soundbank, bankOffset);
     }
 
     /**
@@ -516,7 +504,7 @@ export class BasicMIDI {
                 t.events.sort((e1, e2) => e1.ticks - e2.ticks);
             }
         }
-        this.parseInternal();
+        parseTracks.call(this);
     }
 
     // noinspection JSUnusedGlobalSymbols
@@ -556,14 +544,14 @@ export class BasicMIDI {
      *
      * ```ts
      * // Create your midi and synthesizer
-     * const midi = BasicMIDI.fromArrayBuffer(yourBufferGoesHere);
+     * const midi = SongLoader.fromArrayBuffer(yourBufferGoesHere);
      * const synth = new SpessaSynthProcessor(44100);
      *
      * // ...
      *
      * // Get the snapshot and apply it
      * const snapshot = synth.getSnapshot();
-     * midi.applySnapshot(snapshot);
+     * midi.modify([snapshotToModification(snapshot)]);
      *
      * // Write midi
      * const midiBinary = midi.writeMIDI();
@@ -632,7 +620,7 @@ export class BasicMIDI {
      *     const soundBank = SoundBankLoader.fromArrayBuffer(
      *         await sfInput.files[0].arrayBuffer()
      *     );
-     *     const midi = BasicMIDI.fromArrayBuffer(
+     *     const midi = SongLoader.fromArrayBuffer(
      *         await midiInput.files[0].arrayBuffer()
      *     );
      *
@@ -676,8 +664,12 @@ export class BasicMIDI {
         soundBankBinary: ArrayBuffer,
         configuration: Partial<RMIDIWriteOptions> = DEFAULT_RMIDI_WRITE_OPTIONS
     ): ArrayBuffer {
+        // The writer changes the banks and the info of the song, so it gets a copy.
+        // The file gets the new sound bank instead of the embedded one
+        const song = new BasicMIDI();
+        song.copySongFrom(this);
         return writeRMIDIInternal(
-            this,
+            song,
             soundBankBinary,
             fillWithDefaults(configuration, DEFAULT_RMIDI_WRITE_OPTIONS)
         );
@@ -690,41 +682,62 @@ export class BasicMIDI {
      *
      * This modifies the MIDI sequence _in-place_.
      *
-     * @param opts The modifications to apply.
+     * Every modification has the tick it starts at, so the options can change in the middle of the song.
+     * Use one at tick 0 to change the whole song. An option that a later modification leaves out stays as it is.
+     *
+     * A value replaces the file's messages for that option from its tick on. A later modification can replace the value,
+     * but nothing gives the option back to the file.
+     *
+     * These options only work at tick 0, since they are decided once for the whole song:
+     * - every `"clear"`, which removes the file's messages (an option that is cleared can get a value later)
+     * - the relative `keyShift` and `fineTune` of a channel (`midiParams.keyShift` works at every tick)
+     * - the whole semitones of a channel's `midiParams.fineTune`. Later it can go from 110 to 150 cents, but not from 50
+     *   to 150. Use `midiParams.keyShift` for the semitones. With a relative `fineTune` on the channel, it needs a value
+     *   or `"clear"` at tick 0 to change later
+     * - `midiParams.rxChannel` of a channel
+     * - `midiParams.system` and `fallbackReset`
+     *
+     * A channel modification is a change to that part. The editor follows Rx CHANNEL and RX PORT like the synthesizer,
+     * so a part that receives another channel or port is edited as that part, and parts layered on one channel
+     * keep their own locks, clears and key shifts.
+     *
+     * > **Warning**
+     * >
+     * > `keyShift` of a channel modification must be a whole number of semitones, the method throws otherwise.
+     * > Some locks have no part message and can't be written for one part of a shared channel.
+     * > The editor then writes them on the channel with a warning, or leaves them out when nothing can carry them.
+     * > An edit that changes the port map (for example clearing a whole port) doesn't walk the file again with the new map.
+     * > A change in the middle of the song goes on the track of the next event, which can be another track than the
+     * > channel's own.
+     *
+     * @param modifications The modifications to apply, in any order. At one tick the later one in the list wins.
+     * @throws Error if GM is requested as `midiParams.system` or `fallbackReset`.
+     * The editor does not write for GM, which ignores bank selects and NRPN (GS and XG setups still work there).
+     * Also if a `keyShift` is not a whole number, or if a controller the editor refuses to lock or clear is given (6, 38, 96-101, 120-127).
+     * Also for a tick that isn't a whole number of 0 or more, and for an option after tick 0 that only works there.
+     *
+     * @example
+     *
+     * This locks the volume of the first channel for the whole song and makes it quieter from tick 9600 on
+     *
+     * ```ts
+     * const volume = (value: number) => ({
+     *     channels: new Map([
+     *         [0, { controllers: new Map([[MIDIControllers.mainVolume, value]]) }]
+     *     ])
+     * });
+     * midi.modify([
+     *     { ticks: 0, change: volume(100) },
+     *     { ticks: 9600, change: volume(50) }
+     * ]);
+     * ```
      */
-    public modify(opts: Partial<ModifyMIDIOptions>) {
-        const editor = new MIDIEditor(this, opts);
+    public modify(modifications: readonly MIDIModification[]) {
+        const editor = new MIDIEditor(this, modifications);
         editor.apply();
     }
 
     // noinspection JSUnusedGlobalSymbols
-    /**
-     * Applies a {@link SynthesizerSnapshot} to the sequence _in place_.
-     * This means changing the programs and controllers if they are locked.
-     *
-     * For example, if channel 1 has locked preset on `Drawbar Organ`,
-     * this will remove all program changes for channel 1 and add one before the channel's first note on
-     * (and again after every system reset) to change the program to
-     * `Drawbar organ` (using bank MSB/LSB and program change).
-     * Muted channels are removed from the sequence.
-     *
-     * > **Warning**
-     * >
-     * > `fineTune` parameter will be truncated to range -100 to 99 cents.
-     * > Overflow will be applied to the `keyShift` parameter.
-     *
-     * > **Note**
-     * >
-     * > System Parameters `fineTune` and `keyShift` are passed to the relative tuning parameters of the channels.
-     * > MIDI Parameters are passed directly.
-     * > Only locked MIDI parameters and controllers are applied.
-     *
-     * @param snapshot the snapshot to apply.
-     */
-    public applySnapshot(snapshot: SynthesizerSnapshot) {
-        applySnapshotInternal(this, snapshot);
-    }
-
     // noinspection JSUnusedGlobalSymbols
     /**
      * Gets the MIDI's decoded name.
@@ -738,11 +751,11 @@ export class BasicMIDI {
      * @returns The name of the song or the file name if it's not specified. Empty otherwise.
      */
     public getName(encoding = "Shift_JIS") {
-        let rawName = "";
         const n = this.getRMIDInfo("name");
         if (n) {
             return n.trim();
         }
+        let rawName = "";
         if (this.binaryName) {
             encoding = this.getRMIDInfo("midiEncoding") ?? encoding;
             try {
@@ -880,19 +893,20 @@ export class BasicMIDI {
     public getRMIDInfo<K extends keyof RMIDInfoData>(
         infoType: K
     ): RMIDInfoData[K] | undefined {
-        if (!this.rmidiInfo[infoType]) {
+        if (this.rmidiInfo[infoType] === undefined) {
             return undefined;
         }
-        const encoding = this.infoEncoding ?? "UTF-8";
 
         if (infoType === "picture") {
             return this.rmidiInfo[infoType].buffer as RMIDInfoData[K];
-        } else if (infoType === "creationDate") {
+        }
+        if (infoType === "creationDate") {
             return parseDateString(
                 readBinaryString(this.rmidiInfo[infoType])
             ) as RMIDInfoData[K] | undefined;
         }
 
+        const encoding = this.infoEncoding ?? "UTF-8";
         try {
             const decoder = new TextDecoder(encoding);
             let infoBuffer = this.rmidiInfo[infoType];
@@ -907,6 +921,18 @@ export class BasicMIDI {
             );
             return undefined;
         }
+    }
+
+    /**
+     * The channel offset of a MIDI port's device port.
+     * @param port The MIDI port.
+     * @returns The offset of any port the file names, undefined only for a port the file never names.
+     * @internal
+     */
+    public getPortOffset(port: number) {
+        return this.namedPorts.has(port)
+            ? (this.portChannelOffsetMap[port] ?? 0)
+            : undefined;
     }
 
     /**
@@ -933,24 +959,26 @@ export class BasicMIDI {
          * Indexes for tracks
          */
         const eventIndexes = new Array<number>(this.tracks.length).fill(0);
-        let remainingTracks = this.tracks.length;
-        while (remainingTracks > 0) {
+        while (true) {
             let trackNum = 0;
             let ticks = Infinity;
             for (let i = 0; i < this.tracks.length; i++) {
                 const track = this.tracks[i].events;
-                if (eventIndexes[i] >= track.length) continue;
-                if (track[eventIndexes[i]].ticks < ticks) {
-                    trackNum = i;
-                    ticks = track[eventIndexes[i]].ticks;
+                if (
+                    eventIndexes[i] >= track.length ||
+                    !(track[eventIndexes[i]].ticks < ticks)
+                ) {
+                    continue;
                 }
+
+                trackNum = i;
+                ticks = track[eventIndexes[i]].ticks;
             }
 
+            // Every track is at its end
+            if (ticks === Infinity) return;
+
             const track = this.tracks[trackNum].events;
-            if (eventIndexes[trackNum] >= track.length) {
-                remainingTracks--;
-                continue;
-            }
             const idx = eventIndexes[trackNum];
             callback(track[idx], trackNum, eventIndexes);
             eventIndexes[trackNum]++;
@@ -961,21 +989,22 @@ export class BasicMIDI {
      * INTERNAL USE ONLY!
      */
     protected copyMetadataFrom(mid: BasicMIDI) {
+        const song = this as Writable<BasicMIDI>;
         // Properties can be assigned
-        this.fileName = mid.fileName;
-        this.timeDivision = mid.timeDivision;
-        this.duration = mid.duration;
-        this.firstNoteOn = mid.firstNoteOn;
-        this.lastVoiceEventTick = mid.lastVoiceEventTick;
-        this.format = mid.format;
-        this.bankOffset = mid.bankOffset;
-        this.isKaraokeFile = mid.isKaraokeFile;
-        this.isMultiPort = mid.isMultiPort;
-        this.isDLSRMIDI = mid.isDLSRMIDI;
+        song.fileName = mid.fileName;
+        song.timeDivision = mid.timeDivision;
+        song.duration = mid.duration;
+        song.firstNoteOn = mid.firstNoteOn;
+        song.lastVoiceEventTick = mid.lastVoiceEventTick;
+        song.format = mid.format;
+        song.bankOffset = mid.bankOffset;
+        song.isKaraokeFile = mid.isKaraokeFile;
+        song.isMultiPort = mid.isMultiPort;
+        song.isDLSRMIDI = mid.isDLSRMIDI;
 
         // Copying arrays
-        this.tempoChanges = [...mid.tempoChanges];
-        this.extraMetadata = mid.extraMetadata.map(
+        song.tempoChanges = [...mid.tempoChanges];
+        song.extraMetadata = mid.extraMetadata.map(
             (m) =>
                 new MIDIMessage(
                     m.ticks,
@@ -983,7 +1012,7 @@ export class BasicMIDI {
                     new IndexedByteArray(m.data)
                 )
         );
-        this.lyrics = mid.lyrics.map(
+        song.lyrics = mid.lyrics.map(
             (arr) =>
                 new MIDIMessage(
                     arr.ticks,
@@ -991,533 +1020,25 @@ export class BasicMIDI {
                     new IndexedByteArray(arr.data)
                 )
         );
-        this.portChannelOffsetMap = [...mid.portChannelOffsetMap];
-        this.binaryName = mid.binaryName?.slice();
+        song.portChannelOffsetMap = [...mid.portChannelOffsetMap];
+        song.namedPorts = new Set(mid.namedPorts);
+        song.midiChannelCount = mid.midiChannelCount;
+        song.usedParts = new Set(mid.usedParts);
+        song.playedDevicePorts = [...mid.playedDevicePorts];
+        song.binaryName = mid.binaryName?.slice();
 
         // Copying objects
-        this.loop = { ...mid.loop };
-        this.keyRange = { ...mid.keyRange };
-        this.rmidiInfo = {};
+        song.loop = { ...mid.loop };
+        song.keyRange = { ...mid.keyRange };
+        song.rmidiInfo = {};
         for (const v of Object.entries(mid.rmidiInfo)) {
             const key = v[0];
             const value = v[1];
-            this.rmidiInfo[key as keyof RMIDInfoData] = new Uint8Array(value);
+            song.rmidiInfo[key as keyof RMIDInfoData] = new Uint8Array(value);
         }
-        this.rmidiExtraChunks = {
+        song.rmidiExtraChunks = {
             info: mid.rmidiExtraChunks.info.map((c) => c.slice()),
             file: mid.rmidiExtraChunks.file.map((c) => c.slice())
         };
-    }
-
-    /**
-     * Parses internal MIDI values
-     */
-    protected parseInternal() {
-        SpessaLog.group("%cInterpreting MIDI events...", ConsoleColors.info);
-        /**
-         * For karaoke files, text events starting with @T are considered titles,
-         * usually the first one is the title, and the latter is things such as "sequenced by" etc.
-         */
-        let karaokeHasTitle = false;
-
-        // Reset values
-        // https://github.com/spessasus/spessasynth_core/issues/20
-        this.tempoChanges = [{ ticks: 0, tempo: 120 }];
-        this.extraMetadata = [];
-        this.lyrics = [];
-        this.firstNoteOn = 0;
-        this.keyRange = { max: 0, min: 127 };
-        this.lastVoiceEventTick = 0;
-        this.portChannelOffsetMap = [0];
-        this.loop = { start: 0, end: 0, type: "hard" };
-        // Do not reset RMIDI info (parsed in MIDI loader)
-        // Do not reset bank offset (parsed in MIDI loader)
-        this.isKaraokeFile = false;
-        this.isMultiPort = false;
-
-        let nameDetected = false;
-        if (this.rmidiInfo.name !== undefined) {
-            // Name is already provided in RMIDInfo
-            nameDetected = true;
-        }
-
-        // Loop tracking
-        let loopStart = null;
-        let loopEnd = null;
-        let loopType = "hard" as "hard" | "soft";
-
-        for (
-            let trackIndex = 0;
-            trackIndex < this.tracks.length;
-            trackIndex++
-        ) {
-            const track = this.tracks[trackIndex];
-            const usedChannels = new Set<number>();
-            let trackHasVoiceMessages = false;
-
-            for (let i = 0; i < track.events.length; i++) {
-                const e = track.events[i];
-                // Check if it's a voice message
-                if (e.statusByte >= 0x80 && e.statusByte < 0xf0) {
-                    trackHasVoiceMessages = true;
-                    // Last voice event tick
-                    if (e.ticks > this.lastVoiceEventTick) {
-                        this.lastVoiceEventTick = e.ticks;
-                    }
-
-                    // Interpret the voice message
-                    switch (e.statusByte & 0xf0) {
-                        // Cc change: loop points
-                        case MIDIMessageTypes.controllerChange: {
-                            switch (e.data[0]) {
-                                // Touhou
-                                case MIDIControllers.breathController: {
-                                    // For Touhou, the data value must be 0.
-                                    if (e.data[1] === 0) loopStart = e.ticks;
-                                    break;
-                                }
-                                // RPG Maker
-                                case MIDIControllers.undefinedCC111: {
-                                    // The data value must be 0 here too.
-                                    if (e.data[1] !== 0) break;
-                                    loopStart = e.ticks;
-                                    // RPG Maker players seek straight back to the marker.
-                                    // Nothing is reset or replayed (see EasyRPG Player and mkxp-z)
-                                    loopType = "soft";
-                                    break;
-                                }
-                                // EMIDI/XMI
-                                case MIDIControllers.undefinedCC116:
-                                // EMIDI global loop
-                                case MIDIControllers.undefinedCC118: {
-                                    loopStart = e.ticks;
-                                    break;
-                                }
-
-                                // Touhou
-                                case MIDIControllers.footController: {
-                                    // For Touhou loops, the data value must be 0.
-                                    // Otherwise, it is a regular foot controller.
-                                    if (e.data[1] !== 0) break;
-                                    if (loopEnd === null) {
-                                        loopType = "soft";
-                                        loopEnd = e.ticks;
-                                    } else {
-                                        // This controller has occurred more than once.
-                                        // This means that it doesn't indicate the loop
-                                        loopEnd = 0;
-                                        loopType = "hard";
-                                    }
-                                    break;
-                                }
-
-                                // EMIDI/XMI
-                                case MIDIControllers.undefinedCC117:
-                                // EMIDI global loop
-                                case MIDIControllers.undefinedCC119: {
-                                    // A repeated loop end does not indicate the loop
-                                    loopEnd = loopEnd === null ? e.ticks : 0;
-                                    loopType = "hard";
-                                    break;
-                                }
-
-                                case MIDIControllers.bankSelect: {
-                                    // Check RMID
-                                    if (
-                                        this.isDLSRMIDI &&
-                                        e.data[1] !== 0 &&
-                                        e.data[1] !== 127
-                                    ) {
-                                        SpessaLog.info(
-                                            "%cDLS RMIDI with offset 1 detected!",
-                                            ConsoleColors.recognized
-                                        );
-                                        this.bankOffset = 1;
-                                    }
-                                }
-                            }
-                            break;
-                        }
-
-                        // Note on: used notes tracking and key range
-                        case MIDIMessageTypes.noteOn: {
-                            usedChannels.add(e.statusByte & 0x0f);
-                            const note = e.data[0];
-                            this.keyRange.min = Math.min(
-                                this.keyRange.min,
-                                note
-                            );
-                            this.keyRange.max = Math.max(
-                                this.keyRange.max,
-                                note
-                            );
-                            break;
-                        }
-                    }
-                }
-                const eventText = readBinaryString(e.data);
-                // Interpret the message
-                switch (e.statusByte) {
-                    case MIDIMessageTypes.endOfTrack: {
-                        if (i !== track.events.length - 1) {
-                            track.deleteEvent(i);
-                            i--;
-                            SpessaLog.warn("Unexpected EndOfTrack. Removing!");
-                        }
-                        break;
-                    }
-
-                    case MIDIMessageTypes.setTempo: {
-                        // Add the tempo change
-                        this.tempoChanges.push({
-                            ticks: e.ticks,
-                            tempo: 60_000_000 / readBigEndian(e.data, 3)
-                        });
-                        break;
-                    }
-
-                    case MIDIMessageTypes.marker: {
-                        // Check for loop markers
-                        {
-                            const text = eventText.trim().toLowerCase();
-                            switch (text) {
-                                default: {
-                                    break;
-                                }
-
-                                case "start":
-                                case "loopstart": {
-                                    loopStart = e.ticks;
-                                    break;
-                                }
-
-                                case "loopend": {
-                                    loopEnd = e.ticks;
-                                }
-                            }
-                        }
-                        break;
-                    }
-
-                    case MIDIMessageTypes.copyright: {
-                        this.extraMetadata.push(e);
-                        break;
-                    }
-
-                    case MIDIMessageTypes.lyric: {
-                        // Note here: .kar files sometimes just use...
-                        // Lyrics instead of text because why not (of course)
-                        // Perform the same check for @KMIDI KARAOKE FILE
-                        if (
-                            eventText.trim().startsWith("@KMIDI KARAOKE FILE")
-                        ) {
-                            this.isKaraokeFile = true;
-                            SpessaLog.info(
-                                "%cKaraoke MIDI detected!",
-                                ConsoleColors.recognized
-                            );
-                        }
-
-                        if (this.isKaraokeFile) {
-                            // Replace the type of the message with text
-                            e.statusByte = MIDIMessageTypes.text;
-                        } else {
-                            // Add lyrics like a regular midi file
-                            this.lyrics.push(e);
-                        }
-                    }
-
-                    // Kar: treat the same as text
-                    // Fallthrough
-                    case MIDIMessageTypes.text: {
-                        // Possibly Soft Karaoke MIDI file
-                        // It has a text event at the start of the file
-                        // "@KMIDI KARAOKE FILE"
-                        const checkedText = eventText.trim();
-                        if (checkedText.startsWith("@KMIDI KARAOKE FILE")) {
-                            this.isKaraokeFile = true;
-
-                            SpessaLog.info(
-                                "%cKaraoke MIDI detected!",
-                                ConsoleColors.recognized
-                            );
-                        } else if (this.isKaraokeFile) {
-                            // Check for @T (title)
-                            // Or @A because it is a title too sometimes?
-                            // IDK it's strange
-                            if (
-                                checkedText.startsWith("@T") ||
-                                checkedText.startsWith("@A")
-                            ) {
-                                if (karaokeHasTitle) {
-                                    // Append to metadata
-                                    this.extraMetadata.push(e);
-                                } else {
-                                    this.binaryName = e.data.slice(2);
-                                    karaokeHasTitle = true;
-                                    nameDetected = true;
-                                }
-                            } else if (!checkedText.startsWith("@")) {
-                                // Non @: the lyrics
-                                this.lyrics.push(e);
-                            }
-                        }
-                        break;
-                    }
-                }
-            }
-            // Add used channels
-            track.channels = usedChannels;
-
-            // Track name
-            track.name = "";
-            const trackName = track.events.find(
-                (e) => e.statusByte === MIDIMessageTypes.trackName
-            );
-            if (trackName) {
-                track.name = readBinaryString(trackName.data);
-                // If the track has no voice messages, its "track name" event (if it has any)
-                // Is some metadata.
-                // Add it to copyright
-                // Don't add the first track's name as it's not metadata, it's the name!
-                if (
-                    trackIndex > 0 &&
-                    !trackHasVoiceMessages &&
-                    !track.name.toLowerCase().includes("setup")
-                ) {
-                    this.extraMetadata.push(trackName);
-                }
-            }
-        }
-
-        // Reverse the tempo changes, then sort them descending by ticks
-        // Tracks are parsed one after another, so the changes may not be in order
-        // See https://github.com/spessasus/spessasynth_core/issues/142
-        this.tempoChanges.reverse();
-        this.tempoChanges.sort((a, b) => b.ticks - a.ticks);
-
-        SpessaLog.info(
-            `%cCorrecting loops, ports and detecting notes...`,
-            ConsoleColors.info
-        );
-
-        const firstNoteOns = [];
-        for (const t of this.tracks) {
-            const firstNoteOn = t.events.find(
-                (e) => (e.statusByte & 0xf0) === MIDIMessageTypes.noteOn
-            );
-            if (firstNoteOn) {
-                firstNoteOns.push(firstNoteOn.ticks);
-            }
-        }
-        this.firstNoteOn =
-            firstNoteOns.length > 0 ? Math.min(...firstNoteOns) : 0;
-        // No note-ons: the key range is not inverted
-        if (this.keyRange.min > this.keyRange.max) {
-            this.keyRange = { min: 0, max: 127 };
-        }
-
-        SpessaLog.info(
-            `%cFirst note-on detected at: %c${this.firstNoteOn}%c ticks!`,
-            ConsoleColors.info,
-            ConsoleColors.recognized,
-            ConsoleColors.info
-        );
-        // Loop detection
-        loopStart ??= this.firstNoteOn;
-
-        if (loopEnd === null || loopEnd === 0) {
-            loopEnd = this.lastVoiceEventTick;
-        }
-
-        this.loop = { start: loopStart, end: loopEnd, type: loopType };
-
-        // Loop fix:
-        // Rarely loopEnd is declared via meta, just after the last voice event, treat the loop event as voice
-        // Testcase: 7. Bad Apple!! (icebhm23230 - XG).mid
-        this.lastVoiceEventTick = Math.max(
-            this.lastVoiceEventTick,
-            this.loop.end
-        );
-
-        SpessaLog.info(
-            `%cLoop points: start: %c${this.loop.start}%c end: %c${this.loop.end}`,
-            ConsoleColors.info,
-            ConsoleColors.recognized,
-            ConsoleColors.info,
-            ConsoleColors.recognized
-        );
-
-        // Determine ports
-        let portOffset = 0;
-        this.portChannelOffsetMap = [];
-        for (const track of this.tracks) {
-            track.port = -1;
-            if (track.channels.size === 0) {
-                continue;
-            }
-            for (const e of track.events) {
-                if (e.statusByte !== MIDIMessageTypes.midiPort) {
-                    continue;
-                }
-                const port = e.data[0];
-                track.port = port;
-                if (this.portChannelOffsetMap[port] === undefined) {
-                    this.portChannelOffsetMap[port] = portOffset;
-                    portOffset += 16;
-                }
-            }
-        }
-
-        // Attempt to determine ports from track names:
-        // A<num> or PartA<num>
-        // B<num> or PartB<num>
-        // C<num> or PartC<num>
-        // D<num> or PartD<num>
-        if (portOffset === 0) {
-            for (const track of this.tracks) {
-                const n = track.name;
-                if (n.includes("PartA") || /^A\d/.test(n)) {
-                    track.port = 0;
-                    this.portChannelOffsetMap[0] = 0;
-                    continue;
-                }
-                if (n.includes("PartB") || /^B\d/.test(n)) {
-                    track.port = 1;
-                    this.portChannelOffsetMap[1] = 16;
-                    continue;
-                }
-                if (n.includes("PartC") || /^C\d/.test(n)) {
-                    track.port = 2;
-                    this.portChannelOffsetMap[2] = 32;
-                    continue;
-                }
-                if (n.includes("PartD") || /^D\d/.test(n)) {
-                    track.port = 3;
-                    this.portChannelOffsetMap[3] = 48;
-                }
-            }
-        }
-
-        // Fix empty port channel offsets (do a copy to turn empty slots into undefined so the map goes over them)
-        this.portChannelOffsetMap = [...this.portChannelOffsetMap].map(
-            (o) => o ?? 0
-        );
-
-        // Fix midi ports:
-        // MIDI tracks without ports will have a value of -1
-        // If all ports have a value of -1, set it to 0,
-        // Otherwise take the first midi port and replace all -1 with it,
-        // Why would we do this?
-        // Some midis (for some reason) specify all channels to port 1 or else,
-        // But leave the conductor track with no port pref.
-        // This spessasynth to reserve the first 16 channels for the conductor track
-        // (which doesn't play anything) and use the additional 16 for the actual ports.
-        let defaultPort = Infinity;
-        for (const track of this.tracks) {
-            if (track.port !== -1 && defaultPort > track.port) {
-                defaultPort = track.port;
-            }
-        }
-        if (defaultPort === Infinity) {
-            defaultPort = 0;
-        }
-        for (const track of this.tracks) {
-            if (track.port === -1 || track.port === undefined) {
-                track.port = defaultPort;
-            }
-        }
-        // Add fake port if empty
-        if (this.portChannelOffsetMap.length === 0) {
-            this.portChannelOffsetMap = [0];
-        }
-        if (this.portChannelOffsetMap.length < 2) {
-            SpessaLog.info(
-                `%cNo additional MIDI Ports detected.`,
-                ConsoleColors.info
-            );
-        } else {
-            this.isMultiPort = true;
-            SpessaLog.info(`%cMIDI Ports detected!`, ConsoleColors.recognized);
-        }
-
-        // MIDI name
-        if (!nameDetected && this.tracks.length > 0) {
-            if (this.tracks.length > 1) {
-                // If more than 1 track and the first track has no notes,
-                // Just find the first trackName in the first track.
-                if (
-                    !this.tracks[0].events.some(
-                        (message) =>
-                            message.statusByte >= MIDIMessageTypes.noteOn &&
-                            message.statusByte < MIDIMessageTypes.polyPressure
-                    )
-                ) {
-                    const name = this.tracks[0].events.find(
-                        (message) =>
-                            message.statusByte === MIDIMessageTypes.trackName
-                    );
-                    if (name) {
-                        this.binaryName = name.data;
-                    }
-                }
-            } else {
-                // If only 1 track, find the first "track name" event
-                const name = this.tracks[0].events.find(
-                    (message) =>
-                        message.statusByte === MIDIMessageTypes.trackName
-                );
-                if (name) {
-                    this.binaryName = name.data;
-                }
-            }
-        }
-        // Remove empty strings
-        this.extraMetadata = this.extraMetadata.filter(
-            (c) => c.data.length > 0
-        );
-
-        // Sort lyrics (https://github.com/spessasus/spessasynth_core/issues/10)
-        this.lyrics.sort((a, b) => a.ticks - b.ticks);
-
-        // If the first event is not at 0 ticks, add a track name
-        // https://github.com/spessasus/SpessaSynth/issues/145
-        if (
-            this.tracks.length > 0 &&
-            !this.tracks.some((t) => t.events[0]?.ticks === 0)
-        ) {
-            this.tracks[0].addEvents(
-                0,
-                new MIDIMessage(
-                    0,
-                    MIDIMessageTypes.trackName,
-                    this.binaryName?.slice() ?? new IndexedByteArray(0)
-                )
-            );
-        }
-        this.duration = this.midiTicksToSeconds(this.lastVoiceEventTick);
-
-        // Get sorted events
-        (this.timeline as TimelineEvent[]).length = 0;
-        this.iterate((_, tr, eventIndexes) => {
-            // Hack to write into the readonly array (we can write to it)
-            (this.timeline as TimelineEvent[]).push(
-                Object.freeze({ ev: eventIndexes[tr], tr })
-            );
-        });
-
-        // Invalidate raw name if empty
-        if (this.binaryName?.length === 0) {
-            this.binaryName = undefined;
-        }
-
-        SpessaLog.info(
-            `%cMIDI file parsed. Total tick time: %c${this.lastVoiceEventTick}%c, total seconds time: %c${formatTime(Math.ceil(this.duration)).time}`,
-            ConsoleColors.info,
-            ConsoleColors.recognized,
-            ConsoleColors.info,
-            ConsoleColors.recognized
-        );
-        SpessaLog.groupEnd();
     }
 }

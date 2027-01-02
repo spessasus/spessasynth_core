@@ -141,16 +141,6 @@ export class WaveSample extends DLSVerifier {
             zone.sample.originalKey
         );
 
-        // A lot of sound banks like to set scale tuning to 0 in drums and keep the key at 60
-        // Since we implement scale tuning via a dls articulator and fluid doesn't support these,
-        // Change the root key here
-        if (
-            zone.getGenerator(GeneratorTypes.scaleTuning, 100) === 0 &&
-            zone.keyRange.max - zone.keyRange.min === 0
-        ) {
-            waveSample.unityNote = zone.keyRange.min;
-        }
-
         /*
          Note: this may slightly change the generators themselves when doing SF -> DLS -> SF, but the tuning remains the same
          Testcase: Helicopter from GeneralUser-GS v2.0.1
@@ -158,6 +148,16 @@ export class WaveSample extends DLSVerifier {
          This then gets converted into -12 coarse and -98 tune which is still correct!
         */
         waveSample.fineTune = zone.fineTuning + zone.sample.pitchCorrection;
+
+        // A lot of sound banks like to set scale tuning to 0 in drums and keep the key at 60
+        // Since we implement scale tuning via a dls articulator and fluid doesn't support these,
+        // Change the root key here. The tuning gets the pitch of other scale tunings
+        const scaleTuning = zone.getGenerator(GeneratorTypes.scaleTuning, 100);
+        const key = zone.keyRange.min;
+        if (scaleTuning !== 100 && zone.keyRange.max === key) {
+            waveSample.fineTune += (key - waveSample.unityNote) * scaleTuning;
+            waveSample.unityNote = key;
+        }
         const attenuationCb = zone.getGenerator(
             GeneratorTypes.initialAttenuation,
             0
@@ -252,34 +252,33 @@ export class WaveSample extends DLSVerifier {
             zone.setGenerator(GeneratorTypes.overridingRootKey, this.unityNote);
         }
         // Correct loop if needed
-        if (loop) {
-            const diffStart = loop.loopStart - sample.loopStart;
-            const loopEnd = loop.loopStart + loop.loopLength;
-            const diffEnd = loopEnd - sample.loopEnd;
-            if (diffStart !== 0) {
-                const fine = diffStart % 32_768;
-                zone.setGenerator(GeneratorTypes.startloopAddrsOffset, fine);
-                // Coarse generator uses 32768 samples per step
-                const coarse = Math.trunc(diffStart / 32_768);
-                if (coarse !== 0) {
-                    zone.setGenerator(
-                        GeneratorTypes.startloopAddrsCoarseOffset,
-                        coarse
-                    );
-                }
+        if (!loop) {
+            return;
+        }
+        const diffStart = loop.loopStart - sample.loopStart;
+        const loopEnd = loop.loopStart + loop.loopLength;
+        const diffEnd = loopEnd - sample.loopEnd;
+        if (diffStart !== 0) {
+            const fine = diffStart % 32_768;
+            zone.setGenerator(GeneratorTypes.startloopAddrsOffset, fine);
+            // Coarse generator uses 32768 samples per step
+            const coarse = Math.trunc(diffStart / 32_768);
+            if (coarse !== 0) {
+                zone.setGenerator(
+                    GeneratorTypes.startloopAddrsCoarseOffset,
+                    coarse
+                );
             }
-            if (diffEnd !== 0) {
-                const fine = diffEnd % 32_768;
-                zone.setGenerator(GeneratorTypes.endloopAddrsOffset, fine);
-                // Coarse generator uses 32768 samples per step
-                const coarse = Math.trunc(diffEnd / 32_768);
-                if (coarse !== 0) {
-                    zone.setGenerator(
-                        GeneratorTypes.endloopAddrsCoarseOffset,
-                        coarse
-                    );
-                }
-            }
+        }
+        if (diffEnd === 0) {
+            return;
+        }
+        const fine = diffEnd % 32_768;
+        zone.setGenerator(GeneratorTypes.endloopAddrsOffset, fine);
+        // Coarse generator uses 32768 samples per step
+        const coarse = Math.trunc(diffEnd / 32_768);
+        if (coarse !== 0) {
+            zone.setGenerator(GeneratorTypes.endloopAddrsCoarseOffset, coarse);
         }
     }
 

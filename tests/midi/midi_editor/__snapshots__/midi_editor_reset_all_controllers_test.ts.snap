@@ -1,0 +1,65 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Reset All Controllers MIDI Editor Handling > after 1`] = `
+"MIDI: Reset All Controllers MIDI Editor Handling
+  Track 0: Reset All Controllers MIDI Editor Handling, events: 29
+    0 trackName: "Reset All Controllers MIDI Editor Handling"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 text: "This test checks if the MIDI editor correctly handles CC#121\\n"
+    480 text: "Program change 1:1 - 80\\n"
+    480 Controller change on 0 bankSelectLSB 1
+    480 Controller change on 0 bankSelect 1
+    480 programChange on 0: 50
+    480 text: "Pitch bend\\n"
+    480 Controller change on 0 expression 80
+    480 Controller change on 0 mainVolume 30
+    480 pitchWheel on 0: 30 03
+    480 channelPressure on 0: 0C
+    480 noteOn on 0: 3C 7F
+    960 noteOff on 0: 3C 40
+    960 text: "Expression\\n"
+    960 noteOn on 0: 3C 7F
+    1440 noteOff on 0: 3C 40
+    1440 text: "Channel pressure\\n"
+    1440 noteOn on 0: 3C 7F
+    1920 noteOff on 0: 3C 40
+    2880 text: "Reset all controllers, editor should re-insert the messages needed\\n"
+    2880 Controller change on 0 resetAllControllers 0
+    2880 pitchWheel on 0: 30 03
+    2880 channelPressure on 0: 0C
+    2880 Controller change on 0 expression 80
+    3360 noteOn on 0: 3C 7F
+    4320 noteOff on 0: 3C 40"
+`;
+
+exports[`Reset All Controllers MIDI Editor Handling > before 1`] = `
+"MIDI: Reset All Controllers MIDI Editor Handling
+  Track 0: Reset All Controllers MIDI Editor Handling, events: 25
+    0 trackName: "Reset All Controllers MIDI Editor Handling"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 text: "This test checks if the MIDI editor correctly handles CC#121\\n"
+    480 text: "Program change 1:1 - 80\\n"
+    480 Controller change on 0 bankSelectLSB 1
+    480 Controller change on 0 bankSelect 1
+    480 programChange on 0: 50
+    480 text: "Pitch bend\\n"
+    480 pitchWheel on 0: 39 60
+    480 noteOn on 0: 3C 7F
+    960 noteOff on 0: 3C 40
+    960 text: "Expression\\n"
+    960 Controller change on 0 expression 64
+    960 noteOn on 0: 3C 7F
+    1440 noteOff on 0: 3C 40
+    1440 text: "Channel pressure\\n"
+    1440 channelPressure on 0: 7F
+    1440 noteOn on 0: 3C 7F
+    1920 noteOff on 0: 3C 40
+    2880 text: "Reset all controllers, editor should re-insert the messages needed\\n"
+    2880 Controller change on 0 resetAllControllers 0
+    3360 noteOn on 0: 3C 7F
+    4320 noteOff on 0: 3C 40"
+`;

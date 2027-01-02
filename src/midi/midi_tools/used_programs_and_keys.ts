@@ -1,59 +1,50 @@
 import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
-import {
-    GS_USER_DRUM_1,
-    GS_USER_DRUM_2,
-    MIDI_DRUM_CHANNEL
-} from "../../synthesizer/audio_engine/synth_constants";
-import { MIDIUtils } from "./midi_utils";
+import * as BankSelectHacks from "../bank_select_hacks";
+import { GS_USER_DRUM_SET_PROGRAMS } from "../midi_constants";
 import type { BasicMIDI } from "../basic_midi";
-import {
-    type MIDIController,
-    MIDIControllers,
-    MIDIMessageTypes
-} from "../enums";
-import { BankSelectHacks } from "../../utils/midi_hacks";
-import type { MIDISystem } from "../../soundbank/types";
-import { ParameterTracker } from "./parameter_tracker";
-import type { MIDIPatchFull } from "../../soundbank/basic_soundbank/midi_patch";
+import { MIDIMessageTypes } from "../enums";
+import { isNoteOn } from "../midi_message";
+import type { MIDISystem, PresetsWithKeyCombinations } from "../types";
+import type { MIDIPatch, MIDIPatchFull } from "../midi_patch";
 import type { CallableSoundBank, UserDrumSetParameter } from "../types";
-import { DrumParameterUtils } from "../drum_parameters";
-
-interface InternalChannelType<T extends MIDIPatchFull> {
-    preset?: T;
-    bankMSB: number;
-    bankLSB: number;
-    param: ParameterTracker;
-    isDrum: boolean;
-    keyShift: number;
-    // -1 = none, 0 - set 1, 1 - set 2
-    userDrumSetActive: number;
-}
+import * as DrumParameterUtils from "../drum_parameter_utils";
+import { MIDIStateTracker } from "./state_tracker/midi_state_tracker";
+import {
+    partMIDIKeyShift,
+    partVelocity,
+    selectsUserDrumSet
+} from "../rules/part_rules";
+import { isSystemReset } from "../messages/system_rules";
 
 interface UserDrumSetState {
-    // Currently active params
+    // The bindings the notes play, committed by a program change
     activeParams: Map<number, UserDrumSetParameter>;
-    // In memory, will be active on program change
+    // The bindings the System Exclusives set, active after the next commit
     memoryParams: Map<number, UserDrumSetParameter>;
 }
 
 /**
  * Gets the used programs and keys for this MIDI file with a given sound bank.
+ * The file is followed like the synthesizer plays it (see {@link MIDIStateTracker}): every note on counts
+ * for each part that receives it (Rx and RX PORT included), with the part's preset and key shift.
  * The search runs in a log group, which closes even if the search fails.
  * @param mid The MIDI file to analyze.
  * @param soundBank the sound bank/sound bank manager. Anything that implements the `getPreset` method of `BasicSoundBank`.
+ * @param bankOffset the offset that the song adds to the banks of the sound bank.
  * @returns  Map<patch, Map<midiNote, Set<velocity>>>
  */
 export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
     mid: BasicMIDI,
-    soundBank: CallableSoundBank<T>
-) {
+    soundBank: CallableSoundBank<T>,
+    bankOffset: number
+): PresetsWithKeyCombinations<T> {
     SpessaLog.groupCollapsed(
         "%cSearching for all used programs and keys...",
         ConsoleColors.info
     );
     try {
-        return findUsedProgramsAndKeys(mid, soundBank);
+        return findUsedProgramsAndKeys(mid, soundBank, bankOffset);
     } finally {
         SpessaLog.groupEnd();
     }
@@ -61,12 +52,9 @@ export function getUsedProgramsAndKeys<T extends MIDIPatchFull>(
 
 function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
     mid: BasicMIDI,
-    soundBank: CallableSoundBank<T>
+    soundBank: CallableSoundBank<T>,
+    bankOffset: number
 ) {
-    // Find every used preset and every key:velocity for each.
-    // Make sure to care about ports and drums.
-    const channelsAmount = 16 + Math.max(...mid.portChannelOffsetMap);
-
     const userDrumSets: UserDrumSetState[] = [
         {
             memoryParams: new Map(),
@@ -78,360 +66,158 @@ function findUsedProgramsAndKeys<T extends MIDIPatchFull>(
         }
     ];
 
-    // Track channels and systems
-    const channels: InternalChannelType<T>[] = [];
-    let system: MIDISystem = "gs";
-    let masterKeyShift = 0;
-    const reset = (sys: MIDISystem) => {
-        system = sys;
-        masterKeyShift = 0;
-        for (let i = 0; i < channelsAmount; i++) {
-            const ch = channels[i];
-            ch.isDrum = i % 16 === MIDI_DRUM_CHANNEL;
-            ch.bankMSB = BankSelectHacks.getDefaultBank(sys);
-            ch.bankLSB = 0;
-            ch.keyShift = 0;
-            ch.param.reset();
-            ch.userDrumSetActive = -1;
+    // The synthesizer commits the user drum set memory in the program change that selects a preset
+    // On a user drum set program (the user drum set itself, or a kit of the sound banks hiding it).
+    // The tracker asks for the preset in every program change, so the commit happens here
+    const tracker = new MIDIStateTracker(mid, {
+        getPreset: (patch, system, channel10) => {
+            const bankMSB = BankSelectHacks.subtractBankOffset(
+                patch.bankMSB,
+                bankOffset
+            );
+            const preset = soundBank.getPreset(
+                { ...patch, bankMSB },
+                system,
+                channel10
+            );
+            if (!preset) return undefined;
+            const program =
+                GS_USER_DRUM_SET_PROGRAMS.includes(patch.program) &&
+                selectsUserDrumSet(patch, system, preset)
+                    ? patch.program
+                    : preset.isGMGSDrum
+                      ? preset.program
+                      : -1;
+            const index = GS_USER_DRUM_SET_PROGRAMS.indexOf(program);
+            if (index !== -1) {
+                SpessaLog.info(
+                    `%cGS User Drum Set ${index + 1} committed!`,
+                    ConsoleColors.recognized
+                );
+                // Copies, so a later System Exclusive changes only the memory
+                const set = userDrumSets[index];
+                for (const [key, value] of set.memoryParams)
+                    set.activeParams.set(key, { ...value });
+            }
+            return preset;
         }
-        for (const set of userDrumSets) {
-            set.memoryParams.clear();
-            set.activeParams.clear();
-        }
-    };
+    });
 
-    for (let i = 0; i < channelsAmount; i++) {
-        const isDrum = i % 16 === MIDI_DRUM_CHANNEL;
-        channels.push({
-            preset: soundBank.getPreset(
-                {
-                    bankLSB: 0,
-                    bankMSB: 0,
-                    isGMGSDrum: isDrum,
-                    program: 0
-                },
-                system
-            ),
-            bankMSB: 0,
-            bankLSB: 0,
-            param: new ParameterTracker(i),
-            isDrum,
-            keyShift: 0,
-            userDrumSetActive: -1
-        });
-    }
+    // The preset a user drum set key plays, like UserDrumSet.getVoiceParameters:
+    // A binding to a user drum set or to nothing falls back to the standard kit
+    const bindingPatch: MIDIPatch = {
+        bankMSB: 0,
+        bankLSB: 0,
+        program: 0,
+        isGMGSDrum: true
+    };
+    const sourcePreset = (system: MIDISystem) => {
+        const preset = soundBank.getPreset(bindingPatch, system);
+        return preset &&
+            !(
+                GS_USER_DRUM_SET_PROGRAMS.includes(bindingPatch.program) &&
+                selectsUserDrumSet(bindingPatch, system, preset)
+            )
+            ? preset
+            : undefined;
+    };
 
     /**
      * Find all programs used and key-velocity combos in them
      * bank:program each has a map of midiNote -> set of velocities.
      */
     const usedProgramsAndKeys = new Map<T, Map<number, Set<number>>>();
+    const addKey = (preset: T, midiNote: number, velocity: number) => {
+        let keysForPreset = usedProgramsAndKeys.get(preset);
+        if (!keysForPreset) {
+            keysForPreset = new Map<number, Set<number>>();
+            usedProgramsAndKeys.set(preset, keysForPreset);
+        }
+        let velocities = keysForPreset.get(midiNote);
+        if (!velocities) {
+            velocities = new Set<number>();
+            keysForPreset.set(midiNote, velocities);
+        }
+        velocities.add(velocity);
+    };
 
-    const ports = mid.tracks.map((t) => t.port);
-
-    const offsetMap = mid.portChannelOffsetMap;
     const { timeline, tracks } = mid;
-    for (const t of timeline) {
-        const trackNum = t.tr;
-        const event = t.ev;
-        const e = tracks[trackNum].events[event];
-
-        // Do not assign ports to empty tracks
-        // Testcase Cueshe - Bakit 1.mid
-        if (
-            e.statusByte === MIDIMessageTypes.midiPort &&
-            mid.tracks[trackNum].channels.size > 0
-        ) {
-            let port = e.data[0];
-            if (offsetMap[port] === undefined) {
-                SpessaLog.warn(
-                    `Invalid port ${port} on track ${trackNum}. (No offset found in the MIDI map.`
-                );
-                port = 0;
+    for (const { tr, ev } of timeline) {
+        const e = tracks[tr].events[ev];
+        const result = tracker.process(e, tr);
+        // A reset clears the user drum sets (the synthesizer's user drum lock is off by default)
+        if (isSystemReset(result.sysExAction)) {
+            for (const set of userDrumSets) {
+                set.memoryParams.clear();
+                set.activeParams.clear();
             }
-            ports[trackNum] = port;
             continue;
         }
-        const status = e.statusByte < 0xf0 ? e.statusByte & 0xf0 : e.statusByte;
+
+        if (result.kind === "sysex") {
+            for (const syx of result.analyzed) {
+                if (syx.type !== "User Drum Setup") continue;
+                const set = userDrumSets[syx.drumSet];
+                let param = set.memoryParams.get(syx.key);
+                if (!param) {
+                    param = {
+                        ...DrumParameterUtils.DEFAULT_USER_DATA[syx.key]
+                    };
+                    set.memoryParams.set(syx.key, param);
+                }
+                param[syx.parameter] = syx.value as never;
+            }
+            continue;
+        }
+
+        const status = e.statusByte & 0xf0;
         if (
             status !== MIDIMessageTypes.noteOn &&
-            status !== MIDIMessageTypes.controllerChange &&
-            status !== MIDIMessageTypes.programChange &&
-            status !== MIDIMessageTypes.systemExclusive
-        ) {
+            status !== MIDIMessageTypes.noteOff
+        )
             continue;
-        }
-
-        const channelOffset = offsetMap[ports[trackNum]] ?? 0;
-        switch (status) {
-            case MIDIMessageTypes.programChange: {
-                const channel = (e.statusByte & 0xf) + channelOffset;
-                const ch = channels[channel];
-                const target = {
-                    bankMSB: ch.bankMSB,
-                    bankLSB: ch.bankLSB,
-                    program: e.data[0],
-                    isGMGSDrum: ch.isDrum
-                };
-                if (
-                    target.isGMGSDrum &&
-                    (target.program === GS_USER_DRUM_1 ||
-                        target.program === GS_USER_DRUM_2)
-                ) {
-                    // Commit changes made to user drums
-                    SpessaLog.info(
-                        `%cGS User Drum Set detected on ${channel}!`,
-                        ConsoleColors.recognized
-                    );
-                    ch.userDrumSetActive = target.program - GS_USER_DRUM_1;
-                    const set = userDrumSets[ch.userDrumSetActive];
-                    // A copy, since a later change is heard only from the next program change, like in the synth
-                    for (const [key, value] of set.memoryParams) {
-                        set.activeParams.set(key, { ...value });
-                    }
-                } else {
-                    ch.userDrumSetActive = -1;
-                    ch.preset = soundBank.getPreset(target, system);
-                }
-                break;
-            }
-
-            case MIDIMessageTypes.controllerChange: {
-                const channel = (e.statusByte & 0xf) + channelOffset;
-                const ch = channels[channel];
-
-                const cc = e.data[0] as MIDIController;
-                const value = e.data[1];
-                switch (cc) {
-                    // Registered param tracking
-                    case MIDIControllers.registeredParameterMSB:
-                    case MIDIControllers.registeredParameterLSB:
-                    case MIDIControllers.nonRegisteredParameterLSB:
-                    case MIDIControllers.nonRegisteredParameterMSB: {
-                        ch.param.controllerChange(cc, value, trackNum, event);
-                        break;
-                    }
-
-                    case MIDIControllers.dataEntryMSB:
-                    case MIDIControllers.dataEntryLSB: {
-                        const analyzed = ch.param.controllerChange(
-                            cc,
-                            value,
-                            trackNum,
-                            event
-                        );
-                        // RPN#02 Coarse Tune is key-shift according to GM2 section 3.4.3
-                        // GM ignores NRPN
-                        if (
-                            ((system as MIDISystem) !== "gm" ||
-                                ch.param.isRegistered) &&
-                            analyzed?.type === "Channel MIDI Param" &&
-                            analyzed.parameter === "keyShift"
-                        )
-                            // Drum channels ignore key shift
-                            // Testcase: th07_19_user_gm.mid
-                            ch.keyShift = ch.isDrum ? 0 : analyzed.value;
-                        break;
-                    }
-
-                    case MIDIControllers.resetAllControllers: {
-                        ch.param.reset();
-                        break;
-                    }
-
-                    case MIDIControllers.bankSelect: {
-                        // GM ignores bank selects
-                        if ((system as MIDISystem) !== "gm") ch.bankMSB = value;
-                        break;
-                    }
-
-                    case MIDIControllers.bankSelectLSB: {
-                        if ((system as MIDISystem) !== "gm") ch.bankLSB = value;
-                        break;
-                    }
-                }
-                break;
-            }
-
-            case MIDIMessageTypes.noteOn: {
-                const channel = (e.statusByte & 0xf) + channelOffset;
-                const ch = channels[channel];
-                // That's a note off
-                if (e.data[1] === 0) continue;
-
-                let midiNote =
-                    e.data[0] + (ch.isDrum ? 0 : masterKeyShift) + ch.keyShift;
-                let preset = ch.preset;
-
-                // User drum set
-                if (ch.userDrumSetActive !== -1) {
-                    const set = userDrumSets[ch.userDrumSetActive];
-                    const key = set.activeParams.get(midiNote);
-                    if (key) {
-                        preset = soundBank.getPreset(
-                            {
-                                program: key.program,
-                                bankLSB: key.sourceDrumSet,
-                                bankMSB: 0,
-                                isGMGSDrum: true
-                            },
-                            system
-                        );
-                        midiNote = key.sourceNoteNumber;
-                    } else {
-                        // No binding, default to any gs drum
-                        preset = soundBank.getPreset(
-                            {
-                                program: 0,
-                                bankLSB: 0,
-                                bankMSB: 0,
-                                isGMGSDrum: true
-                            },
-                            system
-                        );
-                    }
-                }
-
-                // If there's no preset, ignore
-                if (!preset) continue;
-
-                // Add the preset to the used list if it does not exist
-                let keysForPreset = usedProgramsAndKeys.get(preset);
-                if (!keysForPreset) {
-                    keysForPreset = new Map<number, Set<number>>();
-                    usedProgramsAndKeys.set(preset, keysForPreset);
-                }
-
-                let velocities = keysForPreset.get(midiNote);
-                // Add the key with an empty list of velocities to the preset
-                if (!velocities) {
-                    velocities = new Set<number>();
-                    keysForPreset.set(midiNote, velocities);
-                }
-                velocities.add(e.data[1]);
-                break;
-            }
-
-            case MIDIMessageTypes.systemExclusive: {
-                // Check for drum sysex
-
-                const syxs = MIDIUtils.analyzeSysEx(e.data);
-                // GM only receives the mode messages of GS and XG (0x41 and 0x43), as the synthesizer does
-                const isGMIgnored =
-                    (system as MIDISystem) === "gm" &&
-                    (e.data[0] === 0x41 || e.data[0] === 0x43);
-                for (const syx of syxs) {
-                    if (
-                        isGMIgnored &&
-                        !(
-                            syx.type === "Global MIDI Param" &&
-                            syx.parameter === "system"
-                        )
+        const noteOn = isNoteOn(e);
+        for (const p of result.receivers) {
+            const part = tracker.parts[p];
+            // A part without a preset plays nothing
+            if (!part.preset) continue;
+            // A note off in mono mode can bring a held key back, with the velocity of the last note.
+            // In poly mode the last mono note is -1
+            const midiNote = noteOn ? e.data[0] : part.lastMonoNote;
+            if (!part.playingNotes[midiNote]) continue;
+            // The key the synthesizer takes from the preset, drum parts ignore the key shift
+            const key =
+                midiNote +
+                Math.trunc(
+                    partMIDIKeyShift(
+                        part.drumFlag,
+                        tracker.masterKeyShift,
+                        part.keyShift
                     )
-                        continue;
-                    switch (syx.type) {
-                        default: {
-                            break;
-                        }
-
-                        case "Global MIDI Param": {
-                            if (syx.parameter === "keyShift") {
-                                masterKeyShift = syx.value;
-                                SpessaLog.info(
-                                    `%cMaster Key-Shift of %c${syx.value}%c on detected!`,
-                                    ConsoleColors.recognized,
-                                    ConsoleColors.value,
-                                    ConsoleColors.recognized
-                                );
-                            } else if (syx.parameter === "system") {
-                                reset(syx.value);
-                                SpessaLog.info(
-                                    `%c${syx.value.toUpperCase()} on detected!`,
-                                    ConsoleColors.recognized
-                                );
-                            }
-                            break;
-                        }
-
-                        case "Channel MIDI Param": {
-                            if (syx.parameter === "keyShift") {
-                                const ch =
-                                    channels[syx.channel + channelOffset];
-                                // Channel may be above 15
-                                if (!ch) break;
-                                // Drum channels ignore key shift
-                                // Testcase: th07_19_user_gm.mid
-                                ch.keyShift = ch.isDrum ? 0 : syx.value;
-                            } else if (syx.parameter === "drumMap") {
-                                const sysexChannel =
-                                    syx.channel + channelOffset;
-                                // Channel may be above 15
-                                if (!channels[sysexChannel]) break;
-                                channels[sysexChannel].isDrum = syx.value > 0;
-                            }
-                            break;
-                        }
-
-                        case "Program Change": {
-                            const sysexChannel = syx.channel + channelOffset;
-                            const ch = channels[sysexChannel];
-                            // Channel may be above 15
-                            if (!ch) break;
-                            ch.preset = soundBank.getPreset(
-                                {
-                                    bankMSB: ch.bankMSB,
-                                    bankLSB: ch.bankLSB,
-                                    program: syx.value,
-                                    isGMGSDrum: ch.isDrum
-                                },
-                                system
-                            );
-                            break;
-                        }
-
-                        case "Controller Change": {
-                            const sysexChannel = syx.channel + channelOffset;
-                            const ch = channels[sysexChannel];
-                            // Channel may be above 15
-                            if (!ch) break;
-                            if (
-                                syx.controller === MIDIControllers.bankSelectLSB
-                            )
-                                ch.bankLSB = syx.value;
-                            else if (
-                                syx.controller === MIDIControllers.bankSelect
-                            )
-                                ch.bankMSB = syx.value;
-                            break;
-                        }
-
-                        case "User Drum Setup": {
-                            const set = userDrumSets[syx.drumSet];
-                            let param = set.memoryParams.get(syx.midiNote);
-                            if (!param) {
-                                param = {
-                                    ...DrumParameterUtils.DEFAULT_USER_DATA[
-                                        syx.midiNote
-                                    ]
-                                };
-                                set.memoryParams.set(syx.midiNote, param);
-                            }
-                            param[syx.parameter] = syx.value as never;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    for (const [preset, keysForPreset] of usedProgramsAndKeys.entries()) {
-        if (keysForPreset.size === 0) {
-            SpessaLog.info(
-                `%cDetected change but no keys for %c${preset.name}`,
-                ConsoleColors.info,
-                ConsoleColors.value
+                );
+            if (key > 127 || key < 0) continue;
+            const velocity = partVelocity(
+                noteOn ? e.data[1] : part.lastMonoVelocity,
+                part.velocitySenseDepth,
+                part.velocitySenseOffset
             );
-            usedProgramsAndKeys.delete(preset);
+            if (part.userDrumSet < 0) {
+                addKey(part.preset as T, key, velocity);
+                continue;
+            }
+
+            const binding =
+                userDrumSets[part.userDrumSet].activeParams.get(key) ??
+                DrumParameterUtils.DEFAULT_USER_DATA[key];
+            bindingPatch.bankLSB = binding.sourceDrumSet;
+            bindingPatch.program = binding.program;
+            let preset = sourcePreset(tracker.system);
+            if (!preset) {
+                bindingPatch.bankLSB = 0;
+                bindingPatch.program = 0;
+                preset = sourcePreset(tracker.system);
+            }
+            if (preset) addKey(preset, binding.sourceNoteNumber, velocity);
         }
     }
 

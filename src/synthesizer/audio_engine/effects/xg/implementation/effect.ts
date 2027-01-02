@@ -2,10 +2,8 @@ import { DelayMemory } from "../../dsp/delay_memory";
 import { XG_EFFECT_TYPES } from "./dsp/effect_list";
 import { XGBlocks } from "./dsp/enums";
 import type { XGEffect } from "./dsp/xg_effect";
-import type {
-    XGEffectBlock,
-    XGEffectBlockSnapshot
-} from "../interface/xg_effect_block";
+import type { XGEffectBlock } from "../interface/xg_effect_block";
+import type { XGEffectBlockSnapshot } from "../../../../../midi/parameters/xg_effects";
 
 /**
  * The default implementation for {@link XGEffectBlock}.
@@ -58,7 +56,8 @@ export abstract class DefaultXGEffect implements XGEffectBlock {
     ) {
         // Only one type runs at a time, so they all share one delay memory
         const memory = new DelayMemory();
-        for (const [type, Constructor] of XG_EFFECT_TYPES[block]) {
+        const types = XG_EFFECT_TYPES[block];
+        for (const [type, Constructor] of types) {
             this.effects.set(
                 type,
                 new Constructor(sampleRate, memory, XGBlocks[block])

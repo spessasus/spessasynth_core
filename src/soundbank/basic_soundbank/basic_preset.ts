@@ -1,16 +1,14 @@
 import { Modulator } from "./modulator";
-import { BankSelectHacks } from "../../utils/midi_hacks";
+import * as BankSelectHacks from "../../midi/bank_select_hacks";
 
 import { BasicPresetZone } from "./basic_preset_zone";
 import type { BasicSoundBank } from "./basic_soundbank";
 import { Generator } from "./generator";
-import type { GenericRange, VoiceParameters } from "../types";
+import type { GenericRange } from "../../utils/types";
+import type { VoiceParameters } from "../types";
 import { BasicInstrument } from "./basic_instrument";
-import {
-    type MIDIPatch,
-    type MIDIPatchFull,
-    MIDIPatchTools
-} from "./midi_patch";
+import type { MIDIPatch, MIDIPatchFull } from "../../midi/midi_patch";
+import * as MIDIPatchTools from "../../midi/midi_patch_tools";
 import {
     ENUMERATED_GENERATORS,
     GeneratorLimits,
@@ -24,9 +22,9 @@ import type {
     SoundFontWriteFormat
 } from "../soundfont/write/types";
 import { getSF2BankNumber } from "../soundfont/sf2_compatibility";
+import { writeName } from "../soundfont/element_names";
 import { SpessaLog } from "../../utils/loggin";
 import { ConsoleColors } from "../../utils/other";
-import { writeBinaryStringIndexed } from "../../utils/byte_functions/string";
 import {
     writeDword,
     writeWord
@@ -37,7 +35,7 @@ export const PHDR_BYTE_SIZE = 38;
 
 const defaultGeneratorValues = new Int16Array(GENERATORS_AMOUNT);
 for (let i = 0; i < defaultGeneratorValues.length; i++) {
-    if (GeneratorLimits[i as GeneratorType])
+    if (Object.hasOwn(GeneratorLimits, i))
         defaultGeneratorValues[i] = GeneratorLimits[i as GeneratorType].def;
 }
 
@@ -132,7 +130,7 @@ export class BasicPreset implements MIDIPatchFull {
         adder: readonly Modulator[]
     ) {
         for (const addedMod of adder) {
-            if (!main.some((mm) => Modulator.isIdentical(addedMod, mm)))
+            if (main.every((mm) => !Modulator.isIdentical(addedMod, mm)))
                 main.push(addedMod);
         }
     }
@@ -426,14 +424,14 @@ export class BasicPreset implements MIDIPatchFull {
     public toFlattenedInstrument(): BasicInstrument {
         const addUnique = (main: Generator[], adder: Generator[]) => {
             main.push(
-                ...adder.filter((g) => !main.some((mg) => mg.type === g.type))
+                ...adder.filter((g) => main.every((mg) => mg.type !== g.type))
             );
         };
 
         const addUniqueMods = (main: Modulator[], adder: Modulator[]) => {
             main.push(
-                ...adder.filter(
-                    (m) => !main.some((mm) => Modulator.isIdentical(m, mm))
+                ...adder.filter((m) =>
+                    main.every((mm) => !Modulator.isIdentical(m, mm))
                 )
             );
         };
@@ -607,7 +605,7 @@ export class BasicPreset implements MIDIPatchFull {
                         g.type !== GeneratorTypes.velRange &&
                         g.type !== GeneratorTypes.endOper &&
                         g.type !== GeneratorTypes.instrument &&
-                        (!(g.type in GeneratorLimits) ||
+                        (!Object.hasOwn(GeneratorLimits, g.type) ||
                             g.value !== GeneratorLimits[g.type].def)
                 );
 
@@ -625,10 +623,10 @@ export class BasicPreset implements MIDIPatchFull {
                 if (zone.velRange.min === 0 && zone.velRange.max === 127) {
                     zone.velRange.min = -1;
                 }
-                zone.addGenerators(...finalGenList);
+                zone.addGenerators(finalGenList);
                 // Copies: the bank's own modulators belong to their zones
                 zone.addModulators(
-                    ...finalModList.map((m) => Modulator.copyFrom(m))
+                    finalModList.map((m) => Modulator.copyFrom(m))
                 );
             }
         }
@@ -641,17 +639,17 @@ export class BasicPreset implements MIDIPatchFull {
      * @param phdrData
      * @param index
      * @param format
+     * @param nameLimit
      * @internal
      */
     public write(
         phdrData: ExtendedSF2Chunks,
         index: number,
-        format: SoundFontWriteFormat
+        format: SoundFontWriteFormat,
+        nameLimit: number
     ) {
         SpessaLog.info(`%cWriting ${this.name}...`, ConsoleColors.info);
-        // Split up the name
-        writeBinaryStringIndexed(phdrData.pdta, this.name.slice(0, 20), 20);
-        writeBinaryStringIndexed(phdrData.xdta, this.name.slice(20), 20);
+        writeName(phdrData, this.name, format === "sfe", nameLimit);
 
         writeWord(phdrData.pdta, this.program);
         let wBank;

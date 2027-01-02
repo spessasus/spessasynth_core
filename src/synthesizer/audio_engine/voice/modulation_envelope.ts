@@ -1,11 +1,9 @@
 import { rawTimecentsToSeconds } from "./unit_converter";
-import { ModulatorCurve } from "../../../soundbank/basic_soundbank/modulator_curve";
 import { type Voice } from "./voice";
 import {
     type GeneratorType,
     GeneratorTypes
 } from "../../../soundbank/basic_soundbank/generator_types";
-import { ModulatorCurveTypes } from "../../../soundbank/enums";
 
 /**
  * Modulation_envelope.ts
@@ -15,12 +13,10 @@ const MODENV_PEAK = 1;
 
 // 1000 should be precise enough
 const CONVEX_ATTACK = new Float32Array(1000);
-// Unipolar positive
-const convexTable = ModulatorCurve.fromType(ModulatorCurveTypes.convex)
-    .tables[0];
 for (let i = 0; i < CONVEX_ATTACK.length; i++) {
     // This makes the db linear (I think)
-    CONVEX_ATTACK[i] = convexTable[Math.trunc((i / 1000) * 16_384)];
+    // The convex curve of the modulators is not used here, as it stops at 127/128 (SFe 4.0, section 8.1.6)
+    CONVEX_ATTACK[i] = Math.max(0, 1 + (5 / 12) * Math.log10(i / 1000));
 }
 
 /**
@@ -134,16 +130,15 @@ export class ModulationEnvelope {
         if (this.enteredRelease) {
             // If the voice is still in the delay phase,
             // Start level will be 0 that will result in divide by zero
-            if (this.releaseStartLevel === 0) {
-                return 0;
-            }
-            return Math.max(
-                0,
-                (1 -
-                    (currentTime - voice.releaseStartTime) /
-                        this.releaseDuration) *
-                    this.releaseStartLevel
-            );
+            return this.releaseStartLevel === 0
+                ? 0
+                : Math.max(
+                      0,
+                      (1 -
+                          (currentTime - voice.releaseStartTime) /
+                              this.releaseDuration) *
+                          this.releaseStartLevel
+                  );
         }
 
         if (currentTime < this.delayEnd) {
@@ -240,7 +235,6 @@ export class ModulationEnvelope {
         // -10114 timecents is about 2.9 ms, one 128-sample block at 44.1kHz,
         // So anything at or below that is treated as instant
         // Testcase: MS_Basic-v0.2.1.sf2 Bass & Lead
-        if (timecents <= -10_114) return 0;
-        return rawTimecentsToSeconds(timecents);
+        return timecents <= -10_114 ? 0 : rawTimecentsToSeconds(timecents);
     }
 }

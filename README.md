@@ -15,10 +15,10 @@ It allows you to:
 - Play tracker modules (MOD, XM, S3M, IT) as MIDI files!
 - [and more!](#current-features)
 
-### v4.4.0 The XG Update is here!
+### v4.5.0 is here!
 
-Featuring full Yamaha XG effects, tracker module playback,
-a more capable MIDI editor, and a faster synthesis engine!
+Featuring MIDI ports and receive channels like on the hardware, a MIDI editor that can change
+a song at any point in time, GS and XG bulk dumps, and accurate seeking!
 
 > **Tip:**
 >
@@ -99,6 +99,8 @@ a more capable MIDI editor, and a faster synthesis engine!
       NRPN Compatibility Layer](https://spessasus.github.io/spessasynth_core/extra/midi-implementation#awe32-nrpn-compatibility-layer)
     - [**Roland GS** and **Yamaha XG**
       support!](https://spessasus.github.io/spessasynth_core/extra/midi-implementation#system-exclusives)
+    - **Bulk dumps:** _Reads the settings a Sound Canvas or MU series module sends!_
+    - **Receive channels and ports:** _Layer several parts on one channel, like on the hardware!_
 
 ### Powerful and Fast MIDI Sequencer
 
@@ -107,6 +109,7 @@ a more capable MIDI editor, and a faster synthesis engine!
   channels!_
 - **Smart preloading:** Only preloads the samples used in the MIDI file for smooth playback _(down to key and
   velocity!)_
+- **Accurate seeking:** _Skip anywhere and hear what the song would play there!_
 - **Lyrics support:** _Add karaoke to your program!_
 - **Raw lyrics available:** Decode in any encoding! _(Kanji? No problem!)_
 - **Loop points support:** _Ensures seamless loops!_
@@ -122,7 +125,8 @@ a more capable MIDI editor, and a faster synthesis engine!
 - **Key range detection:** _Detect the key range of the MIDI!_
 - **Easy MIDI editing:**
   Use [helper functions](https://spessasus.github.io/spessasynth_core/classes/BasicMIDI/#modify) to modify the
-  song to your needs!
+  song to your needs, at any point in time!
+- **Read and write GS and XG messages:** _Turn System Exclusives into readable objects, and back!_
 - **Loop detection:** _Automatically detects loops in MIDIs (e.g., from **Touhou Project**)_
 - **First note detection:** _Skip unnecessary silence at the start by jumping to the first note!_
 - **Lyrics support:** _Both regular MIDI and .kar files!_
@@ -151,7 +155,7 @@ a more capable MIDI editor, and a faster synthesis engine!
 
 #### Read and play tracker modules
 
-- **MOD, XM, S3M and IT support:** _ProTracker, FastTracker 2, Scream Tracker 3 and Impulse Tracker modules load just like MIDI files!_
+- **MOD, XM, S3M and IT support:** _ProTracker, FastTracker 2, Scream Tracker 3 and Impulse Tracker modules are read with the same `SongLoader` as MIDI files!_
 - **Converted to MIDI with an embedded sound bank:** Every sample becomes a preset, and the song can be saved as an RMIDI file!
 - **Accurate playback:** _Effects, effect memory, instrument envelopes and auto-vibrato are converted to MIDI events!_
 - **Sample offset support:** _Implemented with SoundFont modulators!_
@@ -176,7 +180,7 @@ a more capable MIDI editor, and a faster synthesis engine!
 - **Variable compression quality:** _You choose between file size and quality!_
 - **Compression preserving:** _Avoid decompressing and recompressing uncompressed samples for minimal quality loss!_
 - **Custom compression function:** _You supply the encoder, so other formats than Vorbis can be written too
-  (SpessaSynth only plays Ogg Vorbis back)._
+  (SpessaSynth plays Ogg Vorbis and FLAC back)._
 
 #### Read and write DLS Level One or Two files
 
@@ -200,7 +204,7 @@ a more capable MIDI editor, and a faster synthesis engine!
 - **Cue points:** _Write MIDI loop points as cue points!_
 - **Loop multiple times:** _Render two (or more) loops into the file for seamless transitions!_
 - _That's right, saving as WAV is
-  also [just one function!](https://spessasus.github.io/spessasynth_core/functions/audioToWav/)_
+  also [just one function!](https://spessasus.github.io/spessasynth_core/functions/AudioFiles.writeWAV/)_
 
 ### Limitations
 
@@ -231,13 +235,13 @@ a more capable MIDI editor, and a faster synthesis engine!
 
 ### Short example: MIDI to wav converter
 
-For use with node.js
+For use with Node.js
 
 ```ts
 import * as fs from "node:fs/promises";
 import {
-    audioToWav,
-    BasicMIDI,
+    AudioFiles,
+    SongLoader,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -256,7 +260,7 @@ if (args.length !== 3) {
 const sf = await fs.readFile(args[0]);
 const mid = await fs.readFile(args[1]);
 // Parse the MIDI and sound bank
-const midi = BasicMIDI.fromArrayBuffer(mid.buffer);
+const midi = SongLoader.fromArrayBuffer(mid.buffer);
 const soundBank = SoundBankLoader.fromArrayBuffer(sf.buffer);
 
 // Initialize the synthesizer
@@ -310,7 +314,7 @@ console.info(
     rendered,
     `ms (${Math.floor(((midi.duration * 1000) / rendered) * 100) / 100}x)`
 );
-const wave = audioToWav([outLeft, outRight], sampleRate);
+const wave = AudioFiles.writeWAV([outLeft, outRight], sampleRate);
 await fs.writeFile(args[2], new Uint8Array(wave));
 console.info(`File written to ${args[2]}`);
 ```
@@ -330,7 +334,8 @@ The files will be placed in the `dist` folder.
 
 #### Test Suite
 
-This library has a comprehensive MIDI testing suite. For more information, please read the [tests `README`](tests/README.md).
+`npm test` runs the test suite. It checks the MIDI and sound bank code, and compares the sound of the synthesizer with stored values.
+For more information, please read the [tests `README`](tests/README.md).
 
 ## License
 

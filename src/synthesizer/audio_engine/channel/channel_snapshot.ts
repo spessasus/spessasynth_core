@@ -1,12 +1,12 @@
-import type { MIDIPatchFull } from "../../../soundbank/basic_soundbank/midi_patch";
-import { DrumParameterUtils } from "../../../midi/drum_parameters";
+import type { MIDIPatch, MIDIPatchFull } from "../../../midi/midi_patch";
+import * as DrumParameterUtils from "../../../midi/drum_parameter_utils";
 import type { MIDIChannel } from "./midi_channel";
+import { selectPreset } from "./program_change";
 import type { ChannelGenerators } from "./awe32_nrpn";
 import type { ChannelSystemParameter } from "./parameters/system";
-import type { ChannelMIDIParameter } from "./parameters/midi";
-import type { MIDIController } from "../../../midi/enums";
-import type { MIDISystem } from "../../../soundbank/types";
-import { CONTROLLER_TABLE_SIZE } from "../synth_constants";
+import type { ChannelMIDIParameter } from "../../../midi/parameters/channel";
+import type { MIDISystem } from "../../../midi/types";
+import { CONTROLLER_TABLE_SIZE } from "../../../midi/midi_constants";
 import type { DrumParameter } from "../../../midi/types";
 import type { CustomChannelVibrato } from "./types";
 import type { ControllerMatrixSnapshot } from "./controller_matrix";
@@ -22,8 +22,14 @@ import type { ControllerMatrixSnapshot } from "./controller_matrix";
 export interface ChannelSnapshot {
     /**
      * The currently selected MIDI patch of the channel.
+     * Its bank can be a bank select that still waits for the next program change.
      */
     patch?: MIDIPatchFull;
+    /**
+     * The patch the channel's last program change looked the preset up with,
+     * with the GS TONE MAP-0 NUMBER in effect applied.
+     */
+    lookupPatch: MIDIPatch;
     /**
      * Indicates the MIDI system when the preset was locked.
      */
@@ -67,6 +73,10 @@ export interface ChannelSnapshot {
      */
     lockedMIDIParameters: Record<keyof ChannelMIDIParameter, boolean>;
     /**
+     * The MIDI port the channel listens to (GS RX PORT).
+     */
+    rxPort: number;
+    /**
      * The Channel System Parameters of this channel.
      * These are only editable via the API.
      */
@@ -97,7 +107,13 @@ export interface ChannelSnapshot {
     /**
      * The GS / XG controller matrix.
      */
-    controllerMatrix?: ControllerMatrixSnapshot;
+    controllerMatrix: ControllerMatrixSnapshot;
+
+    /**
+     * The GS TONE MAP-0 NUMBER in effect: the received {@link ChannelMIDIParameter.toneMap0} at the channel's last
+     * melodic program change. Bank LSB 0 selects this map.
+     */
+    activeToneMap: number;
 
     /**
      * Indicates whether this channel is a drum channel.
@@ -119,6 +135,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
                   isDrum: this.preset.isDrum
               }
             : undefined,
+        lookupPatch: { ...this.lookupPatch },
         lockedSystem: this.lockedSystem,
 
         midiControllers: this._midiControllers.slice(),
@@ -136,6 +153,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
         lockedMIDIParameters: {
             ...this.lockedMIDIParameters
         },
+        rxPort: this.rxPort,
         systemParameters: { ...this._systemParameters },
         octaveTuning: this.octaveTuning.slice(),
         perNotePitch: this.perNotePitch,
@@ -144,6 +162,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
 
         drumParams: this.drumParams.map((d) => ({ ...d })),
         controllerMatrix: this.matrix.getSnapshot(),
+        activeToneMap: this.activeToneMap,
         drumChannel: this._drumChannel,
         channel: this.channel
     };
@@ -152,7 +171,7 @@ export function getChannelSnapshot(this: MIDIChannel): ChannelSnapshot {
 export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     this._midiControllers.set(snapshot.midiControllers);
     for (let i = 0; i < CONTROLLER_TABLE_SIZE; i++)
-        this.lockController(i as MIDIController, snapshot.lockedControllers[i]);
+        this.lockedControllers[i] = snapshot.lockedControllers[i];
 
     this.pitchWheels.set(snapshot.pitchWheels);
     this.octaveTuning.set(snapshot.octaveTuning);
@@ -168,30 +187,41 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     this.generators.offsetsEnabled = snapshot.generators.offsetsEnabled;
     this.generators.overridesEnabled = snapshot.generators.overridesEnabled;
 
-    for (let i = 0; i < 128; i++)
-        DrumParameterUtils.copyInto(snapshot.drumParams[i], this.drumParams[i]);
-
     // Disable to set patch
     // Restored in system params
     this.setSystemParameter("presetLock", false);
     if (snapshot.patch) {
-        this.setBankMSB(snapshot.patch.bankMSB);
-        this.setBankLSB(snapshot.patch.bankLSB);
-        this.setIsGMGSDrum(snapshot.patch.isGMGSDrum);
-        this.programChange(snapshot.patch.program);
+        const { bankMSB, bankLSB, program, isGMGSDrum } = snapshot.patch;
+        Object.assign(this.patch, { bankMSB, bankLSB, program, isGMGSDrum });
+        Object.assign(this.lookupPatch, snapshot.lookupPatch);
+        // Not a program change, that could change the patch and the drum map again.
+        // A locked preset belongs to the system it was locked in
+        selectPreset.call(
+            this,
+            snapshot.systemParameters.presetLock
+                ? snapshot.lockedSystem
+                : this.channelSystem
+        );
         // The selected preset decides if this is a drum channel.
         // Only without a preset the flag from the snapshot is used
         if (!this.preset) this.setDrumFlag(snapshot.drumChannel);
     } else {
         this.setDrumFlag(snapshot.drumChannel);
     }
-    this.lockedSystem = snapshot.lockedSystem;
+    this.activeToneMap = snapshot.activeToneMap;
+
+    // Selecting the preset reset them
+    for (let i = 0; i < 128; i++)
+        DrumParameterUtils.copyInto(snapshot.drumParams[i], this.drumParams[i]);
 
     // Restore MIDI parameters
     type MIDIParameterPair<K extends keyof ChannelMIDIParameter> = [
         K,
         ChannelMIDIParameter[K]
     ];
+
+    // The Rx channel below is absolute, the port decides where later GS Rx messages pick their channel
+    this.rxPort = snapshot.rxPort;
 
     // Unlock them first
     for (const parameter of Object.keys(
@@ -224,12 +254,11 @@ export function applySnapshot(this: MIDIChannel, snapshot: ChannelSnapshot) {
     ) as SystemParameterPair<keyof ChannelSystemParameter>[]) {
         this.setSystemParameter(parameter, value);
     }
+    // The preset lock above took the current system
+    this.lockedSystem = snapshot.lockedSystem;
+    this.updateInternalParams();
 
-    if (snapshot.controllerMatrix) {
-        this.matrix.applySnapshot(snapshot.controllerMatrix);
-    } else {
-        this.matrix.reset();
-    }
+    this.matrix.applySnapshot(snapshot.controllerMatrix);
 
     // The controllers were written directly, update the playing voices (and the matrix)
     this.computeModulatorsAll(-1, 0);

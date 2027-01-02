@@ -316,7 +316,7 @@ export const RegisteredParameterTypes = {
  *
  * Sources:
  * - https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf
- * - http://hummer.stanford.edu/sig/doc/classes/MidiOutput/rpn.html
+ * - https://hummer.stanford.edu/sig/doc/classes/MidiOutput/rpn.html
  *
  * @group MIDI.Protocol
  */
@@ -339,7 +339,7 @@ export const NonRegisteredParameterTypesMSB = {
  *
  * Sources:
  * - https://cdn.roland.com/assets/media/pdf/SC-8850_OM.pdf
- * - http://hummer.stanford.edu/sig/doc/classes/MidiOutput/rpn.html
+ * - https://hummer.stanford.edu/sig/doc/classes/MidiOutput/rpn.html
  *
  * @group MIDI.Protocol
  */
@@ -355,3 +355,50 @@ export const NonRegisteredParameterTypesLSB = {
     envelopeDecayTime: 0x64,
     envelopeReleaseTime: 0x66
 } as const;
+
+/**
+ * The matrix sources, in the order of the GS and XG parameter blocks.
+ * CC1 and CC2 are the assignable controllers (GS CC1 / CC2, XG AC1 / AC2).
+ *
+ * @group MIDI.Protocol
+ */
+export const MatrixSources = {
+    modulationWheel: 0,
+    pitchWheel: 1,
+    channelPressure: 2,
+    polyPressure: 3,
+    cc1: 4,
+    cc2: 5
+} as const;
+/**
+ * One of the {@link MatrixSources}.
+ *
+ * @group MIDI.Protocol
+ */
+export type MatrixSource = (typeof MatrixSources)[keyof typeof MatrixSources];
+
+/**
+ * The matrix destinations, in the GS order. XG uses the first three and the LFO1 depths.
+ *
+ * @group MIDI.Protocol
+ */
+export const MatrixDestinations = {
+    pitch: 0,
+    cutoff: 1,
+    amplitude: 2,
+    lfo1Rate: 3,
+    lfo1Pitch: 4,
+    lfo1Filter: 5,
+    lfo1Amplitude: 6,
+    lfo2Rate: 7,
+    lfo2Pitch: 8,
+    lfo2Filter: 9,
+    lfo2Amplitude: 10
+} as const;
+/**
+ * One of the {@link MatrixDestinations}.
+ *
+ * @group MIDI.Protocol
+ */
+export type MatrixDestination =
+    (typeof MatrixDestinations)[keyof typeof MatrixDestinations];

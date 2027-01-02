@@ -35,10 +35,10 @@ export class XGNoEffect extends XGEffect {
     }
 
     public clear() {
-        /* Nothing to clear */
+        // Nothing to clear
     }
 
     protected update() {
-        /* No parameters */
+        // No parameters
     }
 }

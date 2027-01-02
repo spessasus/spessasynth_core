@@ -1,7 +1,7 @@
 import {
-    BasicMIDI,
     MIDIPatchTools,
     type RMIDInfoData,
+    SongLoader,
     SoundBankLoader,
     SpessaLog
 } from "../src";
@@ -22,7 +22,7 @@ console.timeEnd("Parsed sound bank in");
 SpessaLog.setLogLevel(true, true, true);
 console.time("Parsed MIDI file in");
 const midFile = await fs.readFile(midPath);
-const mid = BasicMIDI.fromArrayBuffer(midFile.buffer);
+const mid = SongLoader.fromArrayBuffer(midFile.buffer);
 console.timeEnd("Parsed MIDI file in");
 
 const used = mid.getUsedProgramsAndKeys(sbk);
@@ -57,11 +57,8 @@ console.info("---");
 
 console.group("--- Used Channels ---");
 
-for (const track of mid.tracks) {
-    console.info(
-        `Track "${track.name}": ${[...track.channels.values()].map((v) => v + mid.portChannelOffsetMap[track.port]).join(", ")}`
-    );
-}
+// The synthesizer channels with the MIDI ports applied, like the sequencer routes them
+console.info([...mid.usedParts].join(", "));
 
 console.groupEnd();
 console.info("---");

@@ -1,0 +1,1061 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`RPN Fine Tuning Test > after 1`] = `
+"MIDI: RPN Fine Tuning Test
+  Track 0: RPN Fine Tuning Test, events: 533
+    0 trackName: "RPN Fine Tuning Test"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 text: "Program change 8:0 - 80\\n"
+    480 Controller change on 0 bankSelectLSB 0
+    480 Controller change on 0 bankSelect 8
+    480 programChange on 0: 50
+    480 text: "Fine Tuning\\n"
+    480 text: "RPN 1 = 0\\n"
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 1
+    480 Controller change on 0 dataEntryMSB 28
+    480 Controller change on 0 dataEntryLSB 20
+    480 noteOn on 0: 3B 78
+    600 noteOff on 0: 3B 40
+    720 text: "RPN 1 = fa\\n"
+    720 Controller change on 0 registeredParameterMSB 0
+    720 Controller change on 0 registeredParameterLSB 1
+    720 Controller change on 0 dataEntryMSB 30
+    720 Controller change on 0 dataEntryLSB 14
+    720 noteOn on 0: 3B 78
+    840 noteOff on 0: 3B 40
+    960 text: "RPN 1 = 1f4\\n"
+    960 Controller change on 0 registeredParameterMSB 0
+    960 Controller change on 0 registeredParameterLSB 1
+    960 Controller change on 0 dataEntryMSB 32
+    960 Controller change on 0 dataEntryLSB 8
+    960 noteOn on 0: 3B 78
+    1080 noteOff on 0: 3B 40
+    1200 text: "RPN 1 = 2ee\\n"
+    1200 Controller change on 0 registeredParameterMSB 0
+    1200 Controller change on 0 registeredParameterLSB 1
+    1200 Controller change on 0 dataEntryMSB 34
+    1200 Controller change on 0 dataEntryLSB 2
+    1200 noteOn on 0: 3B 78
+    1320 noteOff on 0: 3B 40
+    1440 text: "RPN 1 = 3e8\\n"
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 35
+    1440 Controller change on 0 dataEntryLSB 124
+    1440 noteOn on 0: 3B 78
+    1560 noteOff on 0: 3B 40
+    1680 text: "RPN 1 = 4e2\\n"
+    1680 Controller change on 0 registeredParameterMSB 0
+    1680 Controller change on 0 registeredParameterLSB 1
+    1680 Controller change on 0 dataEntryMSB 37
+    1680 Controller change on 0 dataEntryLSB 118
+    1680 noteOn on 0: 3B 78
+    1800 noteOff on 0: 3B 40
+    1920 text: "RPN 1 = 5dc\\n"
+    1920 Controller change on 0 registeredParameterMSB 0
+    1920 Controller change on 0 registeredParameterLSB 1
+    1920 Controller change on 0 dataEntryMSB 39
+    1920 Controller change on 0 dataEntryLSB 112
+    1920 noteOn on 0: 3B 78
+    2040 noteOff on 0: 3B 40
+    2160 text: "RPN 1 = 6d6\\n"
+    2160 Controller change on 0 registeredParameterMSB 0
+    2160 Controller change on 0 registeredParameterLSB 1
+    2160 Controller change on 0 dataEntryMSB 41
+    2160 Controller change on 0 dataEntryLSB 106
+    2160 noteOn on 0: 3B 78
+    2280 noteOff on 0: 3B 40
+    2400 text: "RPN 1 = 7d0\\n"
+    2400 Controller change on 0 registeredParameterMSB 0
+    2400 Controller change on 0 registeredParameterLSB 1
+    2400 Controller change on 0 dataEntryMSB 43
+    2400 Controller change on 0 dataEntryLSB 100
+    2400 noteOn on 0: 3B 78
+    2520 noteOff on 0: 3B 40
+    2640 text: "RPN 1 = 8ca\\n"
+    2640 Controller change on 0 registeredParameterMSB 0
+    2640 Controller change on 0 registeredParameterLSB 1
+    2640 Controller change on 0 dataEntryMSB 45
+    2640 Controller change on 0 dataEntryLSB 94
+    2640 noteOn on 0: 3B 78
+    2760 noteOff on 0: 3B 40
+    2880 text: "RPN 1 = 9c4\\n"
+    2880 Controller change on 0 registeredParameterMSB 0
+    2880 Controller change on 0 registeredParameterLSB 1
+    2880 Controller change on 0 dataEntryMSB 47
+    2880 Controller change on 0 dataEntryLSB 88
+    2880 noteOn on 0: 3B 78
+    3000 noteOff on 0: 3B 40
+    3120 text: "RPN 1 = abe\\n"
+    3120 Controller change on 0 registeredParameterMSB 0
+    3120 Controller change on 0 registeredParameterLSB 1
+    3120 Controller change on 0 dataEntryMSB 49
+    3120 Controller change on 0 dataEntryLSB 82
+    3120 noteOn on 0: 3B 78
+    3240 noteOff on 0: 3B 40
+    3360 text: "RPN 1 = bb8\\n"
+    3360 Controller change on 0 registeredParameterMSB 0
+    3360 Controller change on 0 registeredParameterLSB 1
+    3360 Controller change on 0 dataEntryMSB 51
+    3360 Controller change on 0 dataEntryLSB 76
+    3360 noteOn on 0: 3B 78
+    3480 noteOff on 0: 3B 40
+    3600 text: "RPN 1 = cb2\\n"
+    3600 Controller change on 0 registeredParameterMSB 0
+    3600 Controller change on 0 registeredParameterLSB 1
+    3600 Controller change on 0 dataEntryMSB 53
+    3600 Controller change on 0 dataEntryLSB 70
+    3600 noteOn on 0: 3B 78
+    3720 noteOff on 0: 3B 40
+    3840 text: "RPN 1 = dac\\n"
+    3840 Controller change on 0 registeredParameterMSB 0
+    3840 Controller change on 0 registeredParameterLSB 1
+    3840 Controller change on 0 dataEntryMSB 55
+    3840 Controller change on 0 dataEntryLSB 64
+    3840 noteOn on 0: 3B 78
+    3960 noteOff on 0: 3B 40
+    4080 text: "RPN 1 = ea6\\n"
+    4080 Controller change on 0 registeredParameterMSB 0
+    4080 Controller change on 0 registeredParameterLSB 1
+    4080 Controller change on 0 dataEntryMSB 57
+    4080 Controller change on 0 dataEntryLSB 58
+    4080 noteOn on 0: 3B 78
+    4200 noteOff on 0: 3B 40
+    4320 text: "RPN 1 = fa0\\n"
+    4320 Controller change on 0 registeredParameterMSB 0
+    4320 Controller change on 0 registeredParameterLSB 1
+    4320 Controller change on 0 dataEntryMSB 59
+    4320 Controller change on 0 dataEntryLSB 52
+    4320 noteOn on 0: 3B 78
+    4440 noteOff on 0: 3B 40
+    4560 text: "RPN 1 = 109a\\n"
+    4560 Controller change on 0 registeredParameterMSB 0
+    4560 Controller change on 0 registeredParameterLSB 1
+    4560 Controller change on 0 dataEntryMSB 61
+    4560 Controller change on 0 dataEntryLSB 46
+    4560 noteOn on 0: 3B 78
+    4680 noteOff on 0: 3B 40
+    4800 text: "RPN 1 = 1194\\n"
+    4800 Controller change on 0 registeredParameterMSB 0
+    4800 Controller change on 0 registeredParameterLSB 1
+    4800 Controller change on 0 dataEntryMSB 63
+    4800 Controller change on 0 dataEntryLSB 40
+    4800 noteOn on 0: 3B 78
+    4920 noteOff on 0: 3B 40
+    5040 text: "RPN 1 = 128e\\n"
+    5040 Controller change on 0 registeredParameterMSB 0
+    5040 Controller change on 0 registeredParameterLSB 1
+    5040 Controller change on 0 dataEntryMSB 1
+    5040 Controller change on 0 dataEntryLSB 34
+    5040 noteOn on 0: 3C 78
+    5160 noteOff on 0: 3C 40
+    5280 text: "RPN 1 = 1388\\n"
+    5280 Controller change on 0 registeredParameterMSB 0
+    5280 Controller change on 0 registeredParameterLSB 1
+    5280 Controller change on 0 dataEntryMSB 3
+    5280 Controller change on 0 dataEntryLSB 28
+    5280 noteOn on 0: 3C 78
+    5400 noteOff on 0: 3C 40
+    5520 text: "RPN 1 = 1482\\n"
+    5520 Controller change on 0 registeredParameterMSB 0
+    5520 Controller change on 0 registeredParameterLSB 1
+    5520 Controller change on 0 dataEntryMSB 5
+    5520 Controller change on 0 dataEntryLSB 22
+    5520 noteOn on 0: 3C 78
+    5640 noteOff on 0: 3C 40
+    5760 text: "RPN 1 = 157c\\n"
+    5760 Controller change on 0 registeredParameterMSB 0
+    5760 Controller change on 0 registeredParameterLSB 1
+    5760 Controller change on 0 dataEntryMSB 7
+    5760 Controller change on 0 dataEntryLSB 16
+    5760 noteOn on 0: 3C 78
+    5880 noteOff on 0: 3C 40
+    6000 text: "RPN 1 = 1676\\n"
+    6000 Controller change on 0 registeredParameterMSB 0
+    6000 Controller change on 0 registeredParameterLSB 1
+    6000 Controller change on 0 dataEntryMSB 9
+    6000 Controller change on 0 dataEntryLSB 10
+    6000 noteOn on 0: 3C 78
+    6120 noteOff on 0: 3C 40
+    6240 text: "RPN 1 = 1770\\n"
+    6240 Controller change on 0 registeredParameterMSB 0
+    6240 Controller change on 0 registeredParameterLSB 1
+    6240 Controller change on 0 dataEntryMSB 11
+    6240 Controller change on 0 dataEntryLSB 4
+    6240 noteOn on 0: 3C 78
+    6360 noteOff on 0: 3C 40
+    6480 text: "RPN 1 = 186a\\n"
+    6480 Controller change on 0 registeredParameterMSB 0
+    6480 Controller change on 0 registeredParameterLSB 1
+    6480 Controller change on 0 dataEntryMSB 12
+    6480 Controller change on 0 dataEntryLSB 126
+    6480 noteOn on 0: 3C 78
+    6600 noteOff on 0: 3C 40
+    6720 text: "RPN 1 = 1964\\n"
+    6720 Controller change on 0 registeredParameterMSB 0
+    6720 Controller change on 0 registeredParameterLSB 1
+    6720 Controller change on 0 dataEntryMSB 14
+    6720 Controller change on 0 dataEntryLSB 120
+    6720 noteOn on 0: 3C 78
+    6840 noteOff on 0: 3C 40
+    6960 text: "RPN 1 = 1a5e\\n"
+    6960 Controller change on 0 registeredParameterMSB 0
+    6960 Controller change on 0 registeredParameterLSB 1
+    6960 Controller change on 0 dataEntryMSB 16
+    6960 Controller change on 0 dataEntryLSB 114
+    6960 noteOn on 0: 3C 78
+    7080 noteOff on 0: 3C 40
+    7200 text: "RPN 1 = 1b58\\n"
+    7200 Controller change on 0 registeredParameterMSB 0
+    7200 Controller change on 0 registeredParameterLSB 1
+    7200 Controller change on 0 dataEntryMSB 18
+    7200 Controller change on 0 dataEntryLSB 108
+    7200 noteOn on 0: 3C 78
+    7320 noteOff on 0: 3C 40
+    7440 text: "RPN 1 = 1c52\\n"
+    7440 Controller change on 0 registeredParameterMSB 0
+    7440 Controller change on 0 registeredParameterLSB 1
+    7440 Controller change on 0 dataEntryMSB 20
+    7440 Controller change on 0 dataEntryLSB 102
+    7440 noteOn on 0: 3C 78
+    7560 noteOff on 0: 3C 40
+    7680 text: "RPN 1 = 1d4c\\n"
+    7680 Controller change on 0 registeredParameterMSB 0
+    7680 Controller change on 0 registeredParameterLSB 1
+    7680 Controller change on 0 dataEntryMSB 22
+    7680 Controller change on 0 dataEntryLSB 96
+    7680 noteOn on 0: 3C 78
+    7800 noteOff on 0: 3C 40
+    7920 text: "RPN 1 = 1e46\\n"
+    7920 Controller change on 0 registeredParameterMSB 0
+    7920 Controller change on 0 registeredParameterLSB 1
+    7920 Controller change on 0 dataEntryMSB 24
+    7920 Controller change on 0 dataEntryLSB 90
+    7920 noteOn on 0: 3C 78
+    8040 noteOff on 0: 3C 40
+    8160 text: "RPN 1 = 1f40\\n"
+    8160 Controller change on 0 registeredParameterMSB 0
+    8160 Controller change on 0 registeredParameterLSB 1
+    8160 Controller change on 0 dataEntryMSB 26
+    8160 Controller change on 0 dataEntryLSB 84
+    8160 noteOn on 0: 3C 78
+    8280 noteOff on 0: 3C 40
+    8400 text: "RPN 1 = 203a\\n"
+    8400 Controller change on 0 registeredParameterMSB 0
+    8400 Controller change on 0 registeredParameterLSB 1
+    8400 Controller change on 0 dataEntryMSB 28
+    8400 Controller change on 0 dataEntryLSB 78
+    8400 noteOn on 0: 3C 78
+    8520 noteOff on 0: 3C 40
+    8640 text: "RPN 1 = 2134\\n"
+    8640 Controller change on 0 registeredParameterMSB 0
+    8640 Controller change on 0 registeredParameterLSB 1
+    8640 Controller change on 0 dataEntryMSB 30
+    8640 Controller change on 0 dataEntryLSB 72
+    8640 noteOn on 0: 3C 78
+    8760 noteOff on 0: 3C 40
+    8880 text: "RPN 1 = 222e\\n"
+    8880 Controller change on 0 registeredParameterMSB 0
+    8880 Controller change on 0 registeredParameterLSB 1
+    8880 Controller change on 0 dataEntryMSB 32
+    8880 Controller change on 0 dataEntryLSB 66
+    8880 noteOn on 0: 3C 78
+    9000 noteOff on 0: 3C 40
+    9120 text: "RPN 1 = 2328\\n"
+    9120 Controller change on 0 registeredParameterMSB 0
+    9120 Controller change on 0 registeredParameterLSB 1
+    9120 Controller change on 0 dataEntryMSB 34
+    9120 Controller change on 0 dataEntryLSB 60
+    9120 noteOn on 0: 3C 78
+    9240 noteOff on 0: 3C 40
+    9360 text: "RPN 1 = 2422\\n"
+    9360 Controller change on 0 registeredParameterMSB 0
+    9360 Controller change on 0 registeredParameterLSB 1
+    9360 Controller change on 0 dataEntryMSB 36
+    9360 Controller change on 0 dataEntryLSB 54
+    9360 noteOn on 0: 3C 78
+    9480 noteOff on 0: 3C 40
+    9600 text: "RPN 1 = 251c\\n"
+    9600 Controller change on 0 registeredParameterMSB 0
+    9600 Controller change on 0 registeredParameterLSB 1
+    9600 Controller change on 0 dataEntryMSB 38
+    9600 Controller change on 0 dataEntryLSB 48
+    9600 noteOn on 0: 3C 78
+    9720 noteOff on 0: 3C 40
+    9840 text: "RPN 1 = 2616\\n"
+    9840 Controller change on 0 registeredParameterMSB 0
+    9840 Controller change on 0 registeredParameterLSB 1
+    9840 Controller change on 0 dataEntryMSB 40
+    9840 Controller change on 0 dataEntryLSB 42
+    9840 noteOn on 0: 3C 78
+    9960 noteOff on 0: 3C 40
+    10080 text: "RPN 1 = 2710\\n"
+    10080 Controller change on 0 registeredParameterMSB 0
+    10080 Controller change on 0 registeredParameterLSB 1
+    10080 Controller change on 0 dataEntryMSB 42
+    10080 Controller change on 0 dataEntryLSB 36
+    10080 noteOn on 0: 3C 78
+    10200 noteOff on 0: 3C 40
+    10320 text: "RPN 1 = 280a\\n"
+    10320 Controller change on 0 registeredParameterMSB 0
+    10320 Controller change on 0 registeredParameterLSB 1
+    10320 Controller change on 0 dataEntryMSB 44
+    10320 Controller change on 0 dataEntryLSB 30
+    10320 noteOn on 0: 3C 78
+    10440 noteOff on 0: 3C 40
+    10560 text: "RPN 1 = 2904\\n"
+    10560 Controller change on 0 registeredParameterMSB 0
+    10560 Controller change on 0 registeredParameterLSB 1
+    10560 Controller change on 0 dataEntryMSB 46
+    10560 Controller change on 0 dataEntryLSB 24
+    10560 noteOn on 0: 3C 78
+    10680 noteOff on 0: 3C 40
+    10800 text: "RPN 1 = 29fe\\n"
+    10800 Controller change on 0 registeredParameterMSB 0
+    10800 Controller change on 0 registeredParameterLSB 1
+    10800 Controller change on 0 dataEntryMSB 48
+    10800 Controller change on 0 dataEntryLSB 18
+    10800 noteOn on 0: 3C 78
+    10920 noteOff on 0: 3C 40
+    11040 text: "RPN 1 = 2af8\\n"
+    11040 Controller change on 0 registeredParameterMSB 0
+    11040 Controller change on 0 registeredParameterLSB 1
+    11040 Controller change on 0 dataEntryMSB 50
+    11040 Controller change on 0 dataEntryLSB 12
+    11040 noteOn on 0: 3C 78
+    11160 noteOff on 0: 3C 40
+    11280 text: "RPN 1 = 2bf2\\n"
+    11280 Controller change on 0 registeredParameterMSB 0
+    11280 Controller change on 0 registeredParameterLSB 1
+    11280 Controller change on 0 dataEntryMSB 52
+    11280 Controller change on 0 dataEntryLSB 6
+    11280 noteOn on 0: 3C 78
+    11400 noteOff on 0: 3C 40
+    11520 text: "RPN 1 = 2cec\\n"
+    11520 Controller change on 0 registeredParameterMSB 0
+    11520 Controller change on 0 registeredParameterLSB 1
+    11520 Controller change on 0 dataEntryMSB 54
+    11520 Controller change on 0 dataEntryLSB 0
+    11520 noteOn on 0: 3C 78
+    11640 noteOff on 0: 3C 40
+    11760 text: "RPN 1 = 2de6\\n"
+    11760 Controller change on 0 registeredParameterMSB 0
+    11760 Controller change on 0 registeredParameterLSB 1
+    11760 Controller change on 0 dataEntryMSB 55
+    11760 Controller change on 0 dataEntryLSB 122
+    11760 noteOn on 0: 3C 78
+    11880 noteOff on 0: 3C 40
+    12000 text: "RPN 1 = 2ee0\\n"
+    12000 Controller change on 0 registeredParameterMSB 0
+    12000 Controller change on 0 registeredParameterLSB 1
+    12000 Controller change on 0 dataEntryMSB 57
+    12000 Controller change on 0 dataEntryLSB 116
+    12000 noteOn on 0: 3C 78
+    12120 noteOff on 0: 3C 40
+    12240 text: "RPN 1 = 2fda\\n"
+    12240 Controller change on 0 registeredParameterMSB 0
+    12240 Controller change on 0 registeredParameterLSB 1
+    12240 Controller change on 0 dataEntryMSB 59
+    12240 Controller change on 0 dataEntryLSB 110
+    12240 noteOn on 0: 3C 78
+    12360 noteOff on 0: 3C 40
+    12480 text: "RPN 1 = 30d4\\n"
+    12480 Controller change on 0 registeredParameterMSB 0
+    12480 Controller change on 0 registeredParameterLSB 1
+    12480 Controller change on 0 dataEntryMSB 61
+    12480 Controller change on 0 dataEntryLSB 104
+    12480 noteOn on 0: 3C 78
+    12600 noteOff on 0: 3C 40
+    12720 text: "RPN 1 = 31ce\\n"
+    12720 Controller change on 0 registeredParameterMSB 0
+    12720 Controller change on 0 registeredParameterLSB 1
+    12720 Controller change on 0 dataEntryMSB 63
+    12720 Controller change on 0 dataEntryLSB 98
+    12720 noteOn on 0: 3C 78
+    12840 noteOff on 0: 3C 40
+    12960 text: "RPN 1 = 32c8\\n"
+    12960 Controller change on 0 registeredParameterMSB 0
+    12960 Controller change on 0 registeredParameterLSB 1
+    12960 Controller change on 0 dataEntryMSB 65
+    12960 Controller change on 0 dataEntryLSB 92
+    12960 noteOn on 0: 3C 78
+    13080 noteOff on 0: 3C 40
+    13200 text: "RPN 1 = 33c2\\n"
+    13200 Controller change on 0 registeredParameterMSB 0
+    13200 Controller change on 0 registeredParameterLSB 1
+    13200 Controller change on 0 dataEntryMSB 67
+    13200 Controller change on 0 dataEntryLSB 86
+    13200 noteOn on 0: 3C 78
+    13320 noteOff on 0: 3C 40
+    13440 text: "RPN 1 = 34bc\\n"
+    13440 Controller change on 0 registeredParameterMSB 0
+    13440 Controller change on 0 registeredParameterLSB 1
+    13440 Controller change on 0 dataEntryMSB 69
+    13440 Controller change on 0 dataEntryLSB 80
+    13440 noteOn on 0: 3C 78
+    13560 noteOff on 0: 3C 40
+    13680 text: "RPN 1 = 35b6\\n"
+    13680 Controller change on 0 registeredParameterMSB 0
+    13680 Controller change on 0 registeredParameterLSB 1
+    13680 Controller change on 0 dataEntryMSB 71
+    13680 Controller change on 0 dataEntryLSB 74
+    13680 noteOn on 0: 3C 78
+    13800 noteOff on 0: 3C 40
+    13920 text: "RPN 1 = 36b0\\n"
+    13920 Controller change on 0 registeredParameterMSB 0
+    13920 Controller change on 0 registeredParameterLSB 1
+    13920 Controller change on 0 dataEntryMSB 73
+    13920 Controller change on 0 dataEntryLSB 68
+    13920 noteOn on 0: 3C 78
+    14040 noteOff on 0: 3C 40
+    14160 text: "RPN 1 = 37aa\\n"
+    14160 Controller change on 0 registeredParameterMSB 0
+    14160 Controller change on 0 registeredParameterLSB 1
+    14160 Controller change on 0 dataEntryMSB 75
+    14160 Controller change on 0 dataEntryLSB 62
+    14160 noteOn on 0: 3C 78
+    14280 noteOff on 0: 3C 40
+    14400 text: "RPN 1 = 38a4\\n"
+    14400 Controller change on 0 registeredParameterMSB 0
+    14400 Controller change on 0 registeredParameterLSB 1
+    14400 Controller change on 0 dataEntryMSB 77
+    14400 Controller change on 0 dataEntryLSB 56
+    14400 noteOn on 0: 3C 78
+    14520 noteOff on 0: 3C 40
+    14640 text: "RPN 1 = 399e\\n"
+    14640 Controller change on 0 registeredParameterMSB 0
+    14640 Controller change on 0 registeredParameterLSB 1
+    14640 Controller change on 0 dataEntryMSB 79
+    14640 Controller change on 0 dataEntryLSB 50
+    14640 noteOn on 0: 3C 78
+    14760 noteOff on 0: 3C 40
+    14880 text: "RPN 1 = 3a98\\n"
+    14880 Controller change on 0 registeredParameterMSB 0
+    14880 Controller change on 0 registeredParameterLSB 1
+    14880 Controller change on 0 dataEntryMSB 81
+    14880 Controller change on 0 dataEntryLSB 44
+    14880 noteOn on 0: 3C 78
+    15000 noteOff on 0: 3C 40
+    15120 text: "RPN 1 = 3b92\\n"
+    15120 Controller change on 0 registeredParameterMSB 0
+    15120 Controller change on 0 registeredParameterLSB 1
+    15120 Controller change on 0 dataEntryMSB 83
+    15120 Controller change on 0 dataEntryLSB 38
+    15120 noteOn on 0: 3C 78
+    15240 noteOff on 0: 3C 40
+    15360 text: "RPN 1 = 3c8c\\n"
+    15360 Controller change on 0 registeredParameterMSB 0
+    15360 Controller change on 0 registeredParameterLSB 1
+    15360 Controller change on 0 dataEntryMSB 85
+    15360 Controller change on 0 dataEntryLSB 32
+    15360 noteOn on 0: 3C 78
+    15480 noteOff on 0: 3C 40
+    15600 text: "RPN 1 = 3d86\\n"
+    15600 Controller change on 0 registeredParameterMSB 0
+    15600 Controller change on 0 registeredParameterLSB 1
+    15600 Controller change on 0 dataEntryMSB 87
+    15600 Controller change on 0 dataEntryLSB 26
+    15600 noteOn on 0: 3C 78
+    15720 noteOff on 0: 3C 40
+    15840 text: "RPN 1 = 3e80\\n"
+    15840 Controller change on 0 registeredParameterMSB 0
+    15840 Controller change on 0 registeredParameterLSB 1
+    15840 Controller change on 0 dataEntryMSB 89
+    15840 Controller change on 0 dataEntryLSB 20
+    15840 noteOn on 0: 3C 78
+    15960 noteOff on 0: 3C 40
+    16080 text: "RPN 1 = 3f7a\\n"
+    16080 Controller change on 0 registeredParameterMSB 0
+    16080 Controller change on 0 registeredParameterLSB 1
+    16080 Controller change on 0 dataEntryMSB 91
+    16080 Controller change on 0 dataEntryLSB 14
+    16080 noteOn on 0: 3C 78
+    16200 noteOff on 0: 3C 40
+    16320 text: "Split RPN: params -> MSB -> note -> LSB\\n"
+    16320 Controller change on 0 registeredParameterMSB 0
+    16320 Controller change on 0 registeredParameterLSB 1
+    16320 Controller change on 0 dataEntryMSB 29
+    16320 Controller change on 0 dataEntryLSB 20
+    16320 noteOn on 0: 3B 78
+    16440 noteOff on 0: 3B 40
+    16560 Controller change on 0 registeredParameterMSB 0
+    16560 Controller change on 0 registeredParameterLSB 1
+    16560 Controller change on 0 dataEntryMSB 30
+    16560 Controller change on 0 dataEntryLSB 14
+    16680 Controller change on 0 registeredParameterMSB 0
+    16680 Controller change on 0 registeredParameterLSB 1
+    16680 Controller change on 0 dataEntryMSB 63
+    16680 Controller change on 0 dataEntryLSB 20
+    16680 noteOn on 0: 3B 78
+    16800 noteOff on 0: 3B 40
+    16920 Controller change on 0 registeredParameterMSB 0
+    16920 Controller change on 0 registeredParameterLSB 1
+    16920 Controller change on 0 dataEntryMSB 0
+    16920 Controller change on 0 dataEntryLSB 12
+    17040 Controller change on 0 registeredParameterMSB 0
+    17040 Controller change on 0 registeredParameterLSB 1
+    17040 Controller change on 0 dataEntryMSB 91
+    17040 Controller change on 0 dataEntryLSB 20
+    17040 noteOn on 0: 3C 78
+    17160 noteOff on 0: 3C 40
+    17280 Controller change on 0 registeredParameterMSB 0
+    17280 Controller change on 0 registeredParameterLSB 1
+    17280 Controller change on 0 dataEntryMSB 92
+    17280 Controller change on 0 dataEntryLSB 19
+    17400 text: "Tuning change while a note is held\\n"
+    17400 text: "RPN 1 = 2000\\n"
+    17400 Controller change on 0 registeredParameterMSB 0
+    17400 Controller change on 0 registeredParameterLSB 1
+    17400 Controller change on 0 dataEntryMSB 28
+    17400 Controller change on 0 dataEntryLSB 20
+    17400 noteOn on 0: 3C 78
+    17520 noteOff on 0: 3C 40
+    17640 noteOn on 0: 3C 78
+    17760 text: "RPN 1 = 1000\\n"
+    17760 Controller change on 0 registeredParameterMSB 0
+    17760 Controller change on 0 registeredParameterLSB 1
+    17760 Controller change on 0 dataEntryMSB 60
+    17760 Controller change on 0 dataEntryLSB 20
+    17880 noteOff on 0: 3C 40
+    18000 text: "Tuning reset by a system reset\\n"
+    18000 text: "RPN 1 = 3000\\n"
+    18000 Controller change on 0 registeredParameterMSB 0
+    18000 Controller change on 0 registeredParameterLSB 1
+    18000 Controller change on 0 dataEntryMSB 60
+    18000 Controller change on 0 dataEntryLSB 20
+    18000 noteOn on 0: 3C 78
+    18120 noteOff on 0: 3C 40
+    18240 text: "GS RESET\\n"
+    18240 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    18840 Controller change on 0 registeredParameterMSB 0
+    18840 Controller change on 0 registeredParameterLSB 1
+    18840 Controller change on 0 dataEntryMSB 28
+    18840 Controller change on 0 dataEntryLSB 20
+    18840 noteOn on 0: 3C 78
+    18960 noteOff on 0: 3C 40"
+`;
+
+exports[`RPN Fine Tuning Test > before 1`] = `
+"MIDI: RPN Fine Tuning Test
+  Track 0: RPN Fine Tuning Test, events: 517
+    0 trackName: "RPN Fine Tuning Test"
+    0 midiPort: 00
+    0 setTempo: 07 A1 20
+    0 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    480 text: "Program change 8:0 - 80\\n"
+    480 Controller change on 0 bankSelectLSB 0
+    480 Controller change on 0 bankSelect 8
+    480 programChange on 0: 50
+    480 text: "Fine Tuning\\n"
+    480 text: "RPN 1 = 0\\n"
+    480 Controller change on 0 registeredParameterMSB 0
+    480 Controller change on 0 registeredParameterLSB 1
+    480 Controller change on 0 dataEntryMSB 0
+    480 Controller change on 0 dataEntryLSB 0
+    480 noteOn on 0: 3C 78
+    600 noteOff on 0: 3C 40
+    720 text: "RPN 1 = fa\\n"
+    720 Controller change on 0 registeredParameterMSB 0
+    720 Controller change on 0 registeredParameterLSB 1
+    720 Controller change on 0 dataEntryMSB 1
+    720 Controller change on 0 dataEntryLSB 122
+    720 noteOn on 0: 3C 78
+    840 noteOff on 0: 3C 40
+    960 text: "RPN 1 = 1f4\\n"
+    960 Controller change on 0 registeredParameterMSB 0
+    960 Controller change on 0 registeredParameterLSB 1
+    960 Controller change on 0 dataEntryMSB 3
+    960 Controller change on 0 dataEntryLSB 116
+    960 noteOn on 0: 3C 78
+    1080 noteOff on 0: 3C 40
+    1200 text: "RPN 1 = 2ee\\n"
+    1200 Controller change on 0 registeredParameterMSB 0
+    1200 Controller change on 0 registeredParameterLSB 1
+    1200 Controller change on 0 dataEntryMSB 5
+    1200 Controller change on 0 dataEntryLSB 110
+    1200 noteOn on 0: 3C 78
+    1320 noteOff on 0: 3C 40
+    1440 text: "RPN 1 = 3e8\\n"
+    1440 Controller change on 0 registeredParameterMSB 0
+    1440 Controller change on 0 registeredParameterLSB 1
+    1440 Controller change on 0 dataEntryMSB 7
+    1440 Controller change on 0 dataEntryLSB 104
+    1440 noteOn on 0: 3C 78
+    1560 noteOff on 0: 3C 40
+    1680 text: "RPN 1 = 4e2\\n"
+    1680 Controller change on 0 registeredParameterMSB 0
+    1680 Controller change on 0 registeredParameterLSB 1
+    1680 Controller change on 0 dataEntryMSB 9
+    1680 Controller change on 0 dataEntryLSB 98
+    1680 noteOn on 0: 3C 78
+    1800 noteOff on 0: 3C 40
+    1920 text: "RPN 1 = 5dc\\n"
+    1920 Controller change on 0 registeredParameterMSB 0
+    1920 Controller change on 0 registeredParameterLSB 1
+    1920 Controller change on 0 dataEntryMSB 11
+    1920 Controller change on 0 dataEntryLSB 92
+    1920 noteOn on 0: 3C 78
+    2040 noteOff on 0: 3C 40
+    2160 text: "RPN 1 = 6d6\\n"
+    2160 Controller change on 0 registeredParameterMSB 0
+    2160 Controller change on 0 registeredParameterLSB 1
+    2160 Controller change on 0 dataEntryMSB 13
+    2160 Controller change on 0 dataEntryLSB 86
+    2160 noteOn on 0: 3C 78
+    2280 noteOff on 0: 3C 40
+    2400 text: "RPN 1 = 7d0\\n"
+    2400 Controller change on 0 registeredParameterMSB 0
+    2400 Controller change on 0 registeredParameterLSB 1
+    2400 Controller change on 0 dataEntryMSB 15
+    2400 Controller change on 0 dataEntryLSB 80
+    2400 noteOn on 0: 3C 78
+    2520 noteOff on 0: 3C 40
+    2640 text: "RPN 1 = 8ca\\n"
+    2640 Controller change on 0 registeredParameterMSB 0
+    2640 Controller change on 0 registeredParameterLSB 1
+    2640 Controller change on 0 dataEntryMSB 17
+    2640 Controller change on 0 dataEntryLSB 74
+    2640 noteOn on 0: 3C 78
+    2760 noteOff on 0: 3C 40
+    2880 text: "RPN 1 = 9c4\\n"
+    2880 Controller change on 0 registeredParameterMSB 0
+    2880 Controller change on 0 registeredParameterLSB 1
+    2880 Controller change on 0 dataEntryMSB 19
+    2880 Controller change on 0 dataEntryLSB 68
+    2880 noteOn on 0: 3C 78
+    3000 noteOff on 0: 3C 40
+    3120 text: "RPN 1 = abe\\n"
+    3120 Controller change on 0 registeredParameterMSB 0
+    3120 Controller change on 0 registeredParameterLSB 1
+    3120 Controller change on 0 dataEntryMSB 21
+    3120 Controller change on 0 dataEntryLSB 62
+    3120 noteOn on 0: 3C 78
+    3240 noteOff on 0: 3C 40
+    3360 text: "RPN 1 = bb8\\n"
+    3360 Controller change on 0 registeredParameterMSB 0
+    3360 Controller change on 0 registeredParameterLSB 1
+    3360 Controller change on 0 dataEntryMSB 23
+    3360 Controller change on 0 dataEntryLSB 56
+    3360 noteOn on 0: 3C 78
+    3480 noteOff on 0: 3C 40
+    3600 text: "RPN 1 = cb2\\n"
+    3600 Controller change on 0 registeredParameterMSB 0
+    3600 Controller change on 0 registeredParameterLSB 1
+    3600 Controller change on 0 dataEntryMSB 25
+    3600 Controller change on 0 dataEntryLSB 50
+    3600 noteOn on 0: 3C 78
+    3720 noteOff on 0: 3C 40
+    3840 text: "RPN 1 = dac\\n"
+    3840 Controller change on 0 registeredParameterMSB 0
+    3840 Controller change on 0 registeredParameterLSB 1
+    3840 Controller change on 0 dataEntryMSB 27
+    3840 Controller change on 0 dataEntryLSB 44
+    3840 noteOn on 0: 3C 78
+    3960 noteOff on 0: 3C 40
+    4080 text: "RPN 1 = ea6\\n"
+    4080 Controller change on 0 registeredParameterMSB 0
+    4080 Controller change on 0 registeredParameterLSB 1
+    4080 Controller change on 0 dataEntryMSB 29
+    4080 Controller change on 0 dataEntryLSB 38
+    4080 noteOn on 0: 3C 78
+    4200 noteOff on 0: 3C 40
+    4320 text: "RPN 1 = fa0\\n"
+    4320 Controller change on 0 registeredParameterMSB 0
+    4320 Controller change on 0 registeredParameterLSB 1
+    4320 Controller change on 0 dataEntryMSB 31
+    4320 Controller change on 0 dataEntryLSB 32
+    4320 noteOn on 0: 3C 78
+    4440 noteOff on 0: 3C 40
+    4560 text: "RPN 1 = 109a\\n"
+    4560 Controller change on 0 registeredParameterMSB 0
+    4560 Controller change on 0 registeredParameterLSB 1
+    4560 Controller change on 0 dataEntryMSB 33
+    4560 Controller change on 0 dataEntryLSB 26
+    4560 noteOn on 0: 3C 78
+    4680 noteOff on 0: 3C 40
+    4800 text: "RPN 1 = 1194\\n"
+    4800 Controller change on 0 registeredParameterMSB 0
+    4800 Controller change on 0 registeredParameterLSB 1
+    4800 Controller change on 0 dataEntryMSB 35
+    4800 Controller change on 0 dataEntryLSB 20
+    4800 noteOn on 0: 3C 78
+    4920 noteOff on 0: 3C 40
+    5040 text: "RPN 1 = 128e\\n"
+    5040 Controller change on 0 registeredParameterMSB 0
+    5040 Controller change on 0 registeredParameterLSB 1
+    5040 Controller change on 0 dataEntryMSB 37
+    5040 Controller change on 0 dataEntryLSB 14
+    5040 noteOn on 0: 3C 78
+    5160 noteOff on 0: 3C 40
+    5280 text: "RPN 1 = 1388\\n"
+    5280 Controller change on 0 registeredParameterMSB 0
+    5280 Controller change on 0 registeredParameterLSB 1
+    5280 Controller change on 0 dataEntryMSB 39
+    5280 Controller change on 0 dataEntryLSB 8
+    5280 noteOn on 0: 3C 78
+    5400 noteOff on 0: 3C 40
+    5520 text: "RPN 1 = 1482\\n"
+    5520 Controller change on 0 registeredParameterMSB 0
+    5520 Controller change on 0 registeredParameterLSB 1
+    5520 Controller change on 0 dataEntryMSB 41
+    5520 Controller change on 0 dataEntryLSB 2
+    5520 noteOn on 0: 3C 78
+    5640 noteOff on 0: 3C 40
+    5760 text: "RPN 1 = 157c\\n"
+    5760 Controller change on 0 registeredParameterMSB 0
+    5760 Controller change on 0 registeredParameterLSB 1
+    5760 Controller change on 0 dataEntryMSB 42
+    5760 Controller change on 0 dataEntryLSB 124
+    5760 noteOn on 0: 3C 78
+    5880 noteOff on 0: 3C 40
+    6000 text: "RPN 1 = 1676\\n"
+    6000 Controller change on 0 registeredParameterMSB 0
+    6000 Controller change on 0 registeredParameterLSB 1
+    6000 Controller change on 0 dataEntryMSB 44
+    6000 Controller change on 0 dataEntryLSB 118
+    6000 noteOn on 0: 3C 78
+    6120 noteOff on 0: 3C 40
+    6240 text: "RPN 1 = 1770\\n"
+    6240 Controller change on 0 registeredParameterMSB 0
+    6240 Controller change on 0 registeredParameterLSB 1
+    6240 Controller change on 0 dataEntryMSB 46
+    6240 Controller change on 0 dataEntryLSB 112
+    6240 noteOn on 0: 3C 78
+    6360 noteOff on 0: 3C 40
+    6480 text: "RPN 1 = 186a\\n"
+    6480 Controller change on 0 registeredParameterMSB 0
+    6480 Controller change on 0 registeredParameterLSB 1
+    6480 Controller change on 0 dataEntryMSB 48
+    6480 Controller change on 0 dataEntryLSB 106
+    6480 noteOn on 0: 3C 78
+    6600 noteOff on 0: 3C 40
+    6720 text: "RPN 1 = 1964\\n"
+    6720 Controller change on 0 registeredParameterMSB 0
+    6720 Controller change on 0 registeredParameterLSB 1
+    6720 Controller change on 0 dataEntryMSB 50
+    6720 Controller change on 0 dataEntryLSB 100
+    6720 noteOn on 0: 3C 78
+    6840 noteOff on 0: 3C 40
+    6960 text: "RPN 1 = 1a5e\\n"
+    6960 Controller change on 0 registeredParameterMSB 0
+    6960 Controller change on 0 registeredParameterLSB 1
+    6960 Controller change on 0 dataEntryMSB 52
+    6960 Controller change on 0 dataEntryLSB 94
+    6960 noteOn on 0: 3C 78
+    7080 noteOff on 0: 3C 40
+    7200 text: "RPN 1 = 1b58\\n"
+    7200 Controller change on 0 registeredParameterMSB 0
+    7200 Controller change on 0 registeredParameterLSB 1
+    7200 Controller change on 0 dataEntryMSB 54
+    7200 Controller change on 0 dataEntryLSB 88
+    7200 noteOn on 0: 3C 78
+    7320 noteOff on 0: 3C 40
+    7440 text: "RPN 1 = 1c52\\n"
+    7440 Controller change on 0 registeredParameterMSB 0
+    7440 Controller change on 0 registeredParameterLSB 1
+    7440 Controller change on 0 dataEntryMSB 56
+    7440 Controller change on 0 dataEntryLSB 82
+    7440 noteOn on 0: 3C 78
+    7560 noteOff on 0: 3C 40
+    7680 text: "RPN 1 = 1d4c\\n"
+    7680 Controller change on 0 registeredParameterMSB 0
+    7680 Controller change on 0 registeredParameterLSB 1
+    7680 Controller change on 0 dataEntryMSB 58
+    7680 Controller change on 0 dataEntryLSB 76
+    7680 noteOn on 0: 3C 78
+    7800 noteOff on 0: 3C 40
+    7920 text: "RPN 1 = 1e46\\n"
+    7920 Controller change on 0 registeredParameterMSB 0
+    7920 Controller change on 0 registeredParameterLSB 1
+    7920 Controller change on 0 dataEntryMSB 60
+    7920 Controller change on 0 dataEntryLSB 70
+    7920 noteOn on 0: 3C 78
+    8040 noteOff on 0: 3C 40
+    8160 text: "RPN 1 = 1f40\\n"
+    8160 Controller change on 0 registeredParameterMSB 0
+    8160 Controller change on 0 registeredParameterLSB 1
+    8160 Controller change on 0 dataEntryMSB 62
+    8160 Controller change on 0 dataEntryLSB 64
+    8160 noteOn on 0: 3C 78
+    8280 noteOff on 0: 3C 40
+    8400 text: "RPN 1 = 203a\\n"
+    8400 Controller change on 0 registeredParameterMSB 0
+    8400 Controller change on 0 registeredParameterLSB 1
+    8400 Controller change on 0 dataEntryMSB 64
+    8400 Controller change on 0 dataEntryLSB 58
+    8400 noteOn on 0: 3C 78
+    8520 noteOff on 0: 3C 40
+    8640 text: "RPN 1 = 2134\\n"
+    8640 Controller change on 0 registeredParameterMSB 0
+    8640 Controller change on 0 registeredParameterLSB 1
+    8640 Controller change on 0 dataEntryMSB 66
+    8640 Controller change on 0 dataEntryLSB 52
+    8640 noteOn on 0: 3C 78
+    8760 noteOff on 0: 3C 40
+    8880 text: "RPN 1 = 222e\\n"
+    8880 Controller change on 0 registeredParameterMSB 0
+    8880 Controller change on 0 registeredParameterLSB 1
+    8880 Controller change on 0 dataEntryMSB 68
+    8880 Controller change on 0 dataEntryLSB 46
+    8880 noteOn on 0: 3C 78
+    9000 noteOff on 0: 3C 40
+    9120 text: "RPN 1 = 2328\\n"
+    9120 Controller change on 0 registeredParameterMSB 0
+    9120 Controller change on 0 registeredParameterLSB 1
+    9120 Controller change on 0 dataEntryMSB 70
+    9120 Controller change on 0 dataEntryLSB 40
+    9120 noteOn on 0: 3C 78
+    9240 noteOff on 0: 3C 40
+    9360 text: "RPN 1 = 2422\\n"
+    9360 Controller change on 0 registeredParameterMSB 0
+    9360 Controller change on 0 registeredParameterLSB 1
+    9360 Controller change on 0 dataEntryMSB 72
+    9360 Controller change on 0 dataEntryLSB 34
+    9360 noteOn on 0: 3C 78
+    9480 noteOff on 0: 3C 40
+    9600 text: "RPN 1 = 251c\\n"
+    9600 Controller change on 0 registeredParameterMSB 0
+    9600 Controller change on 0 registeredParameterLSB 1
+    9600 Controller change on 0 dataEntryMSB 74
+    9600 Controller change on 0 dataEntryLSB 28
+    9600 noteOn on 0: 3C 78
+    9720 noteOff on 0: 3C 40
+    9840 text: "RPN 1 = 2616\\n"
+    9840 Controller change on 0 registeredParameterMSB 0
+    9840 Controller change on 0 registeredParameterLSB 1
+    9840 Controller change on 0 dataEntryMSB 76
+    9840 Controller change on 0 dataEntryLSB 22
+    9840 noteOn on 0: 3C 78
+    9960 noteOff on 0: 3C 40
+    10080 text: "RPN 1 = 2710\\n"
+    10080 Controller change on 0 registeredParameterMSB 0
+    10080 Controller change on 0 registeredParameterLSB 1
+    10080 Controller change on 0 dataEntryMSB 78
+    10080 Controller change on 0 dataEntryLSB 16
+    10080 noteOn on 0: 3C 78
+    10200 noteOff on 0: 3C 40
+    10320 text: "RPN 1 = 280a\\n"
+    10320 Controller change on 0 registeredParameterMSB 0
+    10320 Controller change on 0 registeredParameterLSB 1
+    10320 Controller change on 0 dataEntryMSB 80
+    10320 Controller change on 0 dataEntryLSB 10
+    10320 noteOn on 0: 3C 78
+    10440 noteOff on 0: 3C 40
+    10560 text: "RPN 1 = 2904\\n"
+    10560 Controller change on 0 registeredParameterMSB 0
+    10560 Controller change on 0 registeredParameterLSB 1
+    10560 Controller change on 0 dataEntryMSB 82
+    10560 Controller change on 0 dataEntryLSB 4
+    10560 noteOn on 0: 3C 78
+    10680 noteOff on 0: 3C 40
+    10800 text: "RPN 1 = 29fe\\n"
+    10800 Controller change on 0 registeredParameterMSB 0
+    10800 Controller change on 0 registeredParameterLSB 1
+    10800 Controller change on 0 dataEntryMSB 83
+    10800 Controller change on 0 dataEntryLSB 126
+    10800 noteOn on 0: 3C 78
+    10920 noteOff on 0: 3C 40
+    11040 text: "RPN 1 = 2af8\\n"
+    11040 Controller change on 0 registeredParameterMSB 0
+    11040 Controller change on 0 registeredParameterLSB 1
+    11040 Controller change on 0 dataEntryMSB 85
+    11040 Controller change on 0 dataEntryLSB 120
+    11040 noteOn on 0: 3C 78
+    11160 noteOff on 0: 3C 40
+    11280 text: "RPN 1 = 2bf2\\n"
+    11280 Controller change on 0 registeredParameterMSB 0
+    11280 Controller change on 0 registeredParameterLSB 1
+    11280 Controller change on 0 dataEntryMSB 87
+    11280 Controller change on 0 dataEntryLSB 114
+    11280 noteOn on 0: 3C 78
+    11400 noteOff on 0: 3C 40
+    11520 text: "RPN 1 = 2cec\\n"
+    11520 Controller change on 0 registeredParameterMSB 0
+    11520 Controller change on 0 registeredParameterLSB 1
+    11520 Controller change on 0 dataEntryMSB 89
+    11520 Controller change on 0 dataEntryLSB 108
+    11520 noteOn on 0: 3C 78
+    11640 noteOff on 0: 3C 40
+    11760 text: "RPN 1 = 2de6\\n"
+    11760 Controller change on 0 registeredParameterMSB 0
+    11760 Controller change on 0 registeredParameterLSB 1
+    11760 Controller change on 0 dataEntryMSB 91
+    11760 Controller change on 0 dataEntryLSB 102
+    11760 noteOn on 0: 3C 78
+    11880 noteOff on 0: 3C 40
+    12000 text: "RPN 1 = 2ee0\\n"
+    12000 Controller change on 0 registeredParameterMSB 0
+    12000 Controller change on 0 registeredParameterLSB 1
+    12000 Controller change on 0 dataEntryMSB 93
+    12000 Controller change on 0 dataEntryLSB 96
+    12000 noteOn on 0: 3C 78
+    12120 noteOff on 0: 3C 40
+    12240 text: "RPN 1 = 2fda\\n"
+    12240 Controller change on 0 registeredParameterMSB 0
+    12240 Controller change on 0 registeredParameterLSB 1
+    12240 Controller change on 0 dataEntryMSB 95
+    12240 Controller change on 0 dataEntryLSB 90
+    12240 noteOn on 0: 3C 78
+    12360 noteOff on 0: 3C 40
+    12480 text: "RPN 1 = 30d4\\n"
+    12480 Controller change on 0 registeredParameterMSB 0
+    12480 Controller change on 0 registeredParameterLSB 1
+    12480 Controller change on 0 dataEntryMSB 97
+    12480 Controller change on 0 dataEntryLSB 84
+    12480 noteOn on 0: 3C 78
+    12600 noteOff on 0: 3C 40
+    12720 text: "RPN 1 = 31ce\\n"
+    12720 Controller change on 0 registeredParameterMSB 0
+    12720 Controller change on 0 registeredParameterLSB 1
+    12720 Controller change on 0 dataEntryMSB 99
+    12720 Controller change on 0 dataEntryLSB 78
+    12720 noteOn on 0: 3C 78
+    12840 noteOff on 0: 3C 40
+    12960 text: "RPN 1 = 32c8\\n"
+    12960 Controller change on 0 registeredParameterMSB 0
+    12960 Controller change on 0 registeredParameterLSB 1
+    12960 Controller change on 0 dataEntryMSB 101
+    12960 Controller change on 0 dataEntryLSB 72
+    12960 noteOn on 0: 3C 78
+    13080 noteOff on 0: 3C 40
+    13200 text: "RPN 1 = 33c2\\n"
+    13200 Controller change on 0 registeredParameterMSB 0
+    13200 Controller change on 0 registeredParameterLSB 1
+    13200 Controller change on 0 dataEntryMSB 103
+    13200 Controller change on 0 dataEntryLSB 66
+    13200 noteOn on 0: 3C 78
+    13320 noteOff on 0: 3C 40
+    13440 text: "RPN 1 = 34bc\\n"
+    13440 Controller change on 0 registeredParameterMSB 0
+    13440 Controller change on 0 registeredParameterLSB 1
+    13440 Controller change on 0 dataEntryMSB 105
+    13440 Controller change on 0 dataEntryLSB 60
+    13440 noteOn on 0: 3C 78
+    13560 noteOff on 0: 3C 40
+    13680 text: "RPN 1 = 35b6\\n"
+    13680 Controller change on 0 registeredParameterMSB 0
+    13680 Controller change on 0 registeredParameterLSB 1
+    13680 Controller change on 0 dataEntryMSB 107
+    13680 Controller change on 0 dataEntryLSB 54
+    13680 noteOn on 0: 3C 78
+    13800 noteOff on 0: 3C 40
+    13920 text: "RPN 1 = 36b0\\n"
+    13920 Controller change on 0 registeredParameterMSB 0
+    13920 Controller change on 0 registeredParameterLSB 1
+    13920 Controller change on 0 dataEntryMSB 109
+    13920 Controller change on 0 dataEntryLSB 48
+    13920 noteOn on 0: 3C 78
+    14040 noteOff on 0: 3C 40
+    14160 text: "RPN 1 = 37aa\\n"
+    14160 Controller change on 0 registeredParameterMSB 0
+    14160 Controller change on 0 registeredParameterLSB 1
+    14160 Controller change on 0 dataEntryMSB 111
+    14160 Controller change on 0 dataEntryLSB 42
+    14160 noteOn on 0: 3C 78
+    14280 noteOff on 0: 3C 40
+    14400 text: "RPN 1 = 38a4\\n"
+    14400 Controller change on 0 registeredParameterMSB 0
+    14400 Controller change on 0 registeredParameterLSB 1
+    14400 Controller change on 0 dataEntryMSB 113
+    14400 Controller change on 0 dataEntryLSB 36
+    14400 noteOn on 0: 3C 78
+    14520 noteOff on 0: 3C 40
+    14640 text: "RPN 1 = 399e\\n"
+    14640 Controller change on 0 registeredParameterMSB 0
+    14640 Controller change on 0 registeredParameterLSB 1
+    14640 Controller change on 0 dataEntryMSB 115
+    14640 Controller change on 0 dataEntryLSB 30
+    14640 noteOn on 0: 3C 78
+    14760 noteOff on 0: 3C 40
+    14880 text: "RPN 1 = 3a98\\n"
+    14880 Controller change on 0 registeredParameterMSB 0
+    14880 Controller change on 0 registeredParameterLSB 1
+    14880 Controller change on 0 dataEntryMSB 117
+    14880 Controller change on 0 dataEntryLSB 24
+    14880 noteOn on 0: 3C 78
+    15000 noteOff on 0: 3C 40
+    15120 text: "RPN 1 = 3b92\\n"
+    15120 Controller change on 0 registeredParameterMSB 0
+    15120 Controller change on 0 registeredParameterLSB 1
+    15120 Controller change on 0 dataEntryMSB 119
+    15120 Controller change on 0 dataEntryLSB 18
+    15120 noteOn on 0: 3C 78
+    15240 noteOff on 0: 3C 40
+    15360 text: "RPN 1 = 3c8c\\n"
+    15360 Controller change on 0 registeredParameterMSB 0
+    15360 Controller change on 0 registeredParameterLSB 1
+    15360 Controller change on 0 dataEntryMSB 121
+    15360 Controller change on 0 dataEntryLSB 12
+    15360 noteOn on 0: 3C 78
+    15480 noteOff on 0: 3C 40
+    15600 text: "RPN 1 = 3d86\\n"
+    15600 Controller change on 0 registeredParameterMSB 0
+    15600 Controller change on 0 registeredParameterLSB 1
+    15600 Controller change on 0 dataEntryMSB 123
+    15600 Controller change on 0 dataEntryLSB 6
+    15600 noteOn on 0: 3C 78
+    15720 noteOff on 0: 3C 40
+    15840 text: "RPN 1 = 3e80\\n"
+    15840 Controller change on 0 registeredParameterMSB 0
+    15840 Controller change on 0 registeredParameterLSB 1
+    15840 Controller change on 0 dataEntryMSB 125
+    15840 Controller change on 0 dataEntryLSB 0
+    15840 noteOn on 0: 3C 78
+    15960 noteOff on 0: 3C 40
+    16080 text: "RPN 1 = 3f7a\\n"
+    16080 Controller change on 0 registeredParameterMSB 0
+    16080 Controller change on 0 registeredParameterLSB 1
+    16080 Controller change on 0 dataEntryMSB 126
+    16080 Controller change on 0 dataEntryLSB 122
+    16080 noteOn on 0: 3C 78
+    16200 noteOff on 0: 3C 40
+    16320 text: "Split RPN: params -> MSB -> note -> LSB\\n"
+    16320 Controller change on 0 registeredParameterMSB 0
+    16320 Controller change on 0 registeredParameterLSB 1
+    16320 Controller change on 0 dataEntryMSB 1
+    16320 noteOn on 0: 3C 78
+    16440 noteOff on 0: 3C 40
+    16560 Controller change on 0 dataEntryLSB 122
+    16680 Controller change on 0 registeredParameterMSB 0
+    16680 Controller change on 0 registeredParameterLSB 1
+    16680 Controller change on 0 dataEntryMSB 35
+    16680 noteOn on 0: 3C 78
+    16800 noteOff on 0: 3C 40
+    16920 Controller change on 0 dataEntryLSB 120
+    17040 Controller change on 0 registeredParameterMSB 0
+    17040 Controller change on 0 registeredParameterLSB 1
+    17040 Controller change on 0 dataEntryMSB 127
+    17040 noteOn on 0: 3C 78
+    17160 noteOff on 0: 3C 40
+    17280 Controller change on 0 dataEntryLSB 127
+    17400 text: "Tuning change while a note is held\\n"
+    17400 text: "RPN 1 = 2000\\n"
+    17400 Controller change on 0 registeredParameterMSB 0
+    17400 Controller change on 0 registeredParameterLSB 1
+    17400 Controller change on 0 dataEntryMSB 64
+    17400 Controller change on 0 dataEntryLSB 0
+    17400 noteOn on 0: 3C 78
+    17520 noteOff on 0: 3C 40
+    17640 noteOn on 0: 3C 78
+    17760 text: "RPN 1 = 1000\\n"
+    17760 Controller change on 0 registeredParameterMSB 0
+    17760 Controller change on 0 registeredParameterLSB 1
+    17760 Controller change on 0 dataEntryMSB 32
+    17760 Controller change on 0 dataEntryLSB 0
+    17880 noteOff on 0: 3C 40
+    18000 text: "Tuning reset by a system reset\\n"
+    18000 text: "RPN 1 = 3000\\n"
+    18000 Controller change on 0 registeredParameterMSB 0
+    18000 Controller change on 0 registeredParameterLSB 1
+    18000 Controller change on 0 dataEntryMSB 96
+    18000 Controller change on 0 dataEntryLSB 0
+    18000 noteOn on 0: 3C 78
+    18120 noteOff on 0: 3C 40
+    18240 text: "GS RESET\\n"
+    18240 System Exclusive type: Global MIDI Param, parameter: system, value: gs
+    18840 noteOn on 0: 3C 78
+    18960 noteOff on 0: 3C 40"
+`;

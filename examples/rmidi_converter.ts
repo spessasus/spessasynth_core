@@ -1,4 +1,4 @@
-import { BasicMIDI } from "../src";
+import { SongLoader } from "../src";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -27,7 +27,7 @@ for (const file of files) {
         continue;
     }
 
-    const midi = BasicMIDI.fromArrayBuffer(fileBin.buffer);
+    const midi = SongLoader.fromArrayBuffer(fileBin.buffer);
     const outFile = path.resolve(dir, "rmid", file.replace(".mid", ".rmi"));
     await fs.writeFile(
         outFile,

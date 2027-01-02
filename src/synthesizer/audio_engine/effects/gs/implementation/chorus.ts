@@ -1,7 +1,5 @@
-import type {
-    GSChorusParameter,
-    GSChorusProcessor
-} from "../interface/gs_chorus_processor";
+import type { GSChorusParameter } from "../../../../../midi/parameters/gs_effects";
+import type { GSChorusProcessor } from "../interface/gs_chorus_processor";
 import { DelayLine } from "../../dsp/delay_line";
 import { LFO } from "../../dsp/lfo";
 import { GAIN_SCALE, LEVEL_UNITY, SendInput } from "./dsp/blocks/send_input";

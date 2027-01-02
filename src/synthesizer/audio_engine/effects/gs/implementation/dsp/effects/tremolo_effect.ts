@@ -1,8 +1,8 @@
 import { GSEffect } from "../gs_effect";
-import { levelGain, shelfGain, STAGE_GAIN } from "../glue";
+import { levelGain, STAGE_GAIN } from "../glue";
 import { FirstOrderFilter } from "../../../../dsp/first_order_filter";
 import { Tremolo } from "../blocks/tremolo";
-import { ShelfCorners, ShelfEQ } from "../blocks/shelf_eq";
+import { ShelfEQ } from "../blocks/shelf_eq";
 import { rate1 } from "../conversion";
 import { DC_BLOCKER_HZ } from "../hardware";
 
@@ -68,10 +68,8 @@ export abstract class GSTremoloEffect extends GSEffect {
         this.tremolo.setWave(p[0]);
         this.tremolo.setRate(rate1(this.controlled(0, 1)));
         this.tremolo.setDepth(levelGain(this.controlled(1, 2)));
-        this.shelvesL.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesL.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
-        this.shelvesR.setLow(ShelfCorners.low200, shelfGain(p[16]));
-        this.shelvesR.setHigh(ShelfCorners.high4k, shelfGain(p[17]));
+        this.shelvesL.set(p[16], p[17]);
+        this.shelvesR.set(p[16], p[17]);
         // The input and the gain stage each have one more 127/128 than the output stage
         this.gain = levelGain(p[19]) * STAGE_GAIN * (127 / 128) ** 2;
     }

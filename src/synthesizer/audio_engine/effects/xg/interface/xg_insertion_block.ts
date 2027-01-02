@@ -1,26 +1,8 @@
-import type { XGEffectBlock, XGEffectBlockSnapshot } from "./xg_effect_block";
-
-/**
- * Parameters for the XG insertion effect.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGInsertionParameter {
-    /**
-     * The channel routed through the insertion effect, 0-based.
-     *
-     * 127 or any value that's not below the current channel count means OFF.
-     */
-    partNumber: number;
-}
-
-/**
- * A snapshot of a {@link XGInsertionBlock}.
- *
- * @group Synthesizer.XG Effects
- */
-export interface XGInsertionBlockSnapshot
-    extends XGInsertionParameter, XGEffectBlockSnapshot {}
+import type {
+    XGInsertionBlockSnapshot,
+    XGInsertionParameter
+} from "../../../../../midi/parameters/xg_effects";
+import type { XGEffectBlock } from "./xg_effect_block";
 
 /**
  * The Insertion effects provide additional effects for processing individual Parts.

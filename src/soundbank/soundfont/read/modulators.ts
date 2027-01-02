@@ -14,21 +14,9 @@ import {
     GeneratorTypes
 } from "../../basic_soundbank/generator_types";
 import type { CustomCurve } from "../../basic_soundbank/custom_curve";
-import {
-    ModulatorControllerSources,
-    ModulatorCurveTypes,
-    ModulatorTransformTypes
-} from "../../enums";
+import { ModulatorCurveTypes, ModulatorTransformTypes } from "../../enums";
 import type { ModulatorSource } from "../../basic_soundbank/modulator_source";
-
-// The destinations a modulator may have: every generator the bank model knows. A reserved number is unknown,
-// And so is endOper, which only ends a generator list
-const KNOWN_DESTINATIONS = new Set<number>(Object.values(GeneratorTypes));
-KNOWN_DESTINATIONS.delete(GeneratorTypes.endOper);
-
-const isDepthRange = (source: ModulatorSource) =>
-    !source.isCC &&
-    source.index === ModulatorControllerSources.modulationDepthRange;
+import { isDepthRange, KNOWN_DESTINATIONS } from "../sf2_compatibility";
 
 /**
  * Reads the modulators

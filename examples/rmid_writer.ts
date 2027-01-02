@@ -2,8 +2,8 @@
 import * as fs from "node:fs/promises";
 import {
     AudioFiles,
-    BasicMIDI,
     BasicSoundBank,
+    SongLoader,
     SoundBankLoader,
     SpessaLog
 } from "../src";
@@ -29,14 +29,14 @@ SpessaLog.setLogLevel(true, true, true);
 const bankFile = await fs.readFile(sfPath);
 const bank = SoundBankLoader.fromArrayBuffer(bankFile.buffer);
 const midiFile = await fs.readFile(midPath);
-const midi = BasicMIDI.fromArrayBuffer(midiFile.buffer);
+const midi = SongLoader.fromArrayBuffer(midiFile.buffer);
 console.info("Loaded bank and MIDI!");
 
 // Trim sf2 for midi
 bank.trim(midi.getUsedProgramsAndKeys(bank));
 
 // Write rmid. SF3 keeps the compressed samples, SF2 would decode them.
-// A-law counts as compressed, although only Ogg Vorbis is official in SF3
+// FLAC and A-law count as compressed, although only Ogg Vorbis is official in SF3
 const rmidi = midi.writeRMIDI(
     bank.samples.some((s) => AudioFiles.isCompressed(s.getRawData()))
         ? bank.writeSF3()

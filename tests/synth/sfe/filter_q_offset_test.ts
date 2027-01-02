@@ -1,68 +1,88 @@
-// FilterQOffset: added to the clamped initialFilterQ, so the resonance can go below 0
-import { type GeneratorType, GeneratorTypes } from "../../../src";
+// Assertion tests for filterQOffset: it is added to the clamped initialFilterQ, so the resonance can go below 0.
+import { describe, expect, test } from "vitest";
 import {
-    check,
-    checkStorage,
-    finish,
-    levelDb,
+    type GeneratorType,
+    GeneratorTypes,
+    MIDIControllers
+} from "../../../src";
+import { levelDb, maxDifference } from "../../utils/measure_audio";
+import {
     makeBank,
-    maxDifference,
     noiseSample,
     note,
     renderLeft,
-    sineSample
-} from "./sfe_test_utils";
+    sineSample,
+    synthWith,
+    voicesOf
+} from "../../utils/render_bank";
+import { testStorage } from "../../utils/read_back";
 
-const play = (gens: Partial<Record<GeneratorType, number>>, noise = false) =>
-    renderLeft(
-        makeBank(noise ? noiseSample() : sineSample(), gens),
-        note(0, 2, noise ? 60 : 69),
-        1
-    );
-const level = (b: Float32Array) => levelDb(b, 0.2, 1);
+const play = (generators: Partial<Record<GeneratorType, number>>) =>
+    renderLeft(makeBank(sineSample(), generators), note(0, 2), 1);
+const levelOf = async (rendered: Promise<Float32Array>) =>
+    levelDb(await rendered, 0.2, 1);
 
-const plain = await play({});
-check(
-    maxDifference(await play({ [GeneratorTypes.filterQOffset]: 0 }), plain) ===
-        0,
-    "an offset of 0 changes nothing"
-);
-
-// 100 + -100 sums to 0, so the response has no peak, but initialFilterQ still lowers the level by 100 / 20 = 5 dB
-// (SFe 4.0, section 7.1.1, filterQOffset does not change the gain)
-const summed = await play({
-    [GeneratorTypes.initialFilterQ]: 100,
-    [GeneratorTypes.filterQOffset]: -100
+test("0 changes nothing", async () => {
+    const left = await play({ [GeneratorTypes.filterQOffset]: 0 });
+    expect(maxDifference(left, await play({}))).toBe(0);
 });
-const summedDrop = level(summed) - level(plain);
-check(
-    Math.abs(summedDrop + 5) < 0.2,
-    `initialFilterQ 100 and an offset of -100 have no peak and are 5 dB quieter (${summedDrop.toFixed(2)} dB)`
-);
 
-// -30 cB is Q 0.5. A negative resonance no longer boosts the level, the gain comes from initialFilterQ alone
-const boost =
-    level(await play({ [GeneratorTypes.filterQOffset]: -30 })) - level(plain);
-check(
-    Math.abs(boost) < 0.2,
-    `an offset of -30 does not raise the passband (${boost.toFixed(2)} dB)`
-);
+// It lowers the level by half of its value (SFe 4.0, section 7.1.1)
+describe("only initialFilterQ changes the level", () => {
+    for (const [resonance, offset, change] of [
+        [400, 0, -20],
+        [100, -100, -5],
+        [0, 400, 0],
+        [0, -30, 0]
+    ])
+        test(`${resonance} with an offset of ${offset} is ${change} dB`, async () => {
+            const level = await levelOf(
+                play({
+                    [GeneratorTypes.initialFilterQ]: resonance,
+                    [GeneratorTypes.filterQOffset]: offset
+                })
+            );
+            expect(level).toBeNear((await levelOf(play({}))) + change, 0.2);
+        });
+});
 
-// A low Q rounds off the knee, so noise through a 5000 cent lowpass gets quieter
-const knee = { [GeneratorTypes.initialFilterFc]: 5000 };
-const butterworth = await play(knee, true);
-const soft = await play(
-    { ...knee, [GeneratorTypes.filterQOffset]: -100 },
-    true
-);
-// Undo the +5 dB of the gain rule to compare the shapes only
-const softer = level(soft) - 5 - level(butterworth);
-check(
-    softer < -1,
-    `a Q below 0.707 lets less through above the cutoff (${softer.toFixed(2)} dB)`
-);
+// A low Q rounds off the knee, so less noise comes through
+test("a negative resonance lets less through above the cutoff", async () => {
+    const playNoise = (offset: number) =>
+        renderLeft(
+            makeBank(noiseSample(), {
+                [GeneratorTypes.initialFilterFc]: 5000,
+                [GeneratorTypes.filterQOffset]: offset
+            }),
+            note(0, 2, 60),
+            1
+        );
+    expect(await levelOf(playNoise(-100))).toBeLessThan(
+        (await levelOf(playNoise(0))) - 1
+    );
+});
 
-checkStorage(makeBank(sineSample(), { [GeneratorTypes.filterQOffset]: -29 }), [
+// Lower values leave the resonance of the sound alone (SFe 4.0, section 7.3)
+describe("the default modulator from CC 71 only adds above 64:", () => {
+    for (const [value, offset] of [
+        [0, 0],
+        [32, 0],
+        [64, 0],
+        [96, 125],
+        // 63 of the 64 steps to 250
+        [127, 246]
+    ])
+        test(`${value} adds ${offset}`, () => {
+            const synth = synthWith(makeBank(sineSample()));
+            synth.controllerChange(0, MIDIControllers.filterResonance, value);
+            synth.noteOn(0, 60, 100);
+            const [{ modulatedGenerators }] = voicesOf(synth, 60);
+            expect(modulatedGenerators[GeneratorTypes.filterQOffset]).toBe(
+                offset
+            );
+        });
+});
+
+testStorage(makeBank(sineSample(), { [GeneratorTypes.filterQOffset]: -29 }), [
     GeneratorTypes.filterQOffset
 ]);
-finish("filter_q_offset_test");
